@@ -923,8 +923,8 @@ package body HBNF_Template_Syntax.Parser is
    end Render;
    
    function Parse_Text (Text : String) return Template_Type is
-      --  A 1-based copy: positions are indexes into it, wherever the
-      --  caller's string starts.
+      --  The parser indexes the text from 1.  A text that starts at 1 (the contents of a file, an
+      --  Unbounded_String's, a literal) is read where it is, with no copy; any other is copied once.
       function Rebase (S : String) return String is
          R : String (1 .. S'Length);
       begin
@@ -932,8 +932,10 @@ package body HBNF_Template_Syntax.Parser is
          return R;
       end Rebase;
 
-      T : aliased constant String := Rebase (Text);
-      P : Parser := (Text => T'Unchecked_Access, Pos => 1, Last => Natural'Last, others => <>);
+      Moved : aliased constant String := (if Text'First = 1 then "" else Rebase (Text));
+      P : Parser :=
+        (Text => (if Text'First = 1 then Text'Unrestricted_Access else Moved'Unchecked_Access),
+         Pos => 1, Last => Natural'Last, others => <>);
       R : Template_Type;
    begin
       begin
@@ -941,7 +943,7 @@ package body HBNF_Template_Syntax.Parser is
          if P.Failed then
             raise Parse_Error with Render (P);
          end if;
-         if P.Pos <= T'Last then
+         if P.Pos <= P.Text'Last then
             Fail (P, "end of config");
             raise Parse_Error with Render (P);
          end if;
