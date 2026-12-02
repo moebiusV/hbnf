@@ -395,6 +395,7 @@ package body HBNF_Grammar is
    Plain_Yes, Plain_No : Name_Sets.Set;   --  Is_Char_Rule_Plain, per rule count
    Wide_Yes : Name_Sets.Set;              --  of those, the rules read as text only because of Scan_Look
    Scan_Look : Boolean := False;          --  Set_Scan_Look
+   Tail_Loop : Boolean := True;           --  Set_Tail_Loop: right (tail) recursion is read as a loop
 
    --  `include "file" as x`: the file's rules live in the scope `x`, a rule
    --  `statement` of it being the rule `x--statement` for everything after
@@ -10535,6 +10536,195 @@ package body HBNF_Grammar is
       --  A `<...>` that names a rule written in the file is that rule:
       --  `<pchar>` is `pchar`.  One that names none stays what it was, a rule
       --  not written yet, which Check_Prose reports.
+      --  Direct RIGHT (tail) recursion, `r = b | t r` or `r = t r | b`, is read as a loop, as direct left
+      --  recursion is (Rewrite_Left_Recursion): the generated parser then holds no stack level for each step,
+      --  and a rule of text becomes a scanner.  Each form is the PEG meaning of the recursion (ordered choice,
+      --  nothing backtracked into once a rule has matched), so the same text is read and the same is refused:
+      --    F1  r = b | t r        =>  *( !b t ) b       each level tries b first, and a failed t fails every
+      --                                                 level above, as the loop's `b` after the last t does;
+      --                                                 b a plain sequence of names and literals, t not nullable,
+      --                                                 only where the backend takes a lookahead (Scan_Look)
+      --    F2  r = b s r | b      =>  b *( s b )        r = b [ s r ], and a step that fails is given back
+      --                           =>  1*( b )           when s is empty (`xs = x xs | x`); b not nullable
+      --    F3  r = t r | b        =>  *( t ) b          when what t and b can begin with has nothing in common
+      --                                                 (so b is never the way out of a failed step); neither
+      --                                                 nullable (`unary = "-" unary | primary`)
+      --  Only a rule of exactly one base and one tail, with no parameters, action, jet, block or label, whose
+      --  only mention of itself is the last element of the tail, is read so; any other stays recursive.  The
+      --  rule's node then holds a LIST of the repeated step and the base, as a left-recursive rule's does
+      --  (--no-tail-loop keeps the recursion and its nested node).
+      procedure Right_Recursion_To_Loops is
+         type Ana_Access is access HBNF_Lookahead.Analysis;
+         Ana : Ana_Access := null;
+
+         function Copy_All (V : Element_Vectors.Vector) return Element_Vectors.Vector;
+         function Copy (E : Element_Access) return Element_Access is
+            C : constant Element_Access := new Element'(E.all);
+         begin
+            case C.Kind is
+               when Group => C.Items := Copy_All (E.Items);
+               when Block => C.Look := Copy_All (E.Look);
+               when others => null;
+            end case;
+            return C;
+         end Copy;
+         function Copy_All (V : Element_Vectors.Vector) return Element_Vectors.Vector is
+            R : Element_Vectors.Vector;
+         begin
+            for E of V loop
+               R.Append (Copy (E));
+            end loop;
+            return R;
+         end Copy_All;
+
+         --  How often the rule is named in V, however deep; and whether V holds anything the loop could change
+         --  the meaning of (a block, a bit field, a guard, a parameter, a label)
+         function Count_Self (V : Element_Vectors.Vector; Nm : Unbounded_String) return Natural is
+            N : Natural := 0;
+         begin
+            for E of V loop
+               case E.Kind is
+                  when Name  => if E.Name = Nm then N := N + 1; end if;
+                  when Group => N := N + Count_Self (E.Items, Nm);
+                  when Block => N := N + Count_Self (E.Look, Nm);
+                  when others => null;
+               end case;
+            end loop;
+            return N;
+         end Count_Self;
+         function Unsafe (V : Element_Vectors.Vector) return Boolean is
+           (for some E of V =>
+              E.Kind in Block | Bit_Field
+              or else (E.Kind = Alt and then E.Guard /= 0)
+              or else (E.Kind = Name and then Length (E.Args) > 0)
+              or else (E.Kind = Group and then Unsafe (E.Items))
+              or else Label_Of (E) /= "");
+
+         function Plain_Sequence (V : Element_Vectors.Vector) return Boolean is
+           (not V.Is_Empty and then
+              (for all E of V => E.Kind in Name | Literal and then E.Min = 1 and then E.Max = 1));
+
+         function Analysis_Of return Ana_Access is
+         begin
+            if Ana = null then
+               Ana := new HBNF_Lookahead.Analysis'(HBNF_Lookahead.Analyze (Rules));
+            end if;
+            return Ana;
+         end Analysis_Of;
+
+         function Nullable (V : Element_Vectors.Vector) return Boolean is
+           (HBNF_Lookahead.Seq_Nullable
+              (Rules, Analysis_Of.Nullable, V, 1, Natural (V.Length)));
+
+         procedure First_Of_Seq (V : Element_Vectors.Vector; Set : out HBNF_Lookahead.Cp_Set) is
+            Null_Seq : Boolean;
+         begin
+            HBNF_Lookahead.Branch_First
+              (Analysis_Of.all, Rules, V, (First => 1, Last => Natural (V.Length)), Set, Null_Seq);
+         end First_Of_Seq;
+
+         function Starts_With (T, B : Element_Vectors.Vector) return Boolean is
+           (Natural (T.Length) >= Natural (B.Length)
+            and then (for all I in 0 .. Natural (B.Length) - 1 =>
+                        Same_Element (T (T.First_Index + I), B (B.First_Index + I))));
+      begin
+         if not Tail_Loop then
+            return;
+         end if;
+         for J in 1 .. Natural (Rules.Length) loop
+            declare
+               R   : Rule := Rules (J);
+               V   : constant Element_Vectors.Vector := R.Pattern;
+               Brs : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (V);
+            begin
+               if R.Left_Bases = 0 and then Natural (Brs.Length) = 2
+                 and then R.Jet_Code = Null_Unbounded_String and then R.Action_Code = Null_Unbounded_String
+                 and then Index (R.Name, "(") = 0 and then not Unsafe (V) and then Count_Self (V, R.Name) = 1
+               then
+                  declare
+                     Tail_First : constant Boolean :=
+                       Brs (1).Last > Brs (1).First and then V (Brs (1).Last).Kind = Name
+                       and then V (Brs (1).Last).Name = R.Name;
+                     TB   : constant HBNF_Lookahead.Bounds := Brs (if Tail_First then 1 else 2);
+                     BB   : constant HBNF_Lookahead.Bounds := Brs (if Tail_First then 2 else 1);
+                     Self : constant Boolean := TB.Last > TB.First and then V (TB.Last).Kind = Name
+                       and then V (TB.Last).Name = R.Name and then V (TB.Last).Min = 1 and then V (TB.Last).Max = 1;
+                     T, B, New_Pat : Element_Vectors.Vector;
+                     Form : Natural := 0;
+                  begin
+                     if Self and then BB.Last >= BB.First then
+                        for K in TB.First .. TB.Last - 1 loop
+                           T.Append (V (K));
+                        end loop;
+                        for K in BB.First .. BB.Last loop
+                           B.Append (V (K));
+                        end loop;
+                        if not Tail_First then
+                           --  F1: the base first, then the tail
+                           if Scan_Look and then Plain_Sequence (B) and then not T.Is_Empty and then not Nullable (T) then
+                              Form := 1;
+                              declare
+                                 Items : Element_Vectors.Vector;
+                              begin
+                                 Items.Append
+                                   (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Not, Ctx => <>,
+                                                 Path => <>, Id => 0, Look => Copy_All (B), Code => <>));
+                                 Items.Append_Vector (Copy_All (T));
+                                 New_Pat.Append (new Element'(Kind => Group, Min => 0, Max => -1, Items => Items));
+                                 New_Pat.Append_Vector (Copy_All (B));
+                              end;
+                           end if;
+                        elsif Starts_With (T, B) then
+                           --  F2: the tail begins with the base
+                           if not Nullable (B) then
+                              Form := 2;
+                              declare
+                                 Items : Element_Vectors.Vector;
+                              begin
+                                 if Natural (T.Length) = Natural (B.Length) then
+                                    New_Pat.Append
+                                      (new Element'(Kind => Group, Min => 1, Max => -1, Items => Copy_All (B)));
+                                 else
+                                    for K in T.First_Index + Natural (B.Length) .. T.Last_Index loop
+                                       Items.Append (Copy (T (K)));
+                                    end loop;
+                                    Items.Append_Vector (Copy_All (B));
+                                    New_Pat.Append_Vector (Copy_All (B));
+                                    New_Pat.Append (new Element'(Kind => Group, Min => 0, Max => -1, Items => Items));
+                                 end if;
+                              end;
+                           end if;
+                        elsif not T.Is_Empty and then not Nullable (T) and then not Nullable (B) then
+                           --  F3: nothing in common between what t and b begin with
+                           declare
+                              FT, FB : HBNF_Lookahead.Cp_Set;
+                           begin
+                              First_Of_Seq (T, FT);
+                              First_Of_Seq (B, FB);
+                              if HBNF_Lookahead.Is_Empty (HBNF_Lookahead.Meet (FT, FB)) then
+                                 Form := 3;
+                                 New_Pat.Append (new Element'(Kind => Group, Min => 0, Max => -1, Items => Copy_All (T)));
+                                 New_Pat.Append_Vector (Copy_All (B));
+                              end if;
+                           end;
+                        end if;
+                        if Form /= 0 then
+                           R.Pattern := New_Pat;
+                           Rules.Replace_Element (J, R);
+                           if Lint_On then
+                              Lint (To_String (R.Name) & ":tail-loop",
+                                    "`" & To_String (R.Name) & "` is right recursive: read as a loop (form F"
+                                    & Natural'Image (Form) (2 .. Natural'Image (Form)'Last)
+                                    & "; --no-tail-loop keeps the recursion)");
+                           end if;
+                        end if;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+      end Right_Recursion_To_Loops;
+
       procedure Resolve_Brackets (V : Element_Vectors.Vector) is
       begin
          for E of V loop
@@ -11305,6 +11495,7 @@ package body HBNF_Grammar is
             end;
          end;
       end loop;
+      Right_Recursion_To_Loops;
       Assign_Enum_Values (Rules);
       Look := new HBNF_Lookahead.Analysis'(HBNF_Lookahead.Analyze (Rules));
       declare
@@ -15029,6 +15220,17 @@ package body HBNF_Grammar is
 
    function Is_Wide_Rule (Rules : Rule_Vectors.Vector; Nm : String)
       return Boolean is (Plain_Kind (Rules, Nm) = 2);
+
+   function Except_Of (Rule_Name : String) return String is
+      C : constant Except_Maps.Cursor := Excepts.Find (Rule_Name);
+   begin
+      return (if Except_Maps.Has_Element (C) then Except_Maps.Element (C) else "");
+   end Except_Of;
+
+   procedure Set_Tail_Loop (On : Boolean) is
+   begin
+      Tail_Loop := On;
+   end Set_Tail_Loop;
 
    procedure Set_Scan_Look (On : Boolean) is
    begin

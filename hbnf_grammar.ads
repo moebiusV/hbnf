@@ -589,6 +589,13 @@ package HBNF_Grammar is
    --  time into a node for each.  The C, Rust, Zig and Ada backends do (hbnf.adb passes On for them
    --  before the schema is read); tree-sitter does not.  Without it a lookahead is allowed only in the
    --  white-space rule and what it reaches.
+   function Except_Of (Rule_Name : String) return String;
+   --  For a rule written `x = A - B`: the name of B's rule (a literal B is a rule of its own, `x-except`); "" for any other rule.
+
+   procedure Set_Tail_Loop (On : Boolean);
+   --  --no-tail-loop: keep direct right recursion (`r = b | t r`) as recursion, with its nested node; by default it is read as a loop
+   --  where the loop is the same language (see Right_Recursion_To_Loops in Finish).
+
    procedure Set_Scan_Look (On : Boolean);
    --  A rule of characters that is one only because of that (it holds a lookahead of its own and
    --  repeats something): the scanner is written for it in the way a lookahead needs.

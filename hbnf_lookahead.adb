@@ -753,6 +753,185 @@ package body HBNF_Lookahead is
          return (First, Cur);
       end Lit_Frag;
 
+      --  `x = A - B` in the greedy check (Opaque, the only user): the text A matches that is not exactly one of the words of B,
+      --  where B is a finite set of literals (`reserved = i"BEGIN" | i"END" | i"VERSION"`): the product of A's automaton with a
+      --  trie of the words, ending only where the trie is not at the end of a word.  Without it the check saw `name - reserved`
+      --  as `name` and refused `*content-line end` because a line could be `END`.  Any other B is not looked into.
+      type Trie_Node is record
+         Kids     : Edge_Vectors.Vector;   --  Lo = Hi = a code point, To = the node it leads to, in order of the code point
+         Word_End : Boolean := False;
+      end record;
+      package Trie_Vectors is new Ada.Containers.Vectors (Positive, Trie_Node);
+
+      procedure Trie_Add (Trie : in out Trie_Vectors.Vector; W : Cp_Vectors.Vector; Fold : Boolean) is
+         Cur : Positive := 1;
+
+         function Kid_Of (From : Positive; Cp : Natural) return Natural is
+         begin
+            for Kd of Trie (From).Kids loop
+               if Kd.Lo = Cp then
+                  return Kd.To;
+               end if;
+            end loop;
+            return 0;
+         end Kid_Of;
+
+         procedure Kid (From : Positive; Cp : Natural; To : Positive) is
+            K : Natural := 1;
+         begin
+            if Kid_Of (From, Cp) /= 0 then
+               return;
+            end if;
+            while K <= Natural (Trie (From).Kids.Length) and then Trie (From).Kids (K).Lo < Cp loop
+               K := K + 1;
+            end loop;
+            if K > Natural (Trie (From).Kids.Length) then
+               Trie.Reference (From).Kids.Append (Edge'(Lo => Cp, Hi => Cp, To => To));
+            else
+               Trie.Reference (From).Kids.Insert (K, Edge'(Lo => Cp, Hi => Cp, To => To));
+            end if;
+         end Kid;
+      begin
+         for Cp of W loop
+            declare
+               Child : Natural := Kid_Of (Cur, Cp);
+            begin
+               if Child = 0 then
+                  Trie.Append (Trie_Node'(Kids => <>, Word_End => False));
+                  Child := Natural (Trie.Length);
+                  Kid (Cur, Cp, Child);
+               end if;
+               if Fold and then Cp in 65 .. 90 then
+                  Kid (Cur, Cp + 32, Child);
+               elsif Fold and then Cp in 97 .. 122 then
+                  Kid (Cur, Cp - 32, Child);
+               end if;
+               Cur := Child;
+            end;
+         end loop;
+         Trie.Reference (Cur).Word_End := True;
+      end Trie_Add;
+
+      function Excluded_Words (Rule_Name : String; Trie : out Trie_Vectors.Vector) return Boolean is
+         K : constant Natural := Find (Rules, Rule_Name);
+      begin
+         Trie.Clear;
+         if K = 0 then
+            return False;
+         end if;
+         Trie.Append (Trie_Node'(Kids => <>, Word_End => False));
+         declare
+            P   : constant Element_Vectors.Vector := Rules (K).Pattern;
+            Brs : constant Bounds_Vectors.Vector := Branches (P);
+         begin
+            if Brs.Is_Empty then
+               return False;
+            end if;
+            for Bd of Brs loop
+               if Bd.Last < Bd.First then
+                  return False;      --  an empty alternative
+               end if;
+               declare
+                  W    : Cp_Vectors.Vector;
+                  Fold : Boolean := False;
+                  Seen : Boolean := False;
+               begin
+                  for Q in Bd.First .. Bd.Last loop
+                     declare
+                        E : constant Element_Access := P (Q);
+                     begin
+                        if E.Kind /= Literal or else E.Min /= 1 or else E.Max /= 1
+                          or else (Seen and then E.No_Case /= Fold)
+                        then
+                           return False;     --  not a plain word: not looked into
+                        end if;
+                        Fold := E.No_Case;
+                        Seen := True;
+                        for Cp of Decode (To_String (E.Lit)) loop
+                           W.Append (Cp);
+                        end loop;
+                     end;
+                  end loop;
+                  Trie_Add (Trie, W, Fold);
+               end;
+            end loop;
+            return True;
+         end;
+      end Excluded_Words;
+
+      function Minus_Words (A : Frag; Trie : Trie_Vectors.Vector) return Frag is
+         package Pair_Maps is new Ada.Containers.Ordered_Maps (Natural, Positive);
+         Width : constant Natural := Natural (Trie.Length) + 1;   --  a node 1 .. Length, or 0: the text is no prefix of a word
+         Pairs : Pair_Maps.Map;
+         type Work is record
+            S, D : Natural;
+            P    : Positive;
+         end record;
+         package Work_Vectors is new Ada.Containers.Vectors (Positive, Work);
+         Todo : Work_Vectors.Vector;
+         Fin  : constant Positive := New_State;
+
+         function Pair (S, D : Natural) return Positive is
+            Key : constant Natural := S * Width + D;
+            C   : constant Pair_Maps.Cursor := Pairs.Find (Key);
+         begin
+            if Pair_Maps.Has_Element (C) then
+               return Pair_Maps.Element (C);
+            end if;
+            declare
+               P : constant Positive := New_State;
+            begin
+               Pairs.Insert (Key, P);
+               Todo.Append (Work'(S => S, D => D, P => P));
+               return P;
+            end;
+         end Pair;
+
+         Start : constant Positive := Pair (A.S, 1);
+         I     : Positive := 1;
+      begin
+         while I <= Natural (Todo.Length) loop
+            if Natural (M.States.Length) > Max_States then
+               return A;      --  too large: the plain automaton, as before
+            end if;
+            declare
+               W   : constant Work := Todo (I);
+               Src : constant State := M.States (W.S);
+            begin
+               for B of Src.Eps loop
+                  Eps (W.P, Pair (B, W.D));
+               end loop;
+               for Ed of Src.Edges loop
+                  if W.D = 0 then
+                     Edge_To (W.P, Ed.Lo, Ed.Hi, Pair (Ed.To, 0));
+                  else
+                     declare
+                        Cur : Natural := Ed.Lo;
+                     begin
+                        for Kd of Trie (W.D).Kids loop
+                           if Kd.Lo >= Cur and then Kd.Lo <= Ed.Hi then
+                              if Kd.Lo > Cur then
+                                 Edge_To (W.P, Cur, Kd.Lo - 1, Pair (Ed.To, 0));
+                              end if;
+                              Edge_To (W.P, Kd.Lo, Kd.Lo, Pair (Ed.To, Kd.To));
+                              Cur := Kd.Lo + 1;
+                           end if;
+                        end loop;
+                        if Cur <= Ed.Hi then
+                           Edge_To (W.P, Cur, Ed.Hi, Pair (Ed.To, 0));
+                        end if;
+                     end;
+                  end if;
+               end loop;
+               if W.S = A.E and then not (W.D /= 0 and then Trie (W.D).Word_End) then
+                  Eps (W.P, Fin);
+               end if;
+            end;
+            I := I + 1;
+         end loop;
+         return (S => Start, E => Fin);
+      end Minus_Words;
+
       function One (E : Element_Access; Depth : Natural) return Frag is
       begin
          if Natural (M.States.Length) > Max_States then
@@ -789,11 +968,17 @@ package body HBNF_Lookahead is
                   end if;
                   Stack.Append (J);
                   declare
-                     F : constant Frag :=
+                     F    : constant Frag :=
                        Seq (Rules (J).Pattern, 1,
                             Natural (Rules (J).Pattern.Length), Depth + 1);
+                     Ex   : constant String :=
+                       (if Opaque then HBNF_Grammar.Except_Of (To_String (E.Name)) else "");
+                     Trie : Trie_Vectors.Vector;
                   begin
                      Stack.Delete_Last;
+                     if Ex /= "" and then Excluded_Words (Ex, Trie) then
+                        return Minus_Words (F, Trie);
+                     end if;
                      return F;
                   end;
                end;

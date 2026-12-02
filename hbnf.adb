@@ -174,7 +174,7 @@ procedure Hbnf is
          & " [--layout=ast|tape|tailq|rb|NAME] [--layouts=DIR] [--templates=DIR]"
          & " [--idref] [--ast] [--ast-tools] [--paths] [--spans] [--parents] [--writer] [--compare]"
          & " [--forks] [--quiet-forks] [--run-params|--expand-params]"
-         & " [--no-compact] [--no-views] [--no-factor] [--no-ladder] [--no-unwind] [--no-overlay] [--unwind] [--overlay] [--lint] [--werror]"
+         & " [--no-compact] [--no-views] [--no-factor] [--no-tail-loop] [--no-ladder] [--no-unwind] [--no-overlay] [--unwind] [--overlay] [--lint] [--werror]"
          & " [--ts-conflicts=a,b;c,d] [--ts-ordered] [--ts-scanner=FILE]");
    end Usage;
 
@@ -228,6 +228,8 @@ begin
             Compact := True;
          elsif A = "--lint" then
             HBNF_Grammar.Set_Lint (True);
+         elsif A = "--no-tail-loop" then
+            HBNF_Grammar.Set_Tail_Loop (False);
          elsif A = "--no-factor" then
             HBNF_Lookahead.Set_Factoring (False);
          elsif A = "--no-ladder" then
