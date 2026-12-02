@@ -10397,6 +10397,52 @@ package body HBNF_Grammar is
       --  repetition does, the same text can parse differently.  Say so,
       --  and how to write it.
       --  Cont is what follows V's group in the sequences around it.
+      --  A repetition whose group begins with a guard `!x`, where what follows the repetition
+      --  begins with the same `x` (names or literals, each once), takes nothing at a place where
+      --  what follows can start: x holds there, and the guard stops the repetition.  Nothing is
+      --  taken that ABNF would have given back (`*( !end line ) end`), so there is nothing to say.
+      function Guard_Covers
+        (E : Element_Access; Rest : Element_Vectors.Vector) return Boolean is
+      begin
+         if E.Kind /= Group or else E.Items.Is_Empty then
+            return False;
+         end if;
+         declare
+            G : constant Element_Access := E.Items.First_Element;
+         begin
+            if G.Kind /= Block or else G.Op /= B_Not or else G.Look.Is_Empty
+              or else Natural (G.Look.Length) > Natural (Rest.Length)
+            then
+               return False;
+            end if;
+            for I in 0 .. Natural (G.Look.Length) - 1 loop
+               declare
+                  L : constant Element_Access := G.Look (G.Look.First_Index + I);
+                  R : constant Element_Access := Rest (Rest.First_Index + I);
+               begin
+                  if L.Kind /= R.Kind or else L.Min /= 1 or else L.Max /= 1
+                    or else R.Min /= 1 or else R.Max /= 1
+                  then
+                     return False;
+                  end if;
+                  case L.Kind is
+                     when Name =>
+                        if L.Name /= R.Name or else L.Args /= R.Args then
+                           return False;
+                        end if;
+                     when Literal =>
+                        if L.Lit /= R.Lit or else L.No_Case /= R.No_Case then
+                           return False;
+                        end if;
+                     when others =>
+                        return False;
+                  end case;
+               end;
+            end loop;
+            return True;
+         end;
+      end Guard_Covers;
+
       procedure Check_Greedy
         (V : Element_Vectors.Vector; Owner : Natural;
          Cont : Element_Vectors.Vector) is
@@ -10431,7 +10477,9 @@ package body HBNF_Grammar is
                   if E.Kind = Group then
                      Check_Greedy (E.Items, Owner, Rest);
                   end if;
-                  if E.Min /= E.Max and then not Rest.Is_Empty then
+                  if E.Min /= E.Max and then not Rest.Is_Empty
+                    and then not Guard_Covers (E, Rest)
+                  then
                      for S of Greedy_Sites loop
                         if S.Alt = E then
                            declare

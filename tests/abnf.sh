@@ -395,6 +395,38 @@ doc = *( "a" ) "b"
 G
 check OK   "aaab" "a repetition that cannot take what follows"
 check FAIL "aaa"  "nothing after the repetitions"
+echo "== a guard that stops a repetition where what follows begins: nothing is taken that ABNF would give back =="
+refuse "matched greedily" "the repetition of lines with no guard: a line can be the end" <<'G'
+whitespace none
+doc   = *line end
+end   = "END" LF
+line  = 1*ALPHA LF
+LF    = 0x0A
+ALPHA = 0x41..0x5A | 0x61..0x7A
+G
+refuse "matched greedily" "a guard of something else is no excuse" <<'G'
+whitespace none
+doc   = *( !stop line ) end
+stop  = "STOP" LF
+end   = "END" LF
+line  = 1*ALPHA LF
+LF    = 0x0A
+ALPHA = 0x41..0x5A | 0x61..0x7A
+G
+rm -f "$W/t"; gen <<'G'
+whitespace none
+doc   = *( !end line ) end
+end   = "END" LF
+line  = 1*ALPHA LF
+LF    = 0x0A
+ALPHA = 0x41..0x5A | 0x61..0x7A
+G
+V=$(printf 'a\nb\nEND\nx'); check OK   "${V%x}" "the guarded repetition takes the lines, then the end"
+V=$(printf 'END\nx');       check OK   "${V%x}" "no lines"
+V=$(printf 'a\nb\nx');      check FAIL "${V%x}" "no end"
+V=$(printf 'a\nEND\nb\nEND\nx'); check FAIL "${V%x}" "the guard stops at the first END (an unguarded repetition would have taken it for a line)"
+LONG=$(awk 'BEGIN { for (i = 0; i < 15000; i++) print "line"; print "END" }'; printf x)
+check OK   "${LONG%x}"           "15000 lines (past the depth limit of a recursive rule): a repetition is a loop"
 warns "first match wins" "an alternative that can match nothing, and the follow set can begin another" <<'G'
 doc = x "a"
 x = "a" / [ "b" ]
