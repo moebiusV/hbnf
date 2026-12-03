@@ -44,6 +44,16 @@ mind is short enough for a model to read and write cheaply, and the same file gi
 parser.  `HISTORY.md` makes the case, `WHY.md` counts the tokens, and step 14 of `RFCPLAN.md` plans
 the emitter that would hand the same grammar to a model's decoder.
 
+The problem is older than models. In 1974 John Backus, who wrote the first BNF, told IBM that PL/I
+was "perhaps 10 times as complex as Fortran, less economical in execution, and only 20-30% more
+powerful in expressiveness", an estimate and not a measurement, and blamed features built into a
+language's framework when they could have been changeable parts.  HyperBNF applies his answer to
+one task, describing a language: a small notation in which every feature is a rule, a generator that
+turns the short description into the fast parser, and the numbers below, such as GCC's C grammar in
+80 rules where the published one has 172.  It is a notation for languages and not a replacement for
+programming languages, and `HISTORY.md` (*The second Backus*) says what it takes from Backus and what
+it leaves.
+
 HyperBNF ships with the basic formats ready to use: JSON, TOML, YAML and obconf (the OpenBSD configuration format).  Drop one in and you have a
 parser; the grammar is short, readable HyperBNF, so changing it to fit your own needs means editing a
 few lines, not learning a generator.
@@ -112,7 +122,8 @@ to the OpenBSD configuration files.
   W-grammars.
 - [`IDREF.md`](IDREF.md): the id-ref serializer output of the C backend.
 - [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md): the design paper, with measurements.
-- [`HISTORY.md`](HISTORY.md): a short history of the parser generator.
+- [`HISTORY.md`](HISTORY.md): a short history of the parser generator, including Backus's 1974
+  charges against PL/I and what HyperBNF takes from them.
 - [`STYLE.md`](STYLE.md): the Ada style the sources follow.
 
 **Grammars, bindings and tests**

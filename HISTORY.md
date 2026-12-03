@@ -3,7 +3,7 @@
 
 *A short history of the parser generator.*
 
-© 2026 David Walther · 1 October 2026
+© 2026 David Walther · 1 October 2026, revised 30 November 2026
 
 Named here, by year of first contribution: Emil Post (1943) · Noam Chomsky (1956) · John Backus (1959) · Peter Naur (1960) · John McCarthy (1960) · Edgar Irons (1961) · R. A. Brooker (1963) · D. Morris (1963) · Christopher Strachey (1963) · Donald Knuth (1964) · Dewey Val Schorre (1964) · Robert McClure (1965) · Martin Richards (1966) · Douglas McIlroy (1968) · Ken Thompson (1969) · Stephen Johnson (1971) · Al Aho (1971) · Dennis Ritchie (1972) · David Crocker (1982) · Robert Corbett (1985) · Richard Stallman (1987) · Michael Tiemann (1987) · Leonard Tower (1987) · Paul Rubin (1987) · John Gilmore (1987) · Keith Bostic (1987) · Mike Karels (1987) · Terence Parr (1988) · Isaac Mozeson (1989) · Jeff Fox (1996) · Bryan Ford (2002) · Anders Magnusson (2002) · Joseph Myers (2004) · Max Brunsfeld (2014).
 
@@ -755,11 +755,80 @@ whole. HyperBNF was not written for AI. That is what will make it useful to AI.
 
 *Sources:* the [hbnf repository](https://github.com/moebiusV/hbnf), and [RFC 5234](https://www.rfc-editor.org/rfc/rfc5234) for the ABNF it compiles. For the studies of the brain: Goldstein et al., "Temporal structure of natural language processing in the human brain corresponds to layered hierarchy of large language models", *Nature Communications* (2025; [reported January 2026](https://www.sciencedaily.com/releases/2026/01/260120000308.htm)) · Nielsen and Christiansen, "Evidence for the representation of non-hierarchical structures in language", *Nature Human Behaviour* (online 21 January 2026) · Zou, Ding and Poeppel, "Constituent-constrained word prediction during language comprehension", *Nature Neuroscience* (2026; [doi:10.1038/s41593-026-02272-6](https://doi.org/10.1038/s41593-026-02272-6)).
 
+## The second Backus: fat and weak
+
+Backus did not stop at BNF. He had led the team that built FORTRAN, and by the early 1970s he held
+that the line of languages he started was going the wrong way. In January 1974, at IBM's San Jose
+Research Laboratory, he sent his annual report to R. E. Gomory with a cover note. Efforts "to clean
+up and extend conventional concepts of programming languages", it said, "will continue to add
+complexity to languages without dealing with the word-at-a-time problem" and so "actually increase
+the cost of programming and the expertise required for its practice". His example was the language
+IBM had just made its own: "Thus PL/I is perhaps 10 times as complex as Fortran, less economical in
+execution, and only 20-30% more powerful in expressiveness." The word is "perhaps". The figures are
+his estimate and not a measurement, and they are the only ones he gave. They name the three charges
+he kept making for the rest of his career: complexity, cost of execution, and a power that does not
+grow with the size.
+
+A second memo, in March, says where the size comes from. "Most languages have built most of their
+features into the framework rather than into their primitives, definable operators and/or
+statements", because a language whose framework cannot take a new feature except as an addition to
+itself has nowhere else to put one; "languages are either baroque or suffer from permanent
+limitations". The framework is the fixed notions of the language, its interpretation rules and its
+state, and "the framework is the language". He gave the measure: the description of a toy language
+from the Vienna group "occupies four pages of formal expressions", real languages need "thick to very
+thick volumes", and "the PL/I state is a 19-tuple of complex objects". The aim was languages
+"powerful and flexible without being grotesquely complex".
+
+The 1978 Turing lecture, "Can Programming Be Liberated from the von Neumann Style?", made the case in
+public. "Conventional programming languages are growing ever more enormous, but not stronger." Some
+had manuals "exceeding 500 pages", and "since large increases in size bring only small increases in
+power", the small languages kept their users. The cause was the framework again: "if the designer
+knew that all those complicated features, which he now builds into the framework, could be added
+later on as changeable parts, he would not be so eager to build them into the framework."
+
+His remedy had two halves. The first was a small framework with strong definitional power, a language
+whose features are changeable parts: first the Red (reduction) languages, which he put "almost two
+orders of magnitude" simpler than Algol, then FP. The second was speed. A simple program need not run
+slowly if the simple form can be turned into an efficient one by rules, "algebraic rules for
+transforming an inefficient but simple operator into a more complicated but efficient one", an
+"automatic optimization" he hoped to build. His first listed audience in 1973 was the Red study
+group in Los Angeles organized by Val Schorre, who had written META II.
+
+**What HyperBNF takes from it.** The notation is the small framework. A rule, an alternative, a
+repetition and a parameter are all it has, and the features of a language are rules written in it,
+changeable parts that can be added or removed without touching the generator. A rule family is one
+hyperrule and not forty look-alike rules, which is the saving *Measured*, below, counts. The
+published grammar of GCC 4.0.4's C is 172 rules and 6050 tokens; in HyperBNF it is 80 rules and
+2149. The Report's BNF for ALGOL 60 is 2290 tokens against 890. This is the answer to size without
+power: the same language, stated in less.
+
+The second half is the same shape. The grammar is the simple form and the generator is the
+transformation. Each use of a hyperrule becomes an ordinary rule before any backend sees it, and
+the backend then writes the efficient parser, in C, Rust, Zig or Ada, from the one description. The
+shorter text does not cost speed: on the toy language in the README, 100,000 rules are read in 15 ms
+by the C backend against 52 ms for byacc and flex. Backus's third charge, less economical in
+execution, is the one the short grammar does not have to pay.
+
+The last charge was cost and expertise: programming "accessible only to experts". That is the premise
+of the next section, applied to one task, the writing of a parser.
+
+**What it does not.** HyperBNF describes languages. It is not a general-purpose language and does not
+answer Backus for programming at large. The repository holds no PL/I grammar, and PL/I is not a
+target; the nearest evidence is C, which is done, and COBOL, which is a core, begun. HyperBNF takes
+`{ code }` blocks and assignment where they make the whole smaller, so it does not take his road of
+programs without variables. His 10 times is an estimate from 1974 and nothing here repeats it for
+any language. The measurements are of a notation and of a parser, and nothing in this document
+measures what a program costs a programmer.
+
+*Sources:* Backus, ["Annual Report 1973", memorandum for R. E. Gomory, 21 January 1974](https://softwarepreservation.computerhistory.org/FP/doc/Backus-Annual_Report_and_Research_Goals-1974_01_21.pdf) · Backus, ["Pat Goldberg's memo of 2/15/74", memorandum for P. S. Dauber and P. C. Goldberg, 19 March 1974](https://softwarepreservation.computerhistory.org/FP/doc/Backus-Pat_Goldberg_memo-1974_03_19.pdf) · Backus, ["Can Programming Be Liberated from the von Neumann Style? A Functional Style and Its Algebra of Programs"](https://doi.org/10.1145/359576.359579), *CACM* 21(8), 613–641 (1978; IBM Research Report RJ 2234) · the [Software Preservation Group's FP archive](https://softwarepreservation.computerhistory.org/FP/), edited by Paul McJones.
+
 ## Leverage: a notation for people is a notation for models
 
 HyperBNF is built on one premise: what lessens a person's mental load lessens a language model's
 token usage. It is an application of leverage. A small text, read once, does the work of many
-lines, and the reader, whether a person or a model, pays for what it has to read and write.
+lines, and the reader, whether a person or a model, pays for what it has to read and write. Backus
+priced the same thing in 1974 as the cost of programming: the complexity of a programmer's tools
+"makes programming a very expensive and technical enterprise, accessible only to experts".
 
 The lever is the grammar. A person who reads the description of JSON as a few rules holds the
 whole language in mind; a person who reads it as hundreds of lines of hand-written parser does not.
@@ -969,7 +1038,11 @@ built FORTRAN, then spent the rest of his career arguing that programming
 should move away from the von Neumann style he had helped entrench. At UNESCO's
 ICIP in Paris, June 1959, he published the ALGOL 58 syntax as "metalinguistic
 formulas" derived from Post's production systems — the first finite set of
-rewrite rules that generated exactly the legal strings. Turing Award, 1977.
+rewrite rules that generated exactly the legal strings. In 1974 he wrote inside
+IBM that PL/I was "perhaps 10 times as complex as Fortran" for a gain of 20-30%
+in expressiveness, and he spent his later research on Red languages, FP and FL
+(*The second Backus*). Turing Award, 1977; the lecture, "Can Programming Be
+Liberated from the von Neumann Style?", appeared in CACM in 1978.
 
 **Peter Naur (1960).** Peter Naur (1928–2016), a Danish astronomer who had used
 EDSAC for comet orbits and moved to computing at Regnecentralen. As editor of
@@ -1022,7 +1095,8 @@ He replaced `::=` with `=` and `|` with `/`, and introduced `$` for
 repetition because a top-down parser cannot survive left recursion — three
 decisions every later notation inherited in one form or another. META II
 compiled itself; he went on to the CWIC compiler-writing project at System
-Development Corporation.
+Development Corporation. In 1973 he organized the Los Angeles study group on
+Backus's Red languages, the first audience on Backus's list for that year.
 
 **Robert McClure (1965).** Robert M. McClure, at Texas Instruments. TMG
 (TransMoGrifier, 1965), a recursive-descent compiler-compiler; ported to Unix
