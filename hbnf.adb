@@ -192,10 +192,14 @@ procedure Hbnf is
       when others => return Templates & "/targets";
    end Targets_Directory;
 
+   --  The release this is; bumped with each tag (git tag vX.Y.Z).
+   Version : constant String := "0.8.0";
+
    procedure Usage is
    begin
       Ada.Text_IO.Put_Line
-        ("usage: hbnf <schema.hbnf> --backend=c|rust|zig|ada|tree-sitter [--package=NAME] [--root=RULE] [--dialect=NAME]"
+        ("usage: hbnf -v|--version" & ASCII.LF
+         & "       hbnf <schema.hbnf> --backend=c|rust|zig|ada|tree-sitter [--package=NAME] [--root=RULE] [--dialect=NAME]"
          & " [--abnf] [--ebnf] [--prefix=NAME_]"
          & " [--layout=ast|tape|tailq|rb|NAME] [--layouts=DIR] [--templates=DIR]"
          & " [--target=NAME [--targets=DIR] [--out=DIR] [--chart-root=RULE] [--unit=BITS] [--unit-name=WORD]]"
@@ -210,6 +214,16 @@ begin
       Usage;
       return;
    end if;
+
+   --  -v or --version anywhere: say which hbnf this is, and do nothing else
+   for I in 1 .. Ada.Command_Line.Argument_Count loop
+      if Ada.Command_Line.Argument (I) = "-v"
+        or else Ada.Command_Line.Argument (I) = "--version"
+      then
+         Ada.Text_IO.Put_Line ("hbnf " & Version);
+         return;
+      end if;
+   end loop;
 
    for I in 1 .. Ada.Command_Line.Argument_Count loop
       declare
