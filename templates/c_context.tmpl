@@ -21,7 +21,7 @@ typedef struct { unsigned n; } hbnf_mark_t;
 
 /* The hash of a name: eight bytes at a time, and the last one to seven bytes as overlapping loads of
    the name's own bytes (no read past the name), so a short name is one multiply and not one for each byte. */
-static inline unsigned hbnf_chash(const char *s, size_t n) {
+static inline __attribute__((unused)) unsigned hbnf_chash(const char *s, size_t n) {
     uint64_t h = 0x9E3779B97F4A7C15ull ^ (uint64_t)n, w;
     while (n >= 8) {
         memcpy(&w, s, 8);
@@ -61,12 +61,12 @@ static void hbnf_ctx_put(unsigned c, const char *s, size_t n, unsigned char neg)
     hbnf_cx.e[hbnf_cx.n].prev = hbnf_cx.bucket[c][h & 255];
     hbnf_cx.bucket[c][h & 255] = (int)hbnf_cx.n++;
 }
-static inline void hbnf_ctx_add(unsigned c, const char *s, size_t n) { hbnf_ctx_put(c, s, n, 0); }
+static inline __attribute__((unused)) void hbnf_ctx_add(unsigned c, const char *s, size_t n) { hbnf_ctx_put(c, s, n, 0); }
 /* Taking a name out is an entry that says so, newest first, so a mark still undoes it, and adding the name again puts it back. */
-static inline void hbnf_ctx_del(unsigned c, const char *s, size_t n) { hbnf_ctx_put(c, s, n, 1); }
+static inline __attribute__((unused)) void hbnf_ctx_del(unsigned c, const char *s, size_t n) { hbnf_ctx_put(c, s, n, 1); }
 #ifdef HBNF_FACTS
 /* A fact is an entry of its own context with a value: undone with the match, like an add; the newest entry of a name wins. */
-static inline void hbnf_fact_put(unsigned c, const char *s, size_t n, const char *v, size_t vn) {
+static inline __attribute__((unused)) void hbnf_fact_put(unsigned c, const char *s, size_t n, const char *v, size_t vn) {
     hbnf_ctx_put(c, s, n, 0);
     hbnf_cx.e[hbnf_cx.n - 1].vs = v;  hbnf_cx.e[hbnf_cx.n - 1].vn = vn;
 }
@@ -91,7 +91,7 @@ static int hbnf_ctx_has(unsigned c, const char *s, size_t n) {
             return !hbnf_cx.e[i].neg;
     return 0;
 }
-static inline hbnf_mark_t hbnf_mark(void) {
+static inline __attribute__((unused)) hbnf_mark_t hbnf_mark(void) {
     hbnf_mark_t m;
     m.n = hbnf_cx.n;
     return m;
@@ -103,7 +103,7 @@ static void hbnf_reset_slow(unsigned to) {
             = hbnf_cx.e[hbnf_cx.n].prev;
     }
 }
-static inline void hbnf_reset(const hbnf_mark_t *m) {
+static inline __attribute__((unused)) void hbnf_reset(const hbnf_mark_t *m) {
     if (hbnf_cx.n > m->n) hbnf_reset_slow(m->n);
 }
 /* For %where { } and %bind { }: HBNF_IN (types, text, len) asks, HBNF_ADD adds. */

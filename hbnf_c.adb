@@ -5667,7 +5667,9 @@ package body HBNF_C is
          Append (Buf, LF);
          Append (Buf, LF);
 
-         Append (Buf, "static kwid_t kw_lookup(const char *s, size_t len) {");
+         Append (Buf, "static kwid_t __attribute__((unused)) kw_lookup(const char *s, size_t len) {");
+         Append (Buf, LF);
+         Append (Buf, "    (void)s;   /* unused when no keyword is case-sensitive */");
          Append (Buf, LF);
          for K of Keywords loop
             if Nocase_Keyword (To_String (K)) then
@@ -9814,8 +9816,7 @@ package body HBNF_C is
             Decl : constant String := Out_Type (J);
          begin
             Line ("static " & Ret & Fn & "(const char *s, size_t len) {");
-            Line ("    parser_t p = { s, len, 0, (size_t)-1, 0, 0, NULL,"
-                  & " NULL, 0, 0 };");
+            Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1 };");
             Line ("    " & Decl (Decl'First .. Decl'Last - 4) & "v;");
             Line ("    bool whole;");
             Line ("");
@@ -9848,8 +9849,7 @@ package body HBNF_C is
                begin
                   Line ("static char *hbnf_include_name(const char *s,"
                         & " size_t len) {");
-                  Line ("    parser_t p = { s, len, 0, (size_t)-1, 0, 0, NULL,"
-                        & " NULL, 0, 0 };");
+                  Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1 };");
                   Line ("    " & Decl (Decl'First .. Decl'Last - 4) & "v;");
                   Line ("    char *r = NULL;");
                   Line ("    memset(&v, 0, sizeof v);");
@@ -10594,7 +10594,7 @@ package body HBNF_C is
          --  bodies emitted later.
          for I in 1 .. N loop
             if Rules (I).Jet_Code /= Null_Unbounded_String then
-               Append (Scanners, "static size_t jet_"
+               Append (Scanners, "static size_t __attribute__((unused)) jet_"
                  & C_Name (To_String (Rules (I).Name))
                  & "(const char *s, size_t pos, size_t len);" & LF);
                if To_String (Rules (I).Name) = Word_Rule (Rules) then
@@ -11436,8 +11436,7 @@ package body HBNF_C is
                    & (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0
                       then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                       else "") & LF else "")
-           & "    parser_t p = { text, strlen(text), 0, (size_t)-1,"
-           & " 0, 0, NULL, NULL, 0, 0 };" & LF
+           & "    parser_t p = { .text = text, .len = strlen(text), .err_pos = (size_t)-1 };" & LF
            & (if HBNF_Grammar.Statements then ""
               else "    hbnf_arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */" & LF)
            & "    memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */" & LF
@@ -11512,7 +11511,7 @@ package body HBNF_C is
                          then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                          else "") & LF else "")
               & "        memset(out, 0, sizeof *out);" & LF
-              & "        p = (parser_t){ text, strlen(text), 0, (size_t)-1, 0, 0, NULL, NULL, 0, 0 };" & LF
+              & "        p = (parser_t){ .text = text, .len = strlen(text), .err_pos = (size_t)-1 };" & LF
               & "        p.quiet = q_;" & LF
               & "        p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;" & LF
               & "        goto start_;" & LF
@@ -11526,7 +11525,7 @@ package body HBNF_C is
                          then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                          else "") & LF else "")
               & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
-              & "        p = (parser_t){ text, strlen(text), 0, (size_t)-1, 0, 0, NULL, NULL, 0, 0 };" & LF
+              & "        p = (parser_t){ .text = text, .len = strlen(text), .err_pos = (size_t)-1 };" & LF
               & (if HBNF_Grammar.Uses_Reread then "        hbnf_text0 = text;   /* what a parse that starts over reads is the text it was given */" & LF else "")
               & "        goto start_;" & LF
               & "    }" & LF
@@ -11542,7 +11541,7 @@ package body HBNF_C is
                       then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                       else "") & LF else "")
            & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
-           & "        p = (parser_t){ text, strlen(text), 0, (size_t)-1, 0, 0, NULL, NULL, 0, 0 };" & LF
+           & "        p = (parser_t){ .text = text, .len = strlen(text), .err_pos = (size_t)-1 };" & LF
            & "        goto start_;" & LF
            & "    }" & LF
            & "    goto err;" & LF

@@ -12,7 +12,7 @@ static void hbnf_fgrow(size_t need) {
     if (!hbnf_fs) hbnf_oom();
 }
 /* Inline, so the size is a constant at each call and the clearing is a store or two. */
-static inline __attribute__((always_inline)) size_t hbnf_fpush(size_t n) {
+static inline __attribute__((always_inline, unused)) size_t hbnf_fpush(size_t n) {
     size_t ob = hbnf_fb, i;
     hbnf_fb = hbnf_fsp;
     hbnf_fsp += n;
@@ -20,5 +20,5 @@ static inline __attribute__((always_inline)) size_t hbnf_fpush(size_t n) {
     for (i = 0; i < n; i++) hbnf_fs[hbnf_fb + i] = 0;
     return ob;
 }
-static inline void hbnf_fpop(size_t ob) { hbnf_fsp = hbnf_fb; hbnf_fb = ob; }
+static inline __attribute__((unused)) void hbnf_fpop(size_t ob) { hbnf_fsp = hbnf_fb; hbnf_fb = ob; }
 
