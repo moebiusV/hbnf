@@ -10,7 +10,9 @@ Scheme (Guile), Racket, Emacs Lisp and Common Lisp, and three of its lint rules.
 | `*-indent.inc` | sift's indent table of the dialect (Scheme 128 entries, Racket 99, Emacs Lisp 77, Common Lisp 85), from `src/sift/format.scm` |
 | `scheme.hbnf` | the plain reader of Scheme, which the linter includes |
 | `scheme-lint.hbnf` | lint rules as rewrites: sift's `simplify.scm` (eta-reduction, beta-reduction, let-simplification) as pattern, `%where` condition and replacement; includes `scheme.hbnf` and overrides `datum` |
-| `fmt.c` | the driver: parse, then write the text the last rewrite left (`hbnf_rr_buf`); a file with a NUL byte is refused |
+| `scheme-scope.hbnf` | sift's unused-binding, unused-argument and duplicate-binding: the grammar visits every list as its closer is read and hands it to a check in C |
+| `scheme-shadow.hbnf` | shadowing with hbnf's contexts: `let`, named `let`, `lambda` and `define` as productions that open a `%scope`, bind their names and say when one is already bound |
+| `fmt.c` `lint.c` | the driver: parse, then write the text the last rewrite left (`hbnf_rr_buf`); a file with a NUL byte is refused |
 | `build.sh` | `sh corpus/lisp/build.sh GRAMMAR OUT` |
 | `unindent.c` `samecontent.c` | test tools: a file with its indentation taken off; whether two files differ by blanks and clause brackets only |
 | `tests/` | sift's golden fixtures (`scheme racket elisp cl`), the 68 input/expected pairs of its formatter unit tests (`pairs/`, made by `extract-pairs.py`), the lint cases; `NOTICE` has sift's licence |
@@ -49,6 +51,36 @@ the file with every fix made.
   the output again changes nothing.  12 Emacs Lisp files (the Unicode tables) hold NUL bytes, which the generated
   parser cannot read, and are refused.
 - lint: the three rules, with the diagnostics, on `tests/lint`.
+
+## Scope rules (does hbnf's context machinery do the rest of the linter?)
+
+A spike on Scheme, with sift's own cases as the oracle (`tests/scope`, `tests/shadow`; `extract-scope.py` made the first).
+
+- **sift's three rules** (`scheme-scope.hbnf`): all 24 of its cases pass, sift's own 175 files have no unused binding (its CI
+  gate), and 7,000 other files are read in 6 s.  The grammar contributes the walk: the list rules call a check as each
+  closer is read, so every form is seen once with no tree.  The analysis is C (about 190 lines, against about 290 of
+  Guile with the helpers they share), and it carries a second small reader, because a `%where` is given the text of what
+  matched and no tags, `$K` is refused in a lookahead, and the contexts hold sets of names, not counts.  Two things the
+  rules turned out to be: **they are not scope analysis**.  sift's unused-binding and unused-argument count how often a
+  name is written anywhere under the form that binds it (fewer than two is unused: a shadowing inner binding, a quoted
+  datum and a comment-out `#;` form all count as uses); its duplicate-binding compares the names of one binding list.
+  There is nothing for a context to do in them.  `scheme.hbnf` is stricter than the formatter's scanners: it reads
+  UTF-8 only, so a Latin-1 or EUC-JP file is refused.
+- **a rule that is scope analysis** (`scheme-shadow.hbnf`): a binding whose name an enclosing form binds.  About 37 lines,
+  almost all grammar: the binders are productions (`let` and kin, named `let`, `lambda`, function `define`), each opens a
+  `%scope`, adds its names with `%bind bound += name` and says so when `name in bound`; C only prints the line.  The
+  contexts give the lifetime for nothing (a scope ends with its form, and a form that is given up on takes its names
+  back).  It finds 62 shadowings in sift's own source, two of which were read by hand and are real, and sift has no such
+  rule.  Quoted data is read as code (a quoted `(let ((x 1)) ...)` binds), and every binding form of every dialect needs
+  its production (about three lines each), so the rule grows with the language.
+- **what the contexts cannot do**: say that a binding was never used *in its scope*.  That needs a state for each
+  binding and the bindings of a scope when it ends; a context is a set of names, and `=> set += name` can record a use
+  but not enumerate what was left.  The scope-aware unused-binding would be C with a stack of frames, as the formatter's
+  is, and it would disagree with sift's where sift's count is wrong: `(let ((x 1)) (let ((x 2)) x))` has the outer `x`
+  written three times and never read.
+- **for the other 100 or so rules**: those that ask "is this name bound here" or "is this the same name as that" fit the
+  contexts well; those that count, compare shapes of two forms, or look across the file (imports, definitions used
+  elsewhere, complexity) are C over a reader, with the grammar as the walk.
 
 ## Options
 

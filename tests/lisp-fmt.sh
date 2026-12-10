@@ -5,7 +5,8 @@
 #     expected file again must change nothing;
 #   - the same with `--style=dangling` (corpus/lisp/tests/dangling/DIALECT);
 #   - the input/expected pairs of sift's formatter unit tests (corpus/lisp/tests/pairs/DIALECT; NNN.opts holds the options);
-#   - the lint rules (corpus/lisp/tests/lint): the text with every fix made, and the diagnostics, as recorded;
+#   - the lint rules (corpus/lisp/tests/lint): the text with every fix made, and the diagnostics, as recorded; the scope
+#     rules (tests/scope: sift's 24 cases of unused-binding, unused-argument and duplicate-binding; tests/shadow);
 #   - with SIFT=/path/to/a/sift/checkout: every .scm of it is formatted by sift itself, so the formatter must leave each
 #     unchanged, and must give each back from a copy with its indentation taken off (unindent.c);
 #   - with SWEEP="DIR DIR ...": every .scm .rkt .el .lisp under them, any style: no failure, nothing changed but blanks
@@ -23,6 +24,9 @@ for d in scheme racket elisp cl; do
 	sh corpus/lisp/build.sh corpus/lisp/$d-fmt.hbnf "$W/fmt-$d" 2> "$W/err" || { echo "lisp-fmt: FAIL ($d formatter: $(head -c 300 "$W/err"))"; exit 1; }
 done
 sh corpus/lisp/build.sh corpus/lisp/scheme-lint.hbnf "$W/lint" 2> "$W/err" || { echo "lisp-fmt: FAIL (linter: $(head -c 300 "$W/err"))"; exit 1; }
+for g in scope shadow; do
+	sh corpus/lisp/build.sh corpus/lisp/scheme-$g.hbnf "$W/$g" lint.c 2> "$W/err" || { echo "lisp-fmt: FAIL ($g grammar: $(head -c 300 "$W/err"))"; exit 1; }
+done
 cc -O2 -o "$W/unindent" corpus/lisp/unindent.c && cc -O2 -o "$W/samecontent" corpus/lisp/samecontent.c || exit 1
 
 for d in scheme racket elisp cl; do
@@ -51,6 +55,18 @@ for i in corpus/lisp/tests/lint/*.scm; do
 	cmp -s "$W/o" "$b.fixed" || { echo "lisp-fmt: FAIL ($(basename "$b"): the fixed text differs)"; diff "$W/o" "$b.fixed" | head -6; fail=1; }
 	cmp -s "$W/d" "$b.diag" || { echo "lisp-fmt: FAIL ($(basename "$b"): the diagnostics differ)"; diff "$W/d" "$b.diag" | head -6; fail=1; }
 done
+# the scope rules: sift's own cases (rule: NAME, then LINE COLUMN of each warning of that rule), and the shadowing cases
+for i in corpus/lisp/tests/scope/*.scm; do
+	e=${i%.scm}.expect; rule=$(sed -n 's/^rule: //p' "$e"); n=$((n + 1))
+	"$W/scope" "$i" 2>&1 > /dev/null | awk -F'[: ]+' -v r="$rule" '$3 == r { print $1, $2 }' | sort -n > "$W/got"
+	tail -n +2 "$e" | sort -n > "$W/want"
+	cmp -s "$W/got" "$W/want" || { echo "lisp-fmt: FAIL (scope case $(basename "$i" .scm), $rule)"; diff "$W/got" "$W/want" | head -4; fail=1; }
+done
+for i in corpus/lisp/tests/shadow/*.scm; do
+	n=$((n + 1))
+	"$W/shadow" "$i" 2>&1 > /dev/null | awk -F'[: ]+' '{ print $1, $2 }' > "$W/got"
+	cmp -s "$W/got" "${i%.scm}.expect" || { echo "lisp-fmt: FAIL (shadow case $(basename "$i" .scm))"; diff "$W/got" "${i%.scm}.expect" | head -4; fail=1; }
+done
 if [ -n "${SIFT:-}" ] && [ -d "$SIFT/src" ]; then
 	same=0; back=0; all=0
 	for f in "$SIFT"/src/sift/*.scm "$SIFT"/src/sift/*/*.scm "$SIFT"/tests/*.scm "$SIFT"/tests/*/*.scm; do
@@ -61,6 +77,12 @@ if [ -n "${SIFT:-}" ] && [ -d "$SIFT/src" ]; then
 		"$W/fmt-scheme" "$W/u.scm" 2> /dev/null | cmp -s - "$f" && back=$((back + 1)) || echo "lisp-fmt: FAIL ($f is not restored from its unindented copy)"
 	done
 	n=$((n + 2 * all)); [ $same -eq $all ] && [ $back -eq $all ] || fail=1
+	# sift lints itself with warnings failing its build: none of its own files has an unused binding
+	ub=0
+	for f in "$SIFT"/src/sift/*.scm "$SIFT"/src/sift/*/*.scm "$SIFT"/tests/*.scm "$SIFT"/tests/*/*.scm; do
+		[ -f "$f" ] && ub=$((ub + $("$W/scope" "$f" 2>&1 > /dev/null | grep -c ': unused-binding:')))
+	done
+	n=$((n + 1)); [ "$ub" -eq 0 ] || { echo "lisp-fmt: FAIL ($ub unused-binding findings in sift's own files)"; fail=1; }
 	echo "lisp-fmt: $all sift files: $same unchanged, $back restored"
 fi
 if [ -n "${SWEEP:-}" ]; then

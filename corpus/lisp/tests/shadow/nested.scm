@@ -1,0 +1,8 @@
+(let ((x 1)) (let ((x 2)) x))
+(lambda (x) (lambda (x) x))
+(let ((x 1) (y 2)) (let ((y 3)) y))
+(let ((x 1)) 1) (let ((x 2)) 2)
+(define (f a) (let ((a 2)) a))
+(let ((x 1)) (foo '(x)))
+(let loop ((i 0)) (let ((i 1)) i))
+(let* ((a 1) (b a)) (lambda (c) (let ((a c)) a)))
