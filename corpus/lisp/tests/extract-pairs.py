@@ -55,6 +55,9 @@ for f in sorted(glob.glob(root + "/tests/*.scm")):
                 j += 1
             rest = re.sub(r'\s+', ' ', t[i:j - 1].strip())
             dialect = 'scheme'; opts = []
+            for name, spec in re.findall(r"\(([\w*+/<>=!?-]+) \. ([\w-]+)\)", ' '.join(re.findall(r"#:indent-rules\s+'(\(.*?\))\s*(?=#:|$)", rest))):
+                opts.append('--indent-rule=%s=%s' % (name, spec))
+            rest = re.sub(r"#:indent-rules\s+'\(.*?\)\s*(?=#:|$)", '', rest).strip()
             ok = True
             for kw, val in re.findall(r"#:([\w-]+) ('[\w-]+|#t|#f)", rest):
                 v = val.lstrip("'")

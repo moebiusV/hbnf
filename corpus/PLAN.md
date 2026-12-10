@@ -49,7 +49,8 @@
 - [x] **Formatters for Scheme, Racket, Emacs Lisp and Common Lisp as rewrite grammars, and three lint rules:** see `corpus/lisp/README.md`; `tests/lisp-fmt.sh`.
 - [x] **Formatter options:** `dangling`, tabs, `blank-lines: one`, `brackets: parens|preserve` (flags of `fmt.c`).
 - [x] **`comment-align` and `sort`** (flags of `fmt.c`; sift's unit-test pairs and a sweep of 7,000 files).
-- [ ] **Formatter options left:** project `indent-rules`, and the options in a `sift.yaml` read by an hbnf grammar (`grammar/`, `make regen-parsers`).
+- [x] **Project `indent-rules` and the indentation width** (`--indent-rule=NAME=SPEC`, `--indent=N`).
+- [ ] **Options in a `sift.yaml` read by an hbnf grammar** (`grammar/`, `make regen-parsers`), and sift's `indent-rules` subcommand (prints the table, or Emacs properties).
 - [ ] **Rewrite cost:** splices in place are quadratic on multi-MB texts (18 s for 14 MB); an output buffer that is built forward, or a gap buffer, would make them linear.  A place inside a rewritten region maps to the region's start (`hbnf_walk`); a mapping that keeps the offsets inside a copied region would let a grammar rewrite a whole form.
 - [ ] **NUL in the text:** `parse_text_n` for the C backend (the Emacs Unicode tables hold NUL bytes).
 - [x] **Codepages in the formatter:** byte-level scanners and `--encoding` (Latin-1, EUC-JP, Shift_JIS, GBK, Big5), no conversion.

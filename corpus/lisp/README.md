@@ -47,7 +47,7 @@ the file with every fix made.
 - all 15 of the 84 unit-test pairs that carry options, and each is a fixed point of its options; with `--sort
   --comment-align` the 7,000 files of the sweep keep every character and are idempotent.
 - sift's own sources, formatted by sift: 175 files, 42,000 lines: all unchanged, and all restored exactly from a copy
-  with the indentation taken off.  A 1,300-line file takes 5 ms.  The formatter for the four dialects is 1049 hand-written lines (and 389 of indent tables), where sift's reader, formatter and node records are about 2,550.
+  with the indentation taken off.  A 1,300-line file takes 5 ms.  The formatter for the four dialects is 1067 hand-written lines (and 389 of indent tables), where sift's reader, formatter and node records are about 2,550.
 - 7,171 files that were not written for it (Racket's own collects, Emacs's lisp directory, Guile and other Schemes,
   Common Lisp libraries): none fails, none changes anything but blanks and the bracket of a clause, and formatting
   the output again changes nothing.  12 Emacs Lisp files (the Unicode tables) hold NUL bytes, which the generated
@@ -96,7 +96,10 @@ comments that follow code on consecutive lines to one column (one blank past the
 as the parse goes, the blanks are put in by one pass over the finished text).  `--sort` (also `--alphabetical-sort`) puts
 the top-level `define`, `define-public` and `define*` forms in alphabetical order, each with the comments that head it and
 the comment that trails it, the blank lines and the forms that are not definitions staying where they were: a pass over
-the text before it is read, using the same scanners as the parse.  Their oracle
+the text before it is read, using the same scanners as the parse.  `--indent-rule=NAME=SPEC` (repeatable) gives a macro of
+the project its own indentation, which wins over the table: a column count, `body` (the indentation width in) or `align`
+(under the first argument); `--indent=N` is that width (2).  Table entries are literal columns and do not scale with it, as
+in sift.  Their oracle
 is sift's `dangling` fixtures and the 11 unit-test pairs with options (`tests/pairs/*/NNN.opts`); with all of them on, a
 sweep of the same 7,000 files is idempotent but for one (a Gauche file with `#[...]` character sets, which neither this
 reader nor sift's knows).
@@ -116,7 +119,7 @@ here-strings `#<<`, Gauche `#[..]` and `#/../`) is shared with sift and shows in
 
 ## Not done
 
-project `indent-rules` (the one option of sift's formatter left), the options in a configuration file (`sift.yaml`, which per the repository's rules needs a grammar of its own);
+the options in a configuration file (`indent-rules` among them; here they are flags) (`sift.yaml`, which per the repository's rules needs a grammar of its own);
 the fourth simplify rule (composition) and the other 100 or so lint rules, most of
 which walk scopes and definitions and are not patterns; the LSP.
 

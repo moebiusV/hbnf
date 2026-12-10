@@ -1,7 +1,5 @@
-;; about alpha
 (define (alpha) 1)
 
-;; about zeta
-(define (zeta)
-  "Zeta's docstring."
-  2)
+(define-public beta 2)
+
+(define* (gamma) 3)

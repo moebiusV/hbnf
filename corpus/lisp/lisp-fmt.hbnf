@@ -212,9 +212,11 @@ typedef struct {
     int last_data;              /* the last thing written was a datum (not a comment, a datum comment or a stray closer) */
 } fmt_frame;
 static fmt_frame fmt_stk[FMT_MAXD + 1];
+static struct { char name[64]; int rule; } fmt_proj[64];       /* the project's own indent rules, which win over the table */
+static int fmt_nproj;
 static int fmt_depth, fmt_over, fmt_swap_flag;
 static size_t fmt_nmark;      /* the comments of comment-align read so far, below */
-static struct { int dangling, tab, blank_one, brackets, enc, align, sort; } fmt_opt;     /* brackets: 0 square, 1 parens, 2 preserve */       /* the options of sift's formatter, set by the driver */
+static struct { int dangling, tab, blank_one, brackets, enc, align, sort, width; } fmt_opt;     /* brackets: 0 square, 1 parens, 2 preserve */       /* the options of sift's formatter, set by the driver */
 int fmt_set_option(const char *name, const char *value) {
     if (strcmp(name, "style") == 0 && strcmp(value, "dangling") == 0) { fmt_opt.dangling = 1; return 0; }
     if (strcmp(name, "style") == 0 && strcmp(value, "community") == 0) { fmt_opt.dangling = 0; return 0; }
@@ -223,6 +225,17 @@ int fmt_set_option(const char *name, const char *value) {
         static const char *const alias[] = { "utf8", "iso-8859-1", "euc", "sjis", "cp936", "cp950" };
         for (int i = 0; names[i]; i++) if (strcmp(value, names[i]) == 0 || (i && strcmp(value, alias[i]) == 0) || (!i && strcmp(value, "utf8") == 0)) { fmt_opt.enc = i; return 0; }
         return 1;
+    }
+    if (strcmp(name, "indent") == 0 && atoi(value) > 0) { fmt_opt.width = atoi(value); return 0; }
+    if (strcmp(name, "indent-rule") == 0) {      /* NAME=SPEC: a column count, body (the width in) or align (under the first argument): sift's indent-rules */
+        const char *eq = strchr(value, '=');
+        size_t n = eq ? (size_t)(eq - value) : 0;
+        int rule;
+        if (!eq || !n || n >= sizeof fmt_proj[0].name || fmt_nproj == 64) return 1;
+        rule = strcmp(eq + 1, "body") == 0 ? -4 : strcmp(eq + 1, "align") == 0 ? -3 : atoi(eq + 1);
+        if (rule == 0 && strcmp(eq + 1, "0") != 0) return 1;
+        memcpy(fmt_proj[fmt_nproj].name, value, n); fmt_proj[fmt_nproj].name[n] = 0; fmt_proj[fmt_nproj++].rule = rule;
+        return 0;
     }
     if (strcmp(name, "sort") == 0 || strcmp(name, "alphabetical-sort") == 0) { fmt_opt.sort = strcmp(value, "true") == 0; return 0; }
     if (strcmp(name, "comment-align") == 0) { fmt_opt.align = strcmp(value, "true") == 0; return 0; }
@@ -556,7 +569,7 @@ static int fmt_rule(const char *b, size_t n) {
     }
     return -2;      /* not in the table */
 }
-/* the rules the macros of the buffer declare for themselves (sift's local-indent-rules): -2 none, 2 a body, -3 align */
+/* the rules the macros of the buffer declare for themselves (sift's local-indent-rules): -2 none, -4 a body, -3 align */
 static struct { char name[64]; int rule; } fmt_local[256];
 static int fmt_nlocal;
 static int fmt_local_rule(const char *n, size_t l) {
@@ -609,7 +622,7 @@ static void fmt_local_scan(const char *text) {
             nm = fmt_child(p + 1, ')', 1, &nme);
             fm = fmt_child(p + 1, ')', 2, &fme);
             if (nm && fm && !fmt_is_list(nm) && fmt_is_list(fm)) {
-                int rule = 2, body = 0, rest = 0, k;
+                int rule = -4, body = 0, rest = 0, k;
                 size_t n = (size_t)(nme - nm);
                 const char *close_ = *fm == '[' ? "]" : *fm == '{' ? "}" : ")";
                 const char *tb, *te;
@@ -620,8 +633,8 @@ static void fmt_local_scan(const char *text) {
                     if (!fmt_is_list(a) && fmt_tok_is(a, ae, "&body")) body = 1;
                     if (!fmt_is_list(a) && fmt_tok_is(a, ae, "&rest")) rest = 1;
                 }
-                if (D->qchar && fmt_find_indent(p, &tb, &te) && fmt_is_number(tb, te)) rule = atof(tb) == 0 ? -3 : 2;
-                else if (body) rule = 2;
+                if (D->qchar && fmt_find_indent(p, &tb, &te) && fmt_is_number(tb, te)) rule = atof(tb) == 0 ? -3 : -4;
+                else if (body) rule = -4;
                 else if (rest) rule = -3;
                 if (n < sizeof fmt_local[0].name) {
                     int dup = 0;
@@ -644,7 +657,7 @@ static int fmt_indent(const fmt_frame *par, const char *after, char close, size_
     const char *st[3], *en[3];
     char name[64];
     size_t nl_, hl;
-    int nd = 0, nl0 = 0, nl1 = 0, k, rule, deflike = 0;
+    int nd = 0, nl0 = 0, nl1 = 0, k, rule, deflike = 0, W = fmt_opt.width ? fmt_opt.width : 2;
     const char *p = fmt_skip_trivia(after, &nl0);
     for (k = 0; k < 3; k++) {
         int nl = 0;
@@ -671,15 +684,20 @@ static int fmt_indent(const fmt_frame *par, const char *after, char close, size_
         int lead = D->clause_lead(name, nl_);
         if (lead >= 0) { *clause_taking = 1; *clause_leading = lead; }
     }
-    rule = nl_ < sizeof name ? fmt_rule(name, nl_) : -2;
-    if (rule == -2 && nl_ < sizeof name) rule = fmt_local_rule(name, nl_);
+    rule = -2;
+    if (nl_ < sizeof name) {
+        for (k = 0; k < fmt_nproj; k++) if (strlen(fmt_proj[k].name) == nl_ && strncmp(fmt_proj[k].name, name, nl_) == 0) { rule = fmt_proj[k].rule; break; }
+        if (rule == -2) rule = fmt_rule(name, nl_);
+        if (rule == -2) rule = fmt_local_rule(name, nl_);
+    }
     if (rule == -3) return nl0 == 0 && nl1 == 0 ? (int)(open_col + open_w + hl + 1) : (int)open_col + open_w;      /* align */
-    if (rule == -1) return nl1 == 0 ? (int)(open_col + open_w + hl + 1) : (int)open_col + 2;
+    if (rule == -1) return nl1 == 0 ? (int)(open_col + open_w + hl + 1) : (int)open_col + W;
+    if (rule == -4) return (int)open_col + W;                                            /* body */
     if (rule >= 0) return (int)open_col + rule;
-    if (par->clause_taking && par->ndatum >= par->clause_leading + 1) return (int)open_col + 2;
+    if (par->clause_taking && par->ndatum >= par->clause_leading + 1) return (int)open_col + W;
     if (nl_ > 5 && strncmp(name, "with-", 5) == 0) deflike = nd > 1 && fmt_is_list(st[1]);
     else if (nl_ > 3 && strncmp(name, "def", 3) == 0) deflike = (nd > 1 && fmt_is_list(st[1])) || (nd > 2 && fmt_is_list(st[2]));
-    if (deflike) return (int)open_col + 2;
+    if (deflike) return (int)open_col + W;
     if (nl0 == 0 && nl1 == 0) return (int)(open_col + open_w + hl + 1);
     return (int)open_col + open_w;
 }

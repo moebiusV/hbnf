@@ -1,3 +1,5 @@
+(define (beta) 2)
 (define (zeta) 1)
-
-(define (alpha) 2)
+(export zeta)
+(define (alpha) 4)
+(define (delta) 3)

@@ -1,1 +1,5 @@
-(defparameter   *a*   #2A((1 2)))
+(defmacro collect-all (x &rest items)
+(list x items))
+
+(collect-all 1
+(a))

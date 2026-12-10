@@ -1,4 +1,2 @@
-(define (f)
-#;(ignore
-this)
-x)
+(with-my-thing x
+y)

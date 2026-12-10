@@ -1,5 +1,1 @@
-(define (alpha) 1)
-
-(define-public beta 2)
-
-(define* (gamma) 3)
+(a b)

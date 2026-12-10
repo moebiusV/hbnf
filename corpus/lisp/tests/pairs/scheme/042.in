@@ -1,3 +1,7 @@
-(define (zeta) 2) ; the last
+;; about zeta
+(define (zeta)
+  "Zeta's docstring."
+  2)
 
-(define (alpha) 1) ; the first
+;; about alpha
+(define (alpha) 1)
