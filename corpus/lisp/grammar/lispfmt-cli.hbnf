@@ -1,0 +1,44 @@
+; lispfmt-cli.hbnf -- the command line of the formatter (see lispfmt.1).
+;
+; The arguments are joined, each preceded by 0x1F, and parsed with this grammar (grammars/optarg.hbnf is the shape of a
+; GNU-style command line; the values are in lispfmt-options.hbnf).  Generated with
+;
+;   hbnf corpus/lisp/grammar/lispfmt-cli.hbnf --backend=c > cli.c
+prefix none
+whitespace none
+include "../../../grammars/optarg.hbnf"
+include "lispfmt-options.hbnf"
+
+long-flag    = "comment-align" | "alphabetical-sort" | "sort" | "force" | "help" | "version"
+long-valued  = "dialect" EQ v-dialect | "style" EQ v-style | "indent-char" EQ v-indent-char | "indent-rule" EQ v-rule
+             | "indent" EQ v-indent | "brackets" EQ v-brackets | "blank-lines" EQ v-blank-lines | "encoding" EQ v-encoding
+             | "config" EQ 1*argch
+short-flag   = "h" | "V"
+short-valued = "x" !"x" 0x00
+{
+#include <stdlib.h>
+#include <string.h>
+/* what the program does with what is read: lispfmt.c defines these, the grammar calls them as it reads */
+void lispfmt_cli_command(const char *text, size_t len);
+void lispfmt_cli_flag(const char *text, size_t len);
+void lispfmt_cli_valued(const char *text, size_t len);
+void lispfmt_cli_operand(const char *text, size_t len);
+static void optarg_command(const char *text, size_t len) { lispfmt_cli_command(text, len); }
+static void optarg_flag(const char *text, size_t len) { lispfmt_cli_flag(text, len); }
+static void optarg_valued(const char *text, size_t len) { lispfmt_cli_valued(text, len); }
+static void optarg_operand(const char *text, size_t len) { lispfmt_cli_operand(text, len); }
+
+/* the command line, joined (each argument preceded by 0x1F): 0 if it is read; else 1, with the message in err and the number of the argument it is about in *arg */
+int lispfmt_cli_parse(const char *joined, char *err, size_t errlen, size_t *arg) {
+    cmdline_t tree;
+    size_t l, c, off = 0, i;
+    char *m = err;
+    int k;
+    if (parse_text(joined, &tree, err, errlen, &l, &c)) return 0;
+    for (k = 0; k < 2 && (m = strchr(m, ':')); k++) m++;          /* "LINE:COL:OFFSET: message" */
+    if (m) { off = (size_t)strtoul(m, &m, 10); if (*m == ':') m += 2; memmove(err, m, strlen(m) + 1); }
+    { char *nl = strchr(err, '\n'); if (nl) *nl = 0; }
+    for (*arg = 0, i = 0; i < off && joined[i]; i++) if (joined[i] == 0x1F) (*arg)++;
+    return 1;
+}
+}

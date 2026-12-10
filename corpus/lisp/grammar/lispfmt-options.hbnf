@@ -1,0 +1,21 @@
+; lispfmt-options.hbnf -- the values of the options of the formatter, in the spelling of sift (https://github.com/jjba23/sift, MIT).
+;
+; The command line (lispfmt-cli.hbnf) and the configuration file (sift-yaml.hbnf) include this file, so `--style=dangling`
+; and `style: dangling` are the same rule with the same error.  A name is matched without regard to case where sift lowers it
+; (the dialect, the style, the brackets, blank-lines) and as written where it does not (indent-char).
+;
+;   a file's own grammar:      include "lispfmt-options.hbnf"
+prefix none
+whitespace none
+include "../../../grammars/common.hbnf"
+
+v-dialect     = i"scheme" | i"racket" | i"rkt" | i"elisp" | i"emacs-lisp" | i"emacs" | i"common-lisp" | i"cl" | i"lisp"
+v-style       = i"community" | i"dangling"
+v-indent      = 0x31..0x39 *DIGIT
+v-indent-char = "spaces" | "space" | "tabs" | "tab"
+v-brackets    = i"square" | i"parens" | i"preserve"
+v-blank-lines = i"preserve" | i"one"
+; the codepage of the text (an addition of this program): the encodings corpus/lisp reads byte for byte
+v-encoding    = "utf-8" | "utf8" | "latin1" | "iso-8859-1" | "euc-jp" | "euc" | "shift_jis" | "sjis" | "gbk" | "cp936" | "big5" | "cp950"
+; a project's indent rule: a name, `=`, and a column count, `body` or `align`
+v-rule        = 1*~( 0x3D | 0x1F | 0x0A ) "=" ( "body" | "align" | 1*DIGIT )

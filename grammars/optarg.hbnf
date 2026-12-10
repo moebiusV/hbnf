@@ -37,9 +37,14 @@ argch   = ~ARGSEP
 argend  = !argch
 EQ      = "=" | ARGSEP
 
+; a program with no commands leaves this one: it never matches (the text holds no NUL)
+command = 0x00
+
 cmdline = ARGSEP cmd rest | rest
 cmd     = command argend %bind { optarg_command(text, len); }
-rest    = *( !dashes ARGSEP item ) [ dashes *( ARGSEP raw ) ]
+; the arguments one by one: `--` ends the options (what follows is operands), the end ends the line
+rest    = dashes tail | ARGSEP item rest | ""
+tail    = *( ARGSEP raw )
 item    = long | short | operand
 
 ; `--` ends the options: what follows is operands

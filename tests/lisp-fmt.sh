@@ -27,6 +27,48 @@ for d in scheme racket elisp cl; do
 	sh corpus/lisp/build.sh corpus/lisp/$d-fmt.hbnf "$W/fmt-$d" 2> "$W/err" || { echo "lisp-fmt: FAIL ($d formatter: $(head -c 300 "$W/err"))"; exit 1; }
 done
 sh corpus/lisp/build.sh corpus/lisp/scheme-lint.hbnf "$W/lint" 2> "$W/err" || { echo "lisp-fmt: FAIL (linter: $(head -c 300 "$W/err"))"; exit 1; }
+# the command line of the formatter: grammar/lispfmt-cli.hbnf, with the program's functions printing what it reads
+"$CLI" corpus/lisp/grammar/lispfmt-cli.hbnf --backend=c > "$W/cli.c" 2> "$W/err" || { echo "lisp-fmt: FAIL (command-line grammar: $(head -c 300 "$W/err"))"; exit 1; }
+cat "$W/cli.c" corpus/lisp/tests/cli-main.c > "$W/cli-all.c"
+cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "$W/cli-all.c" -o "$W/cli" 2> "$W/err" || { echo "lisp-fmt: FAIL (command-line grammar does not compile: $(head -c 300 "$W/err"))"; exit 1; }
+# c EXPECTED ARGUMENT...: what the formatter's command line reads from the arguments
+c() {
+	want=$1; shift; n=$((n + 1))
+	got=$("$W/cli" "$@" 2>&1)
+	[ "$got" = "$want" ] || { echo "lisp-fmt: FAIL (command line: $*)"; echo "  want: $(printf %s "$want" | tr '\n' '|')"; echo "  got:  $(printf %s "$got" | tr '\n' '|')"; fail=1; }
+}
+# ce N ARGUMENT...: refused, at argument N
+ce() {
+	at=$1; shift; n=$((n + 1))
+	got=$("$W/cli" "$@" 2>&1 | grep '^error')
+	case $got in "error argument $at:"*) ;; *) echo "lisp-fmt: FAIL (command line $*: should be refused at argument $at: $got)"; fail=1;; esac
+}
+c "valued style dangling
+operand [f.scm]" --style=dangling f.scm
+c "valued style dangling
+operand [f.scm]" --style dangling f.scm
+c "flag sort
+flag comment-align
+flag h
+operand [f]" --sort --comment-align -h f
+c "valued indent 4
+valued indent-char tab
+valued brackets PARENS" --indent=4 --indent-char=tab --brackets=PARENS
+c "valued indent-rule with-my-thing=body
+valued indent-rule my-macro=2" --indent-rule=with-my-thing=body --indent-rule my-macro=2
+c "valued dialect Emacs-Lisp
+valued encoding euc-jp
+valued config /a/b c" --dialect=Emacs-Lisp --encoding=euc-jp --config "/a/b c"
+c "operand [--sort]
+operand [-x]" -- --sort -x
+c "flag alphabetical-sort
+operand [-]" --alphabetical-sort -
+ce 1 --indent=0
+ce 1 --style=other
+ce 2 f.scm --bogus
+ce 3 --sort f --indent=x
+ce 1 --indent-char=TAB f
+ce 1 --indent-rule=nobody
 for g in scope shadow; do
 	sh corpus/lisp/build.sh corpus/lisp/scheme-$g.hbnf "$W/$g" lint.c 2> "$W/err" || { echo "lisp-fmt: FAIL ($g grammar: $(head -c 300 "$W/err"))"; exit 1; }
 done
