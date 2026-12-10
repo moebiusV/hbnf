@@ -1,0 +1,7 @@
+;; about alpha
+(define (alpha) 1)
+
+;; about zeta
+(define (zeta)
+  "Zeta's docstring."
+  2)

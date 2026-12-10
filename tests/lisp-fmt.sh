@@ -4,6 +4,7 @@
 #   - the golden fixtures of sift (corpus/lisp/tests/DIALECT): output must equal the expected file, and formatting the
 #     expected file again must change nothing;
 #   - text in other codepages (corpus/lisp/tests/encodings: Latin-1, EUC-JP, Shift_JIS; a comment and a string are kept byte for byte);
+#   - every pair with options is also a fixed point of them (sift's `sorting is a fixed point`, comment-align, ...);
 #   - the same with `--style=dangling` (corpus/lisp/tests/dangling/DIALECT);
 #   - the input/expected pairs of sift's formatter unit tests (corpus/lisp/tests/pairs/DIALECT; NNN.opts holds the options);
 #   - the lint rules (corpus/lisp/tests/lint): the text with every fix made, and the diagnostics, as recorded; the scope
@@ -42,6 +43,8 @@ for d in scheme racket elisp cl; do
 		n=$((n + 1))
 		opts=$(cat "${i%.in}.opts" 2> /dev/null)
 		"$W/fmt-$d" $opts "$i" > "$W/o" 2> /dev/null; cmp -s "$W/o" "${i%.in}.out" || { echo "lisp-fmt: FAIL ($d pair $(basename "$i" .in) $opts)"; diff "$W/o" "${i%.in}.out" | head -6; fail=1; }
+		# what an option wrote is a fixed point of it (sift's "sorting is a fixed point", for every option)
+		[ -z "$opts" ] || "$W/fmt-$d" $opts "${i%.in}.out" 2> /dev/null | cmp -s - "${i%.in}.out" || { echo "lisp-fmt: FAIL ($d pair $(basename "$i" .in) $opts: not a fixed point)"; fail=1; }
 	done
 done
 for d in scheme elisp; do

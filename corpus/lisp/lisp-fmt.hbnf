@@ -84,7 +84,9 @@ static int fmt_scan_str(const char *s, size_t pos, size_t len);
 static void fmt_open(const char *base, const char *op, size_t w);
 static void fmt_close(void);
 static void fmt_datum(const char *text, size_t len);
-static void fmt_comment(void);
+static void fmt_comment(const char *base, const char *text);
+char *fmt_post(const char *text);
+char *fmt_pre(char *text);
 static void fmt_stray(void);
 void fmt_reset(const char *text);
 int fmt_set_option(const char *name, const char *value);
@@ -130,7 +132,7 @@ dgap     = dgap-tok as C => fmt_dangle(C)
 dgap-tok = { return fmt_scan_dgap(s, pos, len); }
 lend     = { return fmt_scan_lend(s, pos, len); }
 
-semi  = semi-tok %bind { if (!hbnf_rr_pending()) fmt_comment(); }
+semi  = semi-tok %bind { if (!hbnf_rr_pending()) fmt_comment(p->text, text); }
 semi-tok = { return fmt_scan_semi(s, pos, len); }
 stray = stray-tok %bind { if (!hbnf_rr_pending()) fmt_stray(); }
 ; a closer the dialect has, that closes nothing here
@@ -211,7 +213,8 @@ typedef struct {
 } fmt_frame;
 static fmt_frame fmt_stk[FMT_MAXD + 1];
 static int fmt_depth, fmt_over, fmt_swap_flag;
-static struct { int dangling, tab, blank_one, brackets, enc; } fmt_opt;     /* brackets: 0 square, 1 parens, 2 preserve */       /* the options of sift's formatter, set by the driver */
+static size_t fmt_nmark;      /* the comments of comment-align read so far, below */
+static struct { int dangling, tab, blank_one, brackets, enc, align, sort; } fmt_opt;     /* brackets: 0 square, 1 parens, 2 preserve */       /* the options of sift's formatter, set by the driver */
 int fmt_set_option(const char *name, const char *value) {
     if (strcmp(name, "style") == 0 && strcmp(value, "dangling") == 0) { fmt_opt.dangling = 1; return 0; }
     if (strcmp(name, "style") == 0 && strcmp(value, "community") == 0) { fmt_opt.dangling = 0; return 0; }
@@ -221,6 +224,8 @@ int fmt_set_option(const char *name, const char *value) {
         for (int i = 0; names[i]; i++) if (strcmp(value, names[i]) == 0 || (i && strcmp(value, alias[i]) == 0) || (!i && strcmp(value, "utf8") == 0)) { fmt_opt.enc = i; return 0; }
         return 1;
     }
+    if (strcmp(name, "sort") == 0 || strcmp(name, "alphabetical-sort") == 0) { fmt_opt.sort = strcmp(value, "true") == 0; return 0; }
+    if (strcmp(name, "comment-align") == 0) { fmt_opt.align = strcmp(value, "true") == 0; return 0; }
     if (strcmp(name, "indent-char") == 0 && (strcmp(value, "tab") == 0 || strcmp(value, "space") == 0)) { fmt_opt.tab = value[0] == 't'; return 0; }
     if (strcmp(name, "blank-lines") == 0 && (strcmp(value, "one") == 0 || strcmp(value, "preserve") == 0)) { fmt_opt.blank_one = value[0] == 'o'; return 0; }
     if (strcmp(name, "brackets") == 0) {
@@ -234,6 +239,7 @@ static const fmt_dialect *D;
 static void fmt_local_scan(const char *text);
 void fmt_reset(const char *text) {
     memset(&fmt_stk[0], 0, sizeof fmt_stk[0]); fmt_depth = 0; fmt_over = 0; D = fmt_dialect_get();
+    fmt_nmark = 0;
     fmt_local_scan(text);
 }
 
@@ -697,7 +703,169 @@ static void fmt_datum(const char *text, size_t len) {
     f->seen = 1; f->last_comment = 0; f->ndatum++;
     f->last_data = !(len > 1 && text[0] == '#' && (text[1] == ';' || text[1] == '|'));      /* a datum comment and a block comment are trivia */
 }
-static void fmt_comment(void) { fmt_frame *f = &fmt_stk[fmt_depth]; f->seen = 1; f->last_comment = 1; f->last_data = 0; }
+/* `sort`: the top-level definitions in alphabetical order (sift's sort-top-level), as a pass over the text before it is read.
+   A unit is a definition (`define`, `define-public`, `define*`) with its heading (the own-line comments and short blanks just
+   above it) and its trailing inline comment; the blank lines and the other forms between units keep their places, and a form
+   that is not a definition ends a run. */
+enum { SK_NL, SK_SP, SK_CMT, SK_ICMT, SK_OTHER, SK_DATA };
+typedef struct { const char *b, *e; int kind, nl; } sort_tok;
+typedef struct { size_t hs, d, te; char *name; } sort_unit;
+static int fmt_name_ok(const char *b, const char *e, int allow_kw) {
+    if (b < e && b[0] == '|' && D->bar) return 1;
+    if (!allow_kw && e - b > 1 && b[0] == ':' && !D->racket) return 0;
+    return fmt_is_symbol(b, e);
+}
+static char *fmt_name_copy(const char *b, const char *e) {
+    size_t n = (size_t)(e - b);
+    char *r = (char *)malloc(n + 1);
+    int fold = D->fold && !memchr(b, '|', n) && !memchr(b, '\\', n);
+    for (size_t i = 0; i < n; i++) r[i] = fold && b[i] >= 'A' && b[i] <= 'Z' ? (char)(b[i] + 32) : b[i];
+    r[n] = 0;
+    return r;
+}
+/* the name a top-level form defines, or NULL: (define f ..) and (define (f ..) ..) are f */
+static char *fmt_def_name(const char *s) {
+    const char *h, *he, *nm, *nme, *ie;
+    int k = fmt_t_popen(s);
+    char *w, close;
+    if (k > 1 || (!k && !((*s == '[' && D->square && !D->vec_sq) || (*s == '{' && D->brace)))) return NULL;
+    close = *s == '[' ? ']' : *s == '{' ? '}' : ')';
+    if (!(h = fmt_child(s + 1, close, 0, &he)) || !(nm = fmt_child(s + 1, close, 1, &nme))) return NULL;
+    w = fmt_name_copy(h, he);
+    k = strcmp(w, "define") && strcmp(w, "define-public") && strcmp(w, "define*");
+    free(w);
+    if (k) return NULL;
+    if (fmt_is_list(nm)) {
+        const char *hd;
+        if (fmt_t_popen(nm) > 1 || (*nm == '[' && D->vec_sq)) return NULL;
+        hd = fmt_child(nm + 1, *nm == '[' ? ']' : *nm == '{' ? '}' : ')', 0, &ie);
+        return hd && fmt_name_ok(hd, ie, 1) ? fmt_name_copy(hd, ie) : NULL;
+    }
+    return fmt_name_ok(nm, nme, 0) ? fmt_name_copy(nm, nme) : NULL;
+}
+char *fmt_pre(char *text) {
+    sort_tok *tk = NULL;
+    sort_unit *u = NULL;
+    size_t nt = 0, cap = 0, nu = 0, i, j, k, *perm, len = strlen(text);
+    const char *s = text;
+    char *out, *w;
+    if (!fmt_opt.sort) return text;
+    D = fmt_dialect_get();
+    while (*s) {                                  /* the tokens of the top level: sift's nodes, with a newline run counted */
+        sort_tok t;
+        unsigned char c = (unsigned char)*s;
+        t.b = s; t.nl = 0;
+        if (c == '\n' || c == '\r') {
+            t.kind = SK_NL;
+            while (*s == '\n' || *s == '\r') { t.nl++; if (s[0] == '\r' && s[1] == '\n') s++; s++; }
+        } else if (c == ' ' || c == '\t' || c == '\v' || c == '\f') { t.kind = SK_SP; while (*s == ' ' || *s == '\t' || *s == '\v' || *s == '\f') s++; }
+        else if (c == ';') {
+            const char *q = s;
+            t.kind = SK_CMT;
+            while (q > text && q[-1] != '\n' && q[-1] != '\r') if (!fmt_ws((unsigned char)*--q)) { t.kind = SK_ICMT; break; }
+            while (*s && *s != '\n' && *s != '\r') s++;
+        } else if (c == '#' && (s[1] == '|' || s[1] == ';')) { t.kind = SK_OTHER; s = s[1] == '|' ? fmt_skip_bc(s) : fmt_skip_datum(s); }
+        else if (s == text && fmt_scan_shebang(text, 0, 0)) { t.kind = SK_OTHER; s += fmt_scan_shebang(text, 0, 0); }
+        else { t.kind = SK_DATA; s = fmt_closer(c) ? s + 1 : fmt_skip_datum(s); }
+        t.e = s;
+        if (nt == cap) { cap = cap ? 2 * cap : 256; tk = (sort_tok *)realloc(tk, cap * sizeof *tk); }
+        tk[nt++] = t;
+    }
+    for (i = 0; i < nt; i++) if (tk[i].kind == SK_DATA) nu++;
+    if (nu < 2) { free(tk); return text; }
+    u = (sort_unit *)calloc(nu, sizeof *u);
+    for (i = 0, k = 0; i < nt; i++) if (tk[i].kind == SK_DATA) u[k++].d = i;
+    for (i = 0; i < nu; i++) {
+        size_t lo = i ? u[i - 1].te : 0, hi = u[i].d;
+        int cmt = 0;
+        k = u[i].d + 1;                           /* the trailing inline comment, with the blanks before it */
+        for (;;) {
+            if (k < nt && tk[k].kind == SK_ICMT) k++;
+            else if (k + 1 < nt && tk[k].kind == SK_SP && tk[k + 1].kind == SK_ICMT) k += 2;
+            else break;
+        }
+        u[i].te = k;
+        for (k = hi; k > lo; ) {                  /* the heading: own-line comments and short blanks just above */
+            if (tk[k - 1].kind == SK_CMT) { cmt = 1; k--; }
+            else if (tk[k - 1].kind == SK_SP || (tk[k - 1].kind == SK_NL && tk[k - 1].nl < 2)) k--;
+            else break;
+        }
+        u[i].hs = (k == lo && !cmt) ? hi : k;
+        u[i].name = fmt_def_name(tk[u[i].d].b);
+    }
+    perm = (size_t *)malloc(nu * sizeof *perm);
+    for (i = 0; i < nu; i++) perm[i] = i;
+    for (i = 0; i < nu; i = j) {                  /* a run of named units is sorted, stably */
+        for (j = i; j < nu && u[j].name; j++) ;
+        if (j == i) { j = i + 1; continue; }
+        for (k = i + 1; k < j; k++) for (size_t m = k; m > i && strcmp(u[perm[m]].name, u[perm[m - 1]].name) < 0; m--) { size_t x = perm[m]; perm[m] = perm[m - 1]; perm[m - 1] = x; }
+    }
+    out = w = (char *)malloc(len + 2 * nu + 16);
+    memcpy(w, text, (size_t)(tk[u[0].hs].b - text)); w += tk[u[0].hs].b - text;       /* what stands before the first unit */
+    for (i = 0; i < nu; i++) {
+        sort_unit *x = &u[perm[i]];
+        const char *ub = tk[x->hs].b, *ue = tk[x->te - 1].e, *se, *sb = tk[u[i].te - 1].e;
+        if (tk[x->hs].kind == SK_CMT && w > out) {       /* a heading comment begins a line of its own */
+            const char *q = w;
+            while (q > out && q[-1] != '\n' && q[-1] != '\r') if (!fmt_ws((unsigned char)*--q)) { *w++ = '\n'; break; }
+        }
+        memcpy(w, ub, (size_t)(ue - ub)); w += ue - ub;
+        se = i + 1 < nu ? tk[u[i + 1].hs].b : text + len;       /* the separator that follows this slot stays in it */
+        if (tk[x->te - 1].kind == SK_ICMT && i + 1 < nu) {      /* a comment may not swallow the next form: a newline stands between, in the separator or in the heading */
+            sort_unit *nx = &u[perm[i + 1]];
+            const char *hb = tk[nx->hs].b, *hd = tk[nx->d].b;
+            if (!memchr(sb, '\n', (size_t)(se - sb)) && !memchr(sb, '\r', (size_t)(se - sb)) && !memchr(hb, '\n', (size_t)(hd - hb)) && !memchr(hb, '\r', (size_t)(hd - hb))) *w++ = '\n';
+        }
+        memcpy(w, sb, (size_t)(se - sb)); w += se - sb;
+    }
+    *w = 0;
+    for (i = 0; i < nu; i++) free(u[i].name);
+    free(u); free(tk); free(perm);
+    return out;
+}
+/* `comment-align`: where each comment that follows code on its line stands, as it is read (sift's marks) */
+typedef struct { size_t off, col, pad; int seen; } fmt_mark;
+static fmt_mark *fmt_marks;
+static size_t fmt_nmark, fmt_capmark;
+static void fmt_comment(const char *base, const char *text) {
+    fmt_frame *f = &fmt_stk[fmt_depth];
+    if (fmt_opt.align) {
+        size_t off = (size_t)(text - base);
+        const char *q = text;
+        int inl = 0;
+        while (q > base && q[-1] != '\n' && q[-1] != '\r') if (!fmt_ws((unsigned char)*--q)) { inl = 1; break; }
+        while (fmt_nmark && fmt_marks[fmt_nmark - 1].off >= off) fmt_nmark--;       /* a comment that is read again */
+        if (inl) {
+            if (fmt_nmark == fmt_capmark) { fmt_capmark = fmt_capmark ? 2 * fmt_capmark : 64; fmt_marks = (fmt_mark *)realloc(fmt_marks, fmt_capmark * sizeof *fmt_marks); }
+            fmt_marks[fmt_nmark].off = off; fmt_marks[fmt_nmark].col = fmt_column(base, text); fmt_marks[fmt_nmark].seen = f->seen;
+            fmt_nmark++;
+        }
+    }
+    f->seen = 1; f->last_comment = 1; f->last_data = 0;
+}
+/* the blanks that put the comments of consecutive lines in one column (the longest line of code and one blank): the text with them added */
+char *fmt_post(const char *t) {
+    size_t i, j, k, line = 0, extra = 0, prev = 0, len = strlen(t);
+    const char *p = t;
+    char *r, *w;
+    if (!fmt_opt.align || !fmt_nmark) return (char *)t;
+    for (i = 0; i < fmt_nmark; i++) {          /* the line of each, counted in the text as it is: a newline in a string or a block comment is a line */
+        for (; p < t + fmt_marks[i].off; p++) if (*p == '\n') line++;
+        fmt_marks[i].pad = line;
+    }
+    for (i = 0; i < fmt_nmark; i = j) {
+        size_t target = fmt_marks[i].col;
+        for (j = i + 1; j < fmt_nmark && fmt_marks[j].pad == fmt_marks[j - 1].pad + 1; j++) if (fmt_marks[j].col > target) target = fmt_marks[j].col;
+        for (k = i; k < j; k++) { prev = fmt_marks[k].seen ? target - fmt_marks[k].col : 0; fmt_marks[k].pad = prev; extra += prev; }
+    }
+    r = w = (char *)malloc(len + extra + 1);
+    for (p = t, i = 0; i < fmt_nmark; i++) {
+        memcpy(w, p, (size_t)(t + fmt_marks[i].off - p)); w += t + fmt_marks[i].off - p; p = t + fmt_marks[i].off;
+        memset(w, ' ', fmt_marks[i].pad); w += fmt_marks[i].pad;
+    }
+    strcpy(w, p);
+    return r;
+}
 static void fmt_stray(void) { fmt_frame *f = &fmt_stk[fmt_depth]; f->seen = 1; f->last_comment = 0; f->last_data = 0; }
 
 /* ---- what a run of blanks and newlines becomes: nl newlines, then sp columns (of indentation if ind, else blanks) ---- */

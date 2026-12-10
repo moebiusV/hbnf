@@ -1,4 +1,3 @@
-(define (f)
-  #;(ignore
-  this)
-  x)
+(make-window title
+             width
+             height)

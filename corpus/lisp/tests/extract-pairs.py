@@ -7,7 +7,7 @@ reads tests/*.scm for `#:expect "..." #:got (format-string "..." [#:dialect 'x] 
 scheme, and `#:brackets 'square` is its default) and writes pairs/DIALECT/NNN.in and NNN.out, and for a pair with
 options NNN.opts, one `--name=value` a line.  Options the formatter does not have are left out.  The pairs are checked
 in; this is how they were made."""
-import glob, os, re, sys
+import glob, os, re, shutil, sys
 
 root = sys.argv[1]
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pairs")
@@ -31,6 +31,7 @@ def skip(t, i):
             while t[i] != '\n': i += 1
         else: return i
 
+shutil.rmtree(out, ignore_errors=True)       # the numbers change when a case is added, and an old .opts must not stay
 count = {}
 for f in sorted(glob.glob(root + "/tests/*.scm")):
     t = open(f, encoding='utf-8').read()
@@ -62,6 +63,8 @@ for f in sorted(glob.glob(root + "/tests/*.scm")):
                 elif kw == 'blank-lines' and v in ('one', 'preserve'): opts.append('--blank-lines=' + v)
                 elif kw == 'indent-char' and v in ('tab', 'space'): opts.append('--indent-char=' + v)
                 elif kw == 'style' and v in ('dangling', 'community'): opts.append('--style=' + v)
+                elif kw == 'comment-align' and v == '#t': opts.append('--comment-align')
+                elif kw == 'sort' and v == '#t': opts.append('--sort')
                 else: ok = False
             if not ok or dialect not in ('scheme', 'racket', 'elisp', 'cl'): continue
             if re.sub(r"#:([\w-]+) ('[\w-]+|#t|#f)", '', rest).strip(): continue

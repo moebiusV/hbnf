@@ -1,2 +1,2 @@
-(cond ((< n 0) 1)
-      [else 2])
+(cond [(< n 0) 'negative]
+      [else 'positive])
