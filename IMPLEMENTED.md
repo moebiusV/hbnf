@@ -1,0 +1,124 @@
+# HyperBNF — Grand Unified Implemented Feature List
+
+> **Baseline:** `main` (`35603f4`) · **Purpose:** Complete, verified `[x]` inventory of everything already implemented in HyperBNF (`libhbnf`, `hbnf`, backends, wire layer, layouts, shipped corpora, tests, and packaging). For remaining engine work see [`ROADMAP.md`](ROADMAP.md); for grammar-specific plans see [`corpus/PLAN.md`](corpus/PLAN.md).
+
+---
+
+## 1. Grammar Notation, Dialects & Core Engine
+
+- [x] **Multi-dialect front end:** `--dialect=bnf|ebnf|abnf|ybnf|hbnf` and `dialect` file directive supporting BNF, EBNF, ABNF (RFC 5234 / 7405), YBNF (yacc), and HyperBNF in one reader (`hbnf_grammar.adb`).
+- [x] **Rule definition operators (`R376`):** `=` ordinary rule, `:=` parameterised hyperrule, `::=` domain/metarule (`::=`, `:=`, `:`, `=` accepted interchangeably under `dialect bnf`).
+- [x] **Alternation, choice & overrides:** Ordered choice `|`, unordered union `/` (with `--lint` flagging `|` eligible for `/`), ABNF incremental alternatives `=/`, and later `=` overriding earlier definitions.
+- [x] **Modular includes & core libraries:** `include "file"` (read once), rule overrides, shipped `grammars/ascii.hbnf` (C0 controls, `SP`, `HT`, `HTAB`, `DEL`, `DQUOTE`) and `grammars/common.hbnf` (RFC 5234 App B.1 classes `DIGIT`, `ALPHA`, `ALNUM`, `LOWER`, `UPPER`, `HEXDIG`, `BIT`, `CHAR`, `CTL`, `VCHAR`, `OCTET`, `WSP`, `CRLF`).
+- [x] **Character, numeric & string terminals:**
+  - Numeric terminals `%b`/`%d`/`%o`/`%u`/`%x`, dotted concatenation (`%d13.10`), order-insensitive ranges (`'a'-'z'`, `%x20-10FFFF`), character literals `'c'` with `'\'` unescaped backslash (`§26/2`), and C numeric literals.
+  - String prefixes `i"..."` (case-insensitive), `s"..."` (case-sensitive), `r"..."` (regex strings), and file-level `sensitivity string %i|%s`.
+  - Full UTF-8 decoding across C, Rust, Zig, and Ada rejecting overlong forms, surrogates, and values past `U+10FFFF` (`tests/utf8.sh`).
+- [x] **Repetition, optionals, negation & subtraction:** `n*m x`, `*x`, `1*x`, `[ x ]` optionals, `n#m x` comma-separated lists (`tests/commalist.sh`), character-class negation `~class`, token/phrase subtraction `a - b` (including literal operands `§26/14`).
+- [x] **Lookaheads, anchors & column predicates:**
+  - Positive `&x` and negative `!x`, including lookaheads over sequences (`!( a b )`, `§26/3`) and character-literal lookaheads (`!'b'`, `&'c'`).
+  - Character-rule lookahead `Iter` scanners across all 4 backends (`§26/22, 29`, `tests/scanlook.sh`).
+  - Built-in zero-width line anchors `bol` and `eol`.
+  - 0-based column predicates `where (col ...)` across all 4 backends (`tests/column.sh`, `R632`).
+- [x] **Whitespace, visibility & progress safety:** `whitespace ws` / `whitespace none`, `hidden` directive over both text and structure-building rules (`§26/4, 5`, `tests/hidden.sh`), user `ws` override fix (`R676`), guaranteed termination on nullable repetitions (`tests/schema.sh`).
+- [x] **Recursion & parsing optimizations:**
+  - Direct left recursion across all 4 backends.
+  - Tail right recursion lowered to loops (`2740eed`).
+  - Operator-precedence ladder fast path (`--no-ladder`, C).
+  - Shared-beginning factoring (`HBNF_Lookahead.Factor`, `--no-factor`).
+  - Greedy-repetition check seeing through `A - B` and `!( guard )` (`cb37c38`, `2740eed`).
+- [x] **Parameterised W-grammar hyperrules:** Rule parameters, bounded domains (`binary(N in 1..17)`), pattern arguments (`phrases("SIZE" "ERROR")`), literal joins (`"END-" + K`), indentation/column tracking (`%num`, `%spaces N`, `%col`), `%start` root pinning, `<prose-val>` placeholders.
+- [x] **Back-references & up-references:** `x as K` capture, `$K` match (preserving case-sensitivity of captured element, `§26/24`), `$K^` and `$K^R` up-references, cross-alternative group captures (`§26/25`), root-rule frame initialization (`§26/55`).
+- [x] **Islands & grammar switching (Phase 1):** `include "file" as x`, scoped `x.rule`, explicit host escape `^.rule` / `^.^.rule` / `^.sql.rule` (`tests/upscope.sh`), lookaheads on scoped names (`§26/58`), hyperrules inside guests (`§26/27`), and `=> grammar(x)` Phase 1 (whitespace-rule switching across all 4 backends).
+- [x] **Contexts & Facts:** `context`, `x in S` / `x not in S` (chained tests `x in X not in Z`, written sets `x in ("a" "b")`; legacy `?`/`?!` refused per `R647`), `%bind`, `%scope`, `=> set += tag` / `-= tag`, and rule facts `=> tag.attr = tag2` across all 4 backends (`R686`, `R690`, `R698`).
+- [x] **Set-logic & combinatorics (`R640`–`R689`):** `one of ( ... )` (preserving written order while lifting prefix-shadowed literals, `R670`), `all of`, `some of`, `any of`, `( ... ) choose k`, `( ... ) permute k`, `C(S, k)`/`P(S, k)`/`Cr`/`Pr`, `a intersect b`, with unlimited member count (`R689`) across all 4 backends (`choose ... with replacement` is C-only).
+- [x] **Rewrites (`R624`, `R693`, `R698`):**
+  - Tree rewrite `-> template` (AST across all 4 backends; tape in C with inline rewrite storage `HBNF_TAPE_INLINE`).
+  - Inline continue rewrite `=> template` (in-place continuation in C; full restart in Rust/Zig/Ada).
+  - Full rewind rewrite `=>> template`.
+  - `hidden` / `hiding` blue-paint non-self-expansion (`R694`, C-only), multi-tag template functions (`R691`, C-only), and rewrite-chain error origin stacks (`R665`, `R670`, C-only).
+- [x] **Target-language jets (`R699`–`R702`, `R713`):** `%scan{}`, `%where{}`, `%bind{}`, `%action{}`, `%emit{}` + typed rule heads `name :: Type = ...` + `rollback{}`, preamble `{ }` and epilogue `{ }`, emitted as written in all 4 backends.
+- [x] **Local ambiguity & daemon config modes (C):** Single-sequence local `--forks` (`tests/forks.sh`), `statements` (brace-counted statement-at-a-time parsing), `macros <rule>` (`$name` config-statement expansion), keyword tables, `prefix` / `prefix none`.
+
+---
+
+## 2. Wire & Binary Layer (`WIRE.md`)
+
+- [x] **Bit-field & octet syntax:** Fixed widths `name:N`, signed `name:Ns`, explicit bit offsets `version@0:4`, dynamic widths `name:[expr]`, `*u8` octet payloads, guards `?( expr )`, enum literals `"icmp"@1`.
+- [x] **Mixed text & bit grammars:** `bitsof` bridging text representations and binary encodings in one file; `--root` honored on bit-only grammars (`§26/69`).
+- [x] **Four-backend binary codecs:** Generated readers and byte-exact writers in C, Rust, Zig, and Ada (`hbnf_wire-{c,rust,zig,ada_lang}.adb`), plus `%emit` hooks on write (checksums, C).
+
+---
+
+## 3. Backends, Layouts, Tooling & Runtime
+
+- [x] **Library + CLI split:** `libhbnf` static Ada library (`libhbnf.gpr`) + thin `hbnf` CLI (`hbnf.adb`).
+- [x] **Zero external runtime dependencies:** Built-in Mustache renderer `HBNF_Template` (generated from `grammars/template.hbnf`) replaced external `mustache-ada`; `libhbnf` depends only on the GNAT runtime.
+- [x] **Five emitters:** C (warning-free under `-Wextra -Werror` on gcc and clang, `35603f4`), Rust, Zig, Ada, and Tree-sitter (`grammar.js`).
+- [x] **Output layouts:**
+  - `ast`: default typed tree across C, Rust, Zig, and Ada; C supports compact overlaid union nodes (`--no-overlay`), value-held small structs, and arena rewind on failed alternatives (`--no-unwind`, `§26/62`).
+  - `tape`: flat 64-bit word tape (`runtime/hbnf_tape.h`), including lookahead rollback (`§26/17, 63`), context marks (`§26/35–37`), and inline rewrites (`R629`–`R630`) (C-only).
+  - `tailq` and `rb`: BSD `<sys/queue.h>` and `<sys/tree.h>` macro layouts (C-only).
+- [x] **Serializers, printers & diagnostics:**
+  - `--idref` flat id-referenced C serializer (`serialize_tree`) and single-pass decoder (`decode_<rule>`) for privsep daemons.
+  - `--writer` whole-document pretty-printer and `printconf` output.
+  - `--ast-tools` (`dump_<root>` with 16-bit kind tables, `§26/61`), `--views`, `--paths` (rule stack + rewrite chain).
+  - SSE2 ASCII fast scans and string views by default.
+
+---
+
+## 4. Backend Feature Parity Matrix (`main` `35603f4`)
+
+| Capability | C | Rust | Zig | Ada | Tree-sitter | Verified Notes |
+|---|:---:|:---:|:---:|:---:|:---:|---|
+| Core ABNF/EBNF/BNF/YBNF, char rules, UTF-8, `a - b` | Yes | Yes | Yes | Yes | Partial | TS drops lookaheads & bit fields |
+| Direct LR & tail right recursion (`2740eed`) | Yes | Yes | Yes | Yes | Yes (LR) | Indirect LR still refused (`R168`) |
+| Shared-beginning factoring (`Factor`) | Yes | Yes | Yes | Yes | N/A | Off on first-byte dispatch / leading block (`§26/48`) |
+| Operator ladder fast path (`--no-ladder`) | **Yes** | No | No | No | No | C-only |
+| `where (col ...)`, `bol`/`eol`, lookahead `Iter` | Yes | Yes | Yes | Yes | No | All 4 backends |
+| `as K`, `$K`, `$K^`, `$K^R`, `^.rule`, islands `as x` | Yes | Yes | Yes | Yes | Partial | Island own-`ws` & bounded `in $R` unbuilt |
+| Switch `=> grammar(x)` (Phase 1: `ws` only) | Yes | Yes | Yes | Yes | Refused | Phase 2 & 3 unbuilt |
+| Contexts (`in`/`not in`, `%bind`, `%scope`, `+=`/`-=`) & Facts | Yes | Yes | Yes | Yes | Dropped | Flat LIFO scopes only |
+| Set-logic (`one`/`all`/`some`/`any of`, `choose`, `permute`, `intersect`) | Yes | Yes | Yes | Yes | Refused | `choose ... with replacement` C-only; Ada refuses `i"..."` in written set |
+| Rewrites `=>` (continue) & `=>>` (rewind) | Yes | Restart | Restart | Restart | Refused | Rust/Zig/Ada restart from byte 0 (`O(n^2)`); `hidden`/`hiding`, template funcs, error chains C-only |
+| Tree rewrite `->` | AST+tape | AST | AST* | AST | Refused | *Zig refuses `->` with contexts/frames/switches/bits |
+| Jets (`%scan`, `%where`, `%bind`, `%action`, `%emit`) | Yes | Yes | Yes | Yes | Dropped | All 4 backends (`R699`–`R702`) |
+| Layouts (`ast`, `tape`, `tailq`, `rb`) | All 4 | `ast` | `ast` | `ast` | N/A | `--layouts=DIR` flag dead (`hbnf.adb:283`) |
+| `--forks`, `statements`, `macros`, `--views`, `--idref`, arena, SSE2 | **Yes** | No | No | No | No | C-only |
+| Wire/bit rules (read & write) | Yes | Yes | Yes | Yes | Refused | `%emit` on write C-only |
+
+---
+
+## 5. Shipped Corpora, Conformance Suites & Infrastructure
+
+### Data & Markup Grammars
+- [x] **JSON** (`corpus/json/`): 14–17 rules (`ast` and `%emit` tape), diff-tested against Python `json`, benchmarked vs. `simdjson`/`RapidJSON`.
+- [x] **TOML 1.0** (`corpus/toml/`): 45–46 rules vs. 124 ABNF, 208/208 valid `toml-test`, diff-tested against Python `tomllib`, all 4 backends.
+- [x] **YAML 1.2** (`corpus/yaml/`): indentation arithmetic in grammar, 308/308 valid + 89/94 invalid YAML test suite, diff-tested against PyYAML, all 4 backends.
+- [x] **XML 1.0** (`corpus/xml/`): 34/34 well-formedness conformance (`bench/xml-conformance.sh`), `ast` and `tape` (C).
+- [x] **HTML** (`corpus/html/`): differential-tested against `html5lib`.
+- [x] **CSS** (`corpus/css/`): CSS Syntax Level 3 + Selectors Level 4, diff-tested against `tinycss2`.
+- [x] **GraphQL** (`corpus/graphql/`): Oct 2021 executable + type system in 54 rules vs. 99 spec productions, 145 good / 145 bad across all 4 backends.
+- [x] **SGML** (`corpus/sgml/`): ISO 8879 DTD declarations, SGML declaration, and instance markup.
+- [x] **Markdown → Typst** (`corpus/markdown/`): CommonMark subset with tables.
+- [x] **Mustache** (`corpus/mustache/`): template grammar with closing-tag back-references (`$K`).
+
+### Programming Languages & Shells
+- [x] **C family** (`corpus/c/`): `c79` (checked on UNIX/32V source tree), `c89`, `c99`, `pcc99`, `gnu99`, `c11` (measured against `gcc -fsyntax-only` & SQLite amalgamation).
+- [x] **C Preprocessor** (`corpus/c/cpp.hbnf` + `cpp-gnu.hbnf`): `#`, `##`, `__VA_ARGS__`, `__VA_OPT__`, `#if`/`#elif`, `#include`/`#include_next`/`#import`/`#embed`, `#pragma once`, `_Pragma`, `#line`, `__LINE__`/`__FILE__`/`__COUNTER__`/`__DATE__`/`__TIME__`, digraphs, trigraphs, line splices, painted `hiding` tokens, 400+ GCC 16.2 predefined macros/feature checks (`tests/cpp.sh`: 1,246 checks; 385/565 `gcc.dg/cpp` files identical to GCC 16.2; C-only).
+- [x] **COBOL** (`corpus/cobol/`):
+  - Free-format core (`cobol.hbnf`, 438 lines): 4 divisions, nested programs, `FILE-CONTROL`, `SPECIAL-NAMES`, `REPOSITORY`, levels 01–49/66/77/88, `VALIDATE`, XML/JSON verbs, 40+ verbs, `any of` data clauses, `"END-" + $K` terminators — **0 NIST free-format failures**, 2 GnuCOBOL scan gaps.
+  - Fixed-format overlay (`cobol-fixed.hbnf`, 49 lines): cols 1–6/7/72+ across all 4 backends — **1 NIST fixed gap** (`NC205A`).
+  - First-slice `COPY`/`REPLACE` (`cobol-copy.hbnf`, 178 lines, C-only, 17 tests).
+- [x] **JavaScript** (`corpus/js/`): ECMAScript 2023 Script & Module goals in 151 rules vs. 303 spec productions, ASI via `eol`, diff-tested against V8 / `test262`.
+- [x] **ALGOL 60** (`corpus/algol60/`): 47 rules vs. 108 Report BNF rules.
+- [x] **POSIX Shell** (`corpus/posix/`): spec-faithful grammar diff-tested against `dash`.
+
+### Protocols, Utilities & OpenBSD Daemons
+- [x] **RFCs & codecs:** RFC 3986, 5234, 5322, 9112 (`corpus/rfc/`); BIP-39 10 word lists (`corpus/bip39/`); Bech32 & Bech32m (`corpus/bech32/`); ZNC log transducer (`corpus/znclog/`, 30,000 fuzzed cases); wire packet demos (`tests/wire/`).
+- [x] **OpenBSD `obconf` daemons** (`grammars/`, `bindings/`, `tests/bytetest/`): `bgpd`, `httpd`, `ldpd`, `ntpd`, `ospfd`, `pfctl`, `relayd`, `smtpd`, `vmctl` — byte-identical against OpenBSD `parse.y`, with C/Rust/Zig/Ada FFI bindings.
+
+### Test, Benchmark & Packaging Tooling
+- [x] **Test suites (`tests/`):** Differential tests, round-trip checks, byte-identity suites, `check.sh`, `consequence.sh`, `setlogic.sh`, `column.sh`, `cpp.sh`, `cobol.sh`, `cobol-copy.sh`, `znclog.sh`, `emit.sh`, `wire.sh`, `layout.sh`, `tapecap.sh`, `upscope.sh`, `operators.sh`.
+- [x] **Benchmark harness (`bench/`):** `run.sh`, `libs.sh`, `cspeed.sh`, `scalar.sh`, `notation.sh`, `tokens.sh`, `xml-conformance.sh`, Haskell/Raku/ANTLR/PEG/yacc/tree-sitter comparisons, `update-docs.sh` doc-table updater.
+- [x] **Build & packaging:** `ada-toolchain` Docker image, Alpine Linux packaging (`aports`), static binary builds, `gprbuild`/`gnatmake` project files.

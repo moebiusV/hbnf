@@ -27,8 +27,8 @@ Parent: [All Projects](https://moebiusv.github.io/) | Git Repo: [github.com/moeb
 > lld, the typedef context for C in Rust, Zig and Ada, the `languages/` rewrite pipeline,
 > error recovery, the rest of COBOL, grammars for ALGOL 68 and C++ (full GLR where they need it, paid
 > for only by the grammar that uses it), and the benchmark of the four backends against each other
-> (the numbers here are the C backend's).  The unified feature checklist, architecture, and implementation
-> order are in [`ROADMAP.md`](ROADMAP.md).
+> The unified feature checklist is in [`IMPLEMENTED.md`](IMPLEMENTED.md); the engine roadmap is in
+> [`ROADMAP.md`](ROADMAP.md); grammar-specific plans live under [`corpus/PLAN.md`](corpus/PLAN.md).
 
 **HyperBNF** is a grammar language, and `hbnf` is the program that reads it: a parser generator
 (a compiler compiler) that emits a parser and its typed tree in C, Rust, Zig or Ada.  The name is an
@@ -42,7 +42,7 @@ RFCs have used for decades, not like a yacc file with embedded C actions.
 It is also a tool for making language models more effective, on one premise: what lessens a
 person's mental load lessens a model's token usage.  A grammar short enough for a person to hold in
 mind is short enough for a model to read and write cheaply, and the same file gives a program its
-parser.  `HISTORY.md` makes the case, `WHY.md` counts the tokens, and [`ROADMAP.md`](ROADMAP.md) (Phase 5) plans
+parser.  `HISTORY.md` makes the case, `WHY.md` counts the tokens, and [`ROADMAP.md`](ROADMAP.md) (Phase 4) plans
 the emitter that would hand the same grammar to a model's decoder.
 
 The problem is older than models. In 1974 John Backus, who wrote the first BNF, told IBM that PL/I
@@ -91,7 +91,8 @@ This directory holds two things:
    reading of alternatives that begin alike and of a ladder of binary operators.
 
    The generator's documents:
-   - `ROADMAP.md`: unified design, target pipeline (`R708`–`R724`), implemented feature checklist, open bugs, and dependency-ordered implementation plan;
+   - `IMPLEMENTED.md`: grand unified `[x]` checklist of implemented features, backend parity matrix, and shipped corpora;
+   - `ROADMAP.md`: unified engine architecture (`R708`–`R724`), open defects, and dependency-ordered implementation plan;
    - `WHY.md`: the grammar and its design choices, for an RFC reader;
    - `ABNF.md`: the notation against RFC 5234, feature by feature;
    - `WIRE.md`: octets and bit fields (`ttl:8`, `version@0:4`), enum numbers
@@ -106,15 +107,19 @@ to the OpenBSD configuration files.
 **Start here**
 - [`TUTORIAL.md`](TUTORIAL.md): start here: a six-line grammar to a typed tree you can use, in C, Zig, Rust and Ada, and the error messages.
 
-**Design, roadmap, and reference**
-- [`ROADMAP.md`](ROADMAP.md): the single unified engineering document — charter, invariants, decided 3-stage + builder rewrite pipeline (`R708`–`R724`), complete `[x]` implemented feature checklist, backend parity matrix, open bug register, strict dependency-ordered roadmap, open author questions, and rejected decisions (consolidates the former `RFCPLAN.md`, `CONTEXTS.md`, `TODO.md`, `LANGUAGES.md`, `ARCHITECTURE-AUDIT.md`, `CHARLAYER.md`, `COMPILER-COMPILER.md`, `IDREF.md`, `STYLE.md`, `decision-register.md`, and `decisions-and-status.md`).
-- [`CLAUDE.md`](CLAUDE.md): concise agent instructions pointing to `ROADMAP.md` and standing workflow rules.
+**Implemented features, engine roadmap, and grammar plans**
+- [`IMPLEMENTED.md`](IMPLEMENTED.md): the grand unified `[x]` list of everything already implemented, the 5-backend parity matrix, and shipped corpora.
+- [`ROADMAP.md`](ROADMAP.md): the single unified engine roadmap — charter, invariants, decided 3-stage + builder rewrite pipeline (`R708`–`R724`), open engine defects, strict dependency-ordered engine phases, open author questions, and rejected decisions.
+- [`CLAUDE.md`](CLAUDE.md): concise agent instructions pointing to `ROADMAP.md`, `IMPLEMENTED.md`, and `corpus/*/PLAN.md`.
+- Grammar-specific plans (separate from the engine roadmap): [`corpus/PLAN.md`](corpus/PLAN.md) (data, markup, scripting, RFCs, wire protocols), [`corpus/cobol/PLAN.md`](corpus/cobol/PLAN.md), [`corpus/c/PLAN.md`](corpus/c/PLAN.md), [`corpus/cpp/PLAN.md`](corpus/cpp/PLAN.md), [`corpus/algol68/PLAN.md`](corpus/algol68/PLAN.md).
+
+**Documentation (reference, history, comparisons, paper)**
 - [`ABNF.md`](ABNF.md): the notation against RFC 5234, feature by feature.
 - [`WIRE.md`](WIRE.md): octets and bit fields, enum numbers, text and bit rules together, and parsers that also write bytes back.
 - [`WHY.md`](WHY.md): the grammar and its design choices, for an RFC reader.
 - [`METACOMPILERS.md`](METACOMPILERS.md): hbnf beside META II, IMP72, SNOBOL4 and W-grammars.
-- [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md): the design paper, with measurements.
 - [`HISTORY.md`](HISTORY.md): a short history of the parser generator, including Backus's 1974 charges against PL/I and what HyperBNF takes from them.
+- [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md): the design paper, with measurements *(documentation; needs refresh against recent features and quiet benchmarks)*.
 
 **Grammars, bindings and tests**
 - [`obconf.md`](obconf.md): the OpenBSD configuration file format hbnf started from: its grammar,
