@@ -1,7 +1,8 @@
 # Lisp formatters and linter as rewrite grammars
 
 A rewrite of [sift](https://github.com/jjba23/sift) (MIT, Guile) as hbnf grammars, C backend only: a formatter for
-Scheme (Guile), Racket, Emacs Lisp and Common Lisp, and three of its lint rules.  `tests/lisp-fmt.sh` is the gate.
+Scheme (Guile), Racket, Emacs Lisp and Common Lisp (the program `lispfmt`: `make`, then `lispfmt [OPTION]... [FILE]`), and three of its
+lint rules.  `tests/lisp-fmt.sh` is the gate.
 
 | File | What it is |
 |---|---|
@@ -12,7 +13,10 @@ Scheme (Guile), Racket, Emacs Lisp and Common Lisp, and three of its lint rules.
 | `scheme-lint.hbnf` | lint rules as rewrites: sift's `simplify.scm` (eta-reduction, beta-reduction, let-simplification) as pattern, `%where` condition and replacement; includes `scheme.hbnf` and overrides `datum` |
 | `scheme-scope.hbnf` | sift's unused-binding, unused-argument and duplicate-binding: the grammar visits every list as its closer is read and hands it to a check in C |
 | `scheme-shadow.hbnf` | shadowing with hbnf's contexts: `let`, named `let`, `lambda` and `define` as productions that open a `%scope`, bind their names and say when one is already bound |
-| `fmt.c` `lint.c` | the driver: parse, then write the text the last rewrite left (`hbnf_rr_buf`); a file with a NUL byte is refused |
+| `lispfmt.c` `lispfmt.h` | the program: reads the command line and the configuration, finds the dialect of the file, and calls the formatter of that dialect (the four are in one binary, each its own translation unit) |
+| `grammar/` | the command line (`lispfmt-cli.hbnf`, on `grammars/optarg.hbnf`), the values of the options (`lispfmt-options.hbnf`) and the configuration file `sift.yaml` (`sift-yaml.hbnf`): the parsers generated from them are committed in `generated/`, with those of the four formatters, so building does not need hbnf (`make regen-parsers` makes them again; the gate checks they are what the grammars make) |
+| `Makefile` `regen-parsers.sh` | `make` builds `lispfmt`; `make regen-parsers` (not part of `all`); `make check` |
+| `rewrite.c` `lint.c` | the driver: parse, then write the text the last rewrite left (`hbnf_rr_buf`); a file with a NUL byte is refused |
 | `build.sh` | `sh corpus/lisp/build.sh GRAMMAR OUT` |
 | `unindent.c` `samecontent.c` | test tools: a file with its indentation taken off; whether two files differ by blanks and clause brackets only |
 | `tests/` | sift's golden fixtures (`scheme racket elisp cl`), the 68 input/expected pairs of its formatter unit tests (`pairs/`, made by `extract-pairs.py`), the lint cases; `NOTICE` has sift's licence |
@@ -47,7 +51,7 @@ the file with every fix made.
 - all 15 of the 84 unit-test pairs that carry options, and each is a fixed point of its options; with `--sort
   --comment-align` the 7,000 files of the sweep keep every character and are idempotent.
 - sift's own sources, formatted by sift: 175 files, 42,000 lines: all unchanged, and all restored exactly from a copy
-  with the indentation taken off.  A 1,300-line file takes 5 ms.  The formatter for the four dialects is 1067 hand-written lines (and 389 of indent tables), where sift's reader, formatter and node records are about 2,550.
+  with the indentation taken off.  A 1,300-line file takes 5 ms.  The program with its command line and configuration file is 1494 hand-written lines (and 389 of indent tables), where sift's reader, formatter, node records, `config.scm`, `yaml.scm` and the option parsing of `cli.scm` are about 4,000 (the in-scope parts).
 - 7,171 files that were not written for it (Racket's own collects, Emacs's lisp directory, Guile and other Schemes,
   Common Lisp libraries): none fails, none changes anything but blanks and the bracket of a clause, and formatting
   the output again changes nothing.  12 Emacs Lisp files (the Unicode tables) hold NUL bytes, which the generated

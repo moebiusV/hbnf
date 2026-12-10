@@ -6,7 +6,7 @@
 #include <string.h>
 
 /* argv[1] .. argv[argc - 1] as one text; *len is its length (the text is followed by one more NUL, as parse_text_n wants); free() it; NULL if there is no memory */
-static char *hbnf_argv_join(int argc, char **argv, size_t *len) {
+static inline char *hbnf_argv_join(int argc, char **argv, size_t *len) {
     size_t n = 1, off = 0;
     char *text;
     for (int i = 1; i < argc; i++) n += strlen(argv[i]) + 1;
@@ -19,7 +19,7 @@ static char *hbnf_argv_join(int argc, char **argv, size_t *len) {
 }
 
 /* the number, from 1, of the argument that holds the byte at off of a joined text (the one after the last is one more) */
-static size_t hbnf_argv_number(const char *text, size_t off) {
+static inline size_t hbnf_argv_number(const char *text, size_t off) {
     size_t n = 1;
     for (size_t i = 0; i < off; i++) if (text[i] == 0) n++;
     return n;

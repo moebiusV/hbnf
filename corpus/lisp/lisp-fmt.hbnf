@@ -18,7 +18,9 @@ prefix none
 whitespace none
 {
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
+#include "lispfmt.h"
 static int hbnf_rr_pending(void);   /* the runtime of the rewrites, below */
 typedef struct { const char *name; int rule; } fmt_rule_t;       /* -1: the rest of the clauses line up under the first */
 typedef struct {
@@ -85,11 +87,12 @@ static void fmt_open(const char *base, const char *op, size_t w);
 static void fmt_close(void);
 static void fmt_datum(const char *text, size_t len);
 static void fmt_comment(const char *base, const char *text);
-char *fmt_post(const char *text);
-char *fmt_pre(char *text);
+static char *fmt_post(const char *text);
+static char *fmt_pre(char *text);
 static void fmt_stray(void);
-void fmt_reset(const char *text);
-int fmt_set_option(const char *name, const char *value);
+static void fmt_reset(const char *text);
+static int fmt_set_option(const char *name, const char *value);
+const fmt_api_t *fmt_api(void);
 static char *fmt_dangle(const char *s, size_t n);
 static int fmt_scan_dgap(const char *s, size_t pos, size_t len);
 static int fmt_scan_lend(const char *s, size_t pos, size_t len);
@@ -217,7 +220,7 @@ static int fmt_nproj;
 static int fmt_depth, fmt_over, fmt_swap_flag;
 static size_t fmt_nmark;      /* the comments of comment-align read so far, below */
 static struct { int dangling, tab, blank_one, brackets, enc, align, sort, width; } fmt_opt;     /* brackets: 0 square, 1 parens, 2 preserve */       /* the options of sift's formatter, set by the driver */
-int fmt_set_option(const char *name, const char *value) {
+static int fmt_set_option(const char *name, const char *value) {
     if (strcmp(name, "style") == 0 && strcmp(value, "dangling") == 0) { fmt_opt.dangling = 1; return 0; }
     if (strcmp(name, "style") == 0 && strcmp(value, "community") == 0) { fmt_opt.dangling = 0; return 0; }
     if (strcmp(name, "encoding") == 0) {       /* 0 utf-8 (a byte that is not UTF-8 is one character), then the codepages of the Lisp files of the world */
@@ -250,7 +253,7 @@ int fmt_set_option(const char *name, const char *value) {
 }
 static const fmt_dialect *D;
 static void fmt_local_scan(const char *text);
-void fmt_reset(const char *text) {
+static void fmt_reset(const char *text) {
     memset(&fmt_stk[0], 0, sizeof fmt_stk[0]); fmt_depth = 0; fmt_over = 0; D = fmt_dialect_get();
     fmt_nmark = 0;
     fmt_local_scan(text);
@@ -761,7 +764,7 @@ static char *fmt_def_name(const char *s) {
     }
     return fmt_name_ok(nm, nme, 0) ? fmt_name_copy(nm, nme) : NULL;
 }
-char *fmt_pre(char *text) {
+static char *fmt_pre(char *text) {
     sort_tok *tk = NULL;
     sort_unit *u = NULL;
     size_t nt = 0, cap = 0, nu = 0, i, j, k, *perm, len = strlen(text);
@@ -862,7 +865,7 @@ static void fmt_comment(const char *base, const char *text) {
     f->seen = 1; f->last_comment = 1; f->last_data = 0;
 }
 /* the blanks that put the comments of consecutive lines in one column (the longest line of code and one blank): the text with them added */
-char *fmt_post(const char *t) {
+static char *fmt_post(const char *t) {
     size_t i, j, k, line = 0, extra = 0, prev = 0, len = strlen(t);
     const char *p = t;
     char *r, *w;
@@ -1038,4 +1041,28 @@ static int fmt_scan_clause(const char *s, size_t pos, size_t len) {
     (void)fmt_skip_list(b + 1, to_close);
     return fmt_unterm ? 0 : 1;      /* the opener only */
 }
+
+/* the formatter, as one call: the text formatted (a copy, to be freed), or NULL with the reason in err.  The scanners read to the first NUL, so a text with one is refused. */
+static char *fmt_run(const char *text, size_t len, char *err, size_t errlen) {
+    struct lisp_list tree;
+    size_t line, col;
+    char *b, *res, *nl;
+    const char *out;
+    if (memchr(text, 0, len)) { snprintf(err, errlen, "the text holds a NUL byte"); return NULL; }
+    b = (char *)malloc(len + 1);
+    memcpy(b, text, len); b[len] = 0;
+    b = fmt_pre(b);
+    fmt_reset(b);
+    if (!parse_text(b, &tree, err, errlen, &line, &col)) {
+        if ((nl = strchr(err, '\n'))) *nl = 0;
+        free(b);
+        return NULL;
+    }
+    out = hbnf_rr_count() ? hbnf_rr_buf : b;
+    out = fmt_post(out);
+    res = (char *)malloc(strlen(out) + 1);
+    strcpy(res, out);
+    return res;
+}
+const fmt_api_t *fmt_api(void) { static const fmt_api_t a = { fmt_set_option, fmt_run }; return &a; }
 }

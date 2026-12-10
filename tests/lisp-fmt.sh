@@ -23,9 +23,9 @@ trap 'rm -rf "$W"' EXIT
 command -v cc > /dev/null 2>&1 || { echo "lisp-fmt: skipped (no C compiler)"; exit 0; }
 fail=0; n=0
 TAB=$(printf '\t')
-for d in scheme racket elisp cl; do
-	sh corpus/lisp/build.sh corpus/lisp/$d-fmt.hbnf "$W/fmt-$d" 2> "$W/err" || { echo "lisp-fmt: FAIL ($d formatter: $(head -c 300 "$W/err"))"; exit 1; }
-done
+# nothing the machine has in the way of a configuration may touch the tests
+export HOME="$W" XDG_CONFIG_HOME="$W/xdg"
+make -s -C corpus/lisp BUILD="$W" CC=cc all > "$W/make.log" 2>&1 || { echo "lisp-fmt: FAIL (lispfmt does not build: $(head -c 400 "$W/make.log"))"; exit 1; }
 sh corpus/lisp/build.sh corpus/lisp/scheme-lint.hbnf "$W/lint" 2> "$W/err" || { echo "lisp-fmt: FAIL (linter: $(head -c 300 "$W/err"))"; exit 1; }
 # the parsers generated from the grammars of corpus/lisp/grammar are committed: they must be what the grammars make (make -C corpus/lisp regen-parsers)
 mkdir "$W/regen" && sh corpus/lisp/regen-parsers.sh "$W/regen" > /dev/null 2>&1 || { echo "lisp-fmt: FAIL (regen-parsers.sh)"; exit 1; }
@@ -113,29 +113,29 @@ cc -O2 -o "$W/unindent" corpus/lisp/unindent.c && cc -O2 -o "$W/samecontent" cor
 for d in scheme racket elisp cl; do
 	for i in corpus/lisp/tests/$d/input/*; do
 		b=$(basename "$i"); e=corpus/lisp/tests/$d/expected/$b; n=$((n + 1))
-		"$W/fmt-$d" "$i" > "$W/o" 2> "$W/err" && cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b is not formatted as sift does)"; diff "$W/o" "$e" | head -6; fail=1; }
-		"$W/fmt-$d" "$e" > "$W/o" 2> /dev/null; cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b: formatting the expected file changes it)"; fail=1; }
+		"$W/lispfmt" --dialect=$d "$i" > "$W/o" 2> "$W/err" && cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b is not formatted as sift does)"; diff "$W/o" "$e" | head -6; fail=1; }
+		"$W/lispfmt" --dialect=$d "$e" > "$W/o" 2> /dev/null; cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b: formatting the expected file changes it)"; fail=1; }
 	done
 	for i in corpus/lisp/tests/pairs/$d/*.in; do
 		[ -f "$i" ] || continue
 		n=$((n + 1))
 		opts=$(cat "${i%.in}.opts" 2> /dev/null)
-		"$W/fmt-$d" $opts "$i" > "$W/o" 2> /dev/null; cmp -s "$W/o" "${i%.in}.out" || { echo "lisp-fmt: FAIL ($d pair $(basename "$i" .in) $opts)"; diff "$W/o" "${i%.in}.out" | head -6; fail=1; }
+		"$W/lispfmt" --dialect=$d $opts "$i" > "$W/o" 2> /dev/null; cmp -s "$W/o" "${i%.in}.out" || { echo "lisp-fmt: FAIL ($d pair $(basename "$i" .in) $opts)"; diff "$W/o" "${i%.in}.out" | head -6; fail=1; }
 		# what an option wrote is a fixed point of it (sift's "sorting is a fixed point", for every option)
-		[ -z "$opts" ] || "$W/fmt-$d" $opts "${i%.in}.out" 2> /dev/null | cmp -s - "${i%.in}.out" || { echo "lisp-fmt: FAIL ($d pair $(basename "$i" .in) $opts: not a fixed point)"; fail=1; }
+		[ -z "$opts" ] || "$W/lispfmt" --dialect=$d $opts "${i%.in}.out" 2> /dev/null | cmp -s - "${i%.in}.out" || { echo "lisp-fmt: FAIL ($d pair $(basename "$i" .in) $opts: not a fixed point)"; fail=1; }
 	done
 done
 for d in scheme elisp; do
 	for i in corpus/lisp/tests/dangling/$d/input/*; do
 		b=$(basename "$i"); e=corpus/lisp/tests/dangling/$d/expected/$b; n=$((n + 1))
-		"$W/fmt-$d" --style=dangling "$i" > "$W/o" 2> "$W/err" && cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b is not formatted as sift does with style=dangling)"; diff "$W/o" "$e" | head -6; fail=1; }
-		"$W/fmt-$d" --style=dangling "$e" > "$W/o" 2> /dev/null; cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b: dangling: formatting the expected file changes it)"; fail=1; }
+		"$W/lispfmt" --dialect=$d --style=dangling "$i" > "$W/o" 2> "$W/err" && cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b is not formatted as sift does with style=dangling)"; diff "$W/o" "$e" | head -6; fail=1; }
+		"$W/lispfmt" --dialect=$d --style=dangling "$e" > "$W/o" 2> /dev/null; cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b: dangling: formatting the expected file changes it)"; fail=1; }
 	done
 done
 for i in corpus/lisp/tests/encodings/*.scm; do
 	b=${i%.scm}; opts=$(cat "$b.opts"); n=$((n + 1))
-	"$W/fmt-scheme" $opts "$i" 2> /dev/null | cmp -s - "$b.expected" || { echo "lisp-fmt: FAIL ($(basename "$b"): not formatted as expected with $opts)"; fail=1; }
-	"$W/fmt-scheme" $opts "$b.expected" 2> /dev/null | cmp -s - "$b.expected" || { echo "lisp-fmt: FAIL ($(basename "$b"): formatting the expected file changes it)"; fail=1; }
+	"$W/lispfmt" --dialect=scheme $opts "$i" 2> /dev/null | cmp -s - "$b.expected" || { echo "lisp-fmt: FAIL ($(basename "$b"): not formatted as expected with $opts)"; fail=1; }
+	"$W/lispfmt" --dialect=scheme $opts "$b.expected" 2> /dev/null | cmp -s - "$b.expected" || { echo "lisp-fmt: FAIL ($(basename "$b"): formatting the expected file changes it)"; fail=1; }
 done
 for i in corpus/lisp/tests/lint/*.scm; do
 	b=${i%.scm}; n=$((n + 1))
@@ -160,9 +160,9 @@ if [ -n "${SIFT:-}" ] && [ -d "$SIFT/src" ]; then
 	for f in "$SIFT"/src/sift/*.scm "$SIFT"/src/sift/*/*.scm "$SIFT"/tests/*.scm "$SIFT"/tests/*/*.scm; do
 		[ -f "$f" ] || continue
 		all=$((all + 1))
-		"$W/fmt-scheme" "$f" 2> /dev/null | cmp -s - "$f" && same=$((same + 1)) || echo "lisp-fmt: FAIL ($f is changed)"
+		"$W/lispfmt" --dialect=scheme "$f" 2> /dev/null | cmp -s - "$f" && same=$((same + 1)) || echo "lisp-fmt: FAIL ($f is changed)"
 		"$W/unindent" "$f" > "$W/u.scm"
-		"$W/fmt-scheme" "$W/u.scm" 2> /dev/null | cmp -s - "$f" && back=$((back + 1)) || echo "lisp-fmt: FAIL ($f is not restored from its unindented copy)"
+		"$W/lispfmt" --dialect=scheme "$W/u.scm" 2> /dev/null | cmp -s - "$f" && back=$((back + 1)) || echo "lisp-fmt: FAIL ($f is not restored from its unindented copy)"
 	done
 	n=$((n + 2 * all)); [ $same -eq $all ] && [ $back -eq $all ] || fail=1
 	# sift lints itself with warnings failing its build: none of its own files has an unused binding
@@ -180,11 +180,11 @@ if [ -n "${SWEEP:-}" ]; then
 		find $SWEEP -type f -name "*.$e" 2> /dev/null | while read -r f; do
 			total=$((total + 1))
 			tr -d '\000' < "$f" | cmp -s - "$f" || { echo "nul $f"; continue; }
-			if ! timeout 60 "$W/fmt-$d" "$f" > "$W/s1" 2> "$W/err"; then echo "FAIL $f: $(head -c 100 "$W/err")"; continue; fi
+			if ! timeout 60 "$W/lispfmt" --dialect=$d "$f" > "$W/s1" 2> "$W/err"; then echo "FAIL $f: $(head -c 100 "$W/err")"; continue; fi
 			"$W/samecontent" "$f" "$W/s1" || { echo "FAIL $f: the content changed"; continue; }
 			# a comment is copied as it is, whatever bytes it holds (leading blanks and a CR aside: the formatter indents it and writes LF)
 			[ "$(grep -a "^[ $TAB]*;" "$f" | sed "s/^[ $TAB]*//" | tr -d '\r' | cksum)" = "$(grep -a "^[ $TAB]*;" "$W/s1" | sed "s/^[ $TAB]*//" | tr -d '\r' | cksum)" ] || { echo "warn $f: a comment changed"; continue; }
-			"$W/fmt-$d" "$W/s1" 2> /dev/null | cmp -s - "$W/s1" || { echo "FAIL $f: not idempotent"; continue; }
+			"$W/lispfmt" --dialect=$d "$W/s1" 2> /dev/null | cmp -s - "$W/s1" || { echo "FAIL $f: not idempotent"; continue; }
 			echo "ok $f"
 		done > "$W/sweep.$e"
 		o=$(grep -c '^ok ' "$W/sweep.$e"); u=$(grep -c '^nul ' "$W/sweep.$e"); w=$(grep -c '^warn ' "$W/sweep.$e"); t=$(wc -l < "$W/sweep.$e")
