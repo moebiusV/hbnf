@@ -1,0 +1,6 @@
+(define (f x)
+  (when (a)
+    (if (b)
+      (when (c)
+        (if (d)
+          (if (e) 1 2))))))

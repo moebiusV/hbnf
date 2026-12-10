@@ -10,7 +10,8 @@ root = sys.argv[1]
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "practices")
 os.makedirs(out, exist_ok=True)
 for f in os.listdir(out): os.remove(os.path.join(out, f))
-RULES = sys.argv[2:] or ['quote-of-constant', 'eq-on-literal', 'cond-else-not-last', 'duplicate-case-datum', 'apply-of-list', 'let-sibling',
+RULES = sys.argv[2:] or None
+OLD = ['quote-of-constant', 'eq-on-literal', 'cond-else-not-last', 'duplicate-case-datum', 'apply-of-list', 'let-sibling',
                          'needless-let-star', 'eq-nil', 'append-nothing', 'case-literal-datum', 'too-many-arguments']
 ESC = {'n': '\n', 't': '\t', 'r': '\r', '"': '"', '\\': '\\'}
 def read_str(t, i):
@@ -33,6 +34,9 @@ def form_end(t, k):
             if d == 0: return e
         e += 1
 n = 0
+if RULES is None:
+    RULES = sorted(f[:-4] for f in os.listdir(os.path.join(root, 'tests/checkers')) if f.endswith('.scm') and f != 'practices.scm')
+    RULES = [r for r in RULES if r not in ('practices','unused-binding','unused-argument','duplicate-binding','eta-reduction','beta-reduction','let-simplification')] + OLD
 for rule in RULES:
     t = ''
     for name in (rule, 'practices'):
@@ -43,7 +47,7 @@ for rule in RULES:
         e = form_end(t, m.start()); body = t[m.start():e + 1]
         if '#:dialect' in body and "#:dialect 'scheme" not in body: continue
         if '#:options' in body: continue
-        if "#:checker '" + checker not in body: continue
+        if "#:checker '" + checker + ")" not in body and "#:checker '" + checker + "\n" not in body and "#:checker '" + checker + " " not in body: continue
         sm = re.search(r'#:source\s+"', body)
         if not sm: continue
         src, _ = read_str(body, sm.end() - 1)

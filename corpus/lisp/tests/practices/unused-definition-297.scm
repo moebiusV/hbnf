@@ -1,0 +1,1 @@
+(define (forgotten) 1)

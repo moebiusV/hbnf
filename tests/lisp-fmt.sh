@@ -150,17 +150,9 @@ for i in corpus/lisp/tests/scope/*.scm; do
 	tail -n +2 "$e" | sort -n > "$W/want"
 	cmp -s "$W/got" "$W/want" || { echo "lisp-fmt: FAIL (scope case $(basename "$i" .scm), $rule)"; diff "$W/got" "$W/want" | head -4; fail=1; }
 done
-# the practice rules: sift's cases for the Scheme dialect, each a list of warnings (LINE COLUMN of the rule) or the text after the fixes
-for i in corpus/lisp/tests/practices/*.scm; do
-	b=${i%.scm}; rule=$(basename "$b" | sed 's/-[0-9]*$//; s/needless-let-star/needless-let[*]/'); n=$((n + 1))
-	if [ -f "$b.fixed" ]; then
-		"$W/scope" "$i" --fix 2> /dev/null | cmp -s - "$b.fixed" || { echo "lisp-fmt: FAIL (practice case $(basename "$b"): the fixed text differs)"; fail=1; }
-	else
-		"$W/scope" "$i" 2>&1 > /dev/null | awk -F'[: ]+' -v r="$rule" '$3 ~ "^" r "$" { print $1, $2 }' | sort -n > "$W/got"
-		sort -n "$b.expect" > "$W/want"
-		cmp -s "$W/got" "$W/want" || { echo "lisp-fmt: FAIL (practice case $(basename "$b"), $rule)"; diff "$W/got" "$W/want" | head -4; fail=1; }
-	fi
-done
+# the practice rules: sift's cases for the Scheme dialect of the rules in tests/practices.rules (LINE COLUMN of each warning, or the text after the fixes)
+sh corpus/lisp/tests/practices.sh "$W/scope" > "$W/prac" 2>&1 || { echo "lisp-fmt: FAIL (practice rules)"; head -8 "$W/prac"; fail=1; }
+n=$((n + $(sed -n 's/^practices: \([0-9]*\) cases.*/\1/p' "$W/prac")))
 for i in corpus/lisp/tests/shadow/*.scm; do
 	n=$((n + 1))
 	"$W/shadow" "$i" 2>&1 > /dev/null | awk -F'[: ]+' '{ print $1, $2 }' > "$W/got"

@@ -1,0 +1,11 @@
+quote-of-constant
+eq-on-literal
+cond-else-not-last
+duplicate-case-datum
+case-literal-datum
+apply-of-list
+let-sibling
+needless-let-star
+eq-nil
+append-nothing
+too-many-arguments

@@ -1,0 +1,1 @@
+(assoc-ref %outputs "out")
