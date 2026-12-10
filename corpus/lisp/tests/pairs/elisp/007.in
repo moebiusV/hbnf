@@ -1,0 +1,2 @@
+(remove-hook 'foo-hook
+#'bar)

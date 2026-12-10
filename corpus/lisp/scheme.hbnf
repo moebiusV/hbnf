@@ -1,0 +1,58 @@
+; Scheme (Guile, community style) reader, lossless and total: the spike for a Lisp formatter.
+;
+; Every byte of the input is matched by some rule, nothing is skipped (`whitespace none`), and the grammar
+; accepts any text at all, as sift's reader does: a closer that is missing is optional, a closer that has no
+; opener is an sym of its own (`stray`), a string or block comment that has no end takes the rest of the text.
+; Whitespace, newline runs and comments are nodes.  The names `comment` and `eol_comment` are reserved by hbnf
+; (REFERENCE.md), so a line comment is `semi`.
+;
+;   hbnf corpus/lisp/scheme.hbnf --backend=c > scheme.c        (see tests/lisp.sh)
+prefix none
+whitespace none
+include "../../grammars/common.hbnf"
+
+lisp  = *top
+top   = item | stray
+stray = ")" | "]"
+
+; what stands between and around data; a `datum` is what the formatter lays out
+item  = nl | sp | semi | bcomment | dcomment | datum
+datum = prefixed | plist | blist | chr | strlit | bar | sym
+
+nl    = 1*( LF | CR [ LF ] )
+sp    = 1*( 0x20 | 0x09 | 0x0B | 0x0C )
+semi  = ";" *~( LF | CR )
+
+; a reader prefix glues to its datum; with no datum after it, it stands alone
+prefixed = ptok [ datum ]
+ptok     = ",@" | "'" | "`" | "," | "#'" | "#`" | "#,@" | "#," | "#~" | "#$@" | "#$"
+
+; `#;` comments out the next datum (only the datum, whatever is between is trivia)
+dcomment = "#;" *( sp | nl | semi | bcomment ) [ datum ]
+
+; lists: the closer is optional, and the other kind of closer inside is a stray sym
+plist = ( "(" | "#(" | "#u8(" | "#vu8(" ) *( !")" ( item | "]" ) ) [ ")" ]
+blist = "[" *( !"]" ( item | ")" ) ) [ "]" ]
+
+; #\a  #\space  #\(  (the character after the backslash is taken, whatever it is)
+chr = "#\\" any *symch
+strlit = '"' *( "\\" any | ~( '"' | "\\" ) ) [ '"' ]
+bar = "|" *( "\\" any | ~( "|" | "\\" ) ) [ "|" ]
+
+; an sym: a run of characters that are none of the delimiters; a `#` alone or a `'` in it is part of it
+sym = 1*symch
+symch = ~( 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D | "(" | ")" | "[" | "]" | '"' | ";" )
+any = 0x01..0x10FFFF
+
+; `#| ... |#` nests
+bcomment = {
+    size_t i = pos;
+    int depth = 0;
+    if (i + 1 >= len || s[i] != '#' || s[i + 1] != '|') return 0;
+    while (i < len) {
+        if (i + 1 < len && s[i] == '#' && s[i + 1] == '|') { depth++; i += 2; }
+        else if (i + 1 < len && s[i] == '|' && s[i + 1] == '#') { depth--; i += 2; if (depth == 0) break; }
+        else i++;
+    }
+    return i - pos;
+}

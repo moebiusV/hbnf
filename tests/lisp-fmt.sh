@@ -1,0 +1,76 @@
+#!/bin/sh
+# The Lisp formatters and linter written as hbnf rewrite grammars (corpus/lisp/), built in C, for Scheme, Racket,
+# Emacs Lisp and Common Lisp:
+#   - the golden fixtures of sift (corpus/lisp/tests/DIALECT): output must equal the expected file, and formatting the
+#     expected file again must change nothing;
+#   - the input/expected pairs of sift's formatter unit tests (corpus/lisp/tests/pairs/DIALECT);
+#   - the lint rules (corpus/lisp/tests/lint): the text with every fix made, and the diagnostics, as recorded;
+#   - with SIFT=/path/to/a/sift/checkout: every .scm of it is formatted by sift itself, so the formatter must leave each
+#     unchanged, and must give each back from a copy with its indentation taken off (unindent.c);
+#   - with SWEEP="DIR DIR ...": every .scm .rkt .el .lisp under them, any style: no failure, nothing changed but blanks
+#     and the bracket of a clause (samecontent.c), and formatting the output again changes nothing.
+#   HBNF=/path/to/hbnf SIFT=/path/to/sift SWEEP=/usr/share/racket sh tests/lisp-fmt.sh      (default ./hbnf; both optional)
+set -u
+cd "$(dirname "$0")/.."
+export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
+CLI=${HBNF:-./hbnf}
+W=$(mktemp -d)
+trap 'rm -rf "$W"' EXIT
+command -v cc > /dev/null 2>&1 || { echo "lisp-fmt: skipped (no C compiler)"; exit 0; }
+fail=0; n=0
+for d in scheme racket elisp cl; do
+	sh corpus/lisp/build.sh corpus/lisp/$d-fmt.hbnf "$W/fmt-$d" 2> "$W/err" || { echo "lisp-fmt: FAIL ($d formatter: $(head -c 300 "$W/err"))"; exit 1; }
+done
+sh corpus/lisp/build.sh corpus/lisp/scheme-lint.hbnf "$W/lint" 2> "$W/err" || { echo "lisp-fmt: FAIL (linter: $(head -c 300 "$W/err"))"; exit 1; }
+cc -O2 -o "$W/unindent" corpus/lisp/unindent.c && cc -O2 -o "$W/samecontent" corpus/lisp/samecontent.c || exit 1
+
+for d in scheme racket elisp cl; do
+	for i in corpus/lisp/tests/$d/input/*; do
+		b=$(basename "$i"); e=corpus/lisp/tests/$d/expected/$b; n=$((n + 1))
+		"$W/fmt-$d" "$i" > "$W/o" 2> "$W/err" && cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b is not formatted as sift does)"; diff "$W/o" "$e" | head -6; fail=1; }
+		"$W/fmt-$d" "$e" > "$W/o" 2> /dev/null; cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b: formatting the expected file changes it)"; fail=1; }
+	done
+	for i in corpus/lisp/tests/pairs/$d/*.in; do
+		[ -f "$i" ] || continue
+		n=$((n + 1))
+		"$W/fmt-$d" "$i" > "$W/o" 2> /dev/null; cmp -s "$W/o" "${i%.in}.out" || { echo "lisp-fmt: FAIL ($d pair $(basename "$i" .in))"; diff "$W/o" "${i%.in}.out" | head -6; fail=1; }
+	done
+done
+for i in corpus/lisp/tests/lint/*.scm; do
+	b=${i%.scm}; n=$((n + 1))
+	"$W/lint" "$i" > "$W/o" 2> "$W/d"
+	cmp -s "$W/o" "$b.fixed" || { echo "lisp-fmt: FAIL ($(basename "$b"): the fixed text differs)"; diff "$W/o" "$b.fixed" | head -6; fail=1; }
+	cmp -s "$W/d" "$b.diag" || { echo "lisp-fmt: FAIL ($(basename "$b"): the diagnostics differ)"; diff "$W/d" "$b.diag" | head -6; fail=1; }
+done
+if [ -n "${SIFT:-}" ] && [ -d "$SIFT/src" ]; then
+	same=0; back=0; all=0
+	for f in "$SIFT"/src/sift/*.scm "$SIFT"/src/sift/*/*.scm "$SIFT"/tests/*.scm "$SIFT"/tests/*/*.scm; do
+		[ -f "$f" ] || continue
+		all=$((all + 1))
+		"$W/fmt-scheme" "$f" 2> /dev/null | cmp -s - "$f" && same=$((same + 1)) || echo "lisp-fmt: FAIL ($f is changed)"
+		"$W/unindent" "$f" > "$W/u.scm"
+		"$W/fmt-scheme" "$W/u.scm" 2> /dev/null | cmp -s - "$f" && back=$((back + 1)) || echo "lisp-fmt: FAIL ($f is not restored from its unindented copy)"
+	done
+	n=$((n + 2 * all)); [ $same -eq $all ] && [ $back -eq $all ] || fail=1
+	echo "lisp-fmt: $all sift files: $same unchanged, $back restored"
+fi
+if [ -n "${SWEEP:-}" ]; then
+	total=0; ok=0; nul=0
+	for ext in scm:scheme rkt:racket el:elisp lisp:cl; do
+		e=${ext%%:*}; d=${ext##*:}
+		find $SWEEP -type f -name "*.$e" 2> /dev/null | while read -r f; do
+			total=$((total + 1))
+			tr -d '\000' < "$f" | cmp -s - "$f" || { echo "nul $f"; continue; }
+			if ! timeout 60 "$W/fmt-$d" "$f" > "$W/s1" 2> "$W/err"; then echo "FAIL $f: $(head -c 100 "$W/err")"; continue; fi
+			"$W/samecontent" "$f" "$W/s1" || { echo "FAIL $f: the content changed"; continue; }
+			"$W/fmt-$d" "$W/s1" 2> /dev/null | cmp -s - "$W/s1" || { echo "FAIL $f: not idempotent"; continue; }
+			echo "ok $f"
+		done > "$W/sweep.$e"
+		o=$(grep -c '^ok ' "$W/sweep.$e"); u=$(grep -c '^nul ' "$W/sweep.$e"); t=$(wc -l < "$W/sweep.$e")
+		echo "lisp-fmt: sweep .$e ($d): $t files, $o fine, $u with a NUL byte (refused)"
+		grep '^FAIL' "$W/sweep.$e" | head -5
+		[ $((o + u)) -eq "$t" ] || fail=1
+	done
+fi
+[ $fail -eq 0 ] && echo "lisp-fmt: ok ($n checks)"
+exit $fail

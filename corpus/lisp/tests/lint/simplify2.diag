@@ -1,0 +1,4 @@
+1: info: [let-simplification] a let with no bindings is the body; drop the scope
+2: info: [let-simplification] a let* with one binding binds it once; let says so
+4: info: [let-simplification] a let* with one binding binds it once; let says so
+4: info: [let-simplification] a let* with one binding binds it once; let says so

@@ -43,3 +43,12 @@
 - [ ] **OpenBSD `imsg` wire grammar (`R58`):** Add an `imsg` header grammar with explicit magic numbers as the canonical binary-protocol test case.
 - [ ] **RFC corpus (`corpus/rfc/`):** Add `LWSP` to `grammars/common.hbnf` (removing duplicate in `corpus/rfc/rfc5234-1.hbnf:42`) and expand RFC copy-paste conformance vectors as new dialects/features land.
 - [ ] **PDP-64 opcode/chart layouts:** Migrate `examples/pdp64` (`layout-backend` prototype) onto the Phase 4 rewrite-based `layouts/` system once enum-typed bit fields (`sub:4 of sub-LDU-B28-1`) and `<pdp64/16>` naming (`§26/70`–`71`) are settled (`R581`, `R603`).
+
+## 6. Lisp formatters and linter (`corpus/lisp/`)
+
+- [x] **Formatters for Scheme, Racket, Emacs Lisp and Common Lisp as rewrite grammars, and three lint rules:** see `corpus/lisp/README.md`; `tests/lisp-fmt.sh`.
+- [ ] **Formatter options:** `dangling`, tabs, `comment-align`, `sort`, `blank-lines: one`, `brackets: parens|preserve`, project `indent-rules`.
+- [ ] **Rewrite cost:** splices in place are quadratic on multi-MB texts (18 s for 14 MB); an output buffer that is built forward, or a gap buffer, would make them linear.  A place inside a rewritten region maps to the region's start (`hbnf_walk`); a mapping that keeps the offsets inside a copied region would let a grammar rewrite a whole form.
+- [ ] **NUL in the text:** `parse_text_n` for the C backend (the Emacs Unicode tables hold NUL bytes).
+- [ ] **Lint:** `composition`, then the pattern-shaped rules of sift; the rules that walk scopes and definitions need the facts and contexts, not patterns.
+- [ ] **Start rule of an including file:** a file that only includes another and has no rule of its own takes the included file's `%start`; stating that in `REFERENCE.md` would save a guess.

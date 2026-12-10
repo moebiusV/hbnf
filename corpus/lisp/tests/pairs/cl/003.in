@@ -1,0 +1,3 @@
+(handler-case (foo)
+(error (e)
+(print e)))

@@ -1,0 +1,723 @@
+; The Lisp formatter, the part the four dialects share: a lossless, total reader and the rewrite rules.
+;
+; The formatter keeps the author's line breaks and decides only what stands between things (sift's rule,
+; https://github.com/jjba23/sift, MIT): a run of blanks and newlines (`gap`) is rewritten to a space, or to
+; newlines and the indentation of the form it is in, or to nothing; a prefix is glued to its datum; the clauses of
+; `cond` and `case` of the Schemes are rewritten to square brackets.  Each is a `=>` rewrite: the text a rule matched
+; is replaced and the parser goes on reading the new text, so when the parse has ended the text it holds is the
+; formatted file (`hbnf_rr_buf`, written by fmt.c).  C holds what a grammar cannot say: the token scanners (which
+; differ by dialect in a few characters), the stack of open forms (where each opened, what its head is), and the
+; indent table.
+;
+; A dialect is a file of its own that gives the dialect and includes this one: scheme-fmt.hbnf, racket-fmt.hbnf,
+; elisp-fmt.hbnf, cl-fmt.hbnf.  What differs is data (`fmt_dialect`: the characters that end a symbol, whether `[`
+; opens a list or a vector, the indent table ...), so the grammar is one.
+;
+;   hbnf corpus/lisp/scheme-fmt.hbnf --backend=c > scheme-fmt.c        (see corpus/lisp/build.sh)
+prefix none
+whitespace none
+{
+#include <stdlib.h>
+#include <string.h>
+static int hbnf_rr_pending(void);   /* the runtime of the rewrites, below */
+typedef struct { const char *name; int rule; } fmt_rule_t;       /* -1: the rest of the clauses line up under the first */
+typedef struct {
+    const fmt_rule_t *tab;      /* the indent table, sorted by name */
+    size_t ntab;
+    const char *closers;        /* the characters that close a list (and are strays where nothing is open) */
+    const char *delims;         /* the characters that end a symbol, blanks aside */
+    int square;                 /* `[` opens a list */
+    int brace;                  /* `{` opens a list */
+    int vec_sq;                 /* ... and it is a vector (Emacs Lisp) */
+    int clause_brackets;        /* the clauses of cond and case are written with square brackets (Scheme, Racket) */
+    int esc;                    /* a backslash quotes the next character of a symbol */
+    int bar;                    /* |symbol| */
+    int qchar;                  /* Emacs Lisp: ?a is a character, a # at the start of a symbol is part of it, (declare (indent N)) */
+    int fold;                   /* the names of forms are compared in lower case (Common Lisp) */
+    int cl;                     /* #+ and #- are conditionals (Common Lisp); elsewhere #+ is a prefix of Guix */
+    int racket;                 /* #lang */
+    int (*clause_lead)(const char *name, size_t n);      /* the form takes clauses: how many arguments come first; -1 if it does not */
+} fmt_dialect;
+static const fmt_dialect *fmt_dialect_get(void);   /* each dialect's file defines it */
+static int fmt_in(const char *n, size_t l, const char *const *list) {
+    for (; *list; list++) if (strlen(*list) == l && strncmp(*list, n, l) == 0) return 1;
+    return 0;
+}
+/* how many arguments come before the clauses of a form that takes them (sift's clause-leading-arguments) */
+static int fmt_lead_of(const char *n, size_t l) {
+    static const char *const two[] = { "condition-case", "syntax-case", 0 };
+    static const char *const one[] = { "case", "ecase", "ccase", "typecase", "etypecase", "ctypecase", "cl-case", "cl-ecase",
+                                       "cl-typecase", "cl-etypecase", "pcase", "handler-case", "restart-case", "match", "match*", "syntax-parse", 0 };
+    return fmt_in(n, l, two) ? 2 : fmt_in(n, l, one) ? 1 : 0;
+}
+static int fmt_gap_differs(const char *s, size_t n);
+static int fmt_need_space(const char *base, const char *cur);
+static int fmt_pgap_differs(const char *s, size_t n);
+static int fmt_cgap_differs(const char *s, size_t n);
+static int fmt_cnogap(const char *base, const char *cur);
+static char *fmt_gap(const char *s, size_t n);
+static char *fmt_open_sq(const char *s, size_t n);
+static int fmt_scan_swclose(const char *s, size_t pos, size_t len);
+static char *fmt_nothing(const char *s, size_t n);
+static char *fmt_one_space(const char *s, size_t n);
+static int fmt_scan_clause(const char *s, size_t pos, size_t len);
+static int fmt_scan_bcomment(const char *s, size_t pos, size_t len);
+static int fmt_scan_exsym(const char *s, size_t pos, size_t len);
+static int fmt_scan_shebang(const char *s, size_t pos, size_t len);
+static int fmt_scan_lang(const char *s, size_t pos, size_t len);
+static int fmt_scan_cond(const char *s, size_t pos, size_t len);
+static int fmt_scan_ptok(const char *s, size_t pos, size_t len);
+static int fmt_scan_hashpre(const char *s, size_t pos, size_t len);
+static int fmt_scan_chr(const char *s, size_t pos, size_t len);
+static int fmt_scan_qchar(const char *s, size_t pos, size_t len);
+static int fmt_scan_bar(const char *s, size_t pos, size_t len);
+static int fmt_scan_sym(const char *s, size_t pos, size_t len);
+static int fmt_scan_lone(const char *s, size_t pos, size_t len);
+static int fmt_scan_popen(const char *s, size_t pos, size_t len);
+static int fmt_scan_bopen(const char *s, size_t pos, size_t len);
+static int fmt_scan_ropen(const char *s, size_t pos, size_t len);
+static int fmt_scan_stray(const char *s, size_t pos, size_t len);
+static void fmt_open(const char *base, const char *op, size_t w);
+static void fmt_close(void);
+static void fmt_datum(void);
+static void fmt_comment(void);
+static void fmt_stray(void);
+void fmt_reset(const char *text);
+static int fmt_verb_differs(const char *base, const char *s, size_t n);
+static char *fmt_verb(const char *s, size_t n);
+static const char *hbnf_tpl_text;   /* the runtime: the text being read, while a template is made */
+static int fmt_scan_verb(const char *s, size_t pos, size_t len);
+static size_t hbnf_orig_offset(const char *s);   /* the runtime of the rewrites: where a place stood in the text the user wrote */
+}
+include "../../grammars/common.hbnf"
+context fmt
+%start lisp
+
+lisp  = *top
+top   = item | stray
+
+item  = nogap | gap | semi | datum
+datum = dr %bind { if (!hbnf_rr_pending()) fmt_datum(); }
+; the order is the reader's: what begins with `#` first, then the prefixes, the lists, the tokens
+dr    = shebang | langline | bcomment | verbatim | clause-swap | condform | prefixed | plist | blist | rlist
+      | chr | exsym | qchar | strlit | bar | hashpre | sym | lone
+
+; ---- what stands between things: one rewrite ----
+; gap-bad is read only when the gap is not what it should be; the rewritten text is then read again and is
+; taken by gap-ok.
+gap     = gap-bad | gap-ok
+gap-ok  = 1*gapch
+gap-bad = 1*gapch as G %where { return fmt_gap_differs(text, len); } => fmt_gap(G)
+gapch   = 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D
+
+; two things with nothing between them, `(a)(b)` or `(= n 0)'zero`: the first character of the second is
+; rewritten to a space and itself, and the rewritten text is read again (a gap now stands there)
+nogap   = nogapch as C %where { return fmt_need_space(p->text, text); } => " " C
+nogapch = ~gapch
+
+semi  = ";" *~( 0x0A | 0x0D ) %bind { if (!hbnf_rr_pending()) fmt_comment(); }
+stray = stray-tok %bind { if (!hbnf_rr_pending()) fmt_stray(); }
+; a closer the dialect has, that closes nothing here
+stray-tok = { return fmt_scan_stray(s, pos, len); }
+
+; ---- the clauses of cond and case are written with square brackets (Scheme, Racket) ----
+; only the two brackets are rewritten, the opener where the clause begins and the closer when it is reached, so that a
+; place inside the clause still stands where it stood (a rewrite of the whole clause would put every place in it at its start)
+clause-swap = clause-open as O => fmt_open_sq(O)
+clause-open = { return fmt_scan_clause(s, pos, len); }
+
+; ---- a prefix is glued to its datum: the blanks between are taken out ----
+prefixed = ptok pgap dr | ptok dr | ptok
+ptok     = { return fmt_scan_ptok(s, pos, len); }
+; a `#` token with a datum glued to it (`#2A(`, `#1=`, `#s(`, `#P"`) is a prefix, and the blanks may not come
+hashpre  = hashpre-tok dr | hashpre-tok
+hashpre-tok = { return fmt_scan_hashpre(s, pos, len); }
+pgap     = pgap-bad
+pgap-bad = 1*gapch as G %where { return fmt_pgap_differs(text, len); } => fmt_nothing(G)
+
+; `#+feature form`, `#-feature form`: one blank between the feature and the form, none before the feature
+condform = condtok [ cgap1 ] dr [ cgap2 dr ]
+condtok  = { return fmt_scan_cond(s, pos, len); }
+cgap1    = 1*gapch as G => fmt_nothing(G)
+cgap2    = cgap2-bad | cgap2-ok | cgap2-none
+cgap2-ok = " " !gapch
+cgap2-bad = 1*gapch as G %where { return fmt_cgap_differs(text, len); } => fmt_one_space(G)
+cgap2-none = nogapch as C %where { return fmt_cnogap(p->text, text); } => " " C
+
+bcomment = { return fmt_scan_bcomment(s, pos, len); }
+; a datum comment `#;form`, a read-time form `#.form` and an object `#<...>` are copied as written, and when the line
+; they begin on moves they move with it: the lines after the first shift by as much as the first did
+verbatim = verb-bad | verb-ok
+verb-ok  = verb-tok
+verb-bad = verb-tok as V %where { return fmt_verb_differs(p->text, text, len); } => fmt_verb(V)
+verb-tok = { return fmt_scan_verb(s, pos, len); }
+shebang  = { return fmt_scan_shebang(s, pos, len); }
+langline = { return fmt_scan_lang(s, pos, len); }
+
+plist = popen *( !")" ( item | stray ) ) [ pclose ]
+blist = bopen *( !"]" ( item | stray ) ) [ bclose-fix | bclose ]
+rlist = ropen *( !"}" ( item | stray ) ) [ rclose ]
+popen = popen-tok %bind { if (!hbnf_rr_pending()) fmt_open(p->text, text, len); }
+bopen = bopen-tok %bind { if (!hbnf_rr_pending()) fmt_open(p->text, text, len); }
+ropen = ropen-tok %bind { if (!hbnf_rr_pending()) fmt_open(p->text, text, len); }
+popen-tok = { return fmt_scan_popen(s, pos, len); }
+bopen-tok = { return fmt_scan_bopen(s, pos, len); }
+ropen-tok = { return fmt_scan_ropen(s, pos, len); }
+pclose = ")" %bind { if (!hbnf_rr_pending()) fmt_close(); }
+bclose = "]" %bind { if (!hbnf_rr_pending()) fmt_close(); }
+; the closer of a list whose opener was rewritten is still a `)`: it is written `]`, and read again
+bclose-fix = bclose-sw as C => "]"
+bclose-sw  = { return fmt_scan_swclose(s, pos, len); }
+rclose = "}" %bind { if (!hbnf_rr_pending()) fmt_close(); }
+
+chr    = { return fmt_scan_chr(s, pos, len); }
+qchar  = { return fmt_scan_qchar(s, pos, len); }
+strlit = '"' *( "\\" any | ~( '"' | "\\" ) ) [ '"' ]
+bar    = { return fmt_scan_bar(s, pos, len); }
+exsym  = { return fmt_scan_exsym(s, pos, len); }
+sym    = { return fmt_scan_sym(s, pos, len); }
+; a character no rule above takes (a `#` in Emacs Lisp that begins nothing)
+lone   = { return fmt_scan_lone(s, pos, len); }
+any    = 0x01..0x10FFFF
+{
+enum { FMT_MAXD = 4096 };
+typedef struct {
+    char close;                 /* the closer of the form */
+    int open_w, ind;            /* the width of the opener; the column a child that starts a line gets */
+    size_t open_col;            /* the column of the opener in the text written so far */
+    int seen, last_comment;     /* something was written in this form; the last thing was a line comment */
+    int ndatum;                 /* data written in this form: the position of the next one */
+    int clause_taking, clause_leading;  /* this form takes clauses, and how many arguments come before them */
+    int swapped;                /* its opener was rewritten to `[`, and its closer is still `)` */
+} fmt_frame;
+static fmt_frame fmt_stk[FMT_MAXD + 1];
+static int fmt_depth, fmt_over, fmt_swap_flag;
+static const fmt_dialect *D;
+static void fmt_local_scan(const char *text);
+void fmt_reset(const char *text) {
+    memset(&fmt_stk[0], 0, sizeof fmt_stk[0]); fmt_depth = 0; fmt_over = 0; D = fmt_dialect_get();
+    fmt_local_scan(text);
+}
+
+/* ---- characters ---- */
+static int fmt_ws(unsigned char c) { return c == ' ' || c == '\t' || c == '\v' || c == '\f' || c == '\n' || c == '\r'; }
+static int fmt_closer(unsigned char c) { return c && strchr(D->closers, c) != NULL; }
+static int fmt_delim(unsigned char c) { return c == 0 || fmt_ws(c) || strchr(D->delims, c) != NULL; }
+static int fmt_u8len(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
+static int fmt_hex(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
+static int fmt_oct(unsigned char c) { return c >= '0' && c <= '7'; }
+static int fmt_alpha(unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80; }
+static size_t fmt_chars(const char *b, const char *e) { size_t n = 0; for (; b < e; b++) if (((unsigned char)*b & 0xC0) != 0x80) n++; return n; }
+static size_t fmt_column(const char *base, const char *p) {
+    size_t col = 0;
+    while (p > base && p[-1] != '\n') { p--; if (((unsigned char)*p & 0xC0) != 0x80) col++; }
+    return col;
+}
+static int fmt_glued(unsigned char c) { return c && strchr("([{\"#'`,", c) != NULL; }
+
+/* ---- the tokens: each returns its length at s, or 0 ---- */
+static size_t fmt_t_sym(const char *s) {
+    const char *b = s;
+    if (D->qchar && *s == '#') s++;
+    while (*s) {
+        if (D->esc && *s == '\\') { s++; if (*s) s++; continue; }
+        if (fmt_delim((unsigned char)*s)) break;
+        s++;
+    }
+    return (size_t)(s - b);
+}
+static size_t fmt_t_str(const char *s) {
+    const char *b = s++;
+    while (*s && *s != '"') { if (*s == '\\' && s[1]) s++; s++; }
+    return (size_t)(*s ? s + 1 - b : s - b);
+}
+static size_t fmt_t_bar(const char *s) {
+    const char *b = s++;
+    if (!D->bar || *b != '|') return 0;
+    while (*s && *s != '|') { if (*s == '\\' && s[1]) s++; s++; }
+    return (size_t)(*s ? s + 1 - b : s - b);
+}
+/* #\a  #\space  #\x41  #\(: a letter begins a name of letters, otherwise it is the one character */
+static size_t fmt_t_chr(const char *s) {
+    const char *b = s;
+    unsigned char c;
+    if (s[0] != '#' || s[1] != '\\') return 0;
+    s += 2;
+    c = (unsigned char)*s;
+    if (!c) return 2;
+    if ((c == 'x' || c == 'X') && fmt_hex((unsigned char)s[1])) { s++; while (fmt_hex((unsigned char)*s)) s++; }
+    else if (fmt_alpha(c)) {
+        while (fmt_alpha((unsigned char)*s) || ((*s == '-' || *s == '_') && fmt_alpha((unsigned char)s[1]))) s++;
+    }
+    else s += fmt_u8len(c);
+    return (size_t)(s - b);
+}
+/* ?a  ?\n  ?\C-x  ?\M-\C-x  ?\^I  ?\x41  ?é  ?\U0001F600  ?\034 */
+static size_t fmt_t_qchar(const char *s) {
+    const char *b = s;
+    if (!D->qchar || *s != '?') return 0;
+    s++;
+    if (*s == '\\') {
+        s++;
+        while (strchr("CMSHAs", *s) && *s && s[1] == '-') { s += 2; if (*s == '\\') s++; }
+        if (*s == '^') { s++; if (*s) s++; }
+        else if ((*s == 'x' || *s == 'X') && fmt_hex((unsigned char)s[1])) { s++; while (fmt_hex((unsigned char)*s)) s++; }
+        else if (*s == 'u' && fmt_hex((unsigned char)s[1])) { s++; for (int k = 0; k < 4 && fmt_hex((unsigned char)*s); k++) s++; }
+        else if (*s == 'U' && fmt_hex((unsigned char)s[1])) { s++; for (int k = 0; k < 8 && fmt_hex((unsigned char)*s); k++) s++; }
+        else if (fmt_oct((unsigned char)*s)) { for (int k = 0; k < 3 && fmt_oct((unsigned char)*s); k++) s++; }
+        else if (*s) s += fmt_u8len((unsigned char)*s);
+    }
+    else if (*s) s += fmt_u8len((unsigned char)*s);
+    return (size_t)(s - b);
+}
+static size_t fmt_t_exsym(const char *s) {
+    const char *e;
+    if (s[0] != '#' || s[1] != '{') return 0;
+    e = strstr(s + 2, "}#");
+    return e ? (size_t)(e + 2 - s) : strlen(s);
+}
+/* the prefixes: the quotes, the syntax quotes, the Guix gexp prefixes (not in Common Lisp, where #+ is a conditional) */
+static size_t fmt_t_ptok(const char *s) {
+    static const char *const t[] = { ",@", "'", "`", ",", "#'", "#`", "#,@", "#,", "#~", "#$@", "#$", "#+@", "#+" };
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        size_t k = strlen(t[i]);
+        if (strncmp(s, t[i], k) != 0) continue;
+        if (D->cl && s[0] == '#' && s[1] == '+') continue;
+        if (D->cl && (s[1] == '~' || s[1] == '$') && s[0] == '#') continue;
+        return k;
+    }
+    return 0;
+}
+/* a `#` token with a datum glued to it, `#2A(`, `#1=`, `#s(`, `#P"`: a prefix; with nothing glued it is an atom */
+static size_t fmt_t_hashpre(const char *s) {
+    const char *b = s;
+    if (*s != '#') return 0;
+    s++;
+    while (!fmt_delim((unsigned char)*s)) s++;
+    return fmt_glued((unsigned char)*s) ? (size_t)(s - b) : 0;
+}
+static const char *fmt_skip_bc(const char *s) {
+    int d = 0;
+    while (*s) {
+        if (s[0] == '#' && s[1] == '|') { d++; s += 2; }
+        else if (s[0] == '|' && s[1] == '#') { d--; s += 2; if (d == 0) break; }
+        else s++;
+    }
+    return s;
+}
+static const char *fmt_skip_datum(const char *s);
+static int fmt_unterm;
+static const char *fmt_skip_ws(const char *s) { while (fmt_ws((unsigned char)*s)) s++; return s; }
+/* a datum begins here: not a blank, a comment, a closer or the end */
+static int fmt_datum_start(const char *s) {
+    return *s && !fmt_ws((unsigned char)*s) && *s != ';' && !fmt_closer((unsigned char)*s) && !(s[0] == '#' && s[1] == '|');
+}
+/* blanks, comments and #; datum comments; nl counts the newlines of the blanks */
+static const char *fmt_skip_trivia(const char *s, int *nl) {
+    for (;;) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '\n') { (*nl)++; s++; }
+        else if (c == '\r') { (*nl)++; s++; if (*s == '\n') s++; }
+        else if (c == ' ' || c == '\t' || c == '\v' || c == '\f') s++;
+        else if (c == ';') { while (*s && *s != '\n' && *s != '\r') s++; }
+        else if (c == '#' && s[1] == '|') s = fmt_skip_bc(s);
+        else if (c == '#' && s[1] == ';') s = fmt_skip_datum(s);
+        else break;
+    }
+    return s;
+}
+static size_t fmt_t_popen(const char *s) {
+    if (*s == '(') return 1;
+    if (strncmp(s, "#(", 2) == 0) return 2;
+    if (strncmp(s, "#u8(", 4) == 0) return 4;
+    if (strncmp(s, "#vu8(", 5) == 0) return 5;
+    return 0;
+}
+static const char *fmt_skip_list(const char *s, char close) {
+    for (;;) {
+        int nl = 0;
+        s = fmt_skip_trivia(s, &nl);
+        if (!*s) { fmt_unterm = 1; return s; }
+        if (*s == close) return s + 1;
+        if (fmt_closer((unsigned char)*s)) { s++; continue; }
+        s = fmt_skip_datum(s);
+    }
+}
+/* the datum at s, as the grammar reads it (the order of `dr`) */
+static const char *fmt_skip_datum(const char *s) {
+    size_t k;
+    const char *t;
+    if (s[0] == '#' && s[1] == '|') return fmt_skip_bc(s);
+    if (s[0] == '#' && s[1] == ';') { t = fmt_skip_ws(s + 2); return fmt_datum_start(t) ? fmt_skip_datum(t) : t; }
+    if (s[0] == '#' && (s[1] == '-' || (s[1] == '+' && D->cl))) {
+        t = fmt_skip_ws(s + 2);
+        if (!fmt_datum_start(t)) return t;
+        t = fmt_skip_datum(t);
+        { const char *u = fmt_skip_ws(t); if (fmt_datum_start(u)) t = fmt_skip_datum(u); }
+        return t;
+    }
+    if (s[0] == '#' && s[1] == '.') { t = fmt_skip_ws(s + 2); return fmt_datum_start(t) ? fmt_skip_datum(t) : t; }
+    if (s[0] == '#' && s[1] == '<') {
+        int d = 1, in = 0;
+        for (t = s + 2; *t; t++) {
+            if (in && *t == '\\' && t[1]) { t++; continue; }
+            if (*t == '"') in = !in;
+            else if (!in && *t == '<') d++;
+            else if (!in && *t == '>' && --d == 0) return t + 1;
+        }
+        return t;
+    }
+    if ((k = fmt_t_ptok(s))) {
+        t = fmt_skip_ws(s + k);
+        return fmt_datum_start(t) ? fmt_skip_datum(t) : s + k;
+    }
+    if ((k = fmt_t_popen(s))) return fmt_skip_list(s + k, ')');
+    if (*s == '[' && D->square) return fmt_skip_list(s + 1, ']');
+    if (*s == '{' && D->brace) return fmt_skip_list(s + 1, '}');
+    if ((k = fmt_t_chr(s))) return s + k;
+    if ((k = fmt_t_exsym(s))) return s + k;
+    if ((k = fmt_t_qchar(s))) return s + k;
+    if (*s == '"') return s + fmt_t_str(s);
+    if ((k = fmt_t_bar(s))) return s + k;
+    if ((k = fmt_t_hashpre(s))) { t = s + k; return fmt_datum_start(t) ? fmt_skip_datum(t) : t; }
+    if ((k = fmt_t_sym(s))) return s + k;
+    return s + fmt_u8len((unsigned char)*s);
+}
+
+/* ---- the jets of the grammar ---- */
+static int fmt_scan_sym(const char *s, size_t pos, size_t len) { (void)len; return (int)fmt_t_sym(s + pos); }
+static int fmt_scan_bar(const char *s, size_t pos, size_t len) { (void)len; return (int)fmt_t_bar(s + pos); }
+static int fmt_scan_chr(const char *s, size_t pos, size_t len) { (void)len; return (int)fmt_t_chr(s + pos); }
+static int fmt_scan_qchar(const char *s, size_t pos, size_t len) { (void)len; return (int)fmt_t_qchar(s + pos); }
+static int fmt_scan_exsym(const char *s, size_t pos, size_t len) { (void)len; return (int)fmt_t_exsym(s + pos); }
+static int fmt_scan_ptok(const char *s, size_t pos, size_t len) { (void)len; return (int)fmt_t_ptok(s + pos); }
+static int fmt_scan_cond(const char *s, size_t pos, size_t len) {
+    const char *b = s + pos;
+    (void)len;
+    return b[0] == '#' && (b[1] == '-' || (b[1] == '+' && D->cl)) ? 2 : 0;
+}
+static int fmt_scan_hashpre(const char *s, size_t pos, size_t len) { (void)len; return (int)fmt_t_hashpre(s + pos); }
+static int fmt_scan_popen(const char *s, size_t pos, size_t len) { (void)len; return (int)fmt_t_popen(s + pos); }
+static int fmt_scan_bopen(const char *s, size_t pos, size_t len) { (void)len; return s[pos] == '[' && D->square ? 1 : 0; }
+static int fmt_scan_ropen(const char *s, size_t pos, size_t len) { (void)len; return s[pos] == '{' && D->brace ? 1 : 0; }
+/* a closer that closes nothing: not the one of the form that is open (a rewrite reads an item again where a closer stands) */
+static int fmt_scan_stray(const char *s, size_t pos, size_t len) {
+    (void)len;
+    if (fmt_depth > 0 && s[pos] == fmt_stk[fmt_depth].close) return 0;
+    return fmt_closer((unsigned char)s[pos]) ? 1 : 0;
+}
+static int fmt_scan_lone(const char *s, size_t pos, size_t len) {
+    unsigned char c = (unsigned char)s[pos];
+    (void)len;
+    return c && c != ';' && !fmt_ws(c) && !fmt_closer(c) ? fmt_u8len(c) : 0;
+}
+static int fmt_scan_bcomment(const char *s, size_t pos, size_t len) {
+    const char *b = s + pos;
+    (void)len;
+    return b[0] == '#' && b[1] == '|' ? (int)(fmt_skip_bc(b) - b) : 0;
+}
+/* `#;`, `#.` and `#<`: the datum comment, the read-time form, the unreadable object */
+static int fmt_scan_verb(const char *s, size_t pos, size_t len) {
+    const char *b = s + pos;
+    (void)len;
+    return b[0] == '#' && (b[1] == ';' || b[1] == '.' || b[1] == '<') ? (int)(fmt_skip_datum(b) - b) : 0;
+}
+static int fmt_scan_shebang(const char *s, size_t pos, size_t len) {
+    const char *b = s + pos, *p;
+    (void)len;
+    if (pos != 0 || b[0] != '#' || b[1] != '!') return 0;
+    for (p = b + 2; *p && *p != '\n' && *p != '\r'; p++) if (*p == '/') { while (*p && *p != '\n' && *p != '\r') p++; return (int)(p - b); }
+    return 0;
+}
+/* `#lang x` opens a Racket module: at the start of the file, or after its shebang line */
+static int fmt_scan_lang(const char *s, size_t pos, size_t len) {
+    const char *b = s + pos, *p = fmt_skip_ws(s), *e;
+    (void)len;
+    if (!D->racket || strncmp(b, "#lang ", 6) != 0) return 0;
+    if (p[0] == '#' && p[1] == '!') { while (*p && *p != '\n' && *p != '\r') p++; p = fmt_skip_ws(p); }
+    if (p != b) return 0;
+    for (e = b; *e && *e != '\n' && *e != '\r'; e++) ;
+    return (int)(e - b);
+}
+
+/* ---- the form at the head of a list: what its first lines say about the indentation ---- */
+static int fmt_is_list(const char *s) {
+    return fmt_t_popen(s) || (*s == '[' && D->square) || (*s == '{' && D->brace);
+}
+/* a number as the readers read one: 12  -3  1.5  .5  1e3  3/4  +inf.0 */
+static int fmt_is_number(const char *b, const char *e) {
+    const char *p = b;
+    int digits = 0;
+    if (p < e && (*p == '+' || *p == '-')) p++;
+    if (e - p == 5 && (strncmp(p, "inf.0", 5) == 0 || strncmp(p, "nan.0", 5) == 0)) return 1;
+    while (p < e && *p >= '0' && *p <= '9') { p++; digits++; }
+    if (p < e && *p == '/' && digits) { p++; digits = 0; while (p < e && *p >= '0' && *p <= '9') { p++; digits++; } return digits && p == e; }
+    if (p < e && *p == '.') { p++; while (p < e && *p >= '0' && *p <= '9') { p++; digits++; } }
+    if (!digits) return 0;
+    if (p < e && (*p == 'e' || *p == 'E')) {
+        const char *q = p + 1;
+        int ed = 0;
+        if (q < e && (*q == '+' || *q == '-')) q++;
+        while (q < e && *q >= '0' && *q <= '9') { q++; ed++; }
+        if (ed) p = q;
+    }
+    return p == e;
+}
+/* a symbol or a keyword: not a string, a character, a number, a boolean or a list */
+static int fmt_is_symbol(const char *b, const char *e) {
+    unsigned char c = (unsigned char)b[0];
+    if (b == e || c == '"' || c == '(' || c == '[' || c == '\'' || c == '`' || c == ',') return 0;
+    if (c == '|') return D->bar ? 0 : 1;
+    if (c == '?' && D->qchar) return 0;
+    if (c == '#') return e - b > 1 && b[1] == ':';
+    return !fmt_is_number(b, e);
+}
+static int fmt_rule(const char *b, size_t n) {
+    size_t lo = 0, hi = D->ntab;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        int c = strncmp(b, D->tab[mid].name, n);
+        if (c == 0 && D->tab[mid].name[n]) c = -1;
+        if (c == 0) return D->tab[mid].rule;
+        if (c < 0) hi = mid; else lo = mid + 1;
+    }
+    return -2;      /* not in the table */
+}
+/* the rules the macros of the buffer declare for themselves (sift's local-indent-rules): -2 none, 2 a body, -3 align */
+static struct { char name[64]; int rule; } fmt_local[256];
+static int fmt_nlocal;
+static int fmt_local_rule(const char *n, size_t l) {
+    for (int i = 0; i < fmt_nlocal; i++) if (strlen(fmt_local[i].name) == l && strncmp(fmt_local[i].name, n, l) == 0) return fmt_local[i].rule;
+    return -2;
+}
+/* the first child of the list at s (just after its opener) that is a datum, and the next: *a and *b, or NULL */
+static const char *fmt_child(const char *s, char close, int skip_n, const char **end) {
+    int nl = 0;
+    for (;;) {
+        s = fmt_skip_trivia(s, &nl);
+        if (!*s || *s == close) return NULL;
+        { const char *e = fmt_closer((unsigned char)*s) ? s + 1 : fmt_skip_datum(s);
+          if (skip_n-- == 0) { *end = e; return s; }
+          s = e; }
+    }
+}
+static int fmt_tok_is(const char *b, const char *e, const char *word) { return (size_t)(e - b) == strlen(word) && strncmp(b, word, (size_t)(e - b)) == 0; }
+/* (declare (indent N)) anywhere in the form at s: the N, as a token */
+static int fmt_find_indent(const char *s, const char **tb, const char **te) {
+    char close = ')';
+    const char *e, *h = fmt_child(s + 1, close, 0, &e);
+    if (!h) return 0;
+    if (fmt_is_symbol(h, e) && fmt_tok_is(h, e, "declare")) {
+        for (int k = 1;; k++) {
+            const char *ce, *c = fmt_child(s + 1, close, k, &ce), *ie, *i1;
+            if (!c) return 0;
+            if (*c == '(' && (i1 = fmt_child(c + 1, ')', 0, &ie)) && fmt_tok_is(i1, ie, "indent")) {
+                const char *ae, *a = fmt_child(c + 1, ')', 1, &ae);
+                if (a) { *tb = a; *te = ae; return 1; }
+            }
+        }
+    }
+    for (int k = 0;; k++) {
+        const char *ce, *c = fmt_child(s + 1, close, k, &ce);
+        if (!c) return 0;
+        if (*c == '(' && fmt_find_indent(c, tb, te)) return 1;
+    }
+}
+static void fmt_local_scan(const char *text) {
+    const char *p = text;
+    fmt_nlocal = 0;
+    while (*p && fmt_nlocal < 256) {
+        int nl = 0;
+        const char *e, *h, *nm, *nme, *fm, *fme;
+        p = fmt_skip_trivia(p, &nl);
+        if (!*p) break;
+        if (*p == '(' && (h = fmt_child(p + 1, ')', 0, &e)) && (fmt_tok_is(h, e, "defmacro") || fmt_tok_is(h, e, "cl-defmacro") || fmt_tok_is(h, e, "defmacro*") ||
+                                                              (D->fold && (fmt_tok_is(h, e, "DEFMACRO"))))) {
+            nm = fmt_child(p + 1, ')', 1, &nme);
+            fm = fmt_child(p + 1, ')', 2, &fme);
+            if (nm && fm && !fmt_is_list(nm) && fmt_is_list(fm)) {
+                int rule = 2, body = 0, rest = 0, k;
+                size_t n = (size_t)(nme - nm);
+                const char *close_ = *fm == '[' ? "]" : *fm == '{' ? "}" : ")";
+                const char *tb, *te;
+                const char *op = fm + (fmt_t_popen(fm) ? fmt_t_popen(fm) : 1);
+                for (k = 0;; k++) {
+                    const char *ae, *a = fmt_child(op, close_[0], k, &ae);
+                    if (!a) break;
+                    if (!fmt_is_list(a) && fmt_tok_is(a, ae, "&body")) body = 1;
+                    if (!fmt_is_list(a) && fmt_tok_is(a, ae, "&rest")) rest = 1;
+                }
+                if (D->qchar && fmt_find_indent(p, &tb, &te) && fmt_is_number(tb, te)) rule = atof(tb) == 0 ? -3 : 2;
+                else if (body) rule = 2;
+                else if (rest) rule = -3;
+                if (n < sizeof fmt_local[0].name) {
+                    int dup = 0;
+                    for (k = 0; k < fmt_nlocal; k++) if (strlen(fmt_local[k].name) == n && strncmp(fmt_local[k].name, nm, n) == 0) dup = 1;
+                    if (!dup) {
+                        int fold = D->fold && !memchr(nm, '|', n) && !memchr(nm, '\\', n);
+                        for (size_t i = 0; i < n; i++) { unsigned char c = (unsigned char)nm[i]; fmt_local[fmt_nlocal].name[i] = fold && c >= 'A' && c <= 'Z' ? (char)(c + 32) : (char)c; }
+                        fmt_local[fmt_nlocal].name[n] = 0;
+                        fmt_local[fmt_nlocal].rule = rule;
+                        fmt_nlocal++;
+                    }
+                }
+            }
+        }
+        p = fmt_closer((unsigned char)*p) ? p + 1 : fmt_skip_datum(p);
+    }
+}
+/* sift's list-indent: the column a child that starts a line gets, read off the head of the form and where its first lines break */
+static int fmt_indent(const fmt_frame *par, const char *after, char close, size_t open_col, int open_w, int is_vec, int *clause_taking, int *clause_leading) {
+    const char *st[3], *en[3];
+    char name[64];
+    size_t nl_, hl;
+    int nd = 0, nl0 = 0, nl1 = 0, k, rule, deflike = 0;
+    const char *p = fmt_skip_trivia(after, &nl0);
+    for (k = 0; k < 3; k++) {
+        int nl = 0;
+        if (!*p || *p == close) break;
+        st[k] = p;
+        p = fmt_closer((unsigned char)*p) ? p + 1 : fmt_skip_datum(p);
+        en[k] = p; nd++;
+        p = fmt_skip_trivia(p, &nl);
+        if (k == 0) nl1 = nl;
+    }
+    *clause_taking = 0; *clause_leading = 0;
+    if (nd == 0) return (int)open_col + open_w;
+    if (is_vec || !fmt_is_symbol(st[0], en[0]) || fmt_is_list(st[0])) return (int)open_col + open_w;
+    /* the name the table is read by: lower case in Common Lisp, unless it is written with a bar or an escape */
+    nl_ = (size_t)(en[0] - st[0]);
+    {
+        int fold = D->fold && !memchr(st[0], '|', nl_) && !memchr(st[0], '\\', nl_);
+        size_t i, m = nl_ < sizeof name - 1 ? nl_ : sizeof name - 1;
+        for (i = 0; i < m; i++) { unsigned char c = (unsigned char)st[0][i]; name[i] = fold && c >= 'A' && c <= 'Z' ? (char)(c + 32) : (char)c; }
+        name[m] = 0;
+    }
+    hl = fmt_chars(st[0], en[0]);
+    if (nl_ < sizeof name) {
+        int lead = D->clause_lead(name, nl_);
+        if (lead >= 0) { *clause_taking = 1; *clause_leading = lead; }
+    }
+    rule = nl_ < sizeof name ? fmt_rule(name, nl_) : -2;
+    if (rule == -2 && nl_ < sizeof name) rule = fmt_local_rule(name, nl_);
+    if (rule == -3) return nl0 == 0 && nl1 == 0 ? (int)(open_col + open_w + hl + 1) : (int)open_col + open_w;      /* align */
+    if (rule == -1) return nl1 == 0 ? (int)(open_col + open_w + hl + 1) : (int)open_col + 2;
+    if (rule >= 0) return (int)open_col + rule;
+    if (par->clause_taking && par->ndatum >= par->clause_leading + 1) return (int)open_col + 2;
+    if (nl_ > 5 && strncmp(name, "with-", 5) == 0) deflike = nd > 1 && fmt_is_list(st[1]);
+    else if (nl_ > 3 && strncmp(name, "def", 3) == 0) deflike = (nd > 1 && fmt_is_list(st[1])) || (nd > 2 && fmt_is_list(st[2]));
+    if (deflike) return (int)open_col + 2;
+    if (nl0 == 0 && nl1 == 0) return (int)(open_col + open_w + hl + 1);
+    return (int)open_col + open_w;
+}
+static void fmt_open(const char *base, const char *op, size_t w) {
+    fmt_frame *par = &fmt_stk[fmt_depth], *f;
+    int is_vec = w > 1 || (op[0] == '[' && D->vec_sq);
+    if (fmt_depth >= FMT_MAXD) { fmt_over++; return; }
+    f = &fmt_stk[++fmt_depth];
+    memset(f, 0, sizeof *f);
+    f->close = op[0] == '[' ? ']' : op[0] == '{' ? '}' : ')';
+    if (fmt_swap_flag && op[0] == '[') { f->swapped = 1; f->close = ')'; }
+    fmt_swap_flag = 0;
+    f->open_w = (int)w;
+    f->open_col = fmt_column(base, op);
+    f->ind = fmt_indent(par, op + w, f->close, f->open_col, (int)w, is_vec, &f->clause_taking, &f->clause_leading);
+}
+static void fmt_close(void) { if (fmt_over) fmt_over--; else if (fmt_depth > 0) fmt_depth--; }
+static void fmt_datum(void) { fmt_frame *f = &fmt_stk[fmt_depth]; f->seen = 1; f->last_comment = 0; f->ndatum++; }
+static void fmt_comment(void) { fmt_frame *f = &fmt_stk[fmt_depth]; f->seen = 1; f->last_comment = 1; }
+static void fmt_stray(void) { fmt_frame *f = &fmt_stk[fmt_depth]; f->seen = 1; f->last_comment = 0; }
+
+/* ---- what a run of blanks and newlines becomes: nl newlines, then sp spaces ---- */
+static void fmt_gap_plan(const char *s, size_t n, int *nl, int *sp) {
+    const fmt_frame *f = &fmt_stk[fmt_depth];
+    int pending = 0, cap;
+    char nx = s[n];
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] == '\n') pending++;
+        else if (s[i] == '\r') { pending++; if (i + 1 < n && s[i + 1] == '\n') i++; }
+    }
+    *nl = 0; *sp = 0;
+    if (!nx) { if (fmt_depth == 0 && f->seen && pending > 0) *nl = pending < 2 ? pending : 2; return; }
+    if (fmt_depth > 0 && nx == f->close) { if (f->last_comment) { *nl = 1; *sp = f->ind; } return; }
+    if (fmt_closer((unsigned char)nx)) return;
+    cap = fmt_depth == 0 ? 2 : 3;
+    if (pending > 0) { *nl = pending < cap ? pending : cap; *sp = f->ind; }
+    else if (f->seen) *sp = 1;
+}
+static int fmt_need_space(const char *base, const char *cur) {
+    const fmt_frame *f = &fmt_stk[fmt_depth];
+    return f->seen && cur > base && !fmt_ws((unsigned char)cur[-1]) && !fmt_closer((unsigned char)*cur);
+}
+static int fmt_gap_differs(const char *s, size_t n) {
+    int nl, sp;
+    fmt_gap_plan(s, n, &nl, &sp);
+    if (n != (size_t)(nl + sp)) return 1;
+    for (int i = 0; i < nl; i++) if (s[i] != '\n') return 1;
+    for (int i = 0; i < sp; i++) if (s[nl + i] != ' ') return 1;
+    return 0;
+}
+static char *fmt_gap(const char *s, size_t n) {
+    int nl, sp;
+    char *r;
+    fmt_gap_plan(s, n, &nl, &sp);
+    r = (char *)malloc((size_t)(nl + sp) + 1);
+    memset(r, '\n', (size_t)nl); memset(r + nl, ' ', (size_t)sp); r[nl + sp] = 0;
+    return r;
+}
+/* the blanks between a prefix and its datum go, when a datum follows */
+static int fmt_pgap_differs(const char *s, size_t n) { return fmt_datum_start(s + n); }
+static char *fmt_nothing(const char *s, size_t n) { char *r = (char *)malloc(1); (void)s; (void)n; r[0] = 0; return r; }
+/* a conditional's feature and form: one blank between them, whatever there was; a form must follow */
+static int fmt_cgap_differs(const char *s, size_t n) { return fmt_datum_start(s + n) && !(n == 1 && s[0] == ' '); }
+static int fmt_cnogap(const char *base, const char *cur) { (void)base; return fmt_datum_start(cur); }
+/* the text of a verbatim form with its lines after the first moved by delta columns (sift's shift-block) */
+static char *fmt_shifted(const char *t, size_t n, long delta) {
+    char *r = (char *)malloc(n + (delta > 0 ? (size_t)delta * (n / 2 + 1) : 0) + 1), *w = r;
+    size_t i = 0;
+    while (i < n) {
+        *w++ = t[i];
+        if (t[i++] == '\n' && delta != 0) {
+            if (delta > 0) { for (long k = 0; k < delta; k++) *w++ = ' '; }
+            else { long left = -delta; while (left > 0 && i < n && (t[i] == ' ' || t[i] == '\t')) { i++; left--; } }
+        }
+    }
+    *w = 0;
+    return r;
+}
+/* what the verbatim form at s (in the text written so far) has to be: the text as the user wrote it, moved */
+static char *fmt_verb_expected(const char *base, const char *s, size_t n) {
+    const char *o = hbnf_text0 + hbnf_orig_offset(s);
+    long delta = (long)fmt_column(base, s) - (long)fmt_column(hbnf_text0, o);
+    size_t on = (size_t)(fmt_skip_datum(o) - o);
+    (void)n;
+    return fmt_shifted(o, on, delta);
+}
+static int fmt_verb_differs(const char *base, const char *s, size_t n) {
+    char *e = fmt_verb_expected(base, s, n);
+    int d = strlen(e) != n || strncmp(e, s, n) != 0;
+    free(e);
+    return d;
+}
+static char *fmt_verb(const char *s, size_t n) { return fmt_verb_expected(hbnf_tpl_text, s, n); }
+static char *fmt_one_space(const char *s, size_t n) { char *r = (char *)malloc(2); (void)s; (void)n; r[0] = ' '; r[1] = 0; return r; }
+/* the clause list gets its square bracket; the list that is read next is the one whose closer is to follow */
+static char *fmt_open_sq(const char *s, size_t n) { char *r = (char *)malloc(2); (void)s; (void)n; r[0] = '['; r[1] = 0; fmt_swap_flag = 1; return r; }
+static int fmt_scan_swclose(const char *s, size_t pos, size_t len) {
+    (void)len;
+    return fmt_depth > 0 && fmt_stk[fmt_depth].swapped && s[pos] == ')' ? 1 : 0;
+}
+/* the clauses of cond and case: a round, closed, non-empty list in the clause place of a form that takes clauses */
+static int fmt_scan_clause(const char *s, size_t pos, size_t len) {
+    const fmt_frame *par = &fmt_stk[fmt_depth];
+    const char *b = s + pos, *e;
+    int nl = 0;
+    (void)len;
+    if (!D->clause_brackets || *b != '(' || !par->clause_taking || par->ndatum < par->clause_leading + 1) return 0;
+    if (*fmt_skip_trivia(b + 1, &nl) == ')') return 0;      /* an empty list keeps its parentheses */
+    fmt_unterm = 0;
+    e = fmt_skip_list(b + 1, ')');
+    (void)e;
+    return fmt_unterm ? 0 : 1;      /* the opener only */
+}
+}

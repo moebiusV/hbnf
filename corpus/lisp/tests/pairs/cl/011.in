@@ -1,0 +1,5 @@
+(defmacro my-macro (x &body body)
+(list x body))
+
+(my-macro 1
+(a))

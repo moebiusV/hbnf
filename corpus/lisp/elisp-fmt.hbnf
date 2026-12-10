@@ -1,0 +1,24 @@
+; Emacs Lisp formatter: the shared grammar (lisp-fmt.hbnf) and what is Emacs Lisp's own.
+;
+;   hbnf corpus/lisp/elisp-fmt.hbnf --backend=c > elisp-fmt.c        (see corpus/lisp/build.sh)
+prefix none
+whitespace none
+{
+static const fmt_rule_t elisp_tab[] = {
+#include "elisp-indent.inc"
+};
+static int elisp_lead(const char *n, size_t l) {
+    static const char *const forms[] = { "cond", "pcase", "condition-case", "cl-case", "cl-ecase", "cl-typecase", "cl-etypecase", 0 };
+    return fmt_in(n, l, forms) ? fmt_lead_of(n, l) : -1;
+}
+static const fmt_dialect elisp_dia = {
+    elisp_tab, sizeof elisp_tab / sizeof elisp_tab[0],
+    ")]",       /* the closers */
+    "()[]\";'`,#",       /* the characters that end a symbol */
+    1, 0, 1, 0,        /* [ is a list, { is a list, [ is a vector, clause lists in brackets */
+    1, 0, 1, 0, 0, 0, /* a backslash in a symbol, |bar|, ?a, fold case, #+ is a conditional, #lang */
+    elisp_lead
+};
+static const fmt_dialect *fmt_dialect_get(void) { return &elisp_dia; }
+}
+include "lisp-fmt.hbnf"

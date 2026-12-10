@@ -1,0 +1,24 @@
+; Scheme (Guile) formatter: the shared grammar (lisp-fmt.hbnf) and what is Scheme (Guile)'s own.
+;
+;   hbnf corpus/lisp/scheme-fmt.hbnf --backend=c > scheme-fmt.c        (see corpus/lisp/build.sh)
+prefix none
+whitespace none
+{
+static const fmt_rule_t scheme_tab[] = {
+#include "scheme-indent.inc"
+};
+static int scheme_lead(const char *n, size_t l) {
+    static const char *const forms[] = { "cond", "case", 0 };
+    return fmt_in(n, l, forms) ? fmt_lead_of(n, l) : -1;
+}
+static const fmt_dialect scheme_dia = {
+    scheme_tab, sizeof scheme_tab / sizeof scheme_tab[0],
+    ")]",       /* the closers */
+    "()[]\";",       /* the characters that end a symbol */
+    1, 0, 0, 1,        /* [ is a list, { is a list, [ is a vector, clause lists in brackets */
+    0, 1, 0, 0, 0, 0, /* a backslash in a symbol, |bar|, ?a, fold case, #+ is a conditional, #lang */
+    scheme_lead
+};
+static const fmt_dialect *fmt_dialect_get(void) { return &scheme_dia; }
+}
+include "lisp-fmt.hbnf"

@@ -1,0 +1,3 @@
+(loop for c across s
+with res = nil
+do (push c res))

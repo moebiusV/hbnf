@@ -1,0 +1,3 @@
+(define (zeta) 1)
+
+(define (alpha) 2)

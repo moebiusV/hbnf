@@ -1,0 +1,24 @@
+; Common Lisp formatter: the shared grammar (lisp-fmt.hbnf) and what is Common Lisp's own.
+;
+;   hbnf corpus/lisp/cl-fmt.hbnf --backend=c > cl-fmt.c        (see corpus/lisp/build.sh)
+prefix none
+whitespace none
+{
+static const fmt_rule_t cl_tab[] = {
+#include "cl-indent.inc"
+};
+static int cl_lead(const char *n, size_t l) {
+    static const char *const forms[] = { "cond", "case", "ecase", "ccase", "typecase", "etypecase", "ctypecase", "handler-case", "restart-case", 0 };
+    return fmt_in(n, l, forms) ? fmt_lead_of(n, l) : -1;
+}
+static const fmt_dialect cl_dia = {
+    cl_tab, sizeof cl_tab / sizeof cl_tab[0],
+    ")",       /* the closers */
+    "()\";'`,",       /* the characters that end a symbol */
+    0, 0, 0, 0,        /* [ is a list, { is a list, [ is a vector, clause lists in brackets */
+    1, 1, 0, 1, 1, 0, /* a backslash in a symbol, |bar|, ?a, fold case, #+ is a conditional, #lang */
+    cl_lead
+};
+static const fmt_dialect *fmt_dialect_get(void) { return &cl_dia; }
+}
+include "lisp-fmt.hbnf"

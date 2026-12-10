@@ -1,0 +1,113 @@
+; Scheme lint rules as rewrite rules (the spike): sift's checkers/simplify.scm, whose four rules are refactorings,
+; written as patterns of the reader with a condition and the text that replaces them.
+;
+; A rule is a rule of the grammar: the pattern is what the rule matches, `%where` is the condition that makes it
+; no guess, `=>` is the fix.  When one fires, the diagnostic is said (code, line in the text the user wrote) and
+; the text is replaced and read again, so a fix inside a fix is found too; the text left at the end is the file
+; with every fix made (`hbnf_rr_buf`, as the formatter's).  Nothing walks a tree.
+;
+; This file includes the reader (scheme.hbnf) and overrides its `datum`, as cobol-fixed.hbnf overrides cobol.hbnf.
+;
+;   hbnf corpus/lisp/scheme-lint.hbnf --backend=c > scheme-lint.c        (see corpus/lisp/build.sh)
+prefix none
+whitespace none
+{
+#include <stdio.h>
+#include <string.h>
+static int hbnf_rr_pending(void);
+static size_t hbnf_orig_place(const char *s, const char **file);
+static int lint_plain(const char *s, size_t n);
+static int lint_proc(const char *s, size_t n);
+static int lint_say(const char *code, const char *msg, const char *at);
+static int lint_not_same(const char *s, size_t n);
+}
+include "scheme.hbnf"
+context lint
+%start lisp
+
+datum = eta | beta | letret | letempty | letstar | prefixed | plist | blist | chr | strlit | bar | sym
+
+kw-lambda = "lambda" !symch
+kw-let    = "let" !symch
+bl        = *blank
+bl1       = 1*blank
+blank     = 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D
+plain     = sym as P %where { return lint_plain(text, len); }
+proc      = sym as P %where { return lint_proc(text, len); }
+
+; `(lambda (x) (f x))` is `f`: the formals are one plain symbol, the call passes exactly that symbol and nothing
+; else, and the operator is a procedure and not the symbol itself
+eta  = "(" bl kw-lambda bl1 "(" bl plain as X bl ")" bl1 "(" bl proc as F bl1 $X !symch bl ")" bl ")"
+         %where { return lint_not_same(text, len) && lint_say("eta-reduction", "a lambda that only passes its argument on is the procedure itself", text); }
+         => F
+
+; `((lambda (x) body ...) value)` is `(let ((x value)) body ...)`
+beta = "(" bl "(" bl kw-lambda bl1 "(" bl plain as X bl ")" bl1 datum as B1 *( bl1 datum ) as BR bl ")" bl1 datum as V bl ")"
+         %where { return lint_say("beta-reduction", "a lambda applied in place is a let", text); }
+         => "(let ((" X " " V ")) " B1 BR ")"
+
+; `(let ((x e)) x)` is `e`
+letret = "(" bl kw-let bl1 "(" bl "(" bl plain as X bl1 datum as E bl ")" bl ")" bl1 $X !symch bl ")"
+         %where { return lint_say("let-simplification", "a let that binds a name only to return it is the value", text); }
+         => E
+
+; `(let () body)` is `body`
+letempty = "(" bl kw-let bl "(" bl ")" bl1 datum as B bl ")"
+         %where { return lint_say("let-simplification", "a let with no bindings is the body; drop the scope", text); }
+         => B
+
+; `(let* ((x e)) body ...)` is `(let ((x e)) body ...)`: one binding is bound once
+letstar = "(" bl "let*" !symch one-binding as T ")"
+         %where { return lint_say("let-simplification", "a let* with one binding binds it once; let says so", text); }
+         => "(let" T ")"
+
+one-binding = bl1 "(" bl "(" bl plain bl1 datum bl ")" bl ")" *( bl1 datum ) bl
+
+{
+static int lint_plain(const char *s, size_t n) {
+    unsigned char c = (unsigned char)s[0];
+    if (n == 0 || c == '&' || c == '#' || c == '\'' || c == '`' || c == ',' || (c >= '0' && c <= '9')) return 0;
+    if ((c == '+' || c == '-' || c == '.') && n > 1 && s[1] >= '0' && s[1] <= '9') return 0;
+    return 1;
+}
+/* the special forms and macros: a call to one is not a call to a procedure (sift's special-forms) */
+static const char *const lint_special[] = {
+    "if", "when", "unless", "cond", "case", "case-lambda", "and", "or", "not", "let", "let*", "letrec", "letrec*",
+    "let-values", "let*-values", "let-syntax", "letrec-syntax", "lambda", "define", "define*", "define-public",
+    "define-syntax", "define-values", "begin", "do", "delay", "delay-force", "force", "make-promise", "parameterize",
+    "guard", "quote", "quasiquote", "unquote", "unquote-splicing", "set!", "syntax-rules", "syntax-case",
+    "named-lambda", "lambda*", "match", "match*", "match-lambda", "match-lambda*", "match-let", "match-let*",
+    "syntax", "syntax-parse", "quasisyntax", "unsyntax", "unsyntax-splicing", "syntax-quote", "quote-syntax",
+    "for", "for/list", "for*/list", "for/vector", "for*/vector", "for/hash", "for/and", "for/or", "for/first",
+    "for/last", "for/sum", "for/product", "for/set", "for/fold", "for*/fold", "with-handlers", "with-handlers*",
+    "struct", "define/contract", "define/match", "module", "module*", "module+", "let/cc", "let/ec", "defun",
+    "defmacro", "defsubst", "defvar", "defconst", "defcustom", "defparameter", "defclass", "defmethod",
+    "defgeneric", "defstruct", "declare", "function", "let-over-lambda", "the", "the-future", "future" };
+static int lint_proc(const char *s, size_t n) {
+    if (!lint_plain(s, n)) return 0;
+    for (size_t i = 0; i < sizeof lint_special / sizeof lint_special[0]; i++)
+        if (strlen(lint_special[i]) == n && strncmp(lint_special[i], s, n) == 0) return 0;
+    return 1;
+}
+/* the formal and the operator of (lambda (x) (f x)) are different names: the second and third words of the match */
+static int lint_not_same(const char *s, size_t n) {
+    const char *w[3]; size_t l[3]; const char *p = s, *e = s + n;
+    for (int k = 0; k < 3; k++) {
+        while (p < e && strchr(" \t\r\n\f\v()", *p)) p++;
+        w[k] = p;
+        while (p < e && !strchr(" \t\r\n\f\v()", *p)) p++;
+        l[k] = (size_t)(p - w[k]);
+    }
+    return !(l[1] == l[2] && strncmp(w[1], w[2], l[1]) == 0);
+}
+static const char *lint_last;
+static int lint_say(const char *code, const char *msg, const char *at) {
+    const char *f = NULL;
+    size_t line;
+    if (hbnf_rr_pending() || at == lint_last) return 1;
+    lint_last = at;
+    line = hbnf_orig_place(at, &f);
+    fprintf(stderr, "%zu: info: [%s] %s\n", line, code, msg);
+    return 1;
+}
+}

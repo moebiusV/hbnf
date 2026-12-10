@@ -1,0 +1,3 @@
+(condition-case nil
+(foo)
+(error (message "no")))

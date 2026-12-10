@@ -1,0 +1,5 @@
+(define (f x)
+  (let ((a 1))
+    (if x
+      a
+      x)))

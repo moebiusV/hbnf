@@ -1,0 +1,24 @@
+; Racket formatter: the shared grammar (lisp-fmt.hbnf) and what is Racket's own.
+;
+;   hbnf corpus/lisp/racket-fmt.hbnf --backend=c > racket-fmt.c        (see corpus/lisp/build.sh)
+prefix none
+whitespace none
+{
+static const fmt_rule_t racket_tab[] = {
+#include "racket-indent.inc"
+};
+static int racket_lead(const char *n, size_t l) {
+    static const char *const forms[] = { "cond", "case", "match", "match*", "match-lambda", "match-lambda*", "syntax-case", "syntax-parse", 0 };
+    return fmt_in(n, l, forms) ? fmt_lead_of(n, l) : -1;
+}
+static const fmt_dialect racket_dia = {
+    racket_tab, sizeof racket_tab / sizeof racket_tab[0],
+    ")]}",       /* the closers */
+    "()[]{}\";",       /* the characters that end a symbol */
+    1, 1, 0, 1,        /* [ is a list, { is a list, [ is a vector, clause lists in brackets */
+    1, 1, 0, 0, 0, 1, /* a backslash in a symbol, |bar|, ?a, fold case, #+ is a conditional, #lang */
+    racket_lead
+};
+static const fmt_dialect *fmt_dialect_get(void) { return &racket_dia; }
+}
+include "lisp-fmt.hbnf"

@@ -1,0 +1,81 @@
+# Lisp formatters and linter as rewrite grammars
+
+A rewrite of [sift](https://github.com/jjba23/sift) (MIT, Guile) as hbnf grammars, C backend only: a formatter for
+Scheme (Guile), Racket, Emacs Lisp and Common Lisp, and three of its lint rules.  `tests/lisp-fmt.sh` is the gate.
+
+| File | What it is |
+|---|---|
+| `lisp-fmt.hbnf` | the formatter the four dialects share: a lossless, total reader and the rewrite rules, with the token scanners and the stack of open forms in C |
+| `scheme-fmt.hbnf` `racket-fmt.hbnf` `elisp-fmt.hbnf` `cl-fmt.hbnf` | one dialect each: the data (`fmt_dialect`: the characters that end a symbol, whether `[` opens a list or a vector, the indent table, which forms take clauses) and `include "lisp-fmt.hbnf"` |
+| `*-indent.inc` | sift's indent table of the dialect (Scheme 128 entries, Racket 99, Emacs Lisp 77, Common Lisp 85), from `src/sift/format.scm` |
+| `scheme.hbnf` | the plain reader of Scheme, which the linter includes |
+| `scheme-lint.hbnf` | lint rules as rewrites: sift's `simplify.scm` (eta-reduction, beta-reduction, let-simplification) as pattern, `%where` condition and replacement; includes `scheme.hbnf` and overrides `datum` |
+| `fmt.c` | the driver: parse, then write the text the last rewrite left (`hbnf_rr_buf`); a file with a NUL byte is refused |
+| `build.sh` | `sh corpus/lisp/build.sh GRAMMAR OUT` |
+| `unindent.c` `samecontent.c` | test tools: a file with its indentation taken off; whether two files differ by blanks and clause brackets only |
+| `tests/` | sift's golden fixtures (`scheme racket elisp cl`), the 68 input/expected pairs of its formatter unit tests (`pairs/`, made by `extract-pairs.py`), the lint cases; `NOTICE` has sift's licence |
+
+## How it works
+
+The formatter keeps the author's line breaks and decides what stands between things, as sift does.  A `gap`
+(blanks and newlines) is read by `gap-bad`, which has a `%where` that is true only when the gap is not what it should
+be, and `=> fmt_gap(G)` replaces it; the parser goes on reading the new text, where `gap-ok` takes it.  What the gap
+becomes depends on the form it is in, so C keeps a stack of open forms, each with the column its opener stands at in
+the text written so far (the text before a rewrite is already final, so the column is read off the buffer), its head,
+and where its first lines break: sift's `list-indent` as a function of that frame.  When the parse has ended the text
+it holds is the formatted file.  The other rewrites are the same shape: two things with nothing between them get a
+blank (`nogap`), a prefix loses the blanks before its datum (`pgap`), a conditional `#+f x` gets one blank between
+feature and form, the clause lists of `cond` and `case` get square brackets in Scheme and Racket (the opener where the
+clause begins, the closer when it is reached), and a `#;` datum comment moves with its line.
+
+What differs between the dialects is data, so the grammar is one: the characters that end a symbol (`'` and `#`
+among them in Emacs Lisp, not in Scheme), whether `[` and `{` open lists, whether a backslash quotes in a symbol,
+`|symbol|`, `?a` characters, `#+` as a conditional (Common Lisp) or a Guix prefix, `#lang`, folding case in names
+(Common Lisp), the indent table.  Macros the file defines (`defmacro`, and Emacs Lisp's `(declare (indent N))`) give
+their calls an indent rule, read in one pass over the text before the parse.
+
+The linter is the same mechanism: a rule that fires says what it found (code and the line in the text the user
+wrote, `hbnf_orig_place`) and replaces the text, so a fix inside a fix is found too and the text left at the end is
+the file with every fix made.
+
+## Result
+
+- sift's golden fixtures of the four dialects (3 + 1 + 4 + 11): byte for byte, and idempotent.
+- the 68 input/expected pairs of sift's formatter unit tests that have no option beyond the dialect: all.
+- sift's own sources, formatted by sift: 175 files, 42,000 lines: all unchanged, and all restored exactly from a copy
+  with the indentation taken off.  A 1,300-line file takes 5 ms.
+- 7,171 files that were not written for it (Racket's own collects, Emacs's lisp directory, Guile and other Schemes,
+  Common Lisp libraries): none fails, none changes anything but blanks and the bracket of a clause, and formatting
+  the output again changes nothing.  12 Emacs Lisp files (the Unicode tables) hold NUL bytes, which the generated
+  parser cannot read, and are refused.
+- lint: the three rules, with the diagnostics, on `tests/lint`.
+
+## Not done
+
+`style: dangling`, `indent-char: tab`, `comment-align`, `sort`, `blank-lines: one`, `brackets: parens|preserve`,
+project `indent-rules` (the options of sift's formatter, of which its unit tests use 14 cases), sift's elisp and
+racket fixtures with other options; the fourth simplify rule (composition) and the other 100 or so lint rules, most of
+which walk scopes and definitions and are not patterns; the LSP.
+
+A rewrite is spliced into the text in place, so the cost of a parse grows with the square of the text when there are
+many rewrites: a 14 MB file of mangled code takes 18 s; a file of the size people write takes milliseconds.  The
+parser reads a text that ends at its first NUL (`parse_text_n` is not built).
+
+## Things the engine does that are not in the documents
+
+- A `{ }` block before the file's last `include` is the preamble (top of the generated file), one after it is the
+  epilogue (end of it); the blocks of an included file come before those of the file that includes it.  The runtime of
+  the rewrites (`hbnf_rr_pending`, `hbnf_orig_place`, `hbnf_orig_offset`, `hbnf_rr_buf`, `hbnf_tpl_text`) is between
+  them: declare it in the preamble, use it in the epilogue.  That is how one core serves four dialects: each dialect's
+  preamble defines `fmt_dialect_get`, and the core's epilogue calls it.
+- `%where` and `%bind` code is generated only if the grammar has a `context`.
+- `%where` is part of the match: false fails the alternative.  A rewrite that is to be taken only when the text is not
+  already right needs a second alternative that takes the text when it is.
+- A text that a rewrite makes is read again by the rule that began where it was, so it must be a text that rule takes.
+  A repetition whose loop test is outside the iteration (`*( !")" x )`) reads the iteration again at the closer, so the
+  iteration must refuse it.
+- A template function gets only the text of its tag; the text being read is `hbnf_tpl_text`.
+- A place in the text a rewrite made maps back to where that text began, so a rewrite of a large region makes every
+  place in it wrong: rewrite the two brackets, not the list.
+- `atom`, `str`, `word`, `int` are names of built-in types: a rule called `atom` is not the rule you wrote.
+- In a lookahead, `$K` is refused.  A file that includes a `whitespace none` grammar must say it too.

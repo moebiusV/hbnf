@@ -1,0 +1,4 @@
+(loop for x in xs
+      do
+      (message "%s" x)
+      (message "%s" x))

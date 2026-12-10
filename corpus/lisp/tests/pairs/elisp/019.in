@@ -1,0 +1,6 @@
+(defmacro my-thing (x)
+(declare (indent 1))
+`(list ,x))
+
+(my-thing foo
+(a))

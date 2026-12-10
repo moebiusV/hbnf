@@ -1,0 +1,4 @@
+(defun f (x)
+"Return X."
+(when x
+(message "x")))

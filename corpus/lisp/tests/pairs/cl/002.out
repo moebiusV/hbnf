@@ -1,0 +1,3 @@
+(defclass point ()
+  ((x :initarg :x)
+   (y :initarg :y)))

@@ -1,0 +1,5 @@
+(defmacro collect-all (x &rest items)
+(list x items))
+
+(collect-all 1
+(a))
