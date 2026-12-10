@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+char *sc_apply(const char *text) __attribute__((weak));
+
 int main(int argc, char **argv) {
     FILE *f;
     long l;
@@ -17,5 +19,6 @@ int main(int argc, char **argv) {
     b[l] = 0; fclose(f);
     if (memchr(b, 0, (size_t)l)) { fprintf(stderr, "%s: contains a NUL byte; not read\n", argv[1]); return 1; }
     if (!parse_text(b, &tree, err, sizeof err, &el, &ec)) { fprintf(stderr, "%s: %s\n", argv[1], err); return 1; }
+    if (argc > 2 && strcmp(argv[2], "--fix") == 0 && sc_apply) { fputs(sc_apply(b), stdout); return 0; }
     return 0;
 }

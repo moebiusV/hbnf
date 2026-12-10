@@ -15,11 +15,14 @@ whitespace none
 #include <stdlib.h>
 #include <string.h>
 static void sc_list(const char *base, const char *form, size_t n);
+static void sc_pre(const char *base, const char *form, size_t n);
 }
 include "scheme.hbnf"
 context scope
 %start lisp
 
+prefixed = prefixed-raw %bind { sc_pre(p->text, text, len); }
+prefixed-raw = ptok [ datum ]
 plist = plist-raw %bind { sc_list(p->text, text, len); }
 blist = blist-raw %bind { sc_list(p->text, text, len); }
 plist-raw = ( "(" | "#(" | "#u8(" | "#vu8(" ) *( !")" ( item | "]" ) ) [ ")" ]
@@ -75,7 +78,7 @@ static const char *sc_list_end(const char *s, const char *end, char close) {
 }
 static const char *sc_datum(const char *s, const char *end) {
     int k;
-    while ((k = sc_prefix(s)) != 0) { s += k; if (s >= end || sc_delim((unsigned char)*s)) return s; }
+    while ((k = sc_prefix(s)) != 0) { s += k; if (s >= end || sc_ws((unsigned char)*s) || *s == ')' || *s == ']' || *s == ';') return s; }
     if (*s == '"') { s++; while (s < end && *s != '"') { if (*s == '\\' && s + 1 < end) s++; s++; } return s < end ? s + 1 : end; }
     if (*s == '|') { s++; while (s < end && *s != '|') { if (*s == '\\' && s + 1 < end) s++; s++; } return s < end ? s + 1 : end; }
     if (s[0] == '#' && s[1] == '\\') { s += 2; if (s < end) s++; while (s < end && !sc_delim((unsigned char)*s)) s++; return s; }
@@ -175,12 +178,219 @@ static const char *const sc_arglist_only[] = { "defgeneric", "cl-defgeneric", "d
 static const char *const sc_pos2[] = { "define", "define*", "define-public", "define-inlinable", "define-values", "define-macro", 0 };
 static const char *const sc_pos3[] = { "defun", "defmacro", "defsubst", "cl-defun", "cl-defmacro", "cl-defsubst", "cl-defmethod", "defmethod", "defgeneric", 0 };
 
+/* ---- the practice rules (sift's checkers/practices.scm): a warning at a place, and where there is one a fix, an edit of the text ---- */
+typedef struct { const char *b, *e; char *rep; } sc_edit;
+static sc_edit sc_edits[256];
+static int sc_ne;
+static void sc_warn(const char *base, const char *at, const char *rule, const char *msg) {
+    long line = 1, col = 1;
+    for (const char *p = base; p < at; p++) { if (*p == '\n') { line++; col = 1; } else if (((unsigned char)*p & 0xC0) != 0x80) col++; }
+    fprintf(stderr, "%ld:%ld: %s: %s\n", line, col, rule, msg);
+}
+static void sc_fix(const char *b, const char *e, char *rep) { if (sc_ne < 256) { sc_edits[sc_ne].b = b; sc_edits[sc_ne].e = e; sc_edits[sc_ne].rep = rep; sc_ne++; } else free(rep); }
+static char *sc_str(const char *b, const char *e) { char *r = (char *)malloc((size_t)(e - b) + 1); memcpy(r, b, (size_t)(e - b)); r[e - b] = 0; return r; }
+/* pre, then the texts of the tokens a and b each after a space (none after a `(`), then post */
+static char *sc_make(const char *pre, const sc_tok *a, int na, const sc_tok *b, int nb, const char *post) {
+    size_t cap = strlen(pre) + strlen(post) + 8, len = 0;
+    char *r;
+    for (int i = 0; i < na; i++) cap += (size_t)(a[i].e - a[i].b) + 1;
+    for (int i = 0; i < nb; i++) cap += (size_t)(b[i].e - b[i].b) + 1;
+    r = (char *)malloc(cap);
+    len = (size_t)sprintf(r, "%s", pre);
+    for (int i = 0; i < na + nb; i++) {
+        sc_tok t = i < na ? a[i] : b[i - na];
+        if (len && r[len - 1] != '(') r[len++] = ' ';
+        memcpy(r + len, t.b, (size_t)(t.e - t.b)); len += (size_t)(t.e - t.b);
+    }
+    strcpy(r + len, post);
+    return r;
+}
+static int sc_edit_cmp(const void *x, const void *y) { const sc_edit *a = (const sc_edit *)x, *b = (const sc_edit *)y; return a->b < b->b ? -1 : a->b > b->b; }
+/* the text with the edits made (the first of those that overlap), in a new string */
+char *sc_apply(const char *text) {
+    size_t n = strlen(text), len = 0;
+    const char *at = text;
+    char *r = (char *)malloc(n * 2 + 1);
+    qsort(sc_edits, (size_t)sc_ne, sizeof sc_edits[0], sc_edit_cmp);
+    for (int i = 0; i < sc_ne; i++) {
+        size_t k, m = strlen(sc_edits[i].rep);
+        if (sc_edits[i].b < at) continue;
+        k = (size_t)(sc_edits[i].b - at);
+        r = (char *)realloc(r, len + k + m + n + 1);
+        memcpy(r + len, at, k); len += k;
+        memcpy(r + len, sc_edits[i].rep, m); len += m;
+        at = sc_edits[i].e;
+    }
+    { size_t k = strlen(at); r = (char *)realloc(r, len + k + 1); memcpy(r + len, at, k); len += k; r[len] = 0; }
+    return r;
+}
+static int sc_tok_eq(sc_tok a, sc_tok b) { return (a.e - a.b) == (b.e - b.b) && memcmp(a.b, b.b, (size_t)(a.e - a.b)) == 0; }
+static int sc_atom(sc_tok t) { return t.b < t.e && !sc_is_list(t) && sc_prefix(t.b) == 0; }
+/* an atom that evaluates to itself (sift's literal-atom?): a number, a string, a character, a boolean or a keyword */
+static int sc_literal(sc_tok t) {
+    if (!sc_atom(t)) return 0;
+    if (t.b[0] == '"' || sc_number(t.b, t.e) || sc_is(t, "#t") || sc_is(t, "#f") || sc_is(t, "#true") || sc_is(t, "#false")) return 1;
+    return t.e - t.b > 1 && t.b[0] == '#' && (t.b[1] == '\\' || t.b[1] == ':');
+}
+/* the datum a quote makes of token t: 'x or (quote x) */
+static int sc_quoted(sc_tok t, const char *end, sc_tok *d) {
+    sc_tok k[3];
+    if (t.b[0] == '\'' && t.b + 1 < t.e) { d->b = t.b + 1; d->e = t.e; return 1; }
+    if (sc_is_list(t) && *t.b == '(' && sc_kids(t.b, end, k, 3) == 2 && sc_is(k[0], "quote")) { *d = k[1]; return 1; }
+    return 0;
+}
+static int sc_empty_quoted(sc_tok t, const char *end) { sc_tok d, k[1]; return sc_quoted(t, end, &d) && sc_is_list(d) && sc_kids(d.b, end, k, 1) == 0; }
+/* the names the binders of form t bind (a lambda's formals, a let's bindings), so that a use under them is not a use of the outer name */
+static int sc_binds(sc_tok t, const char *end, sc_tok name) {
+    sc_tok k[SC_MAX], bs[SC_MAX], nm[64];
+    int nk = sc_kids(t.b, end, k, SC_MAX);
+    if (nk < 3 || !sc_symbol(k[0])) return 0;
+    if (sc_in(k[0], (const char *const[]){ "lambda", "lambda*", "named-lambda", 0 }) && sc_is_list(k[1])) {
+        int nn = sc_formal_syms(k[1].b, end, nm, 64);
+        for (int i = 0; i < nn; i++) if (sc_tok_eq(nm[i], name)) return 1;
+    }
+    if (sc_in(k[0], sc_let_heads)) {
+        int bi = sc_symbol(k[1]) && nk > 3 ? 2 : 1;
+        if (sc_is_list(k[bi])) {
+            int nb = sc_kids(k[bi].b, end, bs, SC_MAX);
+            for (int i = 0; i < nb; i++) { int nn = sc_binding_names(bs[i], end, nm, 64); for (int j = 0; j < nn; j++) if (sc_tok_eq(nm[j], name)) return 1; }
+        }
+    }
+    return 0;
+}
+/* t evaluates one of the names somewhere (sift's references?): quoted data are not code, and a form that binds the name again hides it */
+static int sc_refers(sc_tok t, const char *end, const sc_tok *names, int nn) {
+    sc_tok k[SC_MAX], d;
+    if (t.b >= t.e) return 0;
+    if (t.b[0] == '\'' || t.b[0] == '`' || sc_quoted(t, end, &d)) return 0;
+    if (!sc_is_list(t)) { for (int i = 0; i < nn; i++) if (sc_tok_eq(t, names[i])) return 1; return 0; }
+    {
+        int n = sc_kids(t.b, end, k, SC_MAX);
+        sc_tok left[64];
+        int nl = 0;
+        for (int i = 0; i < nn && nl < 64; i++) if (!sc_binds(t, end, names[i])) left[nl++] = names[i];
+        if (nl == 0) return 0;
+        for (int i = 0; i < n; i++) if (sc_refers(k[i], end, left, nl)) return 1;
+    }
+    return 0;
+}
+static const char *const sc_eq_heads[] = { "eq?", "eq", 0 };
+static const char *const sc_cmp_heads[] = { "eq?", "eq", "equal?", "equal", 0 };
+static const char *const sc_case_heads[] = { "case", "ecase", "ccase", 0 };
+/* the datum tokens a case clause matches: none for a default (else, otherwise, t) */
+static int sc_case_data(sc_tok clause, const char *end, sc_tok *out, int max) {
+    sc_tok el[SC_MAX];
+    int ne;
+    if (!sc_is_list(clause)) return 0;
+    ne = sc_kids(clause.b, end, el, SC_MAX);
+    if (ne < 1) return 0;
+    if (sc_is_list(el[0])) return sc_kids(el[0].b, end, out, max);
+    if (sc_is(el[0], "else") || sc_is(el[0], "otherwise") || sc_is(el[0], "t")) return 0;
+    out[0] = el[0];
+    return 1;
+}
+static int sc_formals_count(sc_tok f, const char *end) {
+    sc_tok k[SC_MAX];
+    int n = sc_kids(f.b, end, k, SC_MAX), c = 0;
+    for (int i = 0; i < n; i++) {
+        if (sc_is(k[i], "#:key") || sc_is(k[i], "#:optional") || sc_is(k[i], ".") || sc_is(k[i], "#:rest") || sc_is(k[i], "&optional") || sc_is(k[i], "&rest") || sc_is(k[i], "&key")) break;
+        c++;
+    }
+    return c;
+}
+static void sc_practices(const char *base, const char *form, const char *end, sc_tok *k, int nk) {
+    sc_tok *arg = k + 1;
+    int na = nk - 1;
+    if (sc_is(k[0], "quote") && na == 1 && sc_literal(arg[0])) {
+        sc_warn(base, form, "quote-of-constant", "a self-evaluating datum does not need a quote");
+        sc_fix(form, end, sc_str(arg[0].b, arg[0].e));
+    }
+    if (sc_in(k[0], sc_eq_heads))
+        for (int i = 0; i < na; i++) {
+            const char *adv = !sc_literal(arg[i]) ? 0 : arg[i].b[0] == '"' ? "equal?" : arg[i].b[0] == '#' && arg[i].b[1] != '\\' ? 0 : "eqv?";
+            if (adv) { sc_warn(base, arg[i].b, "eq-on-literal", "`eq?` compares identity; a literal wants a value comparison"); sc_fix(k[0].b, k[0].e, sc_str(adv, adv + strlen(adv))); }
+        }
+    if (sc_is(k[0], "cond"))
+        for (int i = 0; i + 1 < na; i++) {
+            sc_tok h[1];
+            if (sc_is_list(arg[i]) && sc_kids(arg[i].b, end, h, 1) == 1 && (sc_is(h[0], "else") || sc_is(h[0], "t")))
+                sc_warn(base, arg[i].b, "cond-else-not-last", "a clause that always matches makes every clause after it unreachable");
+        }
+    if (sc_in(k[0], sc_case_heads)) {
+        sc_tok seen[SC_MAX], d[SC_MAX];
+        int ns = 0;
+        for (int i = 1; i < na; i++) {
+            int nd = sc_case_data(arg[i], end, d, SC_MAX);
+            for (int j = 0; j < nd; j++) {
+                int dup = 0;
+                for (int q = 0; q < ns; q++) if (sc_tok_eq(seen[q], d[j])) dup = 1;
+                if (dup) sc_warn(base, d[j].b, "duplicate-case-datum", "is matched by an earlier clause, so this one cannot run");
+                else if (ns < SC_MAX) seen[ns++] = d[j];
+                if (d[j].b[0] == '"' || (d[j].b[0] == '#' && d[j].b[1] == '(')) sc_warn(base, d[j].b, "case-literal-datum", "`case` compares its datum with `eqv?`, which cannot decide a string or a vector; use `cond` with `string=?`");
+            }
+        }
+    }
+    if (sc_is(k[0], "apply") && na >= 2) {
+        sc_tok spread = arg[na - 1], l[SC_MAX];
+        if (sc_is_list(spread) && *spread.b == '(') {
+            int nl = sc_kids(spread.b, end, l, SC_MAX);
+            if (nl >= 1 && sc_is(l[0], "list")) { sc_warn(base, form, "apply-of-list", "`apply` of a `list` is a call; write the arguments where they are read"); sc_fix(form, end, sc_make("(", arg, na - 1, l + 1, nl - 1, ")")); }
+        }
+        if (sc_empty_quoted(spread, end)) { sc_warn(base, form, "apply-of-list", "`apply` with an empty list is a call with no arguments"); sc_fix(form, end, sc_make("(", arg, na - 1, 0, 0, ")")); }
+    }
+    if (sc_is(k[0], "let") && na >= 1 && sc_is_list(arg[0])) {
+        sc_tok bs[SC_MAX], names[SC_MAX], v[2];
+        int nb = sc_kids(arg[0].b, end, bs, SC_MAX), nn = 0;
+        for (int i = 0; i < nb; i++) { sc_tok nm[1]; if (sc_binding_names(bs[i], end, nm, 1) == 1 && nn < SC_MAX) names[nn++] = nm[0]; }
+        for (int i = 0; i < nb; i++)
+            if (sc_is_list(bs[i]) && sc_kids(bs[i].b, end, v, 2) == 2 && sc_refers(v[1], end, names, nn)) {
+                sc_warn(base, v[1].b, "let-sibling", "an initializer refers to a name this `let` is still binding; `let*` binds in order");
+                sc_fix(k[0].b, k[0].e, sc_str("let*", "let*" + 4));
+            }
+    }
+    if (sc_is(k[0], "let*") && na >= 1 && sc_is_list(arg[0])) {
+        sc_tok bs[SC_MAX], earlier[SC_MAX], v[2];
+        int nb = sc_kids(arg[0].b, end, bs, SC_MAX), ne = 0, dependent = 0;
+        if (nb >= 2) {
+            for (int i = 0; i < nb; i++) {
+                sc_tok nm[1];
+                if (sc_is_list(bs[i]) && sc_kids(bs[i].b, end, v, 2) == 2 && sc_refers(v[1], end, earlier, ne)) dependent = 1;
+                if (sc_binding_names(bs[i], end, nm, 1) == 1 && ne < SC_MAX) earlier[ne++] = nm[0];
+            }
+            if (!dependent) { sc_warn(base, k[0].b, "needless-let*", "no initializer refers to an earlier binding, so `let` says the same"); sc_fix(k[0].b, k[0].e, sc_str("let", "let" + 3)); }
+        }
+    }
+    if (sc_in(k[0], sc_cmp_heads) && na == 2) {
+        int n0 = sc_is(arg[0], "nil") || sc_empty_quoted(arg[0], end), n1 = sc_is(arg[1], "nil") || sc_empty_quoted(arg[1], end);
+        if (n0 + n1 == 1) { sc_tok o = n0 ? arg[1] : arg[0]; sc_warn(base, form, "eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so"); sc_fix(form, end, sc_make("(null?", &o, 1, 0, 0, ")")); }
+    }
+    if (sc_is(k[0], "append")) {
+        sc_tok kept[SC_MAX];
+        int nkept = 0;
+        for (int i = 0; i < na; i++) if (!sc_empty_quoted(arg[i], end)) kept[nkept++] = arg[i];
+        if (nkept < na) {
+            sc_warn(base, form, "append-nothing", "an `append` of the empty list is the other list");
+            sc_fix(form, end, nkept == 0 ? sc_str("'()", "'()" + 3) : nkept == 1 ? sc_str(kept[0].b, kept[0].e) : sc_make("(append", kept, nkept, 0, 0, ")"));
+        }
+    }
+    if ((sc_is(k[0], "define") || sc_is(k[0], "define*")) && na >= 1 && sc_is_list(arg[0]) && *arg[0].b == '(') {
+        sc_tok f[SC_MAX];
+        if (sc_kids(arg[0].b, end, f, SC_MAX) >= 1 && sc_formals_count(arg[0], end) - 1 > 5) sc_warn(base, f[0].b, "too-many-arguments", "this definition takes too many positional arguments");
+    }
+}
+/* a reader prefix and its datum, as the datum is read: 'x of a constant */
+static void sc_pre(const char *base, const char *form, size_t n) {
+    sc_tok d = { form + 1, form + n };
+    if (n > 1 && form[0] == '\'' && sc_literal(d)) { sc_warn(base, form, "quote-of-constant", "a self-evaluating datum does not need a quote"); sc_fix(form, form + n, sc_str(d.b, d.e)); }
+}
+
 /* one list, as its closer is read: the rules of this file */
 static void sc_list(const char *base, const char *form, size_t n) {
     const char *end = form + n;
     sc_tok kids[SC_MAX];
     int nk = sc_kids(form, end, kids, SC_MAX);
     if (nk < 1 || !sc_symbol(kids[0]) || *form == '#') return;
+    sc_practices(base, form, end, kids, nk);
     /* unused-binding and duplicate-binding: a binding form and its binding list */
     if ((sc_in(kids[0], sc_let_heads) || sc_in(kids[0], sc_dup_heads)) && nk >= 2 && sc_is_list(kids[1])) {
         sc_tok bs[SC_MAX], names[64];

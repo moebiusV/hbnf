@@ -8,7 +8,7 @@
 #   - the same with `--style=dangling` (corpus/lisp/tests/dangling/DIALECT);
 #   - the input/expected pairs of sift's formatter unit tests (corpus/lisp/tests/pairs/DIALECT; NNN.opts holds the options);
 #   - the lint rules (corpus/lisp/tests/lint): the text with every fix made, and the diagnostics, as recorded; the scope
-#     rules (tests/scope: sift's 24 cases of unused-binding, unused-argument and duplicate-binding; tests/shadow);
+#     rules (tests/scope: sift's 24 cases of unused-binding, unused-argument and duplicate-binding; tests/practices: 39 cases of 11 more rules; tests/shadow);
 #   - with SIFT=/path/to/a/sift/checkout: every .scm of it is formatted by sift itself, so the formatter must leave each
 #     unchanged, and must give each back from a copy with its indentation taken off (unindent.c);
 #   - with SWEEP="DIR DIR ...": every .scm .rkt .el .lisp under them, any style: no failure, nothing changed but blanks
@@ -149,6 +149,17 @@ for i in corpus/lisp/tests/scope/*.scm; do
 	"$W/scope" "$i" 2>&1 > /dev/null | awk -F'[: ]+' -v r="$rule" '$3 == r { print $1, $2 }' | sort -n > "$W/got"
 	tail -n +2 "$e" | sort -n > "$W/want"
 	cmp -s "$W/got" "$W/want" || { echo "lisp-fmt: FAIL (scope case $(basename "$i" .scm), $rule)"; diff "$W/got" "$W/want" | head -4; fail=1; }
+done
+# the practice rules: sift's cases for the Scheme dialect, each a list of warnings (LINE COLUMN of the rule) or the text after the fixes
+for i in corpus/lisp/tests/practices/*.scm; do
+	b=${i%.scm}; rule=$(basename "$b" | sed 's/-[0-9]*$//; s/needless-let-star/needless-let[*]/'); n=$((n + 1))
+	if [ -f "$b.fixed" ]; then
+		"$W/scope" "$i" --fix 2> /dev/null | cmp -s - "$b.fixed" || { echo "lisp-fmt: FAIL (practice case $(basename "$b"): the fixed text differs)"; fail=1; }
+	else
+		"$W/scope" "$i" 2>&1 > /dev/null | awk -F'[: ]+' -v r="$rule" '$3 ~ "^" r "$" { print $1, $2 }' | sort -n > "$W/got"
+		sort -n "$b.expect" > "$W/want"
+		cmp -s "$W/got" "$W/want" || { echo "lisp-fmt: FAIL (practice case $(basename "$b"), $rule)"; diff "$W/got" "$W/want" | head -4; fail=1; }
+	fi
 done
 for i in corpus/lisp/tests/shadow/*.scm; do
 	n=$((n + 1))
