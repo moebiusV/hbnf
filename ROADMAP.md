@@ -14,7 +14,7 @@
 ## Table of Contents
 
 1. [Charter, Invariants, and Working Rules](#1-charter-invariants-and-working-rules)
-2. [Target Architecture: The 3-Stage + Builder Rewrite Pipeline (R708–R724)](#2-target-architecture-the-3-stage--builder-rewrite-pipeline-r708r724)
+2. [Target Architecture: The 3-Stage + Facet-0 + Builder Rewrite Pipeline (R708–R724)](#2-target-architecture-the-3-stage--facet-0--builder-rewrite-pipeline-r708r724)
 3. [Open Engine Defects & Hygiene (`[ ]` Verified Bugs)](#3-open-engine-defects--hygiene--verified-bugs)
 4. [Master Engine Implementation Roadmap (Strict Dependency Order)](#4-master-engine-implementation-roadmap-strict-dependency-order)
 5. [Open Questions Waiting for the Author](#5-open-questions-waiting-for-the-author)
@@ -59,11 +59,11 @@ HyperBNF is not yacc with prettier syntax. It combines EBNF/ABNF/RFC-readable pr
 
 ---
 
-## 2. Target Architecture: The 3-Stage + Builder Rewrite Pipeline (R708–R724)
+## 2. Target Architecture: The 3-Stage + Facet-0 + Builder Rewrite Pipeline (R708–R724)
 
-**Status:** **Decided** (`R583`, `R608`, `R610`–`R618`, `R634`, `R703`, `R704`, `R708`–`R724`); **not yet built**; **details tbd**.
+**Status:** **Decided** (`R583`, `R608`, `R610`–`R618`, `R634`, `R703`, `R704`, `R708`–`R724`, plus **Facet-0 as default jet language & Tier-2 AST**, 2026-12-10); **not yet built**; **details tbd**.
 
-Today, `hbnf` runs ~32,000 lines of hand-written Ada emitters (`hbnf_c.adb` 13,122 LOC, `hbnf_ada.adb` 7,149, `hbnf_zig.adb` 6,224, `hbnf_rust.adb` 5,446, plus four wire emitters and 71 Mustache `.tmpl` files rendered by `HBNF_Template`). Every new language feature must currently be coded four separate times. The decided target architecture replaces that monolith with a uniform pipeline of **HBNF grammars with epilogues, compiled to `.o` files and linked into `hbnf`** (`R712`, `R714`, `R721`):
+Today, `hbnf` runs ~32,000 lines of hand-written Ada emitters (`hbnf_c.adb` 13,122 LOC, `hbnf_ada.adb` 7,149, `hbnf_zig.adb` 6,224, `hbnf_rust.adb` 5,446, plus four wire emitters and 71 Mustache `.tmpl` files rendered by `HBNF_Template`). Every new language feature must currently be coded four separate times, and raw C jets (`cpp.hbnf`, `xml.hbnf`, `cobol-copy.hbnf`) stay C-only. The decided target architecture replaces that monolith with a uniform pipeline of **HBNF grammars with epilogues, compiled to `.o` files and linked into `hbnf`** (`R712`, `R714`, `R721`), using **Core Facet (`Facet-0`)** as the default jet language and Tier-2 lowering AST:
 
 ```text
   Source Grammar (.hbnf / .abnf / .ebnf / .ybnf)
@@ -72,16 +72,29 @@ Today, `hbnf` runs ~32,000 lines of hand-written Ada emitters (`hbnf_c.adb` 13,1
   Stage 0/1: Front-End Readers + Analysis (R708, R722–R724)
         │  One reader grammar per BNF variant (ebnf, abnf, ybnf, hbnf, ...)
         │  + minimal epilogue linking existing Ada analysis/optimisation
-        │  → Emits language-neutral IR (~40 typed operations)
+        │  → Emits Tier-1 Parser IR (~40 typed operations)
         ▼
   Stage 2: Layout Transformer — layouts/<name>/ (R709)
-        │  Rewrite grammar (->, =>, =>>) over the IR deciding output data shape
+        │  Rewrite grammar (->, =>, =>>) over Tier-1 IR deciding output data shape
         │  (ast, tape, tailq, rb, custom opcode/chart layouts)
+        ▼
+  Stage 2b: Core Facet (Facet-0) Lowering — Default Language & Tier-2 AST
+        │  Lowers layout-shaped Parser IR ONCE into a typed Core Facet (Facet-0)
+        │  AST. Facet-0 is also the default language for jets (%emit, %where,
+        │  %bind, %action, %scan), parsed natively by facet0.hbnf so grammar
+        │  helpers become portable across all backends (raw `language C` etc.
+        │  stays opt-in for OS/kernel glue).
+        │  Governing bootstrap rule: evolve Facet-0 directly from C (starting
+        │  from standard C / corpus/c/c99.hbnf and modifying to fit the Facet
+        │  spec), so Facet-0 → C is near-identity and immediately verifiable.
         ▼
   Stage 3: Language Transformer — languages/<lang>/ (R703–R704, R710)
         │  ONE emitter backend selects the target language's rewrite grammar
-        │  + epilogue (.o), rewriting layout-shaped IR into target source text.
-        │  Replaces the 71 Mustache templates (R583, R608) & 4 Ada emitters.
+        │  + epilogue (.o), rewriting the Facet-0 AST into target source text
+        │  (C99/C++, Rust, Zig, Ada, Go, ...). Replaces the 71 Mustache
+        │  templates (R583, R608) & 4 Ada emitters. Dynamic/GC targets (Python,
+        │  JS, newLISP) map Facet-0 high-level structs/tunions/slices to native
+        │  types (or lower from Tier-1 IR where cleaner).
         │  Each language dir may also supply grammar.hbnf to parse native blocks
         │  precisely (replacing the Guess_Language keyword heuristic, R703).
         ▼
@@ -93,7 +106,8 @@ Today, `hbnf` runs ~32,000 lines of hand-written Ada emitters (`hbnf_c.adb` 13,1
 
 ### Settled Pipeline Rules vs. Details TBD
 
-- **Primary rewrite mechanism (`R711`):** Stages 2 and 3 use `->`, `=>`, and `=>>`. `%emit{}` is **not** deprecated, but stays for smaller inline value/tape work rather than driving whole backends.
+- **Core Facet (`Facet-0`) C-evolution rule (2026-12-10):** Resolve `Facet-0` design decisions by treating Facet as an evolution of C — start from standard C (and `corpus/c/c99.hbnf`) and modify incrementally to fit the Facet spec (`~/claude/facetlang/facet-rulings-handoff.md`: *"Standard C except where Facet says otherwise"*). Start with the ~20 AST constructs HBNF parsers and wire codecs actually need (`fn`, `struct`, `tunion`, `let`/`var`, explicit slices, `if`/`match`, `while`/`loop`, labelled blocks, integer/bit/`be`/`le`/`packed`/`view` ops, arena handles) rather than waiting for 100% of full Facet.
+- **Primary rewrite mechanism (`R711`):** Stages 2, 2b, and 3 use `->`, `=>`, and `=>>`. `%emit{}` is **not** deprecated, but stays for smaller inline value/tape work rather than driving whole backends.
 - **No trust model (`R704`):** Users choose their `languages/`, `layouts/`, and `builders/` directories (installed under `/usr/share` with per-project overrides, `R617`).
 - **Compiled `.o` execution (`R712`, `R721`):** Stage grammars need not run interpreted; they compile to `.o` files linked into `hbnf`.
 - **Implementer's draft operation inventory (*details tbd*, ~40 ops):** `rule(name, type)`, `seq`, `choice(branches)` with rollback marks, `repeat(min, max)`, `lit(text, case)`, `range(set)`, `call(rule, args)`, `ahead(not/and)`, `except`, `set_field(path)`, `list_push`, `ctx_add/has/mark/reset`, `fact_put/get`, `rewrite(template, restart|continue)`, `emit`, `where`, `bind`, `action`, `scan`, `fail(expected)`, `skip_ws`, `col_test`, plus type constructors `struct`, `enum`, `list`, `scalar`, `alias` with `field` and `variant`.
@@ -200,12 +214,12 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 3. [ ] **Scoped symbol-table & namespace facts:** Extend flat LIFO `context`/`facts` to named scopes, scope re-entry (`A::B::f()`), inheritance/import (`using namespace`), and typed entity categories (type, template, concept, namespace, mode, operator priority, value).
 4. [ ] **Annex A surface notation (`R594`):** `opt`, `X-seq`, `X-list`.
 
-### Phase 3 — 3-Stage + Builder Rewrite Pipeline (`R708`–`R724`)
+### Phase 3 — 3-Stage + Facet-0 + Builder Rewrite Pipeline (`R708`–`R724`)
 
-1. [ ] **3.1 Freeze ~40-op IR (`irops.hbnf`):** Refactor `hbnf_c.adb` into IR generation + C lowering. *Gate:* Byte-identical generated C across all `corpus/` and `tests/` grammars.
-2. [ ] **3.2 Bootstrap `languages/c/`:** Write the C language transformer as rewrite rules + epilogue compiled to `.o` and linked statically. *Gate:* Byte-identical generated C.
-3. [ ] **3.3 Migrate `layouts/` to rewrite grammars (`R709`):** Express `ast`, `tape` (including `str`/`bool`/`flag`/fixed-width numbers), `tailq`, `rb`, and custom opcode/SVG/table layouts (integrating `%role`/`%title` without Mustache) as rewrite grammars over the IR.
-4. [ ] **3.4 Migrate Rust, Zig, and Ada to `languages/`:** Port Rust first (smallest, 5,446 LOC), then Zig, then Ada (including status-return API `R396` and full backend parity). Delete `hbnf_{c,rust,zig,ada}.adb`, `hbnf_wire-*.adb`, and retire the 71 `templates/*.tmpl` files (`R583`, `R608`). Replace `Guess_Language` with real target-language `grammar.hbnf` parsing (`R703`).
+1. [ ] **3.1 Freeze Tier-1 ~40-op Parser IR (`irops.hbnf`):** Refactor `hbnf_c.adb` into IR generation + lowering. *Gate:* Byte-identical generated C across all `corpus/` and `tests/` grammars.
+2. [ ] **3.2 Bootstrap `Facet-0` from C (`facet0.hbnf` + `languages/c/`):** Evolve `facet0.hbnf` directly from `corpus/c/c99.hbnf` to cover the ~20 Core Facet constructs (`tunion`, `match`, `be`/`le`/`packed`/`view`, slices, arena handles, labelled blocks). Lower Tier-1 Parser IR **once** into the `Facet-0` AST, and write `languages/c/` as a near-identity `Facet-0` → C99/C++ rewrite grammar + epilogue linked as `.o`. *Gate:* Byte-identical generated C across all suites; `Facet-0` becomes the default jet language (`%emit`/`%where`/`%bind`/`%action`/`%scan`).
+3. [ ] **3.3 Migrate `layouts/` to rewrite grammars (`R709`):** Express `ast`, `tape` (including `str`/`bool`/`flag`/fixed-width numbers), `tailq`, `rb`, and custom opcode/SVG/table layouts (integrating `%role`/`%title` without Mustache) as rewrite grammars over Tier-1 IR feeding `Facet-0`.
+4. [ ] **3.4 Migrate Rust, Zig, and Ada to `Facet-0` rewriters (`languages/`):** Port Rust first (smallest, 5,446 LOC), then Zig, then Ada (including status-return API `R396` and full backend parity) as `Facet-0` AST rewriters — automatically making `Facet-0`-ported `cpp.hbnf`, `xml.hbnf`, and `cobol-copy.hbnf` multi-backend. Delete `hbnf_{c,rust,zig,ada}.adb`, `hbnf_wire-*.adb`, and retire the 71 `templates/*.tmpl` files (`R583`, `R608`). Replace `Guess_Language` with real target-language `grammar.hbnf` parsing (`R703`).
 5. [ ] **3.5 Acceptance test — 5th language with zero Ada:** Add Go, Python, or Java strictly as a `languages/<lang>/` directory verified by corpus differential tests.
 6. [ ] **3.6 Build & packaging stage (`builders/`):** Implement `build` directive, `hbnfversion`, `project.conf` grammar, `/usr/share` installation + project overrides (`R610`–`R618`, `R634`, `R715`, `R718`–`R720`), and builder grammars (`standalone`, `make`, `cmake`, `cargo`, `autoconf`, `ninja`, Python/Node packagers).
 7. [ ] **3.7 Self-hosted front-end readers (`R722`–`R724`):** Replace `hbnf_grammar.adb` with per-dialect HBNF grammars (`ebnf`, `abnf`, `ybnf`, `hbnf`, etc.) + minimal epilogues linking Ada analysis/optimisation; add `--preserve` pretty-printer & historical styles.
