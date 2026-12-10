@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+const char *rewrite_text;   /* the text as read, for a grammar that says where (scheme-pat.hbnf) */
+
 int main(int argc, char **argv) {
     FILE *f;
     long l;
@@ -17,6 +19,7 @@ int main(int argc, char **argv) {
     if (fread(b, 1, (size_t)l, f) != (size_t)l) return 2;
     b[l] = 0; fclose(f);
     if (memchr(b, 0, (size_t)l)) { fprintf(stderr, "%s: contains a NUL byte; not read\n", argv[1]); return 1; }
+    rewrite_text = b;
     if (!parse_text(b, &tree, err, sizeof err, &el, &ec)) { fprintf(stderr, "%s: %s\n", argv[1], err); return 1; }
     fputs(hbnf_rr_count() ? hbnf_rr_buf : b, stdout);
     return 0;

@@ -1,0 +1,121 @@
+; Lint rules as patterns (sift's practices, bodies and scheme rules), on the reader of scheme.hbnf: a rule is a rule of the grammar, its `%where` is the
+; condition, `=>` the fix, and a rule that has no fix says what it found and declines the match (`lint_note` returns 0), so the text is read on as it was.
+; What is quoted is data and is read by the rules of `data`, which have no patterns: a datum under a quote is not code, and that is the whole of what
+; sift's walks carry down as a flag.  Each diagnostic is `LINE:COL: RULE: message` as scheme-scope.hbnf says them, so tests/practices.sh runs both.
+;
+;   hbnf corpus/lisp/scheme-pat.hbnf --backend=c > scheme-pat.c        (see corpus/lisp/build.sh, driver rewrite.c)
+prefix none
+whitespace none
+{
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int hbnf_rr_pending(void);
+static size_t hbnf_orig_offset(const char *s);
+static int lint_litsym(const char *s, size_t n);
+static int lint_say(const char *code, const char *msg, const char *at);
+static int lint_note(const char *code, const char *msg, const char *at);
+extern const char *rewrite_text;
+}
+include "scheme.hbnf"
+context pat
+%start lisp
+
+datum = qconst | qconst2 | eqnil | eqnil2 | applylist | applyempty | negif | nobody | nobody2 | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | sym
+
+bl  = *blank
+bl1 = 1*blank
+blank = 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D
+lit   = strlit | chr | litsym
+litsym = sym %where { return lint_litsym(text, len); }
+emptyq = "'" bl "(" bl ")" | "(" bl "quote" !symch bl1 "(" bl ")" bl ")"
+nilv   = "nil" !symch | emptyq
+
+; 'x and (quote x) of a constant is the constant
+qconst = "'" lit as L
+           %where { return lint_say("quote-of-constant", "a self-evaluating datum does not need a quote", text); }
+           => L
+qconst2 = "(" bl "quote" !symch bl1 lit as L bl ")"
+           %where { return lint_say("quote-of-constant", "a self-evaluating datum does not need a quote", text); }
+           => L
+
+; (eq? x '()) asks whether x is empty
+cmp   = ( "eq?" | "equal?" | "eq" | "equal" ) !symch
+eqnil  = "(" bl cmp bl1 !nilv datum as X bl1 nilv bl ")"
+           %where { return lint_say("eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); }
+           => "(null? " X ")"
+eqnil2 = "(" bl cmp bl1 nilv bl1 !nilv datum as X bl ")"
+           %where { return lint_say("eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); }
+           => "(null? " X ")"
+
+; (apply f a (list b c)) is (f a b c); (apply f a '()) is (f a)
+applylist  = "(" bl "apply" !symch bl1 datum as F aplist as P bl1 listcall-open arest as L bl ")" bl ")"
+           %where { return lint_say("apply-of-list", "`apply` of a `list` is a call; write the arguments where they are read", text); }
+           => "(" F P L ")"
+aplist     = bl1 !listend datum aplist | ""
+arest      = bl1 datum arest | ""
+apempty    = bl1 !emptyend datum apempty | ""
+listend       = listcall bl ")"
+emptyend      = emptyq bl ")"
+listcall      = "(" bl "list" !symch *( bl1 datum ) bl ")"
+listcall-open = "(" bl "list" !symch
+applyempty = "(" bl "apply" !symch bl1 datum as F apempty as P bl1 emptyq bl ")"
+           %where { return lint_say("apply-of-list", "`apply` with an empty list is a call with no arguments", text); }
+           => "(" F P ")"
+
+; (if (not t) a b) and (when (not t) a) are an unless
+negif = "(" bl ( "if" | "when" ) !symch bl1 "(" bl "not" !symch bl1 datum as T bl ")" arest as R bl ")"
+           %where { return lint_say("negated-if", "a negated test is an `unless`", text); }
+           => "(unless " T R ")"
+
+; (when t) and (unless t) have no body
+nobody  = "(" bl "when" !symch bl1 datum bl ")"
+            %where { return lint_note("when-without-body", "`when` form has no body", text); }
+nobody2 = "(" bl "unless" !symch bl1 datum bl ")"
+            %where { return lint_note("unless-without-body", "`unless` form has no body", text); }
+
+; quoted data: no rule of the patterns reads inside it (a quasiquote reads its unquotes as code again)
+quoted = ( "'" | "#'" ) data | "(" bl "quote" !symch bl1 data bl ")"
+quasi  = "`" qdata
+data   = dlist | dblist | chr | strlit | bar | dpre | sym
+dpre   = ptok [ data ]
+dlist  = "(" *( !")" ( ditem | "]" ) ) [ ")" ]
+dblist = "[" *( !"]" ( ditem | ")" ) ) [ "]" ]
+ditem  = nl | sp | semi | bcomment | data
+qdata  = qlist | qblist | chr | strlit | bar | unq | qpre | sym
+unq    = ( ",@" | "," ) datum
+qpre   = ptok [ qdata ]
+qlist  = "(" *( !")" ( qitem | "]" ) ) [ ")" ]
+qblist = "[" *( !"]" ( qitem | ")" ) ) [ "]" ]
+qitem  = nl | sp | semi | bcomment | qdata
+
+{
+/* a symbol that is a self-evaluating constant: a number, a boolean, a keyword */
+static int lint_litsym(const char *s, size_t n) {
+    size_t i = 0;
+    if (n >= 2 && s[0] == '#' && (s[1] == ':' || s[1] == 't' || s[1] == 'f')) return n == 2 || s[1] == ':' || !strncmp(s, "#true", n) || !strncmp(s, "#false", n);
+    if (i < n && (s[i] == '+' || s[i] == '-')) i++;
+    { size_t d = 0, dot = 0; for (; i < n; i++) { if (s[i] >= '0' && s[i] <= '9') d++; else if (s[i] == '.' && !dot) dot = 1; else return 0; } return d > 0; }
+}
+/* each place is said once, whatever the number of times the text is read */
+static const char *lint_seen[256];
+static size_t lint_seen_at[256];
+static int lint_n;
+static int lint_note(const char *code, const char *msg, const char *at) {
+    size_t o = hbnf_orig_offset(at), line = 1, col = 1;
+    const char *only = getenv("SC_ONLY");
+    if (only && strcmp(only, code)) return 0;
+    for (int i = 0; i < lint_n; i++) if (lint_seen_at[i] == o && lint_seen[i] == code) return 0;
+    if (lint_n < 256) { lint_seen[lint_n] = code; lint_seen_at[lint_n++] = o; }
+    for (size_t i = 0; i < o && rewrite_text[i]; i++) { if (rewrite_text[i] == '\n') { line++; col = 1; } else if (((unsigned char)rewrite_text[i] & 0xC0) != 0x80) col++; }
+    fprintf(stderr, "%zu:%zu: %s: %s\n", line, col, code, msg);
+    return 0;
+}
+/* a rule with a fix says it and takes the match (with SC_ONLY, only the rule named is fixed) */
+static int lint_say(const char *code, const char *msg, const char *at) {
+    const char *only = getenv("SC_ONLY");
+    if (hbnf_rr_pending()) return 1;
+    lint_note(code, msg, at);
+    return !only || !strcmp(only, code);
+}
+}

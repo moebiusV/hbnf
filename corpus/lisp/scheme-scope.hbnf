@@ -15,7 +15,6 @@ whitespace none
 #include <stdlib.h>
 #include <string.h>
 static void sc_list(const char *base, const char *form, size_t n);
-static void sc_pre(const char *base, const char *form, size_t n);
 static void sc_file(const char *base, const char *text, size_t n);
 }
 include "scheme.hbnf"
@@ -24,8 +23,6 @@ context scope
 
 lisp = lisp-raw %bind { sc_file(p->text, text, len); }
 lisp-raw = *top
-prefixed = prefixed-raw %bind { sc_pre(p->text, text, len); }
-prefixed-raw = ptok [ datum ]
 plist = plist-raw %bind { sc_list(p->text, text, len); }
 blist = blist-raw %bind { sc_list(p->text, text, len); }
 plist-raw = ( "(" | "#(" | "#u8(" | "#vu8(" ) *( !")" ( item | "]" ) ) [ ")" ]
@@ -280,7 +277,6 @@ static int sc_refers(sc_tok t, const char *end, const sc_tok *names, int nn) {
     return 0;
 }
 static const char *const sc_eq_heads[] = { "eq?", "eq", 0 };
-static const char *const sc_cmp_heads[] = { "eq?", "eq", "equal?", "equal", 0 };
 static const char *const sc_case_heads[] = { "case", "ecase", "ccase", 0 };
 /* the datum tokens a case clause matches: none for a default (else, otherwise, t) */
 static int sc_case_data(sc_tok clause, const char *end, sc_tok *out, int max) {
@@ -306,10 +302,6 @@ static int sc_formals_count(sc_tok f, const char *end) {
 static void sc_practices(const char *base, const char *form, const char *end, sc_tok *k, int nk) {
     sc_tok *arg = k + 1;
     int na = nk - 1;
-    if (sc_is(k[0], "quote") && na == 1 && sc_literal(arg[0])) {
-        sc_warn(base, form, "quote-of-constant", "a self-evaluating datum does not need a quote");
-        sc_fix(form, end, sc_str(arg[0].b, arg[0].e));
-    }
     if (sc_in(k[0], sc_eq_heads))
         for (int i = 0; i < na; i++) {
             const char *adv = !sc_literal(arg[i]) ? 0 : arg[i].b[0] == '"' ? "equal?" : arg[i].b[0] == '#' && arg[i].b[1] != '\\' ? 0 : "eqv?";
@@ -335,14 +327,6 @@ static void sc_practices(const char *base, const char *form, const char *end, sc
             }
         }
     }
-    if (sc_is(k[0], "apply") && na >= 2) {
-        sc_tok spread = arg[na - 1], l[SC_MAX];
-        if (sc_is_list(spread) && *spread.b == '(') {
-            int nl = sc_kids(spread.b, end, l, SC_MAX);
-            if (nl >= 1 && sc_is(l[0], "list")) { sc_warn(base, form, "apply-of-list", "`apply` of a `list` is a call; write the arguments where they are read"); sc_fix(form, end, sc_make("(", arg, na - 1, l + 1, nl - 1, ")")); }
-        }
-        if (sc_empty_quoted(spread, end)) { sc_warn(base, form, "apply-of-list", "`apply` with an empty list is a call with no arguments"); sc_fix(form, end, sc_make("(", arg, na - 1, 0, 0, ")")); }
-    }
     if (sc_is(k[0], "let") && na >= 1 && sc_is_list(arg[0])) {
         sc_tok bs[SC_MAX], names[SC_MAX], v[2];
         int nb = sc_kids(arg[0].b, end, bs, SC_MAX), nn = 0;
@@ -365,10 +349,6 @@ static void sc_practices(const char *base, const char *form, const char *end, sc
             if (!dependent) { sc_warn(base, k[0].b, "needless-let*", "no initializer refers to an earlier binding, so `let` says the same"); sc_fix(k[0].b, k[0].e, sc_str("let", "let" + 3)); }
         }
     }
-    if (sc_in(k[0], sc_cmp_heads) && na == 2) {
-        int n0 = sc_is(arg[0], "nil") || sc_empty_quoted(arg[0], end), n1 = sc_is(arg[1], "nil") || sc_empty_quoted(arg[1], end);
-        if (n0 + n1 == 1) { sc_tok o = n0 ? arg[1] : arg[0]; sc_warn(base, form, "eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so"); sc_fix(form, end, sc_make("(null?", &o, 1, 0, 0, ")")); }
-    }
     if (sc_is(k[0], "append")) {
         sc_tok kept[SC_MAX];
         int nkept = 0;
@@ -383,12 +363,6 @@ static void sc_practices(const char *base, const char *form, const char *end, sc
         if (sc_kids(arg[0].b, end, f, SC_MAX) >= 1 && sc_formals_count(arg[0], end) - 1 > 5) sc_warn(base, f[0].b, "too-many-arguments", "this definition takes too many positional arguments");
     }
 }
-/* a reader prefix and its datum, as the datum is read: 'x of a constant */
-static void sc_pre(const char *base, const char *form, size_t n) {
-    sc_tok d = { form + 1, form + n };
-    if (n > 1 && form[0] == '\'' && sc_literal(d)) { sc_warn(base, form, "quote-of-constant", "a self-evaluating datum does not need a quote"); sc_fix(form, form + n, sc_str(d.b, d.e)); }
-}
-
 /* the rules of the other files, each a function of the list (lr_NAME_list) or of the whole text (lr_NAME_file): see tests/practices.rules */
 #include "lint-text.inc"
 #include "lint-bodies.inc"

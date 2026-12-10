@@ -60,16 +60,6 @@ static void lr_bodies_form(const char *base, sc_tok t, const char *end, sc_tok *
         if (!any) sc_warn(base, t.b, "empty-body", "`cond` form has no clauses");
     }
     if (nk < 3 && sc_in(k[0], lr_bodies_nobody)) { snprintf(m, sizeof m, "`%.*s` form has no body", (int)(k[0].e - k[0].b), k[0].b); sc_warn(base, t.b, "empty-body", m); }
-    if (nk < 3 && (sc_is(k[0], "when") || sc_is(k[0], "unless"))) {
-        snprintf(rule, sizeof rule, "%.*s-without-body", (int)(k[0].e - k[0].b), k[0].b);
-        snprintf(m, sizeof m, "`%.*s` form has no body", (int)(k[0].e - k[0].b), k[0].b);
-        sc_warn(base, t.b, rule, m);
-    }
-    if ((sc_is(k[0], "if") || sc_is(k[0], "when")) && na >= 1 && lr_bodies_l(a[0]) && sc_kids(a[0].b, end, q, 3) == 2 && sc_is(q[0], "not")) {
-        snprintf(m, sizeof m, "`%.*s` with a negated test is an `unless`", (int)(k[0].e - k[0].b), k[0].b);
-        sc_warn(base, t.b, "negated-if", m);
-        sc_fix(t.b, t.e, sc_make("(unless", q + 1, 1, a + 1, na - 1, ")"));
-    }
     start = skip >= 0 ? lr_bodies_start(k, nk, skip) : nk;
     if (skip >= 0 && nk - start == 1 && lr_bodies_l(k[start]) && sc_kids(k[start].b, end, q, SC_MAX) >= 1 && sc_is(q[0], "progn")) {
         int nq = sc_kids(k[start].b, end, q, SC_MAX);
