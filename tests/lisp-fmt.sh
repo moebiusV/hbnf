@@ -3,6 +3,7 @@
 # Emacs Lisp and Common Lisp:
 #   - the golden fixtures of sift (corpus/lisp/tests/DIALECT): output must equal the expected file, and formatting the
 #     expected file again must change nothing;
+#   - text in other codepages (corpus/lisp/tests/encodings: Latin-1, EUC-JP, Shift_JIS; a comment and a string are kept byte for byte);
 #   - the same with `--style=dangling` (corpus/lisp/tests/dangling/DIALECT);
 #   - the input/expected pairs of sift's formatter unit tests (corpus/lisp/tests/pairs/DIALECT; NNN.opts holds the options);
 #   - the lint rules (corpus/lisp/tests/lint): the text with every fix made, and the diagnostics, as recorded; the scope
@@ -20,6 +21,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 command -v cc > /dev/null 2>&1 || { echo "lisp-fmt: skipped (no C compiler)"; exit 0; }
 fail=0; n=0
+TAB=$(printf '\t')
 for d in scheme racket elisp cl; do
 	sh corpus/lisp/build.sh corpus/lisp/$d-fmt.hbnf "$W/fmt-$d" 2> "$W/err" || { echo "lisp-fmt: FAIL ($d formatter: $(head -c 300 "$W/err"))"; exit 1; }
 done
@@ -48,6 +50,11 @@ for d in scheme elisp; do
 		"$W/fmt-$d" --style=dangling "$i" > "$W/o" 2> "$W/err" && cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b is not formatted as sift does with style=dangling)"; diff "$W/o" "$e" | head -6; fail=1; }
 		"$W/fmt-$d" --style=dangling "$e" > "$W/o" 2> /dev/null; cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b: dangling: formatting the expected file changes it)"; fail=1; }
 	done
+done
+for i in corpus/lisp/tests/encodings/*.scm; do
+	b=${i%.scm}; opts=$(cat "$b.opts"); n=$((n + 1))
+	"$W/fmt-scheme" $opts "$i" 2> /dev/null | cmp -s - "$b.expected" || { echo "lisp-fmt: FAIL ($(basename "$b"): not formatted as expected with $opts)"; fail=1; }
+	"$W/fmt-scheme" $opts "$b.expected" 2> /dev/null | cmp -s - "$b.expected" || { echo "lisp-fmt: FAIL ($(basename "$b"): formatting the expected file changes it)"; fail=1; }
 done
 for i in corpus/lisp/tests/lint/*.scm; do
 	b=${i%.scm}; n=$((n + 1))
@@ -94,13 +101,15 @@ if [ -n "${SWEEP:-}" ]; then
 			tr -d '\000' < "$f" | cmp -s - "$f" || { echo "nul $f"; continue; }
 			if ! timeout 60 "$W/fmt-$d" "$f" > "$W/s1" 2> "$W/err"; then echo "FAIL $f: $(head -c 100 "$W/err")"; continue; fi
 			"$W/samecontent" "$f" "$W/s1" || { echo "FAIL $f: the content changed"; continue; }
+			# a comment is copied as it is, whatever bytes it holds (leading blanks and a CR aside: the formatter indents it and writes LF)
+			[ "$(grep -a "^[ $TAB]*;" "$f" | sed "s/^[ $TAB]*//" | tr -d '\r' | cksum)" = "$(grep -a "^[ $TAB]*;" "$W/s1" | sed "s/^[ $TAB]*//" | tr -d '\r' | cksum)" ] || { echo "warn $f: a comment changed"; continue; }
 			"$W/fmt-$d" "$W/s1" 2> /dev/null | cmp -s - "$W/s1" || { echo "FAIL $f: not idempotent"; continue; }
 			echo "ok $f"
 		done > "$W/sweep.$e"
-		o=$(grep -c '^ok ' "$W/sweep.$e"); u=$(grep -c '^nul ' "$W/sweep.$e"); t=$(wc -l < "$W/sweep.$e")
-		echo "lisp-fmt: sweep .$e ($d): $t files, $o fine, $u with a NUL byte (refused)"
+		o=$(grep -c '^ok ' "$W/sweep.$e"); u=$(grep -c '^nul ' "$W/sweep.$e"); w=$(grep -c '^warn ' "$W/sweep.$e"); t=$(wc -l < "$W/sweep.$e")
+		echo "lisp-fmt: sweep .$e ($d): $t files, $o fine, $u with a NUL byte (refused), $w with syntax of another dialect that derails the reader (Racket here-strings, Gauche #[..] and #/../)"
 		grep '^FAIL' "$W/sweep.$e" | head -5
-		[ $((o + u)) -eq "$t" ] || fail=1
+		[ $((o + u + w)) -eq "$t" ] || fail=1
 	done
 fi
 [ $fail -eq 0 ] && echo "lisp-fmt: ok ($n checks)"

@@ -78,6 +78,9 @@ static int fmt_scan_popen(const char *s, size_t pos, size_t len);
 static int fmt_scan_bopen(const char *s, size_t pos, size_t len);
 static int fmt_scan_ropen(const char *s, size_t pos, size_t len);
 static int fmt_scan_stray(const char *s, size_t pos, size_t len);
+static int fmt_scan_nogapch(const char *s, size_t pos, size_t len);
+static int fmt_scan_semi(const char *s, size_t pos, size_t len);
+static int fmt_scan_str(const char *s, size_t pos, size_t len);
 static void fmt_open(const char *base, const char *op, size_t w);
 static void fmt_close(void);
 static void fmt_datum(const char *text, size_t len);
@@ -118,7 +121,7 @@ gapch   = 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D
 ; two things with nothing between them, `(a)(b)` or `(= n 0)'zero`: the first character of the second is
 ; rewritten to a space and itself, and the rewritten text is read again (a gap now stands there)
 nogap   = nogapch as C %where { return fmt_need_space(p->text, text); } => " " C
-nogapch = ~gapch
+nogapch = { return fmt_scan_nogapch(s, pos, len); }
 
 ; `style: dangling`: the closer of a form that spans lines is on a line of its own, at the column of its opener.  Where
 ; blanks come before it the gap says so; where none do, the closer is rewritten to newline, indent and itself
@@ -127,7 +130,8 @@ dgap     = dgap-tok as C => fmt_dangle(C)
 dgap-tok = { return fmt_scan_dgap(s, pos, len); }
 lend     = { return fmt_scan_lend(s, pos, len); }
 
-semi  = ";" *~( 0x0A | 0x0D ) %bind { if (!hbnf_rr_pending()) fmt_comment(); }
+semi  = semi-tok %bind { if (!hbnf_rr_pending()) fmt_comment(); }
+semi-tok = { return fmt_scan_semi(s, pos, len); }
 stray = stray-tok %bind { if (!hbnf_rr_pending()) fmt_stray(); }
 ; a closer the dialect has, that closes nothing here
 stray-tok = { return fmt_scan_stray(s, pos, len); }
@@ -185,13 +189,12 @@ rclose = "}" %bind { if (!hbnf_rr_pending()) fmt_close(); }
 
 chr    = { return fmt_scan_chr(s, pos, len); }
 qchar  = { return fmt_scan_qchar(s, pos, len); }
-strlit = '"' *( "\\" any | ~( '"' | "\\" ) ) [ '"' ]
+strlit = { return fmt_scan_str(s, pos, len); }
 bar    = { return fmt_scan_bar(s, pos, len); }
 exsym  = { return fmt_scan_exsym(s, pos, len); }
 sym    = { return fmt_scan_sym(s, pos, len); }
 ; a character no rule above takes (a `#` in Emacs Lisp that begins nothing)
 lone   = { return fmt_scan_lone(s, pos, len); }
-any    = 0x01..0x10FFFF
 {
 enum { FMT_MAXD = 4096 };
 typedef struct {
@@ -208,10 +211,16 @@ typedef struct {
 } fmt_frame;
 static fmt_frame fmt_stk[FMT_MAXD + 1];
 static int fmt_depth, fmt_over, fmt_swap_flag;
-static struct { int dangling, tab, blank_one, brackets; } fmt_opt;     /* brackets: 0 square, 1 parens, 2 preserve */       /* the options of sift's formatter, set by the driver */
+static struct { int dangling, tab, blank_one, brackets, enc; } fmt_opt;     /* brackets: 0 square, 1 parens, 2 preserve */       /* the options of sift's formatter, set by the driver */
 int fmt_set_option(const char *name, const char *value) {
     if (strcmp(name, "style") == 0 && strcmp(value, "dangling") == 0) { fmt_opt.dangling = 1; return 0; }
     if (strcmp(name, "style") == 0 && strcmp(value, "community") == 0) { fmt_opt.dangling = 0; return 0; }
+    if (strcmp(name, "encoding") == 0) {       /* 0 utf-8 (a byte that is not UTF-8 is one character), then the codepages of the Lisp files of the world */
+        static const char *const names[] = { "utf-8", "latin1", "euc-jp", "shift_jis", "gbk", "big5", 0 };
+        static const char *const alias[] = { "utf8", "iso-8859-1", "euc", "sjis", "cp936", "cp950" };
+        for (int i = 0; names[i]; i++) if (strcmp(value, names[i]) == 0 || (i && strcmp(value, alias[i]) == 0) || (!i && strcmp(value, "utf8") == 0)) { fmt_opt.enc = i; return 0; }
+        return 1;
+    }
     if (strcmp(name, "indent-char") == 0 && (strcmp(value, "tab") == 0 || strcmp(value, "space") == 0)) { fmt_opt.tab = value[0] == 't'; return 0; }
     if (strcmp(name, "blank-lines") == 0 && (strcmp(value, "one") == 0 || strcmp(value, "preserve") == 0)) { fmt_opt.blank_one = value[0] == 'o'; return 0; }
     if (strcmp(name, "brackets") == 0) {
@@ -232,15 +241,31 @@ void fmt_reset(const char *text) {
 static int fmt_ws(unsigned char c) { return c == ' ' || c == '\t' || c == '\v' || c == '\f' || c == '\n' || c == '\r'; }
 static int fmt_closer(unsigned char c) { return c && strchr(D->closers, c) != NULL; }
 static int fmt_delim(unsigned char c) { return c == 0 || fmt_ws(c) || strchr(D->delims, c) != NULL; }
-static int fmt_u8len(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
+/* the length of the character at s in the encoding of the file: a byte that does not begin one is a character of its own, so no input is refused */
+static int fmt_chlen(const char *s) {
+    unsigned char c = (unsigned char)s[0], d = (unsigned char)s[1];
+    int n;
+    if (c < 0x80 || !c) return 1;
+    switch (fmt_opt.enc) {
+    case 1: return 1;                                                           /* Latin-1 */
+    case 2: return c == 0x8F && (unsigned char)s[1] >= 0xA1 && (unsigned char)s[2] >= 0xA1 ? 3 :        /* EUC-JP */
+                   (c == 0x8E || c >= 0xA1) && c != 0xFF && d >= 0xA1 && d != 0xFF ? 2 : 1;
+    case 3: return ((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC)) && d >= 0x40 && d != 0x7F && d <= 0xFC ? 2 : 1;      /* Shift_JIS */
+    case 4: return c >= 0x81 && c != 0xFF && d >= 0x40 && d != 0x7F && d != 0xFF ? 2 : 1;                                    /* GBK */
+    case 5: return c >= 0x81 && c != 0xFF && ((d >= 0x40 && d <= 0x7E) || (d >= 0xA1 && d != 0xFF)) ? 2 : 1;                  /* Big5 */
+    }
+    n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC2 ? 2 : 0;                     /* UTF-8, or one byte if it is not */
+    for (int i = 1; i < n; i++) if (((unsigned char)s[i] & 0xC0) != 0x80) return 1;
+    return n ? n : 1;
+}
 static int fmt_hex(unsigned char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 static int fmt_oct(unsigned char c) { return c >= '0' && c <= '7'; }
 static int fmt_alpha(unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80; }
-static size_t fmt_chars(const char *b, const char *e) { size_t n = 0; for (; b < e; b++) if (((unsigned char)*b & 0xC0) != 0x80) n++; return n; }
-static size_t fmt_column(const char *base, const char *p) {
-    size_t col = 0;
-    while (p > base && p[-1] != '\n') { p--; if (((unsigned char)*p & 0xC0) != 0x80) col++; }
-    return col;
+static size_t fmt_chars(const char *b, const char *e) { size_t n = 0; while (b < e) { b += fmt_chlen(b); n++; } return n; }
+static size_t fmt_column(const char *base, const char *p) {      /* characters since the line began: counted forward, a trail byte is not a line end */
+    const char *b = p;
+    while (b > base && b[-1] != '\n') b--;
+    return fmt_chars(b, p);
 }
 static int fmt_glued(unsigned char c) { return c && strchr("([{\"#'`,", c) != NULL; }
 
@@ -249,21 +274,21 @@ static size_t fmt_t_sym(const char *s) {
     const char *b = s;
     if (D->qchar && *s == '#') s++;
     while (*s) {
-        if (D->esc && *s == '\\') { s++; if (*s) s++; continue; }
+        if (D->esc && *s == '\\') { s++; if (*s) s += fmt_chlen(s); continue; }
         if (fmt_delim((unsigned char)*s)) break;
-        s++;
+        s += fmt_chlen(s);
     }
     return (size_t)(s - b);
 }
 static size_t fmt_t_str(const char *s) {
     const char *b = s++;
-    while (*s && *s != '"') { if (*s == '\\' && s[1]) s++; s++; }
+    while (*s && *s != '"') { if (*s == '\\' && s[1]) s++; s += fmt_chlen(s); }
     return (size_t)(*s ? s + 1 - b : s - b);
 }
 static size_t fmt_t_bar(const char *s) {
     const char *b = s++;
     if (!D->bar || *b != '|') return 0;
-    while (*s && *s != '|') { if (*s == '\\' && s[1]) s++; s++; }
+    while (*s && *s != '|') { if (*s == '\\' && s[1]) s++; s += fmt_chlen(s); }
     return (size_t)(*s ? s + 1 - b : s - b);
 }
 /* #\a  #\space  #\x41  #\(: a letter begins a name of letters, otherwise it is the one character */
@@ -278,7 +303,7 @@ static size_t fmt_t_chr(const char *s) {
     else if (fmt_alpha(c)) {
         while (fmt_alpha((unsigned char)*s) || ((*s == '-' || *s == '_') && fmt_alpha((unsigned char)s[1]))) s++;
     }
-    else s += fmt_u8len(c);
+    else s += fmt_chlen(s);
     return (size_t)(s - b);
 }
 /* ?a  ?\n  ?\C-x  ?\M-\C-x  ?\^I  ?\x41  ?é  ?\U0001F600  ?\034 */
@@ -294,9 +319,9 @@ static size_t fmt_t_qchar(const char *s) {
         else if (*s == 'u' && fmt_hex((unsigned char)s[1])) { s++; for (int k = 0; k < 4 && fmt_hex((unsigned char)*s); k++) s++; }
         else if (*s == 'U' && fmt_hex((unsigned char)s[1])) { s++; for (int k = 0; k < 8 && fmt_hex((unsigned char)*s); k++) s++; }
         else if (fmt_oct((unsigned char)*s)) { for (int k = 0; k < 3 && fmt_oct((unsigned char)*s); k++) s++; }
-        else if (*s) s += fmt_u8len((unsigned char)*s);
+        else if (*s) s += fmt_chlen(s);
     }
-    else if (*s) s += fmt_u8len((unsigned char)*s);
+    else if (*s) s += fmt_chlen(s);
     return (size_t)(s - b);
 }
 static size_t fmt_t_exsym(const char *s) {
@@ -330,7 +355,7 @@ static const char *fmt_skip_bc(const char *s) {
     while (*s) {
         if (s[0] == '#' && s[1] == '|') { d++; s += 2; }
         else if (s[0] == '|' && s[1] == '#') { d--; s += 2; if (d == 0) break; }
-        else s++;
+        else s += fmt_chlen(s);
     }
     return s;
 }
@@ -410,7 +435,7 @@ static const char *fmt_skip_datum(const char *s) {
     if ((k = fmt_t_bar(s))) return s + k;
     if ((k = fmt_t_hashpre(s))) { t = s + k; return fmt_datum_start(t) ? fmt_skip_datum(t) : t; }
     if ((k = fmt_t_sym(s))) return s + k;
-    return s + fmt_u8len((unsigned char)*s);
+    return s + fmt_chlen(s);
 }
 
 /* ---- the jets of the grammar ---- */
@@ -438,7 +463,20 @@ static int fmt_scan_stray(const char *s, size_t pos, size_t len) {
 static int fmt_scan_lone(const char *s, size_t pos, size_t len) {
     unsigned char c = (unsigned char)s[pos];
     (void)len;
-    return c && c != ';' && !fmt_ws(c) && !fmt_closer(c) ? fmt_u8len(c) : 0;
+    return c && c != ';' && !fmt_ws(c) && !fmt_closer(c) ? fmt_chlen(s + pos) : 0;
+}
+/* the three that were character classes, and so refused a byte that is not UTF-8: a line comment, a string, and the first character of what follows with no blank between */
+static int fmt_scan_semi(const char *s, size_t pos, size_t len) {
+    const char *b = s + pos, *p = b;
+    (void)len;
+    if (*p != ';') return 0;
+    while (*p && *p != '\n' && *p != '\r') p++;
+    return (int)(p - b);
+}
+static int fmt_scan_str(const char *s, size_t pos, size_t len) { (void)len; return s[pos] == '"' ? (int)fmt_t_str(s + pos) : 0; }
+static int fmt_scan_nogapch(const char *s, size_t pos, size_t len) {
+    (void)len;
+    return s[pos] && !fmt_ws((unsigned char)s[pos]) ? fmt_chlen(s + pos) : 0;
 }
 static int fmt_scan_bcomment(const char *s, size_t pos, size_t len) {
     const char *b = s + pos;

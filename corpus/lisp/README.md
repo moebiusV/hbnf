@@ -94,6 +94,19 @@ is sift's `dangling` fixtures and the 11 unit-test pairs with options (`tests/pa
 sweep of the same 7,000 files is idempotent but for one (a Gauche file with `#[...]` character sets, which neither this
 reader nor sift's knows).
 
+## Codepages
+
+A file in Latin-1, EUC-JP, Shift_JIS, GBK or Big5 is read and written byte for byte; only the blanks between things change.
+The scanners work on bytes, and only the length of a character depends on the encoding (`fmt_chlen`): a byte that does not
+begin a character is a character of its own, so no input is refused and a comment or a string is never cut short.  That
+matters for Shift_JIS, GBK and Big5, whose trail bytes can be `\`, `[`, `|` (a byte-wise scan reads the second byte of a
+character as a quote or a bracket); `--encoding=shift_jis` (also `latin1`, `euc-jp`, `gbk`, `big5`, and `utf-8`, the default)
+tells the formatter where the characters are.  There is no conversion to UTF-8 and no table.  Before this, the comment and
+string rules were character classes, which stop at a byte that is not UTF-8: a Latin-1 comment `; caf\xe9   (a  b)` lost the
+blanks inside it, and the string `"caf\xe9   (a  b)"` lost its closing quote's place (`tests/encodings`).  `scheme.hbnf`
+(the reader of the lint grammars) still reads UTF-8 only.  Syntax of other Schemes that derails the reader (Racket
+here-strings `#<<`, Gauche `#[..]` and `#/../`) is shared with sift and shows in the sweep as a warning.
+
 ## Not done
 
 `comment-align`, `sort` and project `indent-rules` (the other options of sift's formatter; its unit tests use 6 cases of
