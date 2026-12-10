@@ -16,7 +16,7 @@
 
 - `README.md` — repository front door and benchmark tables (`bench/update-docs.sh`).
 - `TUTORIAL.md` — user quickstart tutorial.
-- `ABNF.md` — HyperBNF notation reference against RFC 5234.
+- `REFERENCE.md` — HyperBNF language and dialect reference (descriptive documentation only, never a decision log).
 - `WIRE.md` — wire/octet/bit-field layer manual.
 - `WHY.md`, `HISTORY.md`, `METACOMPILERS.md`, `USENIXSUBMISSION.md` — design rationale, parser-generator history, metacompiler comparisons, and USENIX paper (`bench/update-docs.sh` updates benchmark blocks in `WHY.md`, `README.md`, `HISTORY.md`, `USENIXSUBMISSION.md`, and `corpus/c/README.md`; `USENIXSUBMISSION.md` needs a prose refresh against recent features and quiet benchmarks).
 - `obconf.md` — OpenBSD configuration format overview and daemon grammar index.

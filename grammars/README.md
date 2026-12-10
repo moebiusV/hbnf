@@ -19,7 +19,7 @@ language C
   alternative that matches wins), `( ... )` (grouping), `[ ... ]`
   (optional), `*`, `1*`, `n*m`, `*m` (repetition).  ABNF's `/` (union) is
   taken wherever some order of the alternatives gives the same language
-  (`../ABNF.md` §3.2); the generator writes the choice in that order.
+  (`../REFERENCE.md` §3.2); the generator writes the choice in that order.
   `--lint` says where a `|` could be a `/`.  Adjacent alternatives that begin
   alike read the shared beginning once (`--no-factor` writes the plain chain).  Direct left recursion, as
   parse.y writes lists (`xs = xs "," x | x`), is read as a loop.  `;`
@@ -89,7 +89,7 @@ language C
   names rules matched and kept by nothing (blanks, quote marks), `flat` names rules that keep their
   children and write no node (`flat ikey mapent inl` in `corpus/yaml/yaml.hbnf`).  The tree ignores `flat`.
   Any other name is a directory of `layouts/` (found by `$HBNF_LAYOUTS`, else beside
-  the templates; the `--layouts=DIR` option is ignored today, see `ABNF.md`): `layout tailq` gives lists the daemons' `TAILQ`, and `layout rb` keeps each list in
+  the templates; the `--layouts=DIR` option is ignored today, see `REFERENCE.md`): `layout tailq` gives lists the daemons' `TAILQ`, and `layout rb` keeps each list in
   OpenBSD's red-black tree (`RB_*`, the real `sys/tree.h`) in the order of a key the grammar names,
   `layout_ops { key { HBNF_RB_STR((@e@)->word) } }` (compile with `-Ilayouts/rb`).  These two are C macro tables read by the C backend; it is decided that layouts become rewrite grammars over the generator's intermediate representation (`LANGUAGES.md`, R708 to R712; not built).
 

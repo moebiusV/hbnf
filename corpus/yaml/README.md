@@ -34,7 +34,7 @@ and `x %num j` the number x matched (the digit of `|2`).  A nested block is a ne
 document of 2,500 levels parses when the C parser is built with `-DHBNF_MAX_DEPTH=100000` and
 the stack is large: the C parsers stop at `HBNF_MAX_DEPTH` rules open at once (4096 by default, about 585
 levels of YAML, because the parser recurses and a document of 50,000 `[` would otherwise overflow the stack).
-(ABNF.md, "Parameterised rule".)
+(`REFERENCE.md`, "Parameterised rule".)
 
 This replaced a first version in which every column was a rule of its own, which made the grammar
 and the generated parser grow with the deepest column allowed, and a generator that took minutes.  The

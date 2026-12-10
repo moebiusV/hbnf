@@ -20,7 +20,7 @@ Parent: [All Projects](https://moebiusv.github.io/) | Git Repo: [github.com/moeb
 > and language rewrite grammars (`ROADMAP.md`, R708 to R712; not built, details tbd).
 > Built since then: the rewrite rules (`=>`, `=>>`, `->`), facts, the set-logic operators (`one of`,
 > `all of`, `any of` and the rest) and fixed-format COBOL, in the four backends except where
-> `ABNF.md` says C only; and, in C only, COBOL `COPY` and `REPLACE` as rewrites and the C
+> `REFERENCE.md` says C only; and, in C only, COBOL `COPY` and `REPLACE` as rewrites and the C
 > preprocessor as a grammar (`corpus/c/cpp.hbnf`, checked against gcc 16.2).
 > Next: the tape layout for `str`, `bool`, `flag` and the fixed-width numbers and for the Rust, Zig and
 > Ada backends, C17 and C23 for the C family, the C grammars through LLVM's ORC JIT and
@@ -94,7 +94,7 @@ This directory holds two things:
    - `IMPLEMENTED.md`: grand unified `[x]` checklist of implemented features, backend parity matrix, and shipped corpora;
    - `ROADMAP.md`: unified engine architecture (`R708`–`R724`), open defects, and dependency-ordered implementation plan;
    - `WHY.md`: the grammar and its design choices, for an RFC reader;
-   - `ABNF.md`: the notation against RFC 5234, feature by feature;
+   - `REFERENCE.md`: the HyperBNF language and dialect reference (operators, directives, rules, and ABNF/EBNF/BNF/YBNF comparison);
    - `WIRE.md`: octets and bit fields (`ttl:8`, `version@0:4`), enum numbers
      (`"icmp"@1`), and parsers that also write bytes back;
    - `USENIXSUBMISSION.md`: the design paper, with measurements.
@@ -114,7 +114,7 @@ to the OpenBSD configuration files.
 - Grammar-specific plans (separate from the engine roadmap): [`corpus/PLAN.md`](corpus/PLAN.md) (data, markup, scripting, RFCs, wire protocols), [`corpus/cobol/PLAN.md`](corpus/cobol/PLAN.md), [`corpus/c/PLAN.md`](corpus/c/PLAN.md), [`corpus/cpp/PLAN.md`](corpus/cpp/PLAN.md), [`corpus/algol68/PLAN.md`](corpus/algol68/PLAN.md).
 
 **Documentation (reference, history, comparisons, paper)**
-- [`ABNF.md`](ABNF.md): the notation against RFC 5234, feature by feature.
+- [`REFERENCE.md`](REFERENCE.md): the HyperBNF language and dialect reference (operators, directives, rules, and ABNF/EBNF/BNF/YBNF comparison).
 - [`WIRE.md`](WIRE.md): octets and bit fields, enum numbers, text and bit rules together, and parsers that also write bytes back.
 - [`WHY.md`](WHY.md): the grammar and its design choices, for an RFC reader.
 - [`METACOMPILERS.md`](METACOMPILERS.md): hbnf beside META II, IMP72, SNOBOL4 and W-grammars.

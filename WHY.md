@@ -69,7 +69,7 @@ in a grammar exactly as they do everywhere else.
 ABNF also stops at syntax. It has no `{ }` blocks for a prologue and epilogue,
 no `%scan{}` scanner escape hatch, and no `%action{}` semantic construction.
 hbnf adds all three, because a grammar that only recognizes input cannot build
-a tree or drive a program. See `COMPILER-COMPILER.md` for those, and `ABNF.md`
+a tree or drive a program. See `ROADMAP.md` §1 for those, and `REFERENCE.md`
 for which `/` forms are implemented and which are still planned.
 
 ## Where HyperBNF lands

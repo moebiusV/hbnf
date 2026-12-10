@@ -5,7 +5,7 @@
 > **Companion Indexes (Kept Strictly Separate):**
 > - **Already Implemented Features:** [`IMPLEMENTED.md`](IMPLEMENTED.md) — grand unified `[x]` checklist of built features, backend parity matrix, and shipped corpora.
 > - **Grammar-Specific Plans:** [`corpus/PLAN.md`](corpus/PLAN.md) (data/markup/RFC/wire grammars), [`corpus/cobol/PLAN.md`](corpus/cobol/PLAN.md), [`corpus/c/PLAN.md`](corpus/c/PLAN.md), [`corpus/cpp/PLAN.md`](corpus/cpp/PLAN.md), [`corpus/algol68/PLAN.md`](corpus/algol68/PLAN.md).
-> - **Documentation (Not Roadmap):** [`README.md`](README.md), [`TUTORIAL.md`](TUTORIAL.md), [`ABNF.md`](ABNF.md), [`WIRE.md`](WIRE.md), [`WHY.md`](WHY.md), [`HISTORY.md`](HISTORY.md), [`METACOMPILERS.md`](METACOMPILERS.md), [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md) *(documentation — needs refresh against recent features and quiet benchmarks)*, [`obconf.md`](obconf.md).
+> - **Documentation (Not Roadmap):** [`README.md`](README.md), [`TUTORIAL.md`](TUTORIAL.md), [`REFERENCE.md`](REFERENCE.md), [`WIRE.md`](WIRE.md), [`WHY.md`](WHY.md), [`HISTORY.md`](HISTORY.md), [`METACOMPILERS.md`](METACOMPILERS.md), [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md) *(documentation — needs refresh against recent features and quiet benchmarks)*, [`obconf.md`](obconf.md).
 >
 > **Status Vocabulary:** A **decided** item stays decided even when details are open (marked *details tbd*). **Proposed** means an implementer suggestion not yet accepted by the author. **Open** means a question waiting for the author's decision.
 
