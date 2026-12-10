@@ -188,8 +188,8 @@ regenerates `hbnf_template_syntax*.ad[sb]` from it); neither is a daemon.
 named ASCII characters (the C0 controls, `DEL`, the blanks, and `DQUOTE`); `obconf.hbnf`
 holds the rules the daemons share (`string`, `address`, …), which a daemon
 grammar may override.  `optarg.hbnf` is the grammar of a GNU-style command line (`--name`, `--name=value`,
-`--name value`, `-abc`, `-n5`, `--`, a command first), include-only too: a program joins its arguments with the byte
-0x1F in front of each and parses them with a grammar that includes it and defines `command`, `long-flag`,
+`--name value`, `-abc`, `-n5`, `--`, a command first), include-only too: a program makes its arguments one text, each followed by
+NUL (`runtime/hbnf_argv.h`), reads it with `parse_text_n`, with a grammar that includes it and defines `command`, `long-flag`,
 `long-valued`, `short-flag` and `short-valued` and the four C functions it calls (`optarg_*`); the toy program of
 `tests/optarg/toy.hbnf` and `tests/optarg.sh` show how, and `corpus/lisp` uses it.  Any script that globs
 `grammars/*.hbnf` must skip these six (the nine `obconf_<daemon>.hbnf` files above are the daemon grammars).  The daemons' lists are

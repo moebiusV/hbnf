@@ -211,18 +211,21 @@ static void free_arena(void) {
 
 typedef struct cmdline_s cmdline_t;
 typedef struct short_valued_s short_valued_t;
+typedef struct command_s command_t;
 typedef struct cmd_s cmd_t;
+typedef struct cmd_word_s cmd_word_t;
 typedef struct rest_s rest_t;
+typedef struct atend_s atend_t;
 typedef struct tail_s tail_t;
 struct tail_list { struct tail_s *head; };
 typedef struct item_s item_t;
-typedef struct dashes_s dashes_t;
 typedef struct long_s long_t;
 typedef struct short_s short_t;
 typedef struct short_one_s short_one_t;
 typedef struct short_val_s short_val_t;
 typedef struct raw_s raw_t;
 typedef struct operand_s operand_t;
+typedef struct item_1_s item_1_t;
 typedef struct long_1_s long_1_t;
 typedef struct short_1_s short_1_t;
 typedef struct short_1_1_s short_1_1_t;
@@ -249,12 +252,9 @@ typedef enum {
 
 typedef hbnf_str ARGSEP_t;
 
-typedef hbnf_str argend_t;
-
 typedef hbnf_str EQ_t;
 
-/* a program with no commands leaves this one: it never matches (the text holds no NUL) */
-typedef hbnf_str command_t;
+typedef hbnf_str dashes_t;
 
 /* common.hbnf — the character classes and core rules any grammar shares.
 
@@ -321,9 +321,9 @@ typedef enum {
 /* a project's indent rule: a name, `=`, and a column count, `body` or `align` */
 typedef hbnf_str v_rule_t;
 
-typedef hbnf_str not_x0_1E_20_10FFFF_t;
+typedef hbnf_str not_x1_10FFFF_t;
 
-typedef hbnf_str not_x0_9_B_1E_20_3C_3E_10FFFF_t;
+typedef hbnf_str not_x1_9_B_3C_3E_10FFFF_t;
 
 typedef hbnf_str word_t;
 
@@ -340,7 +340,6 @@ typedef hbnf_str raw_1_t;
 typedef hbnf_str operand_1_1_t;
 
 struct cmdline_s {
-    ARGSEP_t ARGSEP;
     cmd_t *cmd;
     rest_t *rest;
 };
@@ -348,30 +347,31 @@ struct cmdline_s {
 struct short_valued_s {
 };
 
-struct cmd_s {
-    command_t command;
-    argend_t argend;
+/* a program with no commands leaves this one: it never matches */
+struct command_s {
+    ARGSEP_t ARGSEP;
 };
 
-/* the arguments one by one: `--` ends the options (what follows is operands), the end ends the line */
+struct cmd_word_s {
+    command_t command;
+};
+
+/* the arguments one by one: `--` ends the options (what follows is operands), the end of the text ends the line */
 struct rest_s {
     unsigned short _alt;   /* the alternative taken, from 1: only its fields are set, and fields of different alternatives share space */
     union {
-    dashes_t *dashes;
-    ARGSEP_t ARGSEP;
+    dashes_t dashes;
+    item_t *item;
     };
     union {
     struct tail_list tail;
-    item_t *item;
-    };
     rest_t *rest;
+    };
 };
 
-/* `--` ends the options: what follows is operands */
-struct dashes_s {
-    ARGSEP_t ARGSEP;
-    argend_t argend;
+struct atend_s {
 };
+ /* nothing is left to read: no more arguments */
 
 struct short_one_s {
     short_flag_t short_flag;
@@ -388,7 +388,6 @@ struct raw_s {
 
 struct long_1_s {
     long_flag_t long_flag;
-    argend_t argend;
     long_valued_t long_valued;
 };
 
@@ -409,14 +408,18 @@ struct short_1_2_s {
 };
 
 struct operand_1_s {
-    argend_t argend;
     operand_1_1_t operand_1_1;
+};
+
+struct cmd_s {
+    cmd_word_t cmd_word;
+    ARGSEP_t ARGSEP;
 };
 
 struct tail_s {
     struct tail_s *_link;
-    ARGSEP_t ARGSEP;
     raw_t raw;
+    ARGSEP_t ARGSEP;
 };
 
 struct long_s {
@@ -426,7 +429,6 @@ struct long_s {
 /* -abc: flags, and at most one option with a value at the end of the bundle */
 struct short_s {
     short_1_t short_1;
-    argend_t argend;
 };
 
 /* an operand is an argument that is not an option: `-` alone (standard input) is one */
@@ -434,7 +436,7 @@ struct operand_s {
     operand_1_t operand_1;
 };
 
-struct item_s {
+struct item_1_s {
     unsigned short _alt;   /* the alternative taken, from 1: the member of the union that is set */
     union {
     long_t hyper_long;
@@ -443,21 +445,29 @@ struct item_s {
     };
 };
 
+struct item_s {
+    item_1_t item_1;
+    ARGSEP_t ARGSEP;
+};
+
 /* ---- AST traversal (visit) and transform (map) ---- */
 typedef enum {
     NODE_CMDLINE,
     NODE_SHORT_VALUED,
+    NODE_COMMAND,
     NODE_CMD,
+    NODE_CMD_WORD,
     NODE_REST,
+    NODE_ATEND,
     NODE_TAIL,
     NODE_ITEM,
-    NODE_DASHES,
     NODE_LONG,
     NODE_SHORT,
     NODE_SHORT_ONE,
     NODE_SHORT_VAL,
     NODE_RAW,
     NODE_OPERAND,
+    NODE_ITEM_1,
     NODE_LONG_1,
     NODE_SHORT_1,
     NODE_SHORT_1_1,
@@ -472,16 +482,20 @@ static void __attribute__((unused)) visit_cmdline(const cmdline_t *, visit_fn f,
 static void __attribute__((unused)) map_cmdline(cmdline_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_short_valued(const short_valued_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_short_valued(short_valued_t *, map_fn f, void *ctx);
+static void __attribute__((unused)) visit_command(const command_t *, visit_fn f, void *ctx);
+static void __attribute__((unused)) map_command(command_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_cmd(const cmd_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_cmd(cmd_t *, map_fn f, void *ctx);
+static void __attribute__((unused)) visit_cmd_word(const cmd_word_t *, visit_fn f, void *ctx);
+static void __attribute__((unused)) map_cmd_word(cmd_word_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_rest(const rest_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_rest(rest_t *, map_fn f, void *ctx);
+static void __attribute__((unused)) visit_atend(const atend_t *, visit_fn f, void *ctx);
+static void __attribute__((unused)) map_atend(atend_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_tail(const struct tail_list *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_tail(struct tail_list *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_item(const item_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_item(item_t *, map_fn f, void *ctx);
-static void __attribute__((unused)) visit_dashes(const dashes_t *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_dashes(dashes_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_long(const long_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_long(long_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_short(const short_t *, visit_fn f, void *ctx);
@@ -494,6 +508,8 @@ static void __attribute__((unused)) visit_raw(const raw_t *, visit_fn f, void *c
 static void __attribute__((unused)) map_raw(raw_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_operand(const operand_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_operand(operand_t *, map_fn f, void *ctx);
+static void __attribute__((unused)) visit_item_1(const item_1_t *, visit_fn f, void *ctx);
+static void __attribute__((unused)) map_item_1(item_1_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_long_1(const long_1_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_long_1(long_1_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_short_1(const short_1_t *, visit_fn f, void *ctx);
@@ -529,14 +545,38 @@ static void map_short_valued(short_valued_t *n, map_fn f, void *ctx) {
     f(n, NODE_SHORT_VALUED, ctx);
 }
 
+static void visit_command(const command_t *n, visit_fn f, void *ctx) {
+    if (!n) return;
+    f(n, NODE_COMMAND, ctx);
+}
+
+static void map_command(command_t *n, map_fn f, void *ctx) {
+    if (!n) return;
+    f(n, NODE_COMMAND, ctx);
+}
+
 static void visit_cmd(const cmd_t *n, visit_fn f, void *ctx) {
     if (!n) return;
     f(n, NODE_CMD, ctx);
+    visit_cmd_word(&n->cmd_word, f, ctx);
 }
 
 static void map_cmd(cmd_t *n, map_fn f, void *ctx) {
     if (!n) return;
+    map_cmd_word(&n->cmd_word, f, ctx);
     f(n, NODE_CMD, ctx);
+}
+
+static void visit_cmd_word(const cmd_word_t *n, visit_fn f, void *ctx) {
+    if (!n) return;
+    f(n, NODE_CMD_WORD, ctx);
+    visit_command(&n->command, f, ctx);
+}
+
+static void map_cmd_word(cmd_word_t *n, map_fn f, void *ctx) {
+    if (!n) return;
+    map_command(&n->command, f, ctx);
+    f(n, NODE_CMD_WORD, ctx);
 }
 
 static void visit_rest(const rest_t *n, visit_fn f, void *ctx) {
@@ -544,7 +584,6 @@ static void visit_rest(const rest_t *n, visit_fn f, void *ctx) {
     f(n, NODE_REST, ctx);
     switch (n->_alt) {
     case 1:
-        visit_dashes(n->dashes, f, ctx);
         visit_tail(&n->tail, f, ctx);
         break;
     case 2:
@@ -561,7 +600,6 @@ static void map_rest(rest_t *n, map_fn f, void *ctx) {
     if (!n) return;
     switch (n->_alt) {
     case 1:
-        map_dashes(n->dashes, f, ctx);
         map_tail(&n->tail, f, ctx);
         break;
     case 2:
@@ -573,6 +611,16 @@ static void map_rest(rest_t *n, map_fn f, void *ctx) {
     default: break;
     }
     f(n, NODE_REST, ctx);
+}
+
+static void visit_atend(const atend_t *n, visit_fn f, void *ctx) {
+    if (!n) return;
+    f(n, NODE_ATEND, ctx);
+}
+
+static void map_atend(atend_t *n, map_fn f, void *ctx) {
+    if (!n) return;
+    f(n, NODE_ATEND, ctx);
 }
 
 static void visit_tail(const struct tail_list *head, visit_fn f, void *ctx) {
@@ -594,45 +642,13 @@ static void map_tail(struct tail_list *head, map_fn f, void *ctx) {
 static void visit_item(const item_t *n, visit_fn f, void *ctx) {
     if (!n) return;
     f(n, NODE_ITEM, ctx);
-    switch (n->_alt) {
-    case 1:
-        visit_long(&n->hyper_long, f, ctx);
-        break;
-    case 2:
-        visit_short(&n->hyper_short, f, ctx);
-        break;
-    case 3:
-        visit_operand(&n->operand, f, ctx);
-        break;
-    default: break;
-    }
+    visit_item_1(&n->item_1, f, ctx);
 }
 
 static void map_item(item_t *n, map_fn f, void *ctx) {
     if (!n) return;
-    switch (n->_alt) {
-    case 1:
-        map_long(&n->hyper_long, f, ctx);
-        break;
-    case 2:
-        map_short(&n->hyper_short, f, ctx);
-        break;
-    case 3:
-        map_operand(&n->operand, f, ctx);
-        break;
-    default: break;
-    }
+    map_item_1(&n->item_1, f, ctx);
     f(n, NODE_ITEM, ctx);
-}
-
-static void visit_dashes(const dashes_t *n, visit_fn f, void *ctx) {
-    if (!n) return;
-    f(n, NODE_DASHES, ctx);
-}
-
-static void map_dashes(dashes_t *n, map_fn f, void *ctx) {
-    if (!n) return;
-    f(n, NODE_DASHES, ctx);
 }
 
 static void visit_long(const long_t *n, visit_fn f, void *ctx) {
@@ -701,6 +717,40 @@ static void map_operand(operand_t *n, map_fn f, void *ctx) {
     if (!n) return;
     map_operand_1(&n->operand_1, f, ctx);
     f(n, NODE_OPERAND, ctx);
+}
+
+static void visit_item_1(const item_1_t *n, visit_fn f, void *ctx) {
+    if (!n) return;
+    f(n, NODE_ITEM_1, ctx);
+    switch (n->_alt) {
+    case 1:
+        visit_long(&n->hyper_long, f, ctx);
+        break;
+    case 2:
+        visit_short(&n->hyper_short, f, ctx);
+        break;
+    case 3:
+        visit_operand(&n->operand, f, ctx);
+        break;
+    default: break;
+    }
+}
+
+static void map_item_1(item_1_t *n, map_fn f, void *ctx) {
+    if (!n) return;
+    switch (n->_alt) {
+    case 1:
+        map_long(&n->hyper_long, f, ctx);
+        break;
+    case 2:
+        map_short(&n->hyper_short, f, ctx);
+        break;
+    case 3:
+        map_operand(&n->operand, f, ctx);
+        break;
+    default: break;
+    }
+    f(n, NODE_ITEM_1, ctx);
 }
 
 static void visit_long_1(const long_1_t *n, visit_fn f, void *ctx) {
@@ -777,16 +827,20 @@ static void free_cmdline_fields(cmdline_t *n);
 static void free_cmdline(cmdline_t *n);
 static void free_short_valued_fields(short_valued_t *n);
 static void free_short_valued(short_valued_t *n);
+static void free_command_fields(command_t *n);
+static void free_command(command_t *n);
 static void free_cmd_fields(cmd_t *n);
 static void free_cmd(cmd_t *n);
+static void free_cmd_word_fields(cmd_word_t *n);
+static void free_cmd_word(cmd_word_t *n);
 static void free_rest_fields(rest_t *n);
 static void free_rest(rest_t *n);
+static void free_atend_fields(atend_t *n);
+static void free_atend(atend_t *n);
 static void free_tail_fields(tail_t *n);
 static void free_tail(struct tail_list *head);
 static void free_item_fields(item_t *n);
 static void free_item(item_t *n);
-static void free_dashes_fields(dashes_t *n);
-static void free_dashes(dashes_t *n);
 static void free_long_fields(long_t *n);
 static void free_long(long_t *n);
 static void free_short_fields(short_t *n);
@@ -799,6 +853,8 @@ static void free_raw_fields(raw_t *n);
 static void free_raw(raw_t *n);
 static void free_operand_fields(operand_t *n);
 static void free_operand(operand_t *n);
+static void free_item_1_fields(item_1_t *n);
+static void free_item_1(item_1_t *n);
 static void free_long_1_fields(long_1_t *n);
 static void free_long_1(long_1_t *n);
 static void free_short_1_fields(short_1_t *n);
@@ -833,8 +889,18 @@ static void free_short_valued(short_valued_t *n) {
     free_short_valued_fields(n);
 }
 
+static void free_command_fields(command_t *n) {
+    if (!n) return;
+}
+
+static void free_command(command_t *n) {
+    if (!n) return;
+    free_command_fields(n);
+}
+
 static void free_cmd_fields(cmd_t *n) {
     if (!n) return;
+    free_cmd_word(&n->cmd_word);
 }
 
 static void free_cmd(cmd_t *n) {
@@ -842,12 +908,20 @@ static void free_cmd(cmd_t *n) {
     free_cmd_fields(n);
 }
 
+static void free_cmd_word_fields(cmd_word_t *n) {
+    if (!n) return;
+    free_command(&n->command);
+}
+
+static void free_cmd_word(cmd_word_t *n) {
+    if (!n) return;
+    free_cmd_word_fields(n);
+}
+
 static void free_rest_fields(rest_t *n) {
     if (!n) return;
     switch (n->_alt) {
     case 1:
-        free_dashes_fields(n->dashes);
-        n->dashes = NULL;
         free_tail(&n->tail);
         break;
     case 2:
@@ -867,6 +941,15 @@ static void free_rest(rest_t *n) {
     free_rest_fields(n);
 }
 
+static void free_atend_fields(atend_t *n) {
+    if (!n) return;
+}
+
+static void free_atend(atend_t *n) {
+    if (!n) return;
+    free_atend_fields(n);
+}
+
 static void free_tail_fields(tail_t *n) {
     if (!n) return;
     free_raw(&n->raw);
@@ -884,32 +967,12 @@ static void free_tail(struct tail_list *head) {
 
 static void free_item_fields(item_t *n) {
     if (!n) return;
-    switch (n->_alt) {
-    case 1:
-        free_long(&n->hyper_long);
-        break;
-    case 2:
-        free_short(&n->hyper_short);
-        break;
-    case 3:
-        free_operand(&n->operand);
-        break;
-    default: break;
-    }
+    free_item_1(&n->item_1);
 }
 
 static void free_item(item_t *n) {
     if (!n) return;
     free_item_fields(n);
-}
-
-static void free_dashes_fields(dashes_t *n) {
-    if (!n) return;
-}
-
-static void free_dashes(dashes_t *n) {
-    if (!n) return;
-    free_dashes_fields(n);
 }
 
 static void free_long_fields(long_t *n) {
@@ -968,6 +1031,27 @@ static void free_operand_fields(operand_t *n) {
 static void free_operand(operand_t *n) {
     if (!n) return;
     free_operand_fields(n);
+}
+
+static void free_item_1_fields(item_1_t *n) {
+    if (!n) return;
+    switch (n->_alt) {
+    case 1:
+        free_long(&n->hyper_long);
+        break;
+    case 2:
+        free_short(&n->hyper_short);
+        break;
+    case 3:
+        free_operand(&n->operand);
+        break;
+    default: break;
+    }
+}
+
+static void free_item_1(item_1_t *n) {
+    if (!n) return;
+    free_item_1_fields(n);
 }
 
 static void free_long_1_fields(long_1_t *n) {
@@ -1054,7 +1138,7 @@ static kwid_t __attribute__((unused)) kw_lookup(const char *s, size_t len) {
 static size_t scan_long_valued(const char *s, size_t pos, size_t len);
 static size_t scan_ARGSEP(const char *s, size_t pos, size_t len);
 static size_t scan_argch(const char *s, size_t pos, size_t len);
-static size_t scan_command(const char *s, size_t pos, size_t len);
+static size_t scan_dashes(const char *s, size_t pos, size_t len);
 static size_t __attribute__((unused)) jet_word(const char *s, size_t pos, size_t len);
 static size_t __attribute__((unused)) jet_int(const char *s, size_t pos, size_t len);
 static size_t __attribute__((unused)) jet_str(const char *s, size_t pos, size_t len);
@@ -1278,27 +1362,30 @@ static bool parse_body_ARGSEP(parser_t *p, ARGSEP_t *out);
 static bool parse_rule_argch(parser_t *p, argch_t *out);
 static bool parse_body_argch(parser_t *p, argch_t *out);
 #define parse_rule_argch(p_, o_) ((p_)->quiet ? parse_body_argch((p_), (o_)) : (parse_rule_argch)((p_), (o_)))
-static bool parse_rule_argend(parser_t *p, argend_t *out);
-static bool parse_body_argend(parser_t *p, argend_t *out);
-#define parse_rule_argend(p_, o_) ((p_)->quiet ? parse_body_argend((p_), (o_)) : (parse_rule_argend)((p_), (o_)))
 static bool parse_rule_command(parser_t *p, command_t *out);
 static bool parse_body_command(parser_t *p, command_t *out);
 #define parse_rule_command(p_, o_) ((p_)->quiet ? parse_body_command((p_), (o_)) : (parse_rule_command)((p_), (o_)))
 static bool parse_rule_cmd(parser_t *p, cmd_t *out);
 static bool parse_body_cmd(parser_t *p, cmd_t *out);
 #define parse_rule_cmd(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_cmd((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_cmd)((p_), (o_)))
+static bool parse_rule_cmd_word(parser_t *p, cmd_word_t *out);
+static bool parse_body_cmd_word(parser_t *p, cmd_word_t *out);
+#define parse_rule_cmd_word(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_cmd_word((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_cmd_word)((p_), (o_)))
 static bool parse_rule_rest(parser_t *p, rest_t *out);
 static bool parse_body_rest(parser_t *p, rest_t *out);
 #define parse_rule_rest(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_rest((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_rest)((p_), (o_)))
+static bool parse_rule_atend(parser_t *p, atend_t *out);
+static bool parse_body_atend(parser_t *p, atend_t *out);
+#define parse_rule_atend(p_, o_) ((p_)->quiet ? parse_body_atend((p_), (o_)) : (parse_rule_atend)((p_), (o_)))
+static bool parse_rule_dashes(parser_t *p, dashes_t *out);
+static bool parse_body_dashes(parser_t *p, dashes_t *out);
+#define parse_rule_dashes(p_, o_) ((p_)->quiet ? parse_body_dashes((p_), (o_)) : (parse_rule_dashes)((p_), (o_)))
 static bool parse_rule_tail(parser_t *p, struct tail_list *out);
 static bool parse_body_tail(parser_t *p, struct tail_list *out);
 #define parse_rule_tail(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_tail((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_tail)((p_), (o_)))
 static bool parse_rule_item(parser_t *p, item_t *out);
 static bool parse_body_item(parser_t *p, item_t *out);
 #define parse_rule_item(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_item((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_item)((p_), (o_)))
-static bool parse_rule_dashes(parser_t *p, dashes_t *out);
-static bool parse_body_dashes(parser_t *p, dashes_t *out);
-#define parse_rule_dashes(p_, o_) ((p_)->quiet ? parse_body_dashes((p_), (o_)) : (parse_rule_dashes)((p_), (o_)))
 static bool parse_rule_long(parser_t *p, long_t *out);
 static bool parse_body_long(parser_t *p, long_t *out);
 #define parse_rule_long(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_long((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_long)((p_), (o_)))
@@ -1335,6 +1422,9 @@ static bool parse_body_v_blank_lines(parser_t *p, v_blank_lines_t *out);
 static bool parse_rule_v_encoding(parser_t *p, v_encoding_t *out);
 static bool parse_body_v_encoding(parser_t *p, v_encoding_t *out);
 #define parse_rule_v_encoding(p_, o_) ((p_)->quiet ? parse_body_v_encoding((p_), (o_)) : (parse_rule_v_encoding)((p_), (o_)))
+static bool parse_rule_item_1(parser_t *p, item_1_t *out);
+static bool parse_body_item_1(parser_t *p, item_1_t *out);
+#define parse_rule_item_1(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_item_1((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_item_1)((p_), (o_)))
 static bool parse_rule_long_1(parser_t *p, long_1_t *out);
 static bool parse_body_long_1(parser_t *p, long_1_t *out);
 #define parse_rule_long_1(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_long_1((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_long_1)((p_), (o_)))
@@ -1469,7 +1559,7 @@ static inline __attribute__((unused)) void hbnf_reset(const hbnf_mark_t *m) {
 /* For %where { } and %bind { }: HBNF_IN (types, text, len) asks, HBNF_ADD adds. */
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
-static void bindc_1 (parser_t *p, const char *text, size_t len, cmd_t *n) {
+static void bindc_1 (parser_t *p, const char *text, size_t len, cmd_word_t *n) {
     (void)p; (void)text; (void)len; (void)n;
  optarg_command(text, len); 
 }
@@ -1515,13 +1605,12 @@ static inline bool parse_body_cmdline(parser_t *p, cmdline_t *out) {
 
 #define r (*out)
     hbnf_mark_t hm1_;  hm1_ = hbnf_mark();
-    if (!parse_rule_ARGSEP(p, &r.ARGSEP)) { goto alt_fail_1; }
     { __typeof__(*r.cmd) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_cmd(p, &t_)) { goto alt_fail_1; } r.cmd = hbnf_alloc(sizeof t_); *r.cmd = t_; }
     { __typeof__(*r.rest) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_rest(p, &t_)) { goto alt_fail_1; } r.rest = hbnf_alloc(sizeof t_); *r.rest = t_; }
     goto ok;
 alt_fail_1:
     hbnf_reset (&hm1_);
-    p->pos = save; free_cmdline_fields(&r); memset(&r.ARGSEP, 0, sizeof r.ARGSEP); memset(&r.cmd, 0, sizeof r.cmd); memset(&r.rest, 0, sizeof r.rest); hbnf_arena_back(am_);
+    p->pos = save; free_cmdline_fields(&r); memset(&r.cmd, 0, sizeof r.cmd); memset(&r.rest, 0, sizeof r.rest); hbnf_arena_back(am_);
     { __typeof__(*r.rest) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_rest(p, &t_)) { goto alt_fail_2; } r.rest = hbnf_alloc(sizeof t_); *r.rest = t_; }
     goto ok;
 alt_fail_2:
@@ -1664,17 +1753,17 @@ static inline bool parse_body_argch(parser_t *p, argch_t *out) {
 }
 #undef r
 
-static bool parse_body_argend(parser_t *p, argend_t *out);
-static bool (parse_rule_argend)(parser_t *p, argend_t *out) {
+static bool parse_body_command(parser_t *p, command_t *out);
+static bool (parse_rule_command)(parser_t *p, command_t *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  8; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  9; p->stkpos[p->depth] = p->pos; }
     p->depth++;
-    ok_ = parse_body_argend(p, out);
+    ok_ = parse_body_command(p, out);
     p->depth--;
     return ok_;
 }
-static inline bool parse_body_argend(parser_t *p, argend_t *out) {
+static inline bool parse_body_command(parser_t *p, command_t *out) {
     size_t save = p->pos;
 
 #define r (*out)
@@ -1682,29 +1771,11 @@ static inline bool parse_body_argend(parser_t *p, argend_t *out) {
       if (!p->quiet) sv_ = *p; else sv_.pos = 0;
       h_ = p->pos;
       if (!hit_) { int ok_ = 1; size_t n_ = 0;  p->pos = h_;
-        if (ok_) { n_ = scan_argch(p->text, p->pos, p->len); if (n_) p->pos += n_; else ok_ = 0; }
+        if (ok_) { n_ = scan_ARGSEP(p->text, p->pos, p->len); if (n_) p->pos += n_; else ok_ = 0; }
         (void)n_;  if (ok_) hit_ = 1; }
       if (p->quiet) p->pos = sp_; else *p = sv_;
-      if (hit_) { fail(p, "something other than argch", 0, p->text + p->pos, 0); memset(&r, 0, sizeof r); p->pos = save; return false; } }
-    return true;
-}
-#undef r
-
-static bool parse_body_command(parser_t *p, command_t *out);
-static bool (parse_rule_command)(parser_t *p, command_t *out) {
-    bool ok_;
-    if (p->quiet) return parse_body_command(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  10; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_command(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_command(parser_t *p, command_t *out) {
-    { size_t n = scan_command(p->text, p->pos, p->len);
-      if (!n) { fail(p, "command", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      if (hit_) { fail(p, "something other than ARGSEP", 0, p->text + p->pos, 0); free_command_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
+    if (!parse_rule_ARGSEP(p, &r.ARGSEP)) { free_command_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
@@ -1714,7 +1785,7 @@ static bool (parse_rule_cmd)(parser_t *p, cmd_t *out) {
     bool ok_;
     hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  11; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  10; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_cmd(p, out);
     p->depth--;
@@ -1725,10 +1796,31 @@ static inline bool parse_body_cmd(parser_t *p, cmd_t *out) {
     size_t save = p->pos;
 
 #define r (*out)
-    size_t sg6_;  sg6_ = p->pos;
-    if (!parse_rule_command(p, &r.command)) { free_cmd_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    if (!parse_rule_argend(p, &r.argend)) { free_cmd_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg6_; bindc_1 (p, p->text + st_, k_ - st_, &r); }
+    if (!parse_rule_cmd_word(p, &r.cmd_word)) { free_cmd_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!parse_rule_ARGSEP(p, &r.ARGSEP)) { free_cmd_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    return true;
+}
+#undef r
+
+static bool parse_body_cmd_word(parser_t *p, cmd_word_t *out);
+static bool (parse_rule_cmd_word)(parser_t *p, cmd_word_t *out) {
+    bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  11; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_cmd_word(p, out);
+    p->depth--;
+    if (!ok_) hbnf_reset (&m_);
+    return ok_;
+}
+static inline bool parse_body_cmd_word(parser_t *p, cmd_word_t *out) {
+    size_t save = p->pos;
+
+#define r (*out)
+    size_t sg7_;  sg7_ = p->pos;
+    if (!parse_rule_command(p, &r.command)) { free_cmd_word_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    { size_t k_ = p->pos, st_ = sg7_; bindc_1 (p, p->text + st_, k_ - st_, &r); }
     return true;
 }
 #undef r
@@ -1751,22 +1843,292 @@ static bool parse_body_rest(parser_t *p, rest_t *out) {
     hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();
 
 #define r (*out)
-    hbnf_mark_t hm7_;  hm7_ = hbnf_mark();
-    { __typeof__(*r.dashes) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_dashes(p, &t_)) { goto alt_fail_1; } r.dashes = hbnf_alloc(sizeof t_); *r.dashes = t_; }
+    hbnf_mark_t hm8_;  hm8_ = hbnf_mark();
+    if (p->quiet && p->pos < p->len) {
+        switch ((unsigned char)p->text[p->pos]) {
+        case 0:
+        case 1:
+        case 2:
+        case 3:
+        case 4:
+        case 5:
+        case 6:
+        case 7:
+        case 8:
+        case 9:
+        case 10:
+        case 11:
+        case 12:
+        case 13:
+        case 14:
+        case 15:
+        case 16:
+        case 17:
+        case 18:
+        case 19:
+        case 20:
+        case 21:
+        case 22:
+        case 23:
+        case 24:
+        case 25:
+        case 26:
+        case 27:
+        case 28:
+        case 29:
+        case 30:
+        case 31:
+        case 32:
+        case 33:
+        case 34:
+        case 35:
+        case 36:
+        case 37:
+        case 38:
+        case 39:
+        case 40:
+        case 41:
+        case 42:
+        case 43:
+        case 44:
+        case 46:
+        case 47:
+        case 48:
+        case 49:
+        case 50:
+        case 51:
+        case 52:
+        case 53:
+        case 54:
+        case 55:
+        case 56:
+        case 57:
+        case 58:
+        case 59:
+        case 60:
+        case 61:
+        case 62:
+        case 63:
+        case 64:
+        case 65:
+        case 66:
+        case 67:
+        case 68:
+        case 69:
+        case 70:
+        case 71:
+        case 72:
+        case 73:
+        case 74:
+        case 75:
+        case 76:
+        case 77:
+        case 78:
+        case 79:
+        case 80:
+        case 81:
+        case 82:
+        case 83:
+        case 84:
+        case 85:
+        case 86:
+        case 87:
+        case 88:
+        case 89:
+        case 90:
+        case 91:
+        case 92:
+        case 93:
+        case 94:
+        case 95:
+        case 96:
+        case 97:
+        case 98:
+        case 99:
+        case 100:
+        case 101:
+        case 102:
+        case 103:
+        case 104:
+        case 105:
+        case 106:
+        case 107:
+        case 108:
+        case 109:
+        case 110:
+        case 111:
+        case 112:
+        case 113:
+        case 114:
+        case 115:
+        case 116:
+        case 117:
+        case 118:
+        case 119:
+        case 120:
+        case 121:
+        case 122:
+        case 123:
+        case 124:
+        case 125:
+        case 126:
+        case 127:
+        case 128:
+        case 129:
+        case 130:
+        case 131:
+        case 132:
+        case 133:
+        case 134:
+        case 135:
+        case 136:
+        case 137:
+        case 138:
+        case 139:
+        case 140:
+        case 141:
+        case 142:
+        case 143:
+        case 144:
+        case 145:
+        case 146:
+        case 147:
+        case 148:
+        case 149:
+        case 150:
+        case 151:
+        case 152:
+        case 153:
+        case 154:
+        case 155:
+        case 156:
+        case 157:
+        case 158:
+        case 159:
+        case 160:
+        case 161:
+        case 162:
+        case 163:
+        case 164:
+        case 165:
+        case 166:
+        case 167:
+        case 168:
+        case 169:
+        case 170:
+        case 171:
+        case 172:
+        case 173:
+        case 174:
+        case 175:
+        case 176:
+        case 177:
+        case 178:
+        case 179:
+        case 180:
+        case 181:
+        case 182:
+        case 183:
+        case 184:
+        case 185:
+        case 186:
+        case 187:
+        case 188:
+        case 189:
+        case 190:
+        case 191:
+        case 192:
+        case 193:
+        case 194:
+        case 195:
+        case 196:
+        case 197:
+        case 198:
+        case 199:
+        case 200:
+        case 201:
+        case 202:
+        case 203:
+        case 204:
+        case 205:
+        case 206:
+        case 207:
+        case 208:
+        case 209:
+        case 210:
+        case 211:
+        case 212:
+        case 213:
+        case 214:
+        case 215:
+        case 216:
+        case 217:
+        case 218:
+        case 219:
+        case 220:
+        case 221:
+        case 222:
+        case 223:
+        case 224:
+        case 225:
+        case 226:
+        case 227:
+        case 228:
+        case 229:
+        case 230:
+        case 231:
+        case 232:
+        case 233:
+        case 234:
+        case 235:
+        case 236:
+        case 237:
+        case 238:
+        case 239:
+        case 240:
+        case 241:
+        case 242:
+        case 243:
+        case 244:
+        case 245:
+        case 246:
+        case 247:
+        case 248:
+        case 249:
+        case 250:
+        case 251:
+        case 252:
+        case 253:
+        case 254:
+        case 255:
+            goto alt_entry_2;
+        }
+    }
+    if (p->quiet && p->pos < p->len) { static const unsigned char gb1_[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,}; if (!gb1_[(unsigned char)p->text[p->pos]]) goto alt_skip_2; static const unsigned char gc1_[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,}; if (p->pos + 1 < p->len && !gc1_[(unsigned char)p->text[p->pos + 1]]) goto alt_skip_2; }
+    if (!parse_rule_dashes(p, &r.dashes)) { goto alt_fail_1; }
     if (!parse_rule_tail(p, &r.tail)) { goto alt_fail_1; }
     r._alt = 1;
     goto ok;
 alt_fail_1:
-    hbnf_reset (&hm7_);
+    hbnf_reset (&hm8_);
     p->pos = save; free_rest_fields(&r); memset(&r.dashes, 0, sizeof r.dashes); memset(&r.tail, 0, sizeof r.tail); hbnf_arena_back(am_);
-    if (!parse_rule_ARGSEP(p, &r.ARGSEP)) { goto alt_fail_2; }
+alt_entry_2: ;
+alt_skip_2: ;
+    { parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;  size_t h_;
+      if (!p->quiet) sv_ = *p; else sv_.pos = 0;
+      h_ = p->pos;
+      if (!hit_) { int ok_ = 1; size_t n_ = 0;  p->pos = h_;
+        if (ok_) { atend_t t_; memset(&t_, 0, sizeof t_); hbnf_chunk *lc_ = hbnf_arena; size_t lu_ = lc_ ? lc_->used : 0; hbnf_mark_t cx_ = hbnf_mark(); ok_ = parse_rule_atend(p, &t_); free_atend(&t_); if (lc_ && hbnf_arena == lc_) { memset(lc_->data + lu_, 0, lc_->used - lu_); lc_->used = lu_; } hbnf_reset (&cx_); (void)n_; }
+        (void)n_;  if (ok_) hit_ = 1; }
+      if (p->quiet) p->pos = sp_; else *p = sv_;
+      if (hit_) { fail(p, "something other than atend", 0, p->text + p->pos, 0); goto alt_fail_2; } }
     { __typeof__(*r.item) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_item(p, &t_)) { goto alt_fail_2; } r.item = hbnf_alloc(sizeof t_); *r.item = t_; }
     { __typeof__(*r.rest) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_rest(p, &t_)) { goto alt_fail_2; } r.rest = hbnf_alloc(sizeof t_); *r.rest = t_; }
     r._alt = 2;
     goto ok;
 alt_fail_2:
-    hbnf_reset (&hm7_);
-    p->pos = save; free_rest_fields(&r); memset(&r.ARGSEP, 0, sizeof r.ARGSEP); memset(&r.item, 0, sizeof r.item); memset(&r.rest, 0, sizeof r.rest); hbnf_arena_back(am_);
+    hbnf_reset (&hm8_);
+    p->pos = save; free_rest_fields(&r); memset(&r.item, 0, sizeof r.item); memset(&r.rest, 0, sizeof r.rest); hbnf_arena_back(am_);
     if (!expect_lit(p, "", 0)) { goto alt_fail_3; }
     r._alt = 3;
     goto ok;
@@ -1777,12 +2139,65 @@ ok:
 }
 #undef r
 
+static bool parse_body_atend(parser_t *p, atend_t *out);
+static bool (parse_rule_atend)(parser_t *p, atend_t *out) {
+    bool ok_;
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  13; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_atend(p, out);
+    p->depth--;
+    return ok_;
+}
+static inline bool parse_body_atend(parser_t *p, atend_t *out) {
+    size_t save = p->pos;
+
+#define r (*out)
+    { parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;  size_t h_;
+      if (!p->quiet) sv_ = *p; else sv_.pos = 0;
+      h_ = p->pos;
+      if (!hit_) { int ok_ = 1; size_t n_ = 0;  p->pos = h_;
+        if (ok_) { n_ = scan_ARGSEP(p->text, p->pos, p->len); if (n_) p->pos += n_; else ok_ = 0; }
+        (void)n_;  if (ok_) hit_ = 1; }
+      if (p->quiet) p->pos = sp_; else *p = sv_;
+      if (hit_) { fail(p, "something other than ARGSEP", 0, p->text + p->pos, 0); free_atend_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
+    { parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;  size_t h_;
+      if (!p->quiet) sv_ = *p; else sv_.pos = 0;
+      h_ = p->pos;
+      if (!hit_) { int ok_ = 1; size_t n_ = 0;  p->pos = h_;
+        if (ok_) { n_ = scan_argch(p->text, p->pos, p->len); if (n_) p->pos += n_; else ok_ = 0; }
+        (void)n_;  if (ok_) hit_ = 1; }
+      if (p->quiet) p->pos = sp_; else *p = sv_;
+      if (hit_) { fail(p, "something other than argch", 0, p->text + p->pos, 0); free_atend_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
+    return true;
+}
+#undef r
+
+static bool parse_body_dashes(parser_t *p, dashes_t *out);
+static bool (parse_rule_dashes)(parser_t *p, dashes_t *out) {
+    bool ok_;
+    if (p->quiet) return parse_body_dashes(p, out);
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  14; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_dashes(p, out);
+    p->depth--;
+    return ok_;
+}
+static inline bool parse_body_dashes(parser_t *p, dashes_t *out) {
+    { size_t n = scan_dashes(p->text, p->pos, p->len);
+      if (!n) { fail(p, "dashes", 0, p->text + p->pos, 0); return false; }
+      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+    return true;
+}
+#undef r
+
 static bool parse_body_tail(parser_t *p, struct tail_list *out);
 static bool (parse_rule_tail)(parser_t *p, struct tail_list *out) {
     bool ok_;
     hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  13; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  15; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_tail(p, out);
     p->depth--;
@@ -1799,9 +2214,9 @@ static inline bool parse_body_tail(parser_t *p, struct tail_list *out) {
         if (!nn) hbnf_oom();
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark();
-        hbnf_mark_t hm11_;  hm11_ = hbnf_mark();
-        if (!parse_rule_ARGSEP(p, &nn->ARGSEP)) { goto alt_fail_1; }
+        hbnf_mark_t hm13_;  hm13_ = hbnf_mark();
         if (!parse_rule_raw(p, &nn->raw)) { goto alt_fail_1; }
+        if (!parse_rule_ARGSEP(p, &nn->ARGSEP)) { goto alt_fail_1; }
         goto have;
 alt_fail_1:
         hbnf_reset (&lm_); p->pos = save; break;
@@ -1819,7 +2234,7 @@ static bool (parse_rule_item)(parser_t *p, item_t *out) {
     bool ok_;
     hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  14; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  16; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_item(p, out);
     p->depth--;
@@ -1828,10 +2243,328 @@ static bool (parse_rule_item)(parser_t *p, item_t *out) {
 }
 static inline bool parse_body_item(parser_t *p, item_t *out) {
     size_t save = p->pos;
+
+#define r (*out)
+    if (!parse_rule_item_1(p, &r.item_1)) { free_item_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!parse_rule_ARGSEP(p, &r.ARGSEP)) { free_item_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    return true;
+}
+#undef r
+
+static bool parse_body_long(parser_t *p, long_t *out);
+static bool (parse_rule_long)(parser_t *p, long_t *out) {
+    bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  17; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_long(p, out);
+    p->depth--;
+    if (!ok_) hbnf_reset (&m_);
+    return ok_;
+}
+static inline bool parse_body_long(parser_t *p, long_t *out) {
+    size_t save = p->pos;
+
+#define r (*out)
+    if (!expect_lit(p, "--", 2)) { free_long_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!parse_rule_long_1(p, &r.long_1)) { free_long_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    return true;
+}
+#undef r
+
+static bool parse_body_short(parser_t *p, short_t *out);
+static bool (parse_rule_short)(parser_t *p, short_t *out) {
+    bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  18; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_short(p, out);
+    p->depth--;
+    if (!ok_) hbnf_reset (&m_);
+    return ok_;
+}
+static inline bool parse_body_short(parser_t *p, short_t *out) {
+    size_t save = p->pos;
+
+#define r (*out)
+    if (!expect_lit(p, "-", 1)) { free_short_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!parse_rule_short_1(p, &r.short_1)) { free_short_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    return true;
+}
+#undef r
+
+static bool parse_body_short_one(parser_t *p, short_one_t *out);
+static bool (parse_rule_short_one)(parser_t *p, short_one_t *out) {
+    bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  19; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_short_one(p, out);
+    p->depth--;
+    if (!ok_) hbnf_reset (&m_);
+    return ok_;
+}
+static inline bool parse_body_short_one(parser_t *p, short_one_t *out) {
+    size_t save = p->pos;
+
+#define r (*out)
+    size_t sg18_;  sg18_ = p->pos;
+    if (!parse_rule_short_flag(p, &r.short_flag)) { free_short_one_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    { size_t k_ = p->pos, st_ = sg18_; bindc_2 (p, p->text + st_, k_ - st_, &r); }
+    return true;
+}
+#undef r
+
+static bool parse_body_short_val(parser_t *p, short_val_t *out);
+static bool (parse_rule_short_val)(parser_t *p, short_val_t *out) {
+    bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  20; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_short_val(p, out);
+    p->depth--;
+    if (!ok_) hbnf_reset (&m_);
+    return ok_;
+}
+static inline bool parse_body_short_val(parser_t *p, short_val_t *out) {
+    size_t save = p->pos;
+
+#define r (*out)
+    size_t sg19_;  sg19_ = p->pos;
+    if (!parse_rule_short_valued(p, &r.short_valued)) { free_short_val_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    { size_t k_ = p->pos, st_ = sg19_; bindc_3 (p, p->text + st_, k_ - st_, &r); }
+    return true;
+}
+#undef r
+
+static bool parse_body_raw(parser_t *p, raw_t *out);
+static bool (parse_rule_raw)(parser_t *p, raw_t *out) {
+    bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  21; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_raw(p, out);
+    p->depth--;
+    if (!ok_) hbnf_reset (&m_);
+    return ok_;
+}
+static inline bool parse_body_raw(parser_t *p, raw_t *out) {
+    size_t save = p->pos;
+
+#define r (*out)
+    size_t sg20_;  sg20_ = p->pos;
+    if (!parse_rule_raw_1(p, &r.raw_1)) { free_raw_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    { size_t k_ = p->pos, st_ = sg20_; bindc_4 (p, p->text + st_, k_ - st_, &r); }
+    return true;
+}
+#undef r
+
+static bool parse_body_operand(parser_t *p, operand_t *out);
+static bool (parse_rule_operand)(parser_t *p, operand_t *out) {
+    bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  22; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_operand(p, out);
+    p->depth--;
+    if (!ok_) hbnf_reset (&m_);
+    return ok_;
+}
+static inline bool parse_body_operand(parser_t *p, operand_t *out) {
+    size_t save = p->pos;
+
+#define r (*out)
+    size_t sg21_;  sg21_ = p->pos;
+    if (!parse_rule_operand_1(p, &r.operand_1)) { free_operand_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    { size_t k_ = p->pos, st_ = sg21_; bindc_5 (p, p->text + st_, k_ - st_, &r); }
+    return true;
+}
+#undef r
+
+static bool parse_body_v_dialect(parser_t *p, v_dialect_t *out);
+static bool (parse_rule_v_dialect)(parser_t *p, v_dialect_t *out) {
+    bool ok_;
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  24; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_v_dialect(p, out);
+    p->depth--;
+    return ok_;
+}
+static inline bool parse_body_v_dialect(parser_t *p, v_dialect_t *out) {
+    if (p->pos >= p->len) { fail(p, "a v_dialect", 0, "end of input", 0); return false; }
+    if (p->pos + 6 <= p->len && strncasecmp(p->text + p->pos, "scheme", 6) == 0) {
+        p->pos += 6; *out = V_DIALECT_SCHEME; return true; }
+    else if (p->pos + 6 <= p->len && strncasecmp(p->text + p->pos, "racket", 6) == 0) {
+        p->pos += 6; *out = V_DIALECT_RACKET; return true; }
+    else if (p->pos + 3 <= p->len && strncasecmp(p->text + p->pos, "rkt", 3) == 0) {
+        p->pos += 3; *out = V_DIALECT_RKT; return true; }
+    else if (p->pos + 5 <= p->len && strncasecmp(p->text + p->pos, "elisp", 5) == 0) {
+        p->pos += 5; *out = V_DIALECT_ELISP; return true; }
+    else if (p->pos + 10 <= p->len && strncasecmp(p->text + p->pos, "emacs-lisp", 10) == 0) {
+        p->pos += 10; *out = V_DIALECT_EMACS_LISP; return true; }
+    else if (p->pos + 5 <= p->len && strncasecmp(p->text + p->pos, "emacs", 5) == 0) {
+        p->pos += 5; *out = V_DIALECT_EMACS; return true; }
+    else if (p->pos + 11 <= p->len && strncasecmp(p->text + p->pos, "common-lisp", 11) == 0) {
+        p->pos += 11; *out = V_DIALECT_COMMON_LISP; return true; }
+    else if (p->pos + 2 <= p->len && strncasecmp(p->text + p->pos, "cl", 2) == 0) {
+        p->pos += 2; *out = V_DIALECT_CL; return true; }
+    else if (p->pos + 4 <= p->len && strncasecmp(p->text + p->pos, "lisp", 4) == 0) {
+        p->pos += 4; *out = V_DIALECT_LISP; return true; }
+    else { fail(p, "`scheme` or `racket` or `rkt` or `elisp` or `emacs-lisp` or `emacs` or `common-lisp` or `cl` or `lisp`", 0, p->text + p->pos, 0); return false; }
+}
+#undef r
+
+static bool parse_body_v_style(parser_t *p, v_style_t *out);
+static bool (parse_rule_v_style)(parser_t *p, v_style_t *out) {
+    bool ok_;
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  25; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_v_style(p, out);
+    p->depth--;
+    return ok_;
+}
+static inline bool parse_body_v_style(parser_t *p, v_style_t *out) {
+    if (p->pos >= p->len) { fail(p, "a v_style", 0, "end of input", 0); return false; }
+    if (p->pos + 9 <= p->len && strncasecmp(p->text + p->pos, "community", 9) == 0) {
+        p->pos += 9; *out = V_STYLE_COMMUNITY; return true; }
+    else if (p->pos + 8 <= p->len && strncasecmp(p->text + p->pos, "dangling", 8) == 0) {
+        p->pos += 8; *out = V_STYLE_DANGLING; return true; }
+    else { fail(p, "`community` or `dangling`", 0, p->text + p->pos, 0); return false; }
+}
+#undef r
+
+static bool parse_body_v_indent_char(parser_t *p, v_indent_char_t *out);
+static bool (parse_rule_v_indent_char)(parser_t *p, v_indent_char_t *out) {
+    bool ok_;
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  27; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_v_indent_char(p, out);
+    p->depth--;
+    return ok_;
+}
+static inline bool parse_body_v_indent_char(parser_t *p, v_indent_char_t *out) {
+    if (p->pos >= p->len) { fail(p, "a v_indent_char", 0, "end of input", 0); return false; }
+    if (p->pos + 6 <= p->len && strncmp(p->text + p->pos, "spaces", 6) == 0) {
+        p->pos += 6; *out = V_INDENT_CHAR_SPACES; return true; }
+    else if (p->pos + 5 <= p->len && strncmp(p->text + p->pos, "space", 5) == 0) {
+        p->pos += 5; *out = V_INDENT_CHAR_SPACE; return true; }
+    else if (p->pos + 4 <= p->len && strncmp(p->text + p->pos, "tabs", 4) == 0) {
+        p->pos += 4; *out = V_INDENT_CHAR_TABS; return true; }
+    else if (p->pos + 3 <= p->len && strncmp(p->text + p->pos, "tab", 3) == 0) {
+        p->pos += 3; *out = V_INDENT_CHAR_TAB; return true; }
+    else { fail(p, "`spaces` or `space` or `tabs` or `tab`", 0, p->text + p->pos, 0); return false; }
+}
+#undef r
+
+static bool parse_body_v_brackets(parser_t *p, v_brackets_t *out);
+static bool (parse_rule_v_brackets)(parser_t *p, v_brackets_t *out) {
+    bool ok_;
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  28; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_v_brackets(p, out);
+    p->depth--;
+    return ok_;
+}
+static inline bool parse_body_v_brackets(parser_t *p, v_brackets_t *out) {
+    if (p->pos >= p->len) { fail(p, "a v_brackets", 0, "end of input", 0); return false; }
+    if (p->pos + 6 <= p->len && strncasecmp(p->text + p->pos, "square", 6) == 0) {
+        p->pos += 6; *out = V_BRACKETS_SQUARE; return true; }
+    else if (p->pos + 6 <= p->len && strncasecmp(p->text + p->pos, "parens", 6) == 0) {
+        p->pos += 6; *out = V_BRACKETS_PARENS; return true; }
+    else if (p->pos + 8 <= p->len && strncasecmp(p->text + p->pos, "preserve", 8) == 0) {
+        p->pos += 8; *out = V_BRACKETS_PRESERVE; return true; }
+    else { fail(p, "`square` or `parens` or `preserve`", 0, p->text + p->pos, 0); return false; }
+}
+#undef r
+
+static bool parse_body_v_blank_lines(parser_t *p, v_blank_lines_t *out);
+static bool (parse_rule_v_blank_lines)(parser_t *p, v_blank_lines_t *out) {
+    bool ok_;
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  29; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_v_blank_lines(p, out);
+    p->depth--;
+    return ok_;
+}
+static inline bool parse_body_v_blank_lines(parser_t *p, v_blank_lines_t *out) {
+    if (p->pos >= p->len) { fail(p, "a v_blank_lines", 0, "end of input", 0); return false; }
+    if (p->pos + 8 <= p->len && strncasecmp(p->text + p->pos, "preserve", 8) == 0) {
+        p->pos += 8; *out = V_BLANK_LINES_PRESERVE; return true; }
+    else if (p->pos + 3 <= p->len && strncasecmp(p->text + p->pos, "one", 3) == 0) {
+        p->pos += 3; *out = V_BLANK_LINES_ONE; return true; }
+    else { fail(p, "`preserve` or `one`", 0, p->text + p->pos, 0); return false; }
+}
+#undef r
+
+static bool parse_body_v_encoding(parser_t *p, v_encoding_t *out);
+static bool (parse_rule_v_encoding)(parser_t *p, v_encoding_t *out) {
+    bool ok_;
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  30; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_v_encoding(p, out);
+    p->depth--;
+    return ok_;
+}
+static inline bool parse_body_v_encoding(parser_t *p, v_encoding_t *out) {
+    if (p->pos >= p->len) { fail(p, "a v_encoding", 0, "end of input", 0); return false; }
+    if (p->pos + 5 <= p->len && strncmp(p->text + p->pos, "utf-8", 5) == 0) {
+        p->pos += 5; *out = V_ENCODING_UTF_8; return true; }
+    else if (p->pos + 4 <= p->len && strncmp(p->text + p->pos, "utf8", 4) == 0) {
+        p->pos += 4; *out = V_ENCODING_UTF8; return true; }
+    else if (p->pos + 6 <= p->len && strncmp(p->text + p->pos, "latin1", 6) == 0) {
+        p->pos += 6; *out = V_ENCODING_LATIN1; return true; }
+    else if (p->pos + 10 <= p->len && strncmp(p->text + p->pos, "iso-8859-1", 10) == 0) {
+        p->pos += 10; *out = V_ENCODING_ISO_8859_1; return true; }
+    else if (p->pos + 6 <= p->len && strncmp(p->text + p->pos, "euc-jp", 6) == 0) {
+        p->pos += 6; *out = V_ENCODING_EUC_JP; return true; }
+    else if (p->pos + 3 <= p->len && strncmp(p->text + p->pos, "euc", 3) == 0) {
+        p->pos += 3; *out = V_ENCODING_EUC; return true; }
+    else if (p->pos + 9 <= p->len && strncmp(p->text + p->pos, "shift_jis", 9) == 0) {
+        p->pos += 9; *out = V_ENCODING_SHIFT_JIS; return true; }
+    else if (p->pos + 4 <= p->len && strncmp(p->text + p->pos, "sjis", 4) == 0) {
+        p->pos += 4; *out = V_ENCODING_SJIS; return true; }
+    else if (p->pos + 3 <= p->len && strncmp(p->text + p->pos, "gbk", 3) == 0) {
+        p->pos += 3; *out = V_ENCODING_GBK; return true; }
+    else if (p->pos + 5 <= p->len && strncmp(p->text + p->pos, "cp936", 5) == 0) {
+        p->pos += 5; *out = V_ENCODING_CP936; return true; }
+    else if (p->pos + 4 <= p->len && strncmp(p->text + p->pos, "big5", 4) == 0) {
+        p->pos += 4; *out = V_ENCODING_BIG5; return true; }
+    else if (p->pos + 5 <= p->len && strncmp(p->text + p->pos, "cp950", 5) == 0) {
+        p->pos += 5; *out = V_ENCODING_CP950; return true; }
+    else { fail(p, "`utf-8` or `utf8` or `latin1` or `iso-8859-1` or `euc-jp` or `euc` or `shift_jis` or `sjis` or `gbk` or `cp936` or `big5` or `cp950`", 0, p->text + p->pos, 0); return false; }
+}
+#undef r
+
+static bool parse_body_item_1(parser_t *p, item_1_t *out);
+static bool (parse_rule_item_1)(parser_t *p, item_1_t *out) {
+    bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  38; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_item_1(p, out);
+    p->depth--;
+    if (!ok_) hbnf_reset (&m_);
+    return ok_;
+}
+static inline bool parse_body_item_1(parser_t *p, item_1_t *out) {
+    size_t save = p->pos;
     hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();
 
 #define r (*out)
-    hbnf_mark_t hm13_;  hm13_ = hbnf_mark();
+    hbnf_mark_t hm22_;  hm22_ = hbnf_mark();
     if (p->quiet && p->pos < p->len) {
         switch ((unsigned char)p->text[p->pos]) {
         case 0:
@@ -2097,343 +2830,25 @@ static inline bool parse_body_item(parser_t *p, item_t *out) {
     r._alt = 1;
     goto ok;
 alt_fail_1:
-    hbnf_reset (&hm13_);
-    p->pos = save; free_item_fields(&r); memset(&r.hyper_long, 0, sizeof r.hyper_long); hbnf_arena_back(am_);
+    hbnf_reset (&hm22_);
+    p->pos = save; free_item_1_fields(&r); memset(&r.hyper_long, 0, sizeof r.hyper_long); hbnf_arena_back(am_);
 alt_skip_2: ;
     if (p->quiet && p->pos < p->len) { static const unsigned char gb2_[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,}; if (!gb2_[(unsigned char)p->text[p->pos]]) goto alt_skip_3; static const unsigned char gc2_[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,}; if (p->pos + 1 < p->len && !gc2_[(unsigned char)p->text[p->pos + 1]]) goto alt_skip_3; }
     if (!parse_rule_short(p, &r.hyper_short)) { goto alt_fail_2; }
     r._alt = 2;
     goto ok;
 alt_fail_2:
-    hbnf_reset (&hm13_);
-    p->pos = save; free_item_fields(&r); memset(&r.hyper_short, 0, sizeof r.hyper_short); hbnf_arena_back(am_);
+    hbnf_reset (&hm22_);
+    p->pos = save; free_item_1_fields(&r); memset(&r.hyper_short, 0, sizeof r.hyper_short); hbnf_arena_back(am_);
 alt_entry_3: ;
 alt_skip_3: ;
     if (!parse_rule_operand(p, &r.operand)) { goto alt_fail_3; }
     r._alt = 3;
     goto ok;
 alt_fail_3:
-    p->pos = save; free_item_fields(&r); memset(&r, 0, sizeof r); hbnf_arena_back(am_); return false;
+    p->pos = save; free_item_1_fields(&r); memset(&r, 0, sizeof r); hbnf_arena_back(am_); return false;
 ok:
     return true;
-}
-#undef r
-
-static bool parse_body_dashes(parser_t *p, dashes_t *out);
-static bool (parse_rule_dashes)(parser_t *p, dashes_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  15; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_dashes(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_dashes(parser_t *p, dashes_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    if (!parse_rule_ARGSEP(p, &r.ARGSEP)) { free_dashes_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    if (!expect_lit(p, "--", 2)) { free_dashes_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    if (!parse_rule_argend(p, &r.argend)) { free_dashes_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    return true;
-}
-#undef r
-
-static bool parse_body_long(parser_t *p, long_t *out);
-static bool (parse_rule_long)(parser_t *p, long_t *out) {
-    bool ok_;
-    hbnf_mark_t m_;  m_ = hbnf_mark();
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  16; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_long(p, out);
-    p->depth--;
-    if (!ok_) hbnf_reset (&m_);
-    return ok_;
-}
-static inline bool parse_body_long(parser_t *p, long_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    if (!expect_lit(p, "--", 2)) { free_long_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    if (!parse_rule_long_1(p, &r.long_1)) { free_long_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    return true;
-}
-#undef r
-
-static bool parse_body_short(parser_t *p, short_t *out);
-static bool (parse_rule_short)(parser_t *p, short_t *out) {
-    bool ok_;
-    hbnf_mark_t m_;  m_ = hbnf_mark();
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  17; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_short(p, out);
-    p->depth--;
-    if (!ok_) hbnf_reset (&m_);
-    return ok_;
-}
-static inline bool parse_body_short(parser_t *p, short_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    if (!expect_lit(p, "-", 1)) { free_short_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    if (!parse_rule_short_1(p, &r.short_1)) { free_short_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    if (!parse_rule_argend(p, &r.argend)) { free_short_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    return true;
-}
-#undef r
-
-static bool parse_body_short_one(parser_t *p, short_one_t *out);
-static bool (parse_rule_short_one)(parser_t *p, short_one_t *out) {
-    bool ok_;
-    hbnf_mark_t m_;  m_ = hbnf_mark();
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  18; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_short_one(p, out);
-    p->depth--;
-    if (!ok_) hbnf_reset (&m_);
-    return ok_;
-}
-static inline bool parse_body_short_one(parser_t *p, short_one_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    size_t sg20_;  sg20_ = p->pos;
-    if (!parse_rule_short_flag(p, &r.short_flag)) { free_short_one_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg20_; bindc_2 (p, p->text + st_, k_ - st_, &r); }
-    return true;
-}
-#undef r
-
-static bool parse_body_short_val(parser_t *p, short_val_t *out);
-static bool (parse_rule_short_val)(parser_t *p, short_val_t *out) {
-    bool ok_;
-    hbnf_mark_t m_;  m_ = hbnf_mark();
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  19; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_short_val(p, out);
-    p->depth--;
-    if (!ok_) hbnf_reset (&m_);
-    return ok_;
-}
-static inline bool parse_body_short_val(parser_t *p, short_val_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    size_t sg21_;  sg21_ = p->pos;
-    if (!parse_rule_short_valued(p, &r.short_valued)) { free_short_val_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg21_; bindc_3 (p, p->text + st_, k_ - st_, &r); }
-    return true;
-}
-#undef r
-
-static bool parse_body_raw(parser_t *p, raw_t *out);
-static bool (parse_rule_raw)(parser_t *p, raw_t *out) {
-    bool ok_;
-    hbnf_mark_t m_;  m_ = hbnf_mark();
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  20; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_raw(p, out);
-    p->depth--;
-    if (!ok_) hbnf_reset (&m_);
-    return ok_;
-}
-static inline bool parse_body_raw(parser_t *p, raw_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    size_t sg22_;  sg22_ = p->pos;
-    if (!parse_rule_raw_1(p, &r.raw_1)) { free_raw_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg22_; bindc_4 (p, p->text + st_, k_ - st_, &r); }
-    return true;
-}
-#undef r
-
-static bool parse_body_operand(parser_t *p, operand_t *out);
-static bool (parse_rule_operand)(parser_t *p, operand_t *out) {
-    bool ok_;
-    hbnf_mark_t m_;  m_ = hbnf_mark();
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  21; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_operand(p, out);
-    p->depth--;
-    if (!ok_) hbnf_reset (&m_);
-    return ok_;
-}
-static inline bool parse_body_operand(parser_t *p, operand_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    size_t sg23_;  sg23_ = p->pos;
-    if (!parse_rule_operand_1(p, &r.operand_1)) { free_operand_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg23_; bindc_5 (p, p->text + st_, k_ - st_, &r); }
-    return true;
-}
-#undef r
-
-static bool parse_body_v_dialect(parser_t *p, v_dialect_t *out);
-static bool (parse_rule_v_dialect)(parser_t *p, v_dialect_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  23; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_v_dialect(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_v_dialect(parser_t *p, v_dialect_t *out) {
-    if (p->pos >= p->len) { fail(p, "a v_dialect", 0, "end of input", 0); return false; }
-    if (p->pos + 6 <= p->len && strncasecmp(p->text + p->pos, "scheme", 6) == 0) {
-        p->pos += 6; *out = V_DIALECT_SCHEME; return true; }
-    else if (p->pos + 6 <= p->len && strncasecmp(p->text + p->pos, "racket", 6) == 0) {
-        p->pos += 6; *out = V_DIALECT_RACKET; return true; }
-    else if (p->pos + 3 <= p->len && strncasecmp(p->text + p->pos, "rkt", 3) == 0) {
-        p->pos += 3; *out = V_DIALECT_RKT; return true; }
-    else if (p->pos + 5 <= p->len && strncasecmp(p->text + p->pos, "elisp", 5) == 0) {
-        p->pos += 5; *out = V_DIALECT_ELISP; return true; }
-    else if (p->pos + 10 <= p->len && strncasecmp(p->text + p->pos, "emacs-lisp", 10) == 0) {
-        p->pos += 10; *out = V_DIALECT_EMACS_LISP; return true; }
-    else if (p->pos + 5 <= p->len && strncasecmp(p->text + p->pos, "emacs", 5) == 0) {
-        p->pos += 5; *out = V_DIALECT_EMACS; return true; }
-    else if (p->pos + 11 <= p->len && strncasecmp(p->text + p->pos, "common-lisp", 11) == 0) {
-        p->pos += 11; *out = V_DIALECT_COMMON_LISP; return true; }
-    else if (p->pos + 2 <= p->len && strncasecmp(p->text + p->pos, "cl", 2) == 0) {
-        p->pos += 2; *out = V_DIALECT_CL; return true; }
-    else if (p->pos + 4 <= p->len && strncasecmp(p->text + p->pos, "lisp", 4) == 0) {
-        p->pos += 4; *out = V_DIALECT_LISP; return true; }
-    else { fail(p, "`scheme` or `racket` or `rkt` or `elisp` or `emacs-lisp` or `emacs` or `common-lisp` or `cl` or `lisp`", 0, p->text + p->pos, 0); return false; }
-}
-#undef r
-
-static bool parse_body_v_style(parser_t *p, v_style_t *out);
-static bool (parse_rule_v_style)(parser_t *p, v_style_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  24; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_v_style(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_v_style(parser_t *p, v_style_t *out) {
-    if (p->pos >= p->len) { fail(p, "a v_style", 0, "end of input", 0); return false; }
-    if (p->pos + 9 <= p->len && strncasecmp(p->text + p->pos, "community", 9) == 0) {
-        p->pos += 9; *out = V_STYLE_COMMUNITY; return true; }
-    else if (p->pos + 8 <= p->len && strncasecmp(p->text + p->pos, "dangling", 8) == 0) {
-        p->pos += 8; *out = V_STYLE_DANGLING; return true; }
-    else { fail(p, "`community` or `dangling`", 0, p->text + p->pos, 0); return false; }
-}
-#undef r
-
-static bool parse_body_v_indent_char(parser_t *p, v_indent_char_t *out);
-static bool (parse_rule_v_indent_char)(parser_t *p, v_indent_char_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  26; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_v_indent_char(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_v_indent_char(parser_t *p, v_indent_char_t *out) {
-    if (p->pos >= p->len) { fail(p, "a v_indent_char", 0, "end of input", 0); return false; }
-    if (p->pos + 6 <= p->len && strncmp(p->text + p->pos, "spaces", 6) == 0) {
-        p->pos += 6; *out = V_INDENT_CHAR_SPACES; return true; }
-    else if (p->pos + 5 <= p->len && strncmp(p->text + p->pos, "space", 5) == 0) {
-        p->pos += 5; *out = V_INDENT_CHAR_SPACE; return true; }
-    else if (p->pos + 4 <= p->len && strncmp(p->text + p->pos, "tabs", 4) == 0) {
-        p->pos += 4; *out = V_INDENT_CHAR_TABS; return true; }
-    else if (p->pos + 3 <= p->len && strncmp(p->text + p->pos, "tab", 3) == 0) {
-        p->pos += 3; *out = V_INDENT_CHAR_TAB; return true; }
-    else { fail(p, "`spaces` or `space` or `tabs` or `tab`", 0, p->text + p->pos, 0); return false; }
-}
-#undef r
-
-static bool parse_body_v_brackets(parser_t *p, v_brackets_t *out);
-static bool (parse_rule_v_brackets)(parser_t *p, v_brackets_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  27; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_v_brackets(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_v_brackets(parser_t *p, v_brackets_t *out) {
-    if (p->pos >= p->len) { fail(p, "a v_brackets", 0, "end of input", 0); return false; }
-    if (p->pos + 6 <= p->len && strncasecmp(p->text + p->pos, "square", 6) == 0) {
-        p->pos += 6; *out = V_BRACKETS_SQUARE; return true; }
-    else if (p->pos + 6 <= p->len && strncasecmp(p->text + p->pos, "parens", 6) == 0) {
-        p->pos += 6; *out = V_BRACKETS_PARENS; return true; }
-    else if (p->pos + 8 <= p->len && strncasecmp(p->text + p->pos, "preserve", 8) == 0) {
-        p->pos += 8; *out = V_BRACKETS_PRESERVE; return true; }
-    else { fail(p, "`square` or `parens` or `preserve`", 0, p->text + p->pos, 0); return false; }
-}
-#undef r
-
-static bool parse_body_v_blank_lines(parser_t *p, v_blank_lines_t *out);
-static bool (parse_rule_v_blank_lines)(parser_t *p, v_blank_lines_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  28; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_v_blank_lines(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_v_blank_lines(parser_t *p, v_blank_lines_t *out) {
-    if (p->pos >= p->len) { fail(p, "a v_blank_lines", 0, "end of input", 0); return false; }
-    if (p->pos + 8 <= p->len && strncasecmp(p->text + p->pos, "preserve", 8) == 0) {
-        p->pos += 8; *out = V_BLANK_LINES_PRESERVE; return true; }
-    else if (p->pos + 3 <= p->len && strncasecmp(p->text + p->pos, "one", 3) == 0) {
-        p->pos += 3; *out = V_BLANK_LINES_ONE; return true; }
-    else { fail(p, "`preserve` or `one`", 0, p->text + p->pos, 0); return false; }
-}
-#undef r
-
-static bool parse_body_v_encoding(parser_t *p, v_encoding_t *out);
-static bool (parse_rule_v_encoding)(parser_t *p, v_encoding_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  29; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_v_encoding(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_v_encoding(parser_t *p, v_encoding_t *out) {
-    if (p->pos >= p->len) { fail(p, "a v_encoding", 0, "end of input", 0); return false; }
-    if (p->pos + 5 <= p->len && strncmp(p->text + p->pos, "utf-8", 5) == 0) {
-        p->pos += 5; *out = V_ENCODING_UTF_8; return true; }
-    else if (p->pos + 4 <= p->len && strncmp(p->text + p->pos, "utf8", 4) == 0) {
-        p->pos += 4; *out = V_ENCODING_UTF8; return true; }
-    else if (p->pos + 6 <= p->len && strncmp(p->text + p->pos, "latin1", 6) == 0) {
-        p->pos += 6; *out = V_ENCODING_LATIN1; return true; }
-    else if (p->pos + 10 <= p->len && strncmp(p->text + p->pos, "iso-8859-1", 10) == 0) {
-        p->pos += 10; *out = V_ENCODING_ISO_8859_1; return true; }
-    else if (p->pos + 6 <= p->len && strncmp(p->text + p->pos, "euc-jp", 6) == 0) {
-        p->pos += 6; *out = V_ENCODING_EUC_JP; return true; }
-    else if (p->pos + 3 <= p->len && strncmp(p->text + p->pos, "euc", 3) == 0) {
-        p->pos += 3; *out = V_ENCODING_EUC; return true; }
-    else if (p->pos + 9 <= p->len && strncmp(p->text + p->pos, "shift_jis", 9) == 0) {
-        p->pos += 9; *out = V_ENCODING_SHIFT_JIS; return true; }
-    else if (p->pos + 4 <= p->len && strncmp(p->text + p->pos, "sjis", 4) == 0) {
-        p->pos += 4; *out = V_ENCODING_SJIS; return true; }
-    else if (p->pos + 3 <= p->len && strncmp(p->text + p->pos, "gbk", 3) == 0) {
-        p->pos += 3; *out = V_ENCODING_GBK; return true; }
-    else if (p->pos + 5 <= p->len && strncmp(p->text + p->pos, "cp936", 5) == 0) {
-        p->pos += 5; *out = V_ENCODING_CP936; return true; }
-    else if (p->pos + 4 <= p->len && strncmp(p->text + p->pos, "big5", 4) == 0) {
-        p->pos += 4; *out = V_ENCODING_BIG5; return true; }
-    else if (p->pos + 5 <= p->len && strncmp(p->text + p->pos, "cp950", 5) == 0) {
-        p->pos += 5; *out = V_ENCODING_CP950; return true; }
-    else { fail(p, "`utf-8` or `utf8` or `latin1` or `iso-8859-1` or `euc-jp` or `euc` or `shift_jis` or `sjis` or `gbk` or `cp936` or `big5` or `cp950`", 0, p->text + p->pos, 0); return false; }
 }
 #undef r
 
@@ -2442,7 +2857,7 @@ static bool (parse_rule_long_1)(parser_t *p, long_1_t *out) {
     bool ok_;
     hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  37; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  39; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_long_1(p, out);
     p->depth--;
@@ -2453,19 +2868,17 @@ static inline bool parse_body_long_1(parser_t *p, long_1_t *out) {
     size_t save = p->pos;
 
 #define r (*out)
-    hbnf_mark_t hm24_;  hm24_ = hbnf_mark();
-    size_t sg25_;  sg25_ = p->pos;
+    hbnf_mark_t hm26_;  hm26_ = hbnf_mark();
+    size_t sg27_;  sg27_ = p->pos;
     if (!parse_rule_long_flag(p, &r.long_flag)) { goto alt_fail_1; }
-    if (!parse_rule_argend(p, &r.argend)) { goto alt_fail_1; }
-    { size_t k_ = p->pos, st_ = sg25_; bindc_6 (p, p->text + st_, k_ - st_, &r); }
+    { size_t k_ = p->pos, st_ = sg27_; bindc_6 (p, p->text + st_, k_ - st_, &r); }
     goto ok;
 alt_fail_1:
-    hbnf_reset (&hm24_);
-    p->pos = save; free_long_1_fields(&r); memset(&r.long_flag, 0, sizeof r.long_flag); memset(&r.argend, 0, sizeof r.argend);
-    size_t sg26_;  sg26_ = p->pos;
+    hbnf_reset (&hm26_);
+    p->pos = save; free_long_1_fields(&r); memset(&r.long_flag, 0, sizeof r.long_flag);
+    size_t sg28_;  sg28_ = p->pos;
     if (!parse_rule_long_valued(p, &r.long_valued)) { goto alt_fail_2; }
-    if (!parse_rule_argend(p, &r.argend)) { goto alt_fail_2; }
-    { size_t k_ = p->pos, st_ = sg26_; bindc_7 (p, p->text + st_, k_ - st_, &r); }
+    { size_t k_ = p->pos, st_ = sg28_; bindc_7 (p, p->text + st_, k_ - st_, &r); }
     goto ok;
 alt_fail_2:
     p->pos = save; free_long_1_fields(&r); memset(&r, 0, sizeof r); return false;
@@ -2479,7 +2892,7 @@ static bool (parse_rule_short_1)(parser_t *p, short_1_t *out) {
     bool ok_;
     hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  38; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  40; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_short_1(p, out);
     p->depth--;
@@ -2490,12 +2903,12 @@ static inline bool parse_body_short_1(parser_t *p, short_1_t *out) {
     size_t save = p->pos;
 
 #define r (*out)
-    hbnf_mark_t hm27_;  hm27_ = hbnf_mark();
+    hbnf_mark_t hm29_;  hm29_ = hbnf_mark();
     if (!parse_rule_short_1_1(p, &r.short_1_1)) { goto alt_fail_1; }
     if (!parse_rule_short_1_2(p, &r.short_1_2)) { goto alt_fail_1; }
     goto ok;
 alt_fail_1:
-    hbnf_reset (&hm27_);
+    hbnf_reset (&hm29_);
     p->pos = save; free_short_1_fields(&r); memset(&r.short_1_1, 0, sizeof r.short_1_1); memset(&r.short_1_2, 0, sizeof r.short_1_2);
     { __typeof__(*r.short_val) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_short_val(p, &t_)) { goto alt_fail_2; } r.short_val = hbnf_alloc(sizeof t_); *r.short_val = t_; }
     goto ok;
@@ -2511,7 +2924,7 @@ static bool (parse_rule_short_1_1)(parser_t *p, struct short_1_1_list *out) {
     bool ok_;
     hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  39; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  41; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_short_1_1(p, out);
     p->depth--;
@@ -2548,7 +2961,7 @@ static bool (parse_rule_short_1_2)(parser_t *p, struct short_1_2_list *out) {
     bool ok_;
     hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  40; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  42; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_short_1_2(p, out);
     p->depth--;
@@ -2566,7 +2979,7 @@ static inline bool parse_body_short_1_2(parser_t *p, struct short_1_2_list *out)
         if (!nn) hbnf_oom();
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark();
-        hbnf_mark_t hm30_;  hm30_ = hbnf_mark();
+        hbnf_mark_t hm32_;  hm32_ = hbnf_mark();
         if (!parse_rule_short_val(p, &nn->short_val)) { goto alt_fail_1; }
         goto have;
 alt_fail_1:
@@ -2586,7 +2999,7 @@ static bool (parse_rule_raw_1)(parser_t *p, raw_1_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_raw_1(p, out);
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  41; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  43; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_raw_1(p, out);
     p->depth--;
@@ -2603,7 +3016,7 @@ static bool parse_body_operand_1(parser_t *p, operand_1_t *out);
 static bool (parse_rule_operand_1)(parser_t *p, operand_1_t *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  42; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  44; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_operand_1(p, out);
     p->depth--;
@@ -2614,10 +3027,17 @@ static inline bool parse_body_operand_1(parser_t *p, operand_1_t *out) {
 
 #define r (*out)
     if (!expect_lit(p, "-", 1)) { goto alt_fail_1; }
-    if (!parse_rule_argend(p, &r.argend)) { goto alt_fail_1; }
+    { parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;  size_t h_;
+      if (!p->quiet) sv_ = *p; else sv_.pos = 0;
+      h_ = p->pos;
+      if (!hit_) { int ok_ = 1; size_t n_ = 0;  p->pos = h_;
+        if (ok_) { n_ = scan_ARGSEP(p->text, p->pos, p->len); if (n_) p->pos += n_; else ok_ = 0; }
+        (void)n_;  if (ok_) hit_ = 1; }
+      if (p->quiet) p->pos = sp_; else *p = sv_;
+      if (!hit_) { fail(p, "ARGSEP", 1, p->text + p->pos, 0); goto alt_fail_1; } }
     goto ok;
 alt_fail_1:
-    p->pos = save; free_operand_1_fields(&r); memset(&r.argend, 0, sizeof r.argend);
+    p->pos = save; free_operand_1_fields(&r);
     { parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;  size_t h_;
       if (!p->quiet) sv_ = *p; else sv_.pos = 0;
       h_ = p->pos;
@@ -2640,7 +3060,7 @@ static bool (parse_rule_operand_1_1)(parser_t *p, operand_1_1_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_operand_1_1(p, out);
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  43; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  45; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_operand_1_1(p, out);
     p->depth--;
@@ -2662,14 +3082,15 @@ static const char *const hbnf_rn[] = { NULL,
 "short-valued",
 "ARGSEP",
 "argch",
-"argend",
 NULL,
 "command",
 "cmd",
+"cmd-word",
 "rest",
+"atend",
+"dashes",
 "tail",
 "item",
-"dashes",
 "long",
 "short",
 "short-one",
@@ -2684,6 +3105,7 @@ NULL,
 "v-brackets",
 "v-blank-lines",
 "v-encoding",
+NULL,
 NULL,
 NULL,
 NULL,
@@ -2901,28 +3323,28 @@ static size_t scan_long_valued(const char *s, size_t pos, size_t len) {
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,38,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,39,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,40,255,255,255,255,255,255,255,255,255,255,255,
-255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,41,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,41,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+41,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,41,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,42,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,43,255,255,255,255,255,255,255,255,255,255,255,
-255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,44,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,44,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+44,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,44,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,45,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,46,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
-255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,47,255,255,255,255,255,255,255,255,255,255,255,255,255,48,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,47,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+47,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,48,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,47,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,49,50,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,49,50,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,51,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,52,255,255,255,255,255,255,255,255,255,255,255,255,
-53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,255,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,
-255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,54,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,54,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+255,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,
+54,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,54,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,55,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,56,56,56,56,56,56,56,56,56,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,57,255,255,255,255,255,255,255,255,255,255,255,255,255,255,58,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,59,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,59,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,60,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,60,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,61,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
-255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,62,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,62,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
-53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,255,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,
+62,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,62,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+255,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,53,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,63,255,64,255,255,255,255,255,255,65,255,255,255,255,255,66,67,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,63,255,64,255,255,255,255,255,255,65,255,255,255,255,255,66,67,255,255,255,255,255,255,255,255,255,255,255,255,
-255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,68,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,68,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+68,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,68,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,56,56,56,56,56,56,56,56,56,56,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,69,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,70,255,255,255,255,255,255,255,255,255,255,
@@ -2962,7 +3384,7 @@ static size_t scan_long_valued(const char *s, size_t pos, size_t len) {
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,114,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,115,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,115,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,116,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,116,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
-255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,117,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,117,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+117,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,117,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,118,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,118,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,119,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,119,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,120,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,120,255,255,255,255,255,255,255,255,255,255,
@@ -2980,8 +3402,8 @@ static size_t scan_long_valued(const char *s, size_t pos, size_t len) {
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,130,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,131,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,132,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
-255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,133,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,133,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
-255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,134,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,134,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+133,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,133,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
+134,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,134,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,135,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,135,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,136,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,136,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,137,138,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,137,138,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
@@ -3001,7 +3423,7 @@ static size_t scan_long_valued(const char *s, size_t pos, size_t len) {
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,76,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,151,255,255,255,255,255,255,255,255,255,255,76,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,152,153,255,255,255,255,255,255,255,255,255,255,255,
-154,154,154,154,154,154,154,154,154,154,255,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,255,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,255,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,
+255,154,154,154,154,154,154,154,154,154,255,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,255,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,155,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,155,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,156,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,156,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,144,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,144,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
@@ -3021,7 +3443,7 @@ static size_t scan_long_valued(const char *s, size_t pos, size_t len) {
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,76,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,165,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,166,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
-154,154,154,154,154,154,154,154,154,154,255,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,255,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,167,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,
+255,154,154,154,154,154,154,154,154,154,255,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,167,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,154,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,168,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,168,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,76,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,76,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,76,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,76,255,255,255,255,255,255,255,255,255,255,255,255,
@@ -3052,11 +3474,13 @@ static size_t scan_long_valued(const char *s, size_t pos, size_t len) {
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,76,255,255,255,255,255,255,
 255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,76,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,255,
 };
+    static const unsigned char run53[256] = {0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,};
     static const unsigned char run56[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,};
-    static const uint32_t lo[] = {98, 99, 100, 101, 105, 115, 108, 114, 111, 105, 110, 110, 116, 97, 97, 110, 97, 99, 100, 121, 110, 99, 102, 108, 111, 101, 108, 107, 107, 105, 101, 100, 110, 101, 45, 101, 103, 99, 105, 116, 31, 61, 108, 116, 31, 61, 116, 110, 31, 45, 61, 67, 68, 99, 100, 105, 115, 0, 32, 31, 61, 103, 49, 99, 114, 79, 111, 65, 97, 110, 31, 61, 0, 32, 67, 69, 76, 82, 83, 99, 101, 108, 114, 115, 31, 61, 48, 104, 117, 77, 109, 78, 110, 101, 80, 83, 112, 115, 76, 79, 108, 111, 76, 77, 108, 109, 73, 105, 65, 75, 97, 107, 67, 99, 98, 99, 101, 103, 105, 108, 115, 117, 97, 108, 77, 109, 71, 103, 115, 65, 82, 97, 114, 81, 113, 77, 109, 65, 97, 83, 115, 67, 99, 84, 116, 72, 104, 105, 112, 117, 98, 115, 97, 104, 106, 116, 114, 101, 85, 117, 76, 108, 31, 61, 82, 114, 69, 101, 85, 117, 77, 109, 67, 99, 80, 112, 75, 107, 69, 101, 103, 57, 99, 107, 111, 116, 105, 105, 102, 31, 61, 31, 61, 78, 110, 73, 105, 79, 80, 111, 112, 69, 101, 83, 115, 65, 97, 79, 111, 83, 115, 69, 101, 77, 109, 53, 51, 53, 45, 45, 105, 102, 115, 45, 56, 115, 116, 0, 11, 32, 62, 73, 105, 78, 110, 78, 110, 82, 114, 78, 110, 69, 101, 82, 114, 78, 110, 45, 69, 101, 54, 48, 106, 56, 110, 116, 56, 112, 97, 0, 11, 32, 61, 62, 84, 116, 71, 103, 83, 115, 82, 114, 45, 76, 108, 112, 56, 49, 95, 97, 98, 48, 97, 98, 89, 121, 86, 118, 53, 106, 99, 115, 108, 111, 57, 101, 105, 100, 45, 103, 121, 110, 1, 1};
-    static const uint32_t hi[] = {98, 99, 100, 101, 105, 115, 108, 114, 111, 105, 110, 110, 116, 97, 97, 110, 97, 99, 100, 121, 110, 99, 102, 108, 111, 101, 108, 107, 107, 105, 101, 100, 110, 101, 45, 101, 103, 99, 105, 116, 31, 61, 108, 116, 31, 61, 116, 110, 31, 45, 61, 67, 68, 99, 100, 105, 115, 30, 1114111, 31, 61, 103, 57, 99, 114, 79, 111, 65, 97, 110, 31, 61, 30, 1114111, 67, 69, 76, 82, 83, 99, 101, 108, 114, 115, 31, 61, 57, 104, 117, 77, 109, 78, 110, 101, 80, 83, 112, 115, 76, 79, 108, 111, 76, 77, 108, 109, 73, 105, 65, 75, 97, 107, 67, 99, 98, 99, 101, 103, 105, 108, 115, 117, 97, 108, 77, 109, 71, 103, 115, 65, 82, 97, 114, 81, 113, 77, 109, 65, 97, 83, 115, 67, 99, 84, 116, 72, 104, 105, 112, 117, 98, 115, 97, 104, 106, 116, 114, 101, 85, 117, 76, 108, 31, 61, 82, 114, 69, 101, 85, 117, 77, 109, 67, 99, 80, 112, 75, 107, 69, 101, 103, 57, 99, 107, 111, 116, 105, 105, 102, 31, 61, 31, 61, 78, 110, 73, 105, 79, 80, 111, 112, 69, 101, 83, 115, 65, 97, 79, 111, 83, 115, 69, 101, 77, 109, 53, 51, 53, 45, 45, 105, 102, 115, 45, 56, 115, 116, 9, 30, 60, 1114111, 73, 105, 78, 110, 78, 110, 82, 114, 78, 110, 69, 101, 82, 114, 78, 110, 45, 69, 101, 54, 48, 106, 56, 110, 116, 56, 112, 97, 9, 30, 60, 61, 1114111, 84, 116, 71, 103, 83, 115, 82, 114, 45, 76, 108, 112, 56, 49, 95, 97, 98, 57, 97, 98, 89, 121, 86, 118, 53, 106, 99, 115, 108, 111, 57, 101, 105, 100, 45, 103, 121, 110, 0, 0};
-    static const uint16_t to[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 41, 42, 43, 44, 44, 45, 46, 47, 48, 47, 49, 50, 49, 50, 51, 52, 53, 53, 54, 54, 55, 56, 57, 58, 59, 59, 60, 60, 61, 62, 62, 53, 53, 63, 64, 65, 66, 67, 63, 64, 65, 66, 67, 68, 68, 56, 69, 70, 71, 71, 72, 72, 73, 74, 75, 74, 75, 76, 77, 76, 77, 65, 78, 65, 78, 79, 79, 80, 81, 80, 81, 82, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 93, 94, 94, 95, 96, 97, 96, 97, 98, 98, 99, 99, 100, 100, 101, 101, 102, 102, 76, 76, 103, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 115, 116, 116, 117, 117, 118, 118, 119, 119, 120, 120, 121, 121, 122, 122, 76, 76, 123, 123, 124, 124, 125, 126, 127, 76, 128, 129, 130, 131, 132, 133, 133, 134, 134, 135, 135, 136, 136, 137, 138, 137, 138, 139, 139, 140, 140, 141, 141, 142, 142, 143, 143, 81, 81, 144, 144, 76, 145, 146, 147, 148, 149, 150, 76, 151, 76, 152, 153, 154, 154, 154, 154, 155, 155, 156, 156, 144, 144, 97, 97, 157, 157, 158, 158, 144, 144, 159, 159, 160, 76, 76, 76, 76, 161, 162, 163, 164, 76, 165, 166, 154, 154, 154, 167, 154, 168, 168, 76, 76, 76, 76, 169, 169, 160, 65, 65, 76, 170, 76, 171, 172, 173, 56, 174, 175, 76, 76, 144, 144, 176, 111, 177, 76, 178, 179, 180, 173, 181, 182, 163, 183, 76, 76, 0, 0};
-    static const uint16_t first[] = {0, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 42, 43, 44, 46, 47, 48, 51, 55, 56, 57, 59, 61, 62, 63, 65, 67, 69, 70, 72, 74, 84, 86, 87, 88, 89, 91, 93, 94, 98, 102, 106, 108, 112, 114, 122, 123, 124, 126, 128, 129, 133, 135, 135, 137, 139, 141, 143, 145, 147, 148, 149, 150, 151, 152, 153, 155, 156, 157, 158, 160, 162, 164, 166, 168, 170, 172, 174, 176, 178, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 191, 193, 195, 197, 201, 203, 205, 207, 209, 211, 213, 215, 216, 218, 219, 220, 221, 222, 223, 225, 227, 231, 233, 235, 237, 239, 241, 243, 245, 247, 248, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 264, 266, 268, 270, 272, 273, 275, 276, 277, 278, 279, 280, 281, 284, 286, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302};
+    static const unsigned char run154[256] = {0,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,};
+    static const uint32_t lo[] = {98, 99, 100, 101, 105, 115, 108, 114, 111, 105, 110, 110, 116, 97, 97, 110, 97, 99, 100, 121, 110, 99, 102, 108, 111, 101, 108, 107, 107, 105, 101, 100, 110, 101, 45, 101, 103, 99, 105, 116, 0, 61, 108, 116, 0, 61, 116, 110, 0, 45, 61, 67, 68, 99, 100, 105, 115, 1, 0, 61, 103, 49, 99, 114, 79, 111, 65, 97, 110, 0, 61, 1, 67, 69, 76, 82, 83, 99, 101, 108, 114, 115, 0, 61, 48, 104, 117, 77, 109, 78, 110, 101, 80, 83, 112, 115, 76, 79, 108, 111, 76, 77, 108, 109, 73, 105, 65, 75, 97, 107, 67, 99, 98, 99, 101, 103, 105, 108, 115, 117, 97, 108, 77, 109, 71, 103, 115, 65, 82, 97, 114, 81, 113, 77, 109, 65, 97, 83, 115, 67, 99, 84, 116, 72, 104, 105, 112, 117, 98, 115, 97, 104, 106, 116, 114, 101, 85, 117, 76, 108, 0, 61, 82, 114, 69, 101, 85, 117, 77, 109, 67, 99, 80, 112, 75, 107, 69, 101, 103, 57, 99, 107, 111, 116, 105, 105, 102, 0, 61, 0, 61, 78, 110, 73, 105, 79, 80, 111, 112, 69, 101, 83, 115, 65, 97, 79, 111, 83, 115, 69, 101, 77, 109, 53, 51, 53, 45, 45, 105, 102, 115, 45, 56, 115, 116, 1, 11, 62, 73, 105, 78, 110, 78, 110, 82, 114, 78, 110, 69, 101, 82, 114, 78, 110, 45, 69, 101, 54, 48, 106, 56, 110, 116, 56, 112, 97, 1, 11, 61, 62, 84, 116, 71, 103, 83, 115, 82, 114, 45, 76, 108, 112, 56, 49, 95, 97, 98, 48, 97, 98, 89, 121, 86, 118, 53, 106, 99, 115, 108, 111, 57, 101, 105, 100, 45, 103, 121, 110, 1, 1};
+    static const uint32_t hi[] = {98, 99, 100, 101, 105, 115, 108, 114, 111, 105, 110, 110, 116, 97, 97, 110, 97, 99, 100, 121, 110, 99, 102, 108, 111, 101, 108, 107, 107, 105, 101, 100, 110, 101, 45, 101, 103, 99, 105, 116, 0, 61, 108, 116, 0, 61, 116, 110, 0, 45, 61, 67, 68, 99, 100, 105, 115, 1114111, 0, 61, 103, 57, 99, 114, 79, 111, 65, 97, 110, 0, 61, 1114111, 67, 69, 76, 82, 83, 99, 101, 108, 114, 115, 0, 61, 57, 104, 117, 77, 109, 78, 110, 101, 80, 83, 112, 115, 76, 79, 108, 111, 76, 77, 108, 109, 73, 105, 65, 75, 97, 107, 67, 99, 98, 99, 101, 103, 105, 108, 115, 117, 97, 108, 77, 109, 71, 103, 115, 65, 82, 97, 114, 81, 113, 77, 109, 65, 97, 83, 115, 67, 99, 84, 116, 72, 104, 105, 112, 117, 98, 115, 97, 104, 106, 116, 114, 101, 85, 117, 76, 108, 0, 61, 82, 114, 69, 101, 85, 117, 77, 109, 67, 99, 80, 112, 75, 107, 69, 101, 103, 57, 99, 107, 111, 116, 105, 105, 102, 0, 61, 0, 61, 78, 110, 73, 105, 79, 80, 111, 112, 69, 101, 83, 115, 65, 97, 79, 111, 83, 115, 69, 101, 77, 109, 53, 51, 53, 45, 45, 105, 102, 115, 45, 56, 115, 116, 9, 60, 1114111, 73, 105, 78, 110, 78, 110, 82, 114, 78, 110, 69, 101, 82, 114, 78, 110, 45, 69, 101, 54, 48, 106, 56, 110, 116, 56, 112, 97, 9, 60, 61, 1114111, 84, 116, 71, 103, 83, 115, 82, 114, 45, 76, 108, 112, 56, 49, 95, 97, 98, 57, 97, 98, 89, 121, 86, 118, 53, 106, 99, 115, 108, 111, 57, 101, 105, 100, 45, 103, 121, 110, 0, 0};
+    static const uint16_t to[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 41, 42, 43, 44, 44, 45, 46, 47, 48, 47, 49, 50, 49, 50, 51, 52, 53, 54, 54, 55, 56, 57, 58, 59, 59, 60, 60, 61, 62, 62, 53, 63, 64, 65, 66, 67, 63, 64, 65, 66, 67, 68, 68, 56, 69, 70, 71, 71, 72, 72, 73, 74, 75, 74, 75, 76, 77, 76, 77, 65, 78, 65, 78, 79, 79, 80, 81, 80, 81, 82, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 93, 94, 94, 95, 96, 97, 96, 97, 98, 98, 99, 99, 100, 100, 101, 101, 102, 102, 76, 76, 103, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 115, 116, 116, 117, 117, 118, 118, 119, 119, 120, 120, 121, 121, 122, 122, 76, 76, 123, 123, 124, 124, 125, 126, 127, 76, 128, 129, 130, 131, 132, 133, 133, 134, 134, 135, 135, 136, 136, 137, 138, 137, 138, 139, 139, 140, 140, 141, 141, 142, 142, 143, 143, 81, 81, 144, 144, 76, 145, 146, 147, 148, 149, 150, 76, 151, 76, 152, 153, 154, 154, 154, 155, 155, 156, 156, 144, 144, 97, 97, 157, 157, 158, 158, 144, 144, 159, 159, 160, 76, 76, 76, 76, 161, 162, 163, 164, 76, 165, 166, 154, 154, 167, 154, 168, 168, 76, 76, 76, 76, 169, 169, 160, 65, 65, 76, 170, 76, 171, 172, 173, 56, 174, 175, 76, 76, 144, 144, 176, 111, 177, 76, 178, 179, 180, 173, 181, 182, 163, 183, 76, 76, 0, 0};
+    static const uint16_t first[] = {0, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 42, 43, 44, 46, 47, 48, 51, 55, 56, 57, 58, 60, 61, 62, 64, 66, 68, 69, 71, 72, 82, 84, 85, 86, 87, 89, 91, 92, 96, 100, 104, 106, 110, 112, 120, 121, 122, 124, 126, 127, 131, 133, 133, 135, 137, 139, 141, 143, 145, 146, 147, 148, 149, 150, 151, 153, 154, 155, 156, 158, 160, 162, 164, 166, 168, 170, 172, 174, 176, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 189, 191, 193, 195, 199, 201, 203, 205, 207, 209, 211, 213, 214, 216, 217, 218, 219, 220, 221, 223, 225, 228, 230, 232, 234, 236, 238, 240, 242, 244, 245, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 260, 262, 264, 266, 268, 269, 271, 272, 273, 274, 275, 276, 277, 280, 282, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298};
     static const unsigned char acc[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     size_t i = pos, best = 0; unsigned st = 0;
     for (;;) {
@@ -3069,8 +3493,32 @@ static size_t scan_long_valued(const char *s, size_t pos, size_t len) {
             if (t == 255) break;
             i++;
             if (t == st) {
+                if (st == 53) {
+#if defined(__SSE2__)
+                    for (; i + 16 <= len; i += 16) {
+                        __m128i v = _mm_loadu_si128((const __m128i *)(s + i)), x2;
+                        unsigned mk = (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(v, _mm_set1_epi8((char)0)) | (x2 = _mm_sub_epi8(v, _mm_set1_epi8((char)128)), _mm_cmpeq_epi8(_mm_min_epu8(x2, _mm_set1_epi8((char)127)), x2)));
+                        if (mk) { i += (size_t)__builtin_ctz(mk); break; }
+                    }
+#endif
+                    while (run53[(unsigned char)s[i]]) i++;
+                    if (i > len) i = len;
+                    continue;
+                }
                 if (st == 56) {
                     while (run56[(unsigned char)s[i]]) i++;
+                    if (i > len) i = len;
+                    continue;
+                }
+                if (st == 154) {
+#if defined(__SSE2__)
+                    for (; i + 16 <= len; i += 16) {
+                        __m128i v = _mm_loadu_si128((const __m128i *)(s + i)), x4;
+                        unsigned mk = (unsigned)_mm_movemask_epi8(_mm_cmpeq_epi8(v, _mm_set1_epi8((char)0)) | _mm_cmpeq_epi8(v, _mm_set1_epi8((char)10)) | _mm_cmpeq_epi8(v, _mm_set1_epi8((char)61)) | (x4 = _mm_sub_epi8(v, _mm_set1_epi8((char)128)), _mm_cmpeq_epi8(_mm_min_epu8(x4, _mm_set1_epi8((char)127)), x4)));
+                        if (mk) { i += (size_t)__builtin_ctz(mk); break; }
+                    }
+#endif
+                    while (run154[(unsigned char)s[i]]) i++;
                     if (i > len) i = len;
                     continue;
                 }
@@ -3093,31 +3541,27 @@ static size_t scan_ARGSEP(const char *s, size_t pos, size_t len) {
     size_t off = 0;
     if (pos + off >= len) return 0;
     { unsigned char b = (unsigned char)s[pos + off];
-      if (!(b >= 31 && b <= 31)) return 0; }
+      if (!(b <= 0)) return 0; }
     off++;
     return off;
 }
 
 static size_t scan_argch(const char *s, size_t pos, size_t len) {
-    size_t best = 0;
-    do {
-        size_t off = 0;
-        if (pos + off >= len) break;
-        { unsigned char b = (unsigned char)s[pos + off];
-          if (!(b <= 30)) break; }
-        off++;
-        if (off > best) best = off;
-    } while (0);
-    do {
-        size_t off = 0;
-        { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off, len, &c); if (!n || !(c >= 32 && c <= 1114111)) break; off += n; }
-        if (off > best) best = off;
-    } while (0);
-    return best;
+    size_t off = 0;
+    { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off, len, &c); if (!n || !(c >= 1 && c <= 1114111)) return 0; off += n; }
+    return off;
 }
 
-static size_t scan_command(const char *s, size_t pos, size_t len) {
+static size_t scan_dashes(const char *s, size_t pos, size_t len) {
     size_t off = 0;
+    if (pos + off >= len) return 0;
+    { unsigned char b = (unsigned char)s[pos + off];
+      if (!(b >= 45 && b <= 45)) return 0; }
+    off++;
+    if (pos + off >= len) return 0;
+    { unsigned char b = (unsigned char)s[pos + off];
+      if (!(b >= 45 && b <= 45)) return 0; }
+    off++;
     if (pos + off >= len) return 0;
     { unsigned char b = (unsigned char)s[pos + off];
       if (!(b <= 0)) return 0; }
@@ -3131,10 +3575,7 @@ static size_t scan_raw_1(const char *s, size_t pos, size_t len) {
         for (;;) {
             size_t br = 0;
             { size_t o = 0; int ok = 1;
-              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c <= 30)) ok = 0; else o += n; }
-              if (ok && o > br) br = o; }
-            { size_t o = 0; int ok = 1;
-              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 32 && c <= 1114111)) ok = 0; else o += n; }
+              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 1 && c <= 1114111)) ok = 0; else o += n; }
               if (ok && o > br) br = o; }
             if (br == 0) break;
             off += br;
@@ -3149,10 +3590,7 @@ static size_t scan_operand_1_1(const char *s, size_t pos, size_t len) {
         for (;;) {
             size_t br = 0;
             { size_t o = 0; int ok = 1;
-              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c <= 30)) ok = 0; else o += n; }
-              if (ok && o > br) br = o; }
-            { size_t o = 0; int ok = 1;
-              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 32 && c <= 1114111)) ok = 0; else o += n; }
+              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 1 && c <= 1114111)) ok = 0; else o += n; }
               if (ok && o > br) br = o; }
             if (br == 0) break;
             off += br;
@@ -3175,17 +3613,17 @@ static void optarg_flag(const char *text, size_t len) { lispfmt_cli_flag(text, l
 static void optarg_valued(const char *text, size_t len) { lispfmt_cli_valued(text, len); }
 static void optarg_operand(const char *text, size_t len) { lispfmt_cli_operand(text, len); }
 
-/* the command line, joined (each argument preceded by 0x1F): 0 if it is read; else 1, with the message in err and the number of the argument it is about in *arg */
-int lispfmt_cli_parse(const char *joined, char *err, size_t errlen, size_t *arg) {
+/* the command line, joined (hbnf_argv_join: each argument followed by NUL) and len long: 0 if it is read; else 1, with the message in err and the number of the argument it is about in *arg */
+int lispfmt_cli_parse(const char *joined, size_t len, char *err, size_t errlen, size_t *arg) {
     cmdline_t tree;
     size_t l, c, off = 0, i;
     char *m = err;
     int k;
-    if (parse_text(joined, &tree, err, errlen, &l, &c)) return 0;
+    if (parse_text_n(joined, len, &tree, err, errlen, &l, &c)) return 0;
     for (k = 0; k < 2 && (m = strchr(m, ':')); k++) m++;          /* "LINE:COL:OFFSET: message" */
     if (m) { off = (size_t)strtoul(m, &m, 10); if (*m == ':') m += 2; memmove(err, m, strlen(m) + 1); }
     { char *nl = strchr(err, '\n'); if (nl) *nl = 0; }
-    for (*arg = 0, i = 0; i < off && joined[i]; i++) if (joined[i] == 0x1F) (*arg)++;
+    for (*arg = 1, i = 0; i < off && i < len; i++) if (joined[i] == 0) (*arg)++;
     return 1;
 }
 

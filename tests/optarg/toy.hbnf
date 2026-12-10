@@ -8,8 +8,8 @@ static void optarg_command(const char *t, size_t n) { printf("command %.*s\n", (
 static void optarg_flag(const char *t, size_t n) { printf("flag %.*s\n", (int)n, t); }
 static void optarg_valued(const char *t, size_t n) {
     size_t i = 0;
-    while (i < n && t[i] != '=' && t[i] != 0x1F && !(t[i] >= '0' && t[i] <= '9' && i == 1)) i++;     /* name, then the value */
-    printf("valued %.*s %.*s\n", (int)i, t, (int)(n - i - (i < n && (t[i] == '=' || t[i] == 0x1F))), t + i + (i < n && (t[i] == '=' || t[i] == 0x1F)));
+    while (i < n && t[i] != '=' && t[i] != 0 && !(t[i] >= '0' && t[i] <= '9' && i == 1)) i++;     /* name, then the value */
+    printf("valued %.*s %.*s\n", (int)i, t, (int)(n - i - (i < n && (t[i] == '=' || t[i] == 0))), t + i + (i < n && (t[i] == '=' || t[i] == 0)));
 }
 static void optarg_operand(const char *t, size_t n) { printf("operand [%.*s]\n", (int)n, t); }
 }

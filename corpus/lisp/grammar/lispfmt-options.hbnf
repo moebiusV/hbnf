@@ -18,4 +18,4 @@ v-blank-lines = i"preserve" | i"one"
 ; the codepage of the text (an addition of this program): the encodings corpus/lisp reads byte for byte
 v-encoding    = "utf-8" | "utf8" | "latin1" | "iso-8859-1" | "euc-jp" | "euc" | "shift_jis" | "sjis" | "gbk" | "cp936" | "big5" | "cp950"
 ; a project's indent rule: a name, `=`, and a column count, `body` or `align`
-v-rule        = 1*~( 0x3D | 0x1F | 0x0A ) "=" ( "body" | "align" | 1*DIGIT )
+v-rule        = 1*~( 0x3D | 0x00 | 0x0A ) "=" ( "body" | "align" | 1*DIGIT )

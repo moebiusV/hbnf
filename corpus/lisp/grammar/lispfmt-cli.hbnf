@@ -1,6 +1,6 @@
 ; lispfmt-cli.hbnf -- the command line of the formatter (see lispfmt.1).
 ;
-; The arguments are joined, each preceded by 0x1F, and parsed with this grammar (grammars/optarg.hbnf is the shape of a
+; The arguments are made one text, each followed by NUL (runtime/hbnf_argv.h), and read with this grammar (grammars/optarg.hbnf is the shape of a
 ; GNU-style command line; the values are in lispfmt-options.hbnf).  Generated with
 ;
 ;   hbnf corpus/lisp/grammar/lispfmt-cli.hbnf --backend=c > cli.c
@@ -28,17 +28,17 @@ static void optarg_flag(const char *text, size_t len) { lispfmt_cli_flag(text, l
 static void optarg_valued(const char *text, size_t len) { lispfmt_cli_valued(text, len); }
 static void optarg_operand(const char *text, size_t len) { lispfmt_cli_operand(text, len); }
 
-/* the command line, joined (each argument preceded by 0x1F): 0 if it is read; else 1, with the message in err and the number of the argument it is about in *arg */
-int lispfmt_cli_parse(const char *joined, char *err, size_t errlen, size_t *arg) {
+/* the command line, joined (hbnf_argv_join: each argument followed by NUL) and len long: 0 if it is read; else 1, with the message in err and the number of the argument it is about in *arg */
+int lispfmt_cli_parse(const char *joined, size_t len, char *err, size_t errlen, size_t *arg) {
     cmdline_t tree;
     size_t l, c, off = 0, i;
     char *m = err;
     int k;
-    if (parse_text(joined, &tree, err, errlen, &l, &c)) return 0;
+    if (parse_text_n(joined, len, &tree, err, errlen, &l, &c)) return 0;
     for (k = 0; k < 2 && (m = strchr(m, ':')); k++) m++;          /* "LINE:COL:OFFSET: message" */
     if (m) { off = (size_t)strtoul(m, &m, 10); if (*m == ':') m += 2; memmove(err, m, strlen(m) + 1); }
     { char *nl = strchr(err, '\n'); if (nl) *nl = 0; }
-    for (*arg = 0, i = 0; i < off && joined[i]; i++) if (joined[i] == 0x1F) (*arg)++;
+    for (*arg = 1, i = 0; i < off && i < len; i++) if (joined[i] == 0) (*arg)++;
     return 1;
 }
 }

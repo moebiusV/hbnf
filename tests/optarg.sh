@@ -1,5 +1,5 @@
 #!/bin/sh
-# grammars/optarg.hbnf, the grammar of a GNU-style command line (the arguments joined, each preceded by 0x1F): the toy
+# grammars/optarg.hbnf, the grammar of a GNU-style command line (the arguments made one text, each followed by NUL): the toy
 # program of tests/optarg/toy.hbnf is built with the C driver tests/optarg/main.c, and each case is a command line and
 # what the grammar reads from it (the functions of the program print it), or the error with the number of the argument.
 #   HBNF=/path/to/hbnf sh tests/optarg.sh      (default ./hbnf)
@@ -49,6 +49,8 @@ operand [--verbose]" -- -x --verbose
 t "flag verbose
 operand [-x]" --verbose -- -x
 t "operand []" ""
+# an argument may hold any byte but NUL, 0x1F (the separator this grammar used to have) among them
+t "operand [$(printf 'a\037b')]" "$(printf 'a\037b')"
 t "command build
 operand [clean]" build clean
 t "command clean" clean
