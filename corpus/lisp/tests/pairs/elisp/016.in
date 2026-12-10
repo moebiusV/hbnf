@@ -1,1 +1,2 @@
-(defvar   t   #s(hash-table test equal data ("a" 1)))
+(cond ((null x) 1)
+(t 2))

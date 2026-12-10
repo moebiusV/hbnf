@@ -1,4 +1,2 @@
-(let ((a 1))
-        #;(b
-            c)
-  a)
+(cond [(< n 0) 'negative]
+      [else 'positive])

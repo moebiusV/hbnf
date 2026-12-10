@@ -1,3 +1,2 @@
-(define (zeta) 1)
-
-(define (alpha) 2)
+(cond [else
+1])

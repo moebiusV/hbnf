@@ -1,2 +1,5 @@
-(define b #u8(1 2
- 3))
+(define (f)
+  (let ((a 1))
+    (let ((b 2))
+      (when a
+	(list a b)))))

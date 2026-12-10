@@ -1,2 +1,4 @@
-(my-macro a
-      b)
+#!fold-case
+(define-library (demo lib)
+(import (scheme base))
+(export a))

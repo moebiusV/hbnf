@@ -1,6 +1,6 @@
-(defmacro my-align (x)
-  (declare (indent 0))
+(defmacro my-thing (x)
+  (declare (indent 1))
   `(list ,x))
 
-(my-align foo
-          (a))
+(my-thing foo
+  (a))

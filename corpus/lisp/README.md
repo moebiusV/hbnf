@@ -50,11 +50,23 @@ the file with every fix made.
   parser cannot read, and are refused.
 - lint: the three rules, with the diagnostics, on `tests/lint`.
 
+## Options
+
+The driver takes the options of sift's formatter as flags, `fmt --style=dangling --indent-char=tab --blank-lines=one
+--brackets=parens FILE`; they set a struct of the core (`fmt_set_option`).  `style: dangling` puts the closer of a form
+that spans lines on a line of its own at its opener's column (where nothing stood before the closer, the closer itself is
+rewritten to newline, indent and itself; one deviation from sift: a closer after a line comment is never glued to it).
+`indent-char: tab` writes the indentation as tabs and then blanks, `blank-lines: one` makes two top-level forms one blank
+line apart, `brackets: parens|preserve` is the other way round for the clauses of cond and case, or none.  Their oracle
+is sift's `dangling` fixtures and the 11 unit-test pairs with options (`tests/pairs/*/NNN.opts`); with all of them on, a
+sweep of the same 7,000 files is idempotent but for one (a Gauche file with `#[...]` character sets, which neither this
+reader nor sift's knows).
+
 ## Not done
 
-`style: dangling`, `indent-char: tab`, `comment-align`, `sort`, `blank-lines: one`, `brackets: parens|preserve`,
-project `indent-rules` (the options of sift's formatter, of which its unit tests use 14 cases), sift's elisp and
-racket fixtures with other options; the fourth simplify rule (composition) and the other 100 or so lint rules, most of
+`comment-align`, `sort` and project `indent-rules` (the other options of sift's formatter; its unit tests use 6 cases of
+them), the options in a configuration file (`sift.yaml`, which per the repository's rules needs a grammar of its own);
+the fourth simplify rule (composition) and the other 100 or so lint rules, most of
 which walk scopes and definitions and are not patterns; the LSP.
 
 A rewrite is spliced into the text in place, so the cost of a parse grows with the square of the text when there are

@@ -1,1 +1,2 @@
-(define v #(a b))
+(define b #u8(1 2
+              3))

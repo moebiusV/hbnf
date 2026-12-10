@@ -1,1 +1,1 @@
-(defvar c #1=(a . #1#))
+(defvar   t   #s(hash-table test equal data ("a" 1)))

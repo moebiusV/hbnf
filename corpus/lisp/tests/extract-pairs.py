@@ -3,9 +3,10 @@
 
     python3 -I extract-pairs.py /path/to/sift-checkout
 
-reads tests/*.scm for `#:expect "..." #:got (format-string "..." [#:dialect 'x])` with no other option (the default
-dialect is scheme, and `#:brackets 'square` is its default) and writes pairs/DIALECT/NNN.in and NNN.out.  The pairs are
-checked in; this is how they were made."""
+reads tests/*.scm for `#:expect "..." #:got (format-string "..." [#:dialect 'x] [options])` (the default dialect is
+scheme, and `#:brackets 'square` is its default) and writes pairs/DIALECT/NNN.in and NNN.out, and for a pair with
+options NNN.opts, one `--name=value` a line.  Options the formatter does not have are left out.  The pairs are checked
+in; this is how they were made."""
 import glob, os, re, sys
 
 root = sys.argv[1]
@@ -52,15 +53,24 @@ for f in sorted(glob.glob(root + "/tests/*.scm")):
                 elif ch == '"': _, j = read_str(t, j); continue
                 j += 1
             rest = re.sub(r'\s+', ' ', t[i:j - 1].strip())
-            if rest in ('', "#:brackets 'square"): dialect = 'scheme'
-            else:
-                mm = re.fullmatch(r"#:dialect '(\w+)", rest)
-                if not mm or mm.group(1) not in ('scheme', 'racket', 'elisp', 'cl'): continue
-                dialect = mm.group(1)
+            dialect = 'scheme'; opts = []
+            ok = True
+            for kw, val in re.findall(r"#:([\w-]+) ('[\w-]+|#t|#f)", rest):
+                v = val.lstrip("'")
+                if kw == 'dialect': dialect = v
+                elif kw == 'brackets' and v in ('square', 'parens', 'preserve'): opts.append('--brackets=' + v)
+                elif kw == 'blank-lines' and v in ('one', 'preserve'): opts.append('--blank-lines=' + v)
+                elif kw == 'indent-char' and v in ('tab', 'space'): opts.append('--indent-char=' + v)
+                elif kw == 'style' and v in ('dangling', 'community'): opts.append('--style=' + v)
+                else: ok = False
+            if not ok or dialect not in ('scheme', 'racket', 'elisp', 'cl'): continue
+            if re.sub(r"#:([\w-]+) ('[\w-]+|#t|#f)", '', rest).strip(): continue
+            opts = [o for o in opts if o != '--brackets=square' or dialect not in ('scheme', 'racket')]
             n = count.get(dialect, 0) + 1; count[dialect] = n
             os.makedirs(os.path.join(out, dialect), exist_ok=True)
             open("%s/%s/%03d.in" % (out, dialect, n), "w", encoding='utf-8', newline='').write(src)
             open("%s/%s/%03d.out" % (out, dialect, n), "w", encoding='utf-8', newline='').write(exp)
+            if opts: open("%s/%s/%03d.opts" % (out, dialect, n), "w").write('\n'.join(sorted(opts)) + '\n')
         except Exception:
             pass
 print(count)

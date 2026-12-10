@@ -1,3 +1,1 @@
-(defcustom x
-  '(
-    insert-tab))
+(defvar c #1=(a . #1#))

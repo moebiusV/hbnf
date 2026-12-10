@@ -47,7 +47,8 @@
 ## 6. Lisp formatters and linter (`corpus/lisp/`)
 
 - [x] **Formatters for Scheme, Racket, Emacs Lisp and Common Lisp as rewrite grammars, and three lint rules:** see `corpus/lisp/README.md`; `tests/lisp-fmt.sh`.
-- [ ] **Formatter options:** `dangling`, tabs, `comment-align`, `sort`, `blank-lines: one`, `brackets: parens|preserve`, project `indent-rules`.
+- [x] **Formatter options:** `dangling`, tabs, `blank-lines: one`, `brackets: parens|preserve` (flags of `fmt.c`).
+- [ ] **Formatter options left:** `comment-align` (two passes), `sort`, project `indent-rules`, and the options in a `sift.yaml` read by an hbnf grammar (`grammar/`, `make regen-parsers`).
 - [ ] **Rewrite cost:** splices in place are quadratic on multi-MB texts (18 s for 14 MB); an output buffer that is built forward, or a gap buffer, would make them linear.  A place inside a rewritten region maps to the region's start (`hbnf_walk`); a mapping that keeps the offsets inside a copied region would let a grammar rewrite a whole form.
 - [ ] **NUL in the text:** `parse_text_n` for the C backend (the Emacs Unicode tables hold NUL bytes).
 - [ ] **Lint:** `composition`, then the pattern-shaped rules of sift; the rules that walk scopes and definitions need the facts and contexts, not patterns.

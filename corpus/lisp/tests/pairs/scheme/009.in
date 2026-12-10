@@ -1,1 +1,1 @@
-(display   #`(a #,b #,@c))
+(define   #{foo bar}#   1)

@@ -3,7 +3,8 @@
 # Emacs Lisp and Common Lisp:
 #   - the golden fixtures of sift (corpus/lisp/tests/DIALECT): output must equal the expected file, and formatting the
 #     expected file again must change nothing;
-#   - the input/expected pairs of sift's formatter unit tests (corpus/lisp/tests/pairs/DIALECT);
+#   - the same with `--style=dangling` (corpus/lisp/tests/dangling/DIALECT);
+#   - the input/expected pairs of sift's formatter unit tests (corpus/lisp/tests/pairs/DIALECT; NNN.opts holds the options);
 #   - the lint rules (corpus/lisp/tests/lint): the text with every fix made, and the diagnostics, as recorded;
 #   - with SIFT=/path/to/a/sift/checkout: every .scm of it is formatted by sift itself, so the formatter must leave each
 #     unchanged, and must give each back from a copy with its indentation taken off (unindent.c);
@@ -33,7 +34,15 @@ for d in scheme racket elisp cl; do
 	for i in corpus/lisp/tests/pairs/$d/*.in; do
 		[ -f "$i" ] || continue
 		n=$((n + 1))
-		"$W/fmt-$d" "$i" > "$W/o" 2> /dev/null; cmp -s "$W/o" "${i%.in}.out" || { echo "lisp-fmt: FAIL ($d pair $(basename "$i" .in))"; diff "$W/o" "${i%.in}.out" | head -6; fail=1; }
+		opts=$(cat "${i%.in}.opts" 2> /dev/null)
+		"$W/fmt-$d" $opts "$i" > "$W/o" 2> /dev/null; cmp -s "$W/o" "${i%.in}.out" || { echo "lisp-fmt: FAIL ($d pair $(basename "$i" .in) $opts)"; diff "$W/o" "${i%.in}.out" | head -6; fail=1; }
+	done
+done
+for d in scheme elisp; do
+	for i in corpus/lisp/tests/dangling/$d/input/*; do
+		b=$(basename "$i"); e=corpus/lisp/tests/dangling/$d/expected/$b; n=$((n + 1))
+		"$W/fmt-$d" --style=dangling "$i" > "$W/o" 2> "$W/err" && cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b is not formatted as sift does with style=dangling)"; diff "$W/o" "$e" | head -6; fail=1; }
+		"$W/fmt-$d" --style=dangling "$e" > "$W/o" 2> /dev/null; cmp -s "$W/o" "$e" || { echo "lisp-fmt: FAIL ($d/$b: dangling: formatting the expected file changes it)"; fail=1; }
 	done
 done
 for i in corpus/lisp/tests/lint/*.scm; do

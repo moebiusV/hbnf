@@ -1,4 +1,1 @@
-#!r6rs
-(library (demo)
-  (export f)
-  (import (rnrs)))
+(define a #1=(x . #1#))

@@ -1,2 +1,4 @@
-'(
-      insert-tab)
+#!r6rs
+(library (demo)
+(export f)
+(import (rnrs)))

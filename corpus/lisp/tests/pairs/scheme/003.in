@@ -1,2 +1,5 @@
-(define v #(foo bar
- baz))
+(define (f)
+ (let ((a 1))
+ (let ((b 2))
+ (when a
+ (list a b)))))

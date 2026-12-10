@@ -1,5 +1,6 @@
-(defmacro collect-all (x &rest items)
-  (list x items))
+(defmacro my-align (x)
+  (declare (indent 0))
+  `(list ,x))
 
-(collect-all foo
-             (a))
+(my-align foo
+          (a))
