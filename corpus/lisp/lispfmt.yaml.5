@@ -1,0 +1,54 @@
+.TH LISPFMT.YAML 5 "December 2026" "hbnf" "File Formats"
+.SH NAME
+sift.yaml \- the configuration file of lispfmt
+.SH DESCRIPTION
+The file is a subset of YAML: a list of \fBkey: value\fR entries, one to a line, comments from \fB#\fR to the end of the line, blank lines.
+Its parser is generated from \fIgrammar/sift-yaml.hbnf\fR (regenerate with \fBmake regen-parsers\fR), and this page says what that grammar says.
+The names of the files, and the order in which they are read, are in \fBlispfmt\fR(1).
+.PP
+A value may be written bare or in single or double quotes.  A mistake is reported as \fBFILE:LINE:COL: expected ..., found ...\fR at the place, and the exit status is 2.
+.SH KEYS
+.TP
+.B dialect
+scheme, racket (rkt), elisp (emacs-lisp, emacs), cl (common-lisp, lisp).
+.TP
+.B style
+community or dangling.
+.TP
+.B indent
+A whole number, at least 1.
+.TP
+.B indent-char
+space (spaces) or tab (tabs).
+.TP
+.B brackets
+square, parens or preserve.
+.TP
+.B blank-lines
+preserve or one.
+.TP
+.B encoding
+utf-8 (utf8), latin1 (iso-8859-1), euc-jp (euc), shift_jis (sjis), gbk (cp936), big5 (cp950).
+.TP
+.BR comment-align ", " force
+true (yes, on) or false (no, off).
+.TP
+.B indent-rules
+\fB[]\fR, or a list of lines, each \fB\- [NAME, SPEC]\fR, where SPEC is a number, body or align (the names may be quoted):
+.PP
+.RS
+.nf
+indent-rules:
+  \- [with\-my\-thing, 2]
+  \- [define\-widget, body]
+.fi
+.RE
+.SH IGNORED KEYS
+These belong to the linter and the language server of sift and are accepted so that a project's file is not refused; their values are not read:
+line-length, inputs-simplification, max-depth, max-elements, max-definition-depth, max-cognitive-complexity, max-cyclomatic-complexity,
+max-positional, single-letter-names, field-macros, hover, completion, inlay-hints, stdlib, download-sources, compiler-diagnostics,
+optimize-imports, sort-imports, file-filter, checkers, exclude-checkers, severity, format, color, quiet, verbose, loop-keywords.
+.PP
+Any other key is an error: \fBFILE:LINE:COL: unknown configuration key `KEY'\fR.
+.SH SEE ALSO
+\fBlispfmt\fR(1)

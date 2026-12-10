@@ -15,6 +15,7 @@ lint rules.  `tests/lisp-fmt.sh` is the gate.
 | `scheme-shadow.hbnf` | shadowing with hbnf's contexts: `let`, named `let`, `lambda` and `define` as productions that open a `%scope`, bind their names and say when one is already bound |
 | `lispfmt.c` `lispfmt.h` | the program: reads the command line and the configuration, finds the dialect of the file, and calls the formatter of that dialect (the four are in one binary, each its own translation unit) |
 | `grammar/` | the command line (`lispfmt-cli.hbnf`, on `grammars/optarg.hbnf`), the values of the options (`lispfmt-options.hbnf`) and the configuration file `sift.yaml` (`sift-yaml.hbnf`): the parsers generated from them are committed in `generated/`, with those of the four formatters, so building does not need hbnf (`make regen-parsers` makes them again; the gate checks they are what the grammars make) |
+| `lispfmt.1` `lispfmt.yaml.5` | the manual of the program and of the configuration file (the second says what `sift-yaml.hbnf` says) |
 | `Makefile` `regen-parsers.sh` | `make` builds `lispfmt`; `make regen-parsers` (not part of `all`); `make check` |
 | `rewrite.c` `lint.c` | the driver: parse, then write the text the last rewrite left (`hbnf_rr_buf`); a file with a NUL byte is refused |
 | `build.sh` | `sh corpus/lisp/build.sh GRAMMAR OUT` |
