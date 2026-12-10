@@ -307,12 +307,6 @@ static void sc_practices(const char *base, const char *form, const char *end, sc
             const char *adv = !sc_literal(arg[i]) ? 0 : arg[i].b[0] == '"' ? "equal?" : arg[i].b[0] == '#' && arg[i].b[1] != '\\' ? 0 : "eqv?";
             if (adv) { sc_warn(base, arg[i].b, "eq-on-literal", "`eq?` compares identity; a literal wants a value comparison"); sc_fix(k[0].b, k[0].e, sc_str(adv, adv + strlen(adv))); }
         }
-    if (sc_is(k[0], "cond"))
-        for (int i = 0; i + 1 < na; i++) {
-            sc_tok h[1];
-            if (sc_is_list(arg[i]) && sc_kids(arg[i].b, end, h, 1) == 1 && (sc_is(h[0], "else") || sc_is(h[0], "t")))
-                sc_warn(base, arg[i].b, "cond-else-not-last", "a clause that always matches makes every clause after it unreachable");
-        }
     if (sc_in(k[0], sc_case_heads)) {
         sc_tok seen[SC_MAX], d[SC_MAX];
         int ns = 0;
@@ -323,7 +317,6 @@ static void sc_practices(const char *base, const char *form, const char *end, sc
                 for (int q = 0; q < ns; q++) if (sc_tok_eq(seen[q], d[j])) dup = 1;
                 if (dup) sc_warn(base, d[j].b, "duplicate-case-datum", "is matched by an earlier clause, so this one cannot run");
                 else if (ns < SC_MAX) seen[ns++] = d[j];
-                if (d[j].b[0] == '"' || (d[j].b[0] == '#' && d[j].b[1] == '(')) sc_warn(base, d[j].b, "case-literal-datum", "`case` compares its datum with `eqv?`, which cannot decide a string or a vector; use `cond` with `string=?`");
             }
         }
     }

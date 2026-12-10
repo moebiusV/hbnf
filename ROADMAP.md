@@ -212,6 +212,8 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 1. [ ] **GLR / Generalized Ambiguity Resolution (`R343`, pay-only-for-what-is-used)** with SPPF merging or selective memoization on ambiguous nonterminals.
 2. [ ] **Indirect left recursion (`R168`).**
 3. [ ] **Scoped symbol-table & namespace facts:** Extend flat LIFO `context`/`facts` to named scopes, scope re-entry (`A::B::f()`), inheritance/import (`using namespace`), and typed entity categories (type, template, concept, namespace, mode, operator priority, value).
+   - [ ] **Scope exit enumeration (found 2026-12-10, `corpus/lisp`):** there is no built-in "for every name bound in this scope" at the end of a `%scope`; a hook has to keep its own stack of the names, pushed by `%bind`, to see them before the scope's entries are popped.  Wanted: a hook or action at scope exit that is given the names (and facts) added since the scope began.  Evidence: a use-site fact (`use = name in bound as N => N.used = N`) is set, undone with the scope, and readable by `hbnf_fact_get` in a `%where` at the end of the binder form, so "bound and never used" is possible but needs that hand-kept stack.
+   - [ ] **Counting facts:** a fact holds text, not a counter; a used flag works, a use count does not.  Wanted: a numeric fact that a use site can increment (or a count of the entries a name has in a context), so a rule such as sift's "the name is written fewer than twice under the form that binds it" is a grammar rule and not a C scan.
 4. [ ] **Annex A surface notation (`R594`):** `opt`, `X-seq`, `X-list`.
 
 ### Phase 3 — 3-Stage + Facet-0 + Builder Rewrite Pipeline (`R708`–`R724`)

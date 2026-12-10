@@ -15,13 +15,14 @@ static size_t hbnf_orig_offset(const char *s);
 static int lint_litsym(const char *s, size_t n);
 static int lint_say(const char *code, const char *msg, const char *at);
 static int lint_note(const char *code, const char *msg, const char *at);
+static int lint_say_head(const char *code, const char *msg, const char *at);
 extern const char *rewrite_text;
 }
 include "scheme.hbnf"
 context pat
 %start lisp
 
-datum = qconst | qconst2 | eqnil | eqnil2 | applylist | applyempty | negif | nobody | nobody2 | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | sym
+datum = ifnoelse | condform | matchform | matchlam | syncase | caseform | qconst | qconst2 | eqnil | eqnil2 | applylist | applyempty | negif | nobody | nobody2 | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | sym
 
 bl  = *blank
 bl1 = 1*blank
@@ -74,18 +75,56 @@ nobody  = "(" bl "when" !symch bl1 datum bl ")"
 nobody2 = "(" bl "unless" !symch bl1 datum bl ")"
             %where { return lint_note("unless-without-body", "`unless` form has no body", text); }
 
+; (if t a) is a when; the place is the `if`
+ifnoelse = "(" bl as O "if" !symch ifargs as R
+           %where { return lint_say_head("if-without-else", "`if` has no else branch; `when` says it once", text); }
+           => "(" O "when" R
+ifargs   = bl1 datum bl1 datum bl ")"
+
+; the forms that read patterns or data where a clause begins: the first element of a clause is data (in a match pattern, `(? f p)` and `(app f p)` take
+; code again), what follows it is code.  `case` data are plain data.  A form of another shape is read as code, whole.
+matchform = "(" bl ( "match*" | "match" | "syntax-parse" ) !symch bl1 datum clauses ")"
+matchlam  = "(" bl ( "match-lambda*" | "match-lambda" ) !symch clauses ")"
+syncase   = "(" bl "syntax-case" !symch bl1 datum bl1 datum clauses ")"
+caseform  = "(" bl ( "case" | "ecase" ) !symch bl1 datum cclauses ")"
+clauses   = *( gap | clause | datum )
+clause    = "(" bl pat *( gap | datum ) ")" | "[" bl pat *( gap | datum ) "]"
+cclauses  = *( gap | cclause | datum )
+cclause   = "(" bl cdatum *( gap | datum ) ")" | "[" bl cdatum *( gap | datum ) "]"
+; the data of a case clause: a string or a vector is compared with eqv?, which cannot decide it
+cdatum    = "(" *( !")" ( gap | citem ) ) [ ")" ] | citem
+citem     = cstr | cvec | data
+cstr      = strlit %where { return lint_note("case-literal-datum", "`case` compares its datum with `eqv?`, which cannot decide a string; use `cond` with `string=?`", text); }
+cvec      = "#(" *( !")" ( gap | data ) ) [ ")" ] %where { return lint_note("case-literal-datum", "`case` compares its datum with `eqv?`, which cannot decide a vector; use `cond` with `string=?`", text); }
+
+; a clause that always matches makes every clause after it unreachable
+condform  = "(" bl "cond" !symch *( gap | badelse | datum ) ")"
+morecl    = *gap ( "(" | "[" )
+badelse   = ( "(" bl ( "else" | "t" ) !symch *( gap | datum ) ")" | "[" bl ( "else" | "t" ) !symch *( gap | datum ) "]" ) &morecl
+              %where { return lint_note("cond-else-not-last", "a clause that always matches makes every clause after it unreachable", text); }
+gap       = nl | sp | semi | bcomment
+pat    = pesc | plist-p | pblist | chr | strlit | bar | ppre | sym
+pesc   = "(" bl ( "?" | "app" ) !symch bl1 datum *( !")" ( pitem | "]" ) ) [ ")" ]
+pitem  = gap | pat
+plist-p = ( "(" | "#(" ) *( !")" ( pitem | "]" ) ) [ ")" ]
+pblist = "[" *( !"]" ( pitem | ")" ) ) [ "]" ]
+ppre   = ptok [ pat ]
+
 ; quoted data: no rule of the patterns reads inside it (a quasiquote reads its unquotes as code again)
 quoted = ( "'" | "#'" ) data | "(" bl "quote" !symch bl1 data bl ")"
-quasi  = "`" qdata
+quasi  = ( "`" | "#`" ) qdata | "(" bl "quasiquote" !symch bl1 qdata bl ")"
 data   = dlist | dblist | chr | strlit | bar | dpre | sym
 dpre   = ptok [ data ]
-dlist  = "(" *( !")" ( ditem | "]" ) ) [ ")" ]
+dlist  = ( "(" | "#(" ) *( !")" ( ditem | "]" ) ) [ ")" ]
 dblist = "[" *( !"]" ( ditem | ")" ) ) [ "]" ]
 ditem  = nl | sp | semi | bcomment | data
-qdata  = qlist | qblist | chr | strlit | bar | unq | qpre | sym
-unq    = ( ",@" | "," ) datum
+qdata  = ucon | ucon2 | unq | qlist | qblist | chr | strlit | bar | qpre | sym
+; a constant unquoted in a quasiquote is quoted
+ucon   = ( "#," | "," ) lit %where { return lint_note("quasiquote-unquote-constant", "a constant is unquoted inside a quasiquote, where quoting it would do", text); }
+ucon2  = "(" bl "unquote" !symch bl1 lit bl ")" %where { return lint_note("quasiquote-unquote-constant", "a constant is unquoted inside a quasiquote, where quoting it would do", text); }
+unq    = ( "#,@" | "#," | ",@" | "," ) datum
 qpre   = ptok [ qdata ]
-qlist  = "(" *( !")" ( qitem | "]" ) ) [ ")" ]
+qlist  = ( "(" | "#(" ) *( !")" ( qitem | "]" ) ) [ ")" ]
 qblist = "[" *( !"]" ( qitem | ")" ) ) [ "]" ]
 qitem  = nl | sp | semi | bcomment | qdata
 
@@ -112,6 +151,11 @@ static int lint_note(const char *code, const char *msg, const char *at) {
     return 0;
 }
 /* a rule with a fix says it and takes the match (with SC_ONLY, only the rule named is fixed) */
+static int lint_say_head(const char *code, const char *msg, const char *at) {
+    const char *h = at + 1;
+    while (*h == ' ' || *h == '\t' || *h == '\n' || *h == '\r') h++;
+    return lint_say(code, msg, h);
+}
 static int lint_say(const char *code, const char *msg, const char *at) {
     const char *only = getenv("SC_ONLY");
     if (hbnf_rr_pending()) return 1;

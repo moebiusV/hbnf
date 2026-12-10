@@ -28,21 +28,8 @@ static int lr_scheme_depth(sc_tok t, const char *end) {
     for (int i = 0; i < n; i++) { int e = lr_scheme_depth(k[i], end); if (e > m) m = e; }
     return n < 0 ? 0 : m + 1;
 }
-/* quasiquote-unquote-constant: x is what a quasiquote quotes */
-static void lr_scheme_qc(const char *base, sc_tok x, const char *end) {
-    sc_tok k[SC_MAX], c = { x.b + 1, x.e };
-    int n = 0, hit = 0;
-    if (sc_prefix(x.b) == 1 && *x.b == ',') hit = sc_literal(c);
-    else if (sc_is_list(x)) {
-        n = sc_kids(x.b, end, k, SC_MAX);
-        if (n && *x.b != '#' && sc_is(k[0], "unquote")) hit = n >= 2 && sc_literal(k[1]);
-        else { for (int i = 0; i < n; i++) lr_scheme_qc(base, k[i], end); return; }
-    }
-    if (hit) sc_warn(base, x.b, "quasiquote-unquote-constant", "a constant is unquoted inside a quasiquote, where quoting it would do");
-}
 /* the rules that look at every list, quoted or not (qq: a quasiquote encloses it, with no comma between) */
 static void lr_scheme_any(const char *base, sc_tok t, const char *end, sc_tok *k, int n, int qq, int hs) {
-    if (hs && sc_is(k[0], "quasiquote") && n > 1) lr_scheme_qc(base, k[1], end);
     if (hs && (sc_is(k[0], "lambda") || (sc_is(k[0], "define") && n > 1 && sc_is_list(k[1])))) {
         int i = sc_is(k[0], "lambda") ? 1 : 2, seen = 0;
         if (i < n && *k[i].b == '"') i++;
@@ -64,10 +51,6 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
     sc_tok *a = k + 1, f[SC_MAX], b[3];
     int na = nk - 1, i, nb;
     char m[320];
-    if (sc_is(k[0], "if") && na == 2) {
-        sc_warn(base, k[0].b, "if-without-else", "`if` has no else branch; `when` says it once");
-        sc_fix(k[0].b, k[0].e, lr_scheme_s("when"));
-    }
     if (lr_scheme_has(k[0], "cond case match match* match-lambda match-lambda*"))
         for (i = sc_is(k[0], "cond") ? 0 : lr_scheme_lead(k[0]); i < na; i++)
             if (*a[i].b == '(' && (a[i].e[-1] == ')' || a[i].e[-1] == ']')) {
@@ -151,7 +134,6 @@ static void lr_scheme_walk(const char *base, sc_tok t, const char *end, int d, i
         sc_tok c = { t.b + p, t.e };
         int tick = p == 1 && *t.b == '`', comma = p == 1 && *t.b == ',';
         int open = (p == 1 && strchr("'`", *t.b)) || strncmp(t.b, "#`", 2) == 0, close = *t.b == ',' || strncmp(t.b, "#,", 2) == 0;
-        if (tick) lr_scheme_qc(base, c, end);
         if (c.b < c.e) lr_scheme_walk(base, c, end, open ? 1 : close ? 0 : d, tick ? 1 : comma ? 0 : qq, st == 2 ? 2 : 0);
         return;
     }

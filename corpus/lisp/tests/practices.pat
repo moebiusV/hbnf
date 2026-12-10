@@ -4,3 +4,7 @@ apply-of-list
 negated-if
 when-without-body
 unless-without-body
+case-literal-datum
+cond-else-not-last
+quasiquote-unquote-constant
+if-without-else
