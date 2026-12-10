@@ -1,0 +1,142 @@
+; sift-yaml.hbnf -- the configuration file of the formatter: `sift.yaml` (see lispfmt.yaml.5), the subset of YAML that sift
+; (https://github.com/jjba23/sift, MIT) reads, so that a project that has one keeps it.
+;
+; Regenerate the parser (corpus/lisp/Makefile, `make regen-parsers`) with
+;
+;   sh corpus/lisp/regen-parsers.sh            writes corpus/lisp/generated/sift-yaml.c
+;
+; The file is a mapping of keys to values, one key to a line, from the first column:
+;
+;   # a comment, and ; at the start of a line
+;   style: dangling                  a scalar: plain, "double-quoted" or 'single-quoted'
+;   indent-char: tab                 (the values are those of the command line: lispfmt-options.hbnf)
+;   checkers: [a, b]                 a list on one line: the keys of the linter and the language server are accepted, and ignored
+;   indent-rules:                    a list, one item to a line, at the key's column or further in
+;     - [with-my-thing, 2]           a project's own macro: a column count, `body` or `align`
+;
+; A key sift knows and this program does not use is read and ignored; a key nobody knows is an error, `unknown configuration key`;
+; a value that does not fit its key is an error that says what was expected, with the line and the column.  What this grammar
+; refuses that sift reads (and gets wrong): anchors, tags, `{a: b}`, `|` blocks, a list over several lines in square brackets.
+prefix none
+whitespace none
+{
+#include <stddef.h>
+static void cfg_entry(const char *base, const char *text, size_t len);
+static void cfg_ignored(const char *base, const char *text, size_t len);
+static void cfg_unknown(const char *base, const char *text, size_t len);
+}
+include "../../../grammars/common.hbnf"
+include "lispfmt-options.hbnf"
+context cfg
+%start config
+
+config  = *skip *( entry *skip ) *SP [ comment ]
+skip    = *SP [ comment ] nl
+comment = ( "#" | ";" ) *~( LF | CR )
+nl      = CRLF | LF | CR
+end     = !any
+any     = 0x01..0x10FFFF
+stmt-end     = trail ( nl | end )
+trail   = *SP [ "#" *~( LF | CR ) ]
+
+entry   = typed %bind { cfg_entry(p->text, text, len); }
+        | ignored %bind { cfg_ignored(p->text, text, len); }
+        | unknown %bind { cfg_unknown(p->text, text, len); }
+
+; the keys the formatter uses, each with the values of its option
+typed   = "dialect:" 1*SP q(v-dialect) stmt-end
+        | "style:" 1*SP q(v-style) stmt-end
+        | "indent-char:" 1*SP q(v-indent-char) stmt-end
+        | "indent:" 1*SP q(v-indent) stmt-end
+        | "brackets:" 1*SP q(v-brackets) stmt-end
+        | "blank-lines:" 1*SP q(v-blank-lines) stmt-end
+        | "encoding:" 1*SP q(v-encoding) stmt-end
+        | "comment-align:" 1*SP q(v-bool) stmt-end
+        | "force:" 1*SP q(v-bool) stmt-end
+        | "indent-rules:" ( 1*SP "[]" stmt-end | stmt-end 1*( *skip rule-item ) )
+v-bool  = i"true" | i"yes" | i"on" | i"false" | i"no" | i"off"
+rule-item = *SP "-" 1*SP "[" *SP rule-name *SP "," *SP ( "body" | "align" | 1*DIGIT ) *SP "]" stmt-end
+rule-name = 1*~( 0x2C | 0x5D | 0x20 | 0x0A | 0x0D )
+
+; a scalar, with or without its quotes
+q(X)    := X | DQUOTE X DQUOTE | "'" X "'"
+
+; the keys of the linter, the language server and the output: a scalar, a list on a line, or a list one item to a line
+ignored = ignored-key ":" ( 1*SP *~( LF | CR ) stmt-end | stmt-end *( *skip *SP "-" 1*SP *~( LF | CR ) stmt-end ) )
+ignored-key = "line-length" | "inputs-simplification" | "max-depth" | "max-elements" | "max-definition-depth" | "max-cognitive-complexity"
+            | "max-cyclomatic-complexity" | "max-positional" | "single-letter-names" | "field-macros" | "hover" | "completion" | "inlay-hints"
+            | "stdlib" | "download-sources" | "compiler-diagnostics" | "optimize-imports" | "sort-imports" | "file-filter" | "checkers"
+            | "exclude-checkers" | "severity" | "format" | "color" | "quiet" | "verbose" | "loop-keywords"
+
+; any other key is an error (a known key with a value that does not fit is refused above, not here)
+unknown = !known-key 1*~( 0x3A | 0x20 | 0x0A | 0x0D ) ":" *~( LF | CR ) stmt-end
+known-key = ( "dialect" | "style" | "indent-char" | "indent-rules" | "indent" | "brackets" | "blank-lines" | "encoding" | "comment-align" | "force" | ignored-key ) ":"
+{
+#include <stdlib.h>
+#include <string.h>
+/* what the program does with what is read: lispfmt.c defines these, the grammar calls them as it reads.  The value is the text after the colon, from its
+   first non-blank to the end of the entry (a list's items follow, one to a line); the line and the column are those of the key, from 1. */
+void lispfmt_cfg_entry(const char *key, size_t klen, const char *val, size_t vlen, size_t line, size_t col);
+void lispfmt_cfg_ignored(const char *key, size_t klen, size_t line, size_t col);
+void lispfmt_cfg_unknown(const char *key, size_t klen, size_t line, size_t col);
+
+static void cfg_where(const char *base, const char *at, size_t *line, size_t *col) {
+    *line = 1; *col = 1;
+    for (const char *p = base; p < at; p++) { if (*p == '\n') { (*line)++; *col = 1; } else if (((unsigned char)*p & 0xC0) != 0x80) (*col)++; }
+}
+/* the key, and the value after `key:`: the rest of the line without a comment (`#` after a blank, outside quotes), or, when nothing but a comment
+   follows the colon, the lines of the list that come next; no blanks at either end */
+static void cfg_split(const char *text, size_t len, const char **val, size_t *klen, size_t *vlen) {
+    const char *colon = memchr(text, ':', len), *e = text + len, *q;
+    char quote = 0;
+    *klen = (size_t)(colon - text);
+    *val = colon + 1;
+    while (*val < e && **val == ' ') (*val)++;
+    if (*val < e && (**val == '#' || **val == '\n' || **val == '\r')) {        /* a block: the lines that follow */
+        while (*val < e && **val != '\n' && **val != '\r') (*val)++;
+        while (*val < e && (**val == '\n' || **val == '\r')) (*val)++;
+    } else {
+        for (q = *val; q < e && *q != '\n' && *q != '\r'; q++) {
+            if (quote) { if (*q == quote) quote = 0; }
+            else if (*q == '"' || *q == '\'') quote = *q;
+            else if (*q == '#' && q[-1] == ' ') break;
+        }
+        e = q;
+    }
+    while (e > *val && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ')) e--;
+    *vlen = (size_t)(e - *val);
+}
+static void cfg_entry(const char *base, const char *text, size_t len) {
+    const char *val;
+    size_t k, v, line, col;
+    cfg_where(base, text, &line, &col);
+    cfg_split(text, len, &val, &k, &v);
+    lispfmt_cfg_entry(text, k, val, v, line, col);
+}
+static void cfg_ignored(const char *base, const char *text, size_t len) {
+    const char *val;
+    size_t k, v, line, col;
+    cfg_where(base, text, &line, &col);
+    cfg_split(text, len, &val, &k, &v);
+    lispfmt_cfg_ignored(text, k, line, col);
+}
+static void cfg_unknown(const char *base, const char *text, size_t len) {
+    const char *val;
+    size_t k, v, line, col;
+    cfg_where(base, text, &line, &col);
+    cfg_split(text, len, &val, &k, &v);
+    lispfmt_cfg_unknown(text, k, line, col);
+}
+
+/* the text of a configuration file: 0 if it is read; else 1, with the message (the position taken off) in err and where it is in *line and *col */
+int lispfmt_cfg_parse(const char *text, char *err, size_t errlen, size_t *line, size_t *col) {
+    config_t tree;
+    char *m = err;
+    int k;
+    if (parse_text(text, &tree, err, errlen, line, col)) return 0;
+    for (k = 0; k < 3 && (m = strchr(m, ':')); k++) m++;          /* "LINE:COL:OFFSET: message" */
+    if (m) { if (*m == ' ') m++; memmove(err, m, strlen(m) + 1); }
+    { char *nl = strchr(err, '\n'); if (nl) *nl = 0; }
+    return 1;
+}
+}

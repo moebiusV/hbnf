@@ -27,6 +27,42 @@ for d in scheme racket elisp cl; do
 	sh corpus/lisp/build.sh corpus/lisp/$d-fmt.hbnf "$W/fmt-$d" 2> "$W/err" || { echo "lisp-fmt: FAIL ($d formatter: $(head -c 300 "$W/err"))"; exit 1; }
 done
 sh corpus/lisp/build.sh corpus/lisp/scheme-lint.hbnf "$W/lint" 2> "$W/err" || { echo "lisp-fmt: FAIL (linter: $(head -c 300 "$W/err"))"; exit 1; }
+# the parsers generated from the grammars of corpus/lisp/grammar are committed: they must be what the grammars make (make -C corpus/lisp regen-parsers)
+mkdir "$W/regen" && sh corpus/lisp/regen-parsers.sh "$W/regen" > /dev/null 2>&1 || { echo "lisp-fmt: FAIL (regen-parsers.sh)"; exit 1; }
+for g in lispfmt-cli sift-yaml; do
+	n=$((n + 1))
+	cmp -s "$W/regen/$g.c" "corpus/lisp/generated/$g.c" || { echo "lisp-fmt: FAIL (corpus/lisp/generated/$g.c is not what grammar/$g.hbnf makes: make -C corpus/lisp regen-parsers)"; fail=1; }
+done
+# the configuration file: grammar/sift-yaml.hbnf, with the program's functions printing what it reads
+cat "$W/regen/sift-yaml.c" corpus/lisp/tests/cfg-main.c > "$W/cfg-all.c"
+cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "$W/cfg-all.c" -o "$W/cfg" 2> "$W/err" || { echo "lisp-fmt: FAIL (configuration grammar does not compile: $(head -c 300 "$W/err"))"; exit 1; }
+# g EXPECTED CONTENT: what the configuration file reads from CONTENT (printf %b), or `error LINE:COL:` for a refused one (the first words are compared)
+g() {
+	want=$1; n=$((n + 1)); printf '%b' "$2" > "$W/cfg.yaml"
+	got=$("$W/cfg" "$W/cfg.yaml" 2>&1)
+	case $want in
+	error*) got=$(printf %s "$got" | grep '^error'); case $got in "$want"*) ;; *) echo "lisp-fmt: FAIL (config $2: want $want, got $got)"; fail=1;; esac ;;
+	*) [ "$got" = "$want" ] || { echo "lisp-fmt: FAIL (config $2)"; echo "  want: $(printf %s "$want" | tr '\n' '|')"; echo "  got:  $(printf %s "$got" | tr '\n' '|')"; fail=1; } ;;
+	esac
+}
+g "1:1 entry style dangling
+2:1 entry indent 4
+3:1 entry brackets \"parens\"" 'style: dangling\nindent: 4  # a comment\nbrackets: "parens"\n'
+g "4:1 entry comment-align yes" '# a\n; b\n\ncomment-align: yes\n'
+g "1:1 entry indent-rules   - [with-my-thing, 2] ..." 'indent-rules:\n  - [with-my-thing, 2]\n  - [m, body]  # c\n'
+g "1:1 entry indent-rules []
+2:1 entry force false" 'indent-rules: []\nforce: false'
+g "1:1 unknown line-lenght" 'line-lenght: 90\n'
+g "1:1 ignored severity
+2:1 ignored inlay-hints
+3:1 ignored checkers
+5:1 entry style 'dangling'" "severity: warning\ninlay-hints: [parameters, types]\ncheckers:\n  - a\nstyle: 'dangling'\n"
+g "1:1 entry style dangling
+2:1 entry indent 2" 'style: dangling\r\nindent: 2\r\n'
+g "error 1:8:" 'style: other\n'
+g "error 1:9:" 'indent: 0\n'
+g "error 1:8:" 'force: maybe\n'
+g "error 2:" 'style: dangling\n  indent: 2\n'
 # the command line of the formatter: grammar/lispfmt-cli.hbnf, with the program's functions printing what it reads
 "$CLI" corpus/lisp/grammar/lispfmt-cli.hbnf --backend=c > "$W/cli.c" 2> "$W/err" || { echo "lisp-fmt: FAIL (command-line grammar: $(head -c 300 "$W/err"))"; exit 1; }
 cat "$W/cli.c" corpus/lisp/tests/cli-main.c > "$W/cli-all.c"
