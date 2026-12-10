@@ -1,0 +1,59 @@
+; optarg.hbnf -- a GNU-style command line, for a program's grammar to include and fill in.
+;
+; The program joins its arguments, each one preceded by the byte 0x1F (ARGSEP), into one text, and parses that: the
+; grammar reads `--name`, `--name=value`, `--name value`, `-abc` (bundled flags), `-n5` and `-n 5` (a short option with
+; a value), `--` (every argument after it is an operand), `-` (an operand), options among the operands, and a command
+; (the first argument, when it is one).  What the program says is five rules, which it defines in its own file:
+;
+;   command      = "check" | "format"                 the commands, or leave it undefined for none: `command = !"" "x"`
+;   long-flag    = "verbose" | "help"                 --name with no value
+;   long-valued  = "style" EQ ( "community" | "dangling" )  | "indent" EQ 1*DIGIT      --name=value, --name value
+;   short-flag   = "v" | "h"                          -v
+;   short-valued = "n" [ ARGSEP ] 1*DIGIT             -n5, -n 5
+;
+; and the C functions the grammar calls as it reads (declared here, defined by the program):
+;   optarg_command (text, len)   the command
+;   optarg_flag    (text, len)   an option with no value: `verbose`, `v`
+;   optarg_valued  (text, len)   an option with a value: `style=dangling` or `style\x1Fdangling`, `n5`, `n\x1F5`
+;   optarg_operand (text, len)   an argument that is not an option
+; An error says what was expected and where (the offset in the joined text; the program maps it to the argument).
+;
+;   a program's grammar:      include "optarg.hbnf"        (see tests/optarg/toy.hbnf)
+prefix none
+whitespace none
+{
+#include <stddef.h>
+static void optarg_command(const char *text, size_t len);
+static void optarg_flag(const char *text, size_t len);
+static void optarg_valued(const char *text, size_t len);
+static void optarg_operand(const char *text, size_t len);
+}
+include "common.hbnf"
+context optarg
+%start cmdline
+
+ARGSEP  = 0x1F
+argch   = ~ARGSEP
+argend  = !argch
+EQ      = "=" | ARGSEP
+
+cmdline = ARGSEP cmd rest | rest
+cmd     = command argend %bind { optarg_command(text, len); }
+rest    = *( !dashes ARGSEP item ) [ dashes *( ARGSEP raw ) ]
+item    = long | short | operand
+
+; `--` ends the options: what follows is operands
+dashes  = ARGSEP "--" argend
+
+long       = "--" ( long-flag argend %bind { optarg_flag(text, len); } | long-valued argend %bind { optarg_valued(text, len); } )
+
+; -abc: flags, and at most one option with a value at the end of the bundle
+short      = "-" ( 1*short-one [ short-val ] | short-val ) argend
+short-one  = short-flag %bind { optarg_flag(text, len); }
+short-val  = short-valued %bind { optarg_valued(text, len); }
+
+; after `--` every argument is an operand, a dash first or not
+raw        = *argch %bind { optarg_operand(text, len); }
+
+; an operand is an argument that is not an option: `-` alone (standard input) is one
+operand    = ( "-" argend | !"-" *argch ) %bind { optarg_operand(text, len); }
