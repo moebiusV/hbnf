@@ -1,0 +1,10 @@
+lispfmt needs a C11 compiler and make.  It does not need hbnf: the parsers it is built from are generated
+files that come with it.
+
+    ./configure [--prefix=/usr/local] [CC=cc] [CFLAGS=-O2]
+    make
+    make check
+    make install              (DESTDIR=/stage for a package)
+
+make uninstall removes what install put; make dist makes lispfmt-0.1.tar.gz.  To make the parsers again
+from the grammars (a checkout of hbnf, and its ./hbnf): make regen-parsers.

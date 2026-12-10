@@ -1,0 +1,36 @@
+#!/bin/sh
+# configure -- lispfmt: write config.mk (the places it is installed in, the C compiler, where hbnf_argv.h is).  --help says the rest.
+set -u
+prefix=/usr/local; CC=${CC:-cc}; CFLAGS=${CFLAGS:--O2}
+for a in "$@"; do
+	case $a in
+	--prefix=*) prefix=${a#*=} ;;
+	--bindir=*) bindir=${a#*=} ;;
+	--mandir=*) mandir=${a#*=} ;;
+	--datarootdir=*) datarootdir=${a#*=} ;;
+	CC=*) CC=${a#*=} ;;
+	CFLAGS=*) CFLAGS=${a#*=} ;;
+	--help) cat <<'H'
+Usage: ./configure [--prefix=DIR] [--bindir=DIR] [--mandir=DIR] [CC=cc] [CFLAGS=-O2]
+Writes config.mk.  Then: make && make check && make install  (DESTDIR is honoured).
+H
+		exit 0 ;;
+	*) echo "configure: unknown option $a" >&2; exit 1 ;;
+	esac
+done
+bindir=${bindir:-$prefix/bin}; datarootdir=${datarootdir:-$prefix/share}; mandir=${mandir:-$datarootdir/man}
+here=$(dirname "$0")
+if [ -f "$here/hbnf_argv.h" ]; then runtime=.; elif [ -f "$here/../../runtime/hbnf_argv.h" ]; then runtime=../../runtime
+else echo "configure: hbnf_argv.h not found" >&2; exit 1; fi
+printf 'int main(void){return 0;}\n' > conftest.c
+$CC $CFLAGS -std=gnu11 conftest.c -o conftest.out 2>/dev/null || { rm -f conftest.c conftest.out; echo "configure: $CC cannot compile C11" >&2; exit 1; }
+rm -f conftest.c conftest.out
+cat > config.mk <<M
+prefix = $prefix
+bindir = $bindir
+mandir = $mandir
+CC = $CC
+CFLAGS = $CFLAGS
+RUNTIME = $runtime
+M
+echo "configure: wrote config.mk (prefix $prefix, $CC)"

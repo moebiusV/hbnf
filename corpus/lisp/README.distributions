@@ -1,0 +1,7 @@
+Packaging lispfmt
+
+Build: ./configure --prefix=/usr && make && make DESTDIR=$pkgdir install.  Nothing else is needed at build time
+but a C11 compiler and make (any POSIX make that reads `-include` and `$(addsuffix)` is GNU make: use gmake on
+the BSDs).  Run time: nothing.  The program reads $XDG_CONFIG_HOME/sift/ and /etc/sift/.
+Files: bin/lispfmt, share/man/man1/lispfmt.1, share/man/man5/lispfmt.yaml.5.
+Recipes for deb, rpm, apk, pacman and the BSD ports are not written yet.

@@ -1,20 +1,27 @@
-# The Lisp formatter, lispfmt.  `make` builds it from the committed generated parsers (corpus/lisp/generated); hbnf is not needed.
-# `make regen-parsers` makes those again from the grammars (it needs hbnf) and is not part of `all`; `make check` runs the gate.
+# The Lisp formatter, lispfmt.  ./configure && make && make check && make install   (hbnf is not needed: the generated parsers are committed).
+# `make regen-parsers` makes those again from the grammars (it needs hbnf) and is not part of `all`.
+-include config.mk
 CC ?= cc
 CFLAGS ?= -O2
+prefix ?= /usr/local
+bindir ?= $(prefix)/bin
+mandir ?= $(prefix)/share/man
+RUNTIME ?= ../../runtime
 BUILD ?= .
 HBNF ?= ../../hbnf
-# each generated parser is a translation unit of its own, with the names that would clash made different
+VERSION = 0.1
 PARSERS = scheme racket elisp cl
 OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) cli.o cfg.o lispfmt.o)
-CC_GEN = $(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -w -I. -I../../runtime
+# each generated parser is a translation unit of its own, with the names that would clash made different
+CC_GEN = $(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -w -I. -I$(RUNTIME)
+DISTFILES = configure Makefile README COPYING AUTHORS NEWS ChangeLog INSTALL README.distributions lispfmt.1 lispfmt.yaml.5 lispfmt.c lispfmt.h \
+$(addsuffix -indent.inc,$(PARSERS)) $(addprefix generated/,$(addsuffix -fmt.c,$(PARSERS)) lispfmt-cli.c sift-yaml.c)
 
-.PHONY: all check regen-parsers
+.PHONY: all check install uninstall clean distclean dist regen-parsers
 all: $(BUILD)/lispfmt
 
 $(BUILD)/lispfmt: $(OBJS)
-	$(CC) $(CFLAGS) -o $@ $(OBJS)
-
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(OBJS)
 $(BUILD)/%-fmt.o: generated/%-fmt.c lispfmt.h
 	$(CC_GEN) -Dparse_text=parse_text_$* -Dparse_text_n=parse_text_n_$* -Dfmt_api=fmt_api_$* -c $< -o $@
 $(BUILD)/cli.o: generated/lispfmt-cli.c
@@ -22,10 +29,31 @@ $(BUILD)/cli.o: generated/lispfmt-cli.c
 $(BUILD)/cfg.o: generated/sift-yaml.c
 	$(CC_GEN) -Dparse_text=parse_text_cfg -Dparse_text_n=parse_text_n_cfg -c $< -o $@
 $(BUILD)/lispfmt.o: lispfmt.c lispfmt.h
-	$(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -Wall -I. -I../../runtime -c $< -o $@
+	$(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -Wall -I. -I$(RUNTIME) -c $< -o $@
 
+# in the repository: the whole gate; in a tarball: a smoke test
 check: all
-	cd ../.. && sh tests/lisp-fmt.sh
+	@if [ -f ../../tests/lisp-fmt.sh ]; then cd ../.. && sh tests/lisp-fmt.sh; else \
+	 out=$$(printf '(define (f x)\n(let ((a 1))\n(a)))\n' | HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent $(BUILD)/lispfmt --dialect=scheme) && \
+	 [ "$$out" = "$$(printf '(define (f x)\n  (let ((a 1))\n    (a)))')" ] && echo "check: ok" || { echo "check: FAIL"; exit 1; }; fi
+
+install: all
+	mkdir -p $(DESTDIR)$(bindir) $(DESTDIR)$(mandir)/man1 $(DESTDIR)$(mandir)/man5
+	cp $(BUILD)/lispfmt $(DESTDIR)$(bindir)/lispfmt.new && chmod 755 $(DESTDIR)$(bindir)/lispfmt.new && mv $(DESTDIR)$(bindir)/lispfmt.new $(DESTDIR)$(bindir)/lispfmt
+	cp lispfmt.1 $(DESTDIR)$(mandir)/man1/lispfmt.1 && chmod 644 $(DESTDIR)$(mandir)/man1/lispfmt.1
+	cp lispfmt.yaml.5 $(DESTDIR)$(mandir)/man5/lispfmt.yaml.5 && chmod 644 $(DESTDIR)$(mandir)/man5/lispfmt.yaml.5
+uninstall:
+	rm -f $(DESTDIR)$(bindir)/lispfmt $(DESTDIR)$(mandir)/man1/lispfmt.1 $(DESTDIR)$(mandir)/man5/lispfmt.yaml.5
+clean:
+	rm -f $(OBJS) $(BUILD)/lispfmt
+distclean: clean
+	rm -f config.mk
+# a tarball that builds with no hbnf and no checkout around it (hbnf_argv.h is copied in beside the sources)
+dist: $(DISTFILES)
+	rm -rf lispfmt-$(VERSION) && mkdir lispfmt-$(VERSION) lispfmt-$(VERSION)/generated
+	for f in $(DISTFILES); do cp $$f lispfmt-$(VERSION)/$$f; done
+	cp $(RUNTIME)/hbnf_argv.h lispfmt-$(VERSION)/
+	tar cf - lispfmt-$(VERSION) | gzip -9 > lispfmt-$(VERSION).tar.gz && rm -rf lispfmt-$(VERSION)
 
 regen-parsers:
 	cd ../.. && HBNF=$(abspath $(HBNF)) sh corpus/lisp/regen-parsers.sh
