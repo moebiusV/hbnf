@@ -167,7 +167,7 @@ The same shape comes out of the same grammar in all four languages:
 
 | | C | Zig | Rust | Ada |
 |---|---|---|---|---|
-| read text | `parse_text (text, &out, err, errlen, &line, &col)` | `parse_text (alloc, text, &err, &line, &col)` | `parse_text (text)` | `Parse_Text (Text)` |
+| read text | `parse_text (text, &out, err, errlen, &line, &col)`; C also `parse_text_n (text, len, &out, ...)` for a text that has a NUL in it (a list of strings is `a\0b\0`) | `parse_text (alloc, text, &err, &line, &col)` | `parse_text (text)` | `Parse_Text (Text)` |
 | a rule with parts | `struct` | `struct` | `struct` | `record` |
 | `*x` and `1*x` | linked list | slice | `Vec` | vector |
 | `[ x ]` | list of 0 or 1 | slice of 0 or 1 | `Vec` of 0 or 1 | vector of 0 or 1 |

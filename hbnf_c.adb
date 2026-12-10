@@ -11415,15 +11415,27 @@ package body HBNF_C is
       end if;
       declare
          Entry_Nm : constant String :=
-           (if HBNF_Grammar.Statements then "hbnf_parse" else "parse_text");
+           (if HBNF_Grammar.Statements then "hbnf_parse" else "parse_text_n");
+         --  parse_text_n takes the length of the text, so that a NUL in it is a byte like another (a list of
+         --  strings is "a\0b\0", and a file may hold a NUL); parse_text, which every grammar had, is the call with strlen
+         Len_Param : constant String :=
+           (if HBNF_Grammar.Statements then "" else "size_t len, ");
          Root_Out : constant String := Out_Type (1);
          Root_Decl : constant String :=
            Root_Out (Root_Out'First .. Root_Out'Last - 4);
       begin
          --  declared first, so a build that asks for a prototype of every function is quiet
-         Append (Res, "bool " & Entry_Nm & "(const char *text, " & Root_Decl & "*out,"
+         Append (Res, "bool " & Entry_Nm & "(const char *text, " & Len_Param & Root_Decl & "*out,"
            & " char *err, size_t errlen, size_t *err_line, size_t *err_col);" & LF);
-         Append (Res, "bool " & Entry_Nm & "(const char *text, "
+         if not HBNF_Grammar.Statements then
+            Append (Res, "bool parse_text(const char *text, " & Root_Decl & "*out,"
+              & " char *err, size_t errlen, size_t *err_line, size_t *err_col);" & LF
+              & "bool parse_text(const char *text, " & Root_Decl & "*out,"
+              & LF & "                char *err, size_t errlen, size_t *err_line, size_t *err_col) {" & LF
+              & "    return parse_text_n(text, strlen(text), out, err, errlen, err_line, err_col);" & LF
+              & "}" & LF);
+         end if;
+         Append (Res, "bool " & Entry_Nm & "(const char *text, " & Len_Param
            & Root_Decl & "*out,");
          Append (Res, LF);
          Append (Res, "                  char *err, size_t errlen,"
@@ -11436,7 +11448,8 @@ package body HBNF_C is
                    & (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0
                       then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                       else "") & LF else "")
-           & "    parser_t p = { .text = text, .len = strlen(text), .err_pos = (size_t)-1 };" & LF
+           & "    parser_t p = { .text = text, .len = "
+           & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1 };" & LF
            & (if HBNF_Grammar.Statements then ""
               else "    hbnf_arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */" & LF)
            & "    memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */" & LF
@@ -11541,7 +11554,8 @@ package body HBNF_C is
                       then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                       else "") & LF else "")
            & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
-           & "        p = (parser_t){ .text = text, .len = strlen(text), .err_pos = (size_t)-1 };" & LF
+           & "        p = (parser_t){ .text = text, .len = "
+           & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1 };" & LF
            & "        goto start_;" & LF
            & "    }" & LF
            & "    goto err;" & LF

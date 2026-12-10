@@ -1045,7 +1045,8 @@ static void free_ignored_1_3(struct ignored_1_3_list *head) {
 
 typedef enum { KWID_NONE = 0 } kwid_t;
 
-static kwid_t kw_lookup(const char *s, size_t len) {
+static kwid_t __attribute__((unused)) kw_lookup(const char *s, size_t len) {
+    (void)s;   /* unused when no keyword is case-sensitive */
     switch (len) {
     }
     return KWID_NONE;
@@ -1064,10 +1065,10 @@ static size_t scan_q_v_brackets(const char *s, size_t pos, size_t len);
 static size_t scan_q_v_blank_lines(const char *s, size_t pos, size_t len);
 static size_t scan_q_v_encoding(const char *s, size_t pos, size_t len);
 static size_t scan_q_v_bool(const char *s, size_t pos, size_t len);
-static size_t jet_word(const char *s, size_t pos, size_t len);
-static size_t jet_int(const char *s, size_t pos, size_t len);
-static size_t jet_str(const char *s, size_t pos, size_t len);
-static size_t jet_ws(const char *s, size_t pos, size_t len);
+static size_t __attribute__((unused)) jet_word(const char *s, size_t pos, size_t len);
+static size_t __attribute__((unused)) jet_int(const char *s, size_t pos, size_t len);
+static size_t __attribute__((unused)) jet_str(const char *s, size_t pos, size_t len);
+static size_t __attribute__((unused)) jet_ws(const char *s, size_t pos, size_t len);
 static size_t scan_config_1(const char *s, size_t pos, size_t len);
 static size_t scan_config_2_1(const char *s, size_t pos, size_t len);
 static size_t scan_config_3(const char *s, size_t pos, size_t len);
@@ -3590,11 +3591,16 @@ static void hbnf_open_note(parser_t *p, char *err, size_t errlen, int at_end) {
     }
 }
 
+bool parse_text_n(const char *text, size_t len, config_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
 bool parse_text(const char *text, config_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
 bool parse_text(const char *text, config_t *out,
+                char *err, size_t errlen, size_t *err_line, size_t *err_col) {
+    return parse_text_n(text, strlen(text), out, err, errlen, err_line, err_col);
+}
+bool parse_text_n(const char *text, size_t len, config_t *out,
                   char *err, size_t errlen, size_t *err_line, size_t *err_col) {
     hbnf_ctx_clear();
-    parser_t p = { text, strlen(text), 0, (size_t)-1, 0, 0, NULL, NULL, 0, 0 };
+    parser_t p = { .text = text, .len = len, .err_pos = (size_t)-1 };
     hbnf_arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */
     memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */
     p.quiet = 1;   /* the first pass records no failures; one that fails is read again */
@@ -3607,7 +3613,7 @@ fail_:
     if (p.quiet) {
         hbnf_ctx_clear();
         memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */
-        p = (parser_t){ text, strlen(text), 0, (size_t)-1, 0, 0, NULL, NULL, 0, 0 };
+        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1 };
         goto start_;
     }
     goto err;

@@ -1,0 +1,7 @@
+; tests/parsen.sh: a list of words, each followed by NUL, as the arguments of a command line are (a\0b\0).  A text with a NUL in it
+; is read only by parse_text_n, which is given its length; parse_text stops at the first NUL.
+prefix none
+whitespace none
+include "../../grammars/common.hbnf"
+
+doc = *( 1*ALPHA NUL )

@@ -59,6 +59,7 @@
   - `ast`: default typed tree across C, Rust, Zig, and Ada; C supports compact overlaid union nodes (`--no-overlay`), value-held small structs, and arena rewind on failed alternatives (`--no-unwind`, `§26/62`).
   - `tape`: flat 64-bit word tape (`runtime/hbnf_tape.h`), including lookahead rollback (`§26/17, 63`), context marks (`§26/35–37`), and inline rewrites (`R629`–`R630`) (C-only).
   - `tailq` and `rb`: BSD `<sys/queue.h>` and `<sys/tree.h>` macro layouts (C-only).
+- [x] **`parse_text_n` (C):** the generated parser takes the length of the text, so a NUL is a byte like another (a list of strings, a file with a NUL); `parse_text` is the call with `strlen`, and every grammar has both (`tests/parsen.sh`).  A grammar with rewrites still reads a text that ends at its first NUL.
 - [x] **Serializers, printers & diagnostics:**
   - `--idref` flat id-referenced C serializer (`serialize_tree`) and single-pass decoder (`decode_<rule>`) for privsep daemons.
   - `--writer` whole-document pretty-printer and `printconf` output.
