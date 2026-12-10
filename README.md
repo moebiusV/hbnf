@@ -17,17 +17,18 @@ Parent: [All Projects](https://moebiusv.github.io/) | Git Repo: [github.com/moeb
 > operand.  The code templates are rendered by the project's own Mustache package, `HBNF_Template`,
 > so libhbnf depends on nothing outside the GNAT runtime.  That is today's state, not the design:
 > it is decided that the Mustache templates and the per-language Ada emitters are replaced by layout
-> and language rewrite grammars (`LANGUAGES.md`, R708 to R712; not built, details tbd).
+> and language rewrite grammars (`ROADMAP.md`, R708 to R712; not built, details tbd).
 > Built since then: the rewrite rules (`=>`, `=>>`, `->`), facts, the set-logic operators (`one of`,
 > `all of`, `any of` and the rest) and fixed-format COBOL, in the four backends except where
 > `ABNF.md` says C only; and, in C only, COBOL `COPY` and `REPLACE` as rewrites and the C
 > preprocessor as a grammar (`corpus/c/cpp.hbnf`, checked against gcc 16.2).
 > Next: the tape layout for `str`, `bool`, `flag` and the fixed-width numbers and for the Rust, Zig and
-> Ada backends (`RFCPLAN.md`), C17 and C23 for the C family, the C grammars through LLVM's ORC JIT and
-> lld, the typedef context for C in Rust, Zig and Ada, the language directories of `LANGUAGES.md`,
+> Ada backends, C17 and C23 for the C family, the C grammars through LLVM's ORC JIT and
+> lld, the typedef context for C in Rust, Zig and Ada, the `languages/` rewrite pipeline,
 > error recovery, the rest of COBOL, grammars for ALGOL 68 and C++ (full GLR where they need it, paid
 > for only by the grammar that uses it), and the benchmark of the four backends against each other
-> (the numbers here are the C backend's).  The work list is `TODO.md`.
+> (the numbers here are the C backend's).  The unified feature checklist, architecture, and implementation
+> order are in [`ROADMAP.md`](ROADMAP.md).
 
 **HyperBNF** is a grammar language, and `hbnf` is the program that reads it: a parser generator
 (a compiler compiler) that emits a parser and its typed tree in C, Rust, Zig or Ada.  The name is an
@@ -41,7 +42,7 @@ RFCs have used for decades, not like a yacc file with embedded C actions.
 It is also a tool for making language models more effective, on one premise: what lessens a
 person's mental load lessens a model's token usage.  A grammar short enough for a person to hold in
 mind is short enough for a model to read and write cheaply, and the same file gives a program its
-parser.  `HISTORY.md` makes the case, `WHY.md` counts the tokens, and step 14 of `RFCPLAN.md` plans
+parser.  `HISTORY.md` makes the case, `WHY.md` counts the tokens, and [`ROADMAP.md`](ROADMAP.md) (Phase 5) plans
 the emitter that would hand the same grammar to a model's decoder.
 
 The problem is older than models. In 1974 John Backus, who wrote the first BNF, told IBM that PL/I
@@ -90,12 +91,11 @@ This directory holds two things:
    reading of alternatives that begin alike and of a ladder of binary operators.
 
    The generator's documents:
+   - `ROADMAP.md`: unified design, target pipeline (`R708`–`R724`), implemented feature checklist, open bugs, and dependency-ordered implementation plan;
    - `WHY.md`: the grammar and its design choices, for an RFC reader;
    - `ABNF.md`: the notation against RFC 5234, feature by feature;
-   - `CHARLAYER.md`: character rules, numeric terminals and UTF-8;
    - `WIRE.md`: octets and bit fields (`ttl:8`, `version@0:4`), enum numbers
      (`"icmp"@1`), and parsers that also write bytes back;
-   - `RFCPLAN.md`: the plan to compile RFC grammars as written;
    - `USENIXSUBMISSION.md`: the design paper, with measurements.
 
 ## All the documents
@@ -106,25 +106,15 @@ to the OpenBSD configuration files.
 **Start here**
 - [`TUTORIAL.md`](TUTORIAL.md): start here: a six-line grammar to a typed tree you can use, in C, Zig, Rust and Ada, and the error messages.
 
-**The design and its plan**
-- [`WHY.md`](WHY.md): the grammar and its design choices, for an RFC reader.
-- [`RFCPLAN.md`](RFCPLAN.md): the plan, its decisions and its status, step by step.
-- [`LANGUAGES.md`](LANGUAGES.md): the decided pipeline from grammar to generated parser (front end, operations, layout transformer, language transformer) and the `languages/` directories; the authoritative statement of the generator's architecture.
-- [`TODO.md`](TODO.md): what is built, what is left to do, and the questions waiting for the author.
-- [`decisions-and-status.md`](decisions-and-status.md): each design and implementation choice with its rationale and precedents, and whether it is done, left to do, rejected or left in the air. The author's messages it cites are rows [R<n>] of the [decision register](decision-register.md).
+**Design, roadmap, and reference**
+- [`ROADMAP.md`](ROADMAP.md): the single unified engineering document — charter, invariants, decided 3-stage + builder rewrite pipeline (`R708`–`R724`), complete `[x]` implemented feature checklist, backend parity matrix, open bug register, strict dependency-ordered roadmap, open author questions, and rejected decisions (consolidates the former `RFCPLAN.md`, `CONTEXTS.md`, `TODO.md`, `LANGUAGES.md`, `ARCHITECTURE-AUDIT.md`, `CHARLAYER.md`, `COMPILER-COMPILER.md`, `IDREF.md`, `STYLE.md`, `decision-register.md`, and `decisions-and-status.md`).
+- [`CLAUDE.md`](CLAUDE.md): concise agent instructions pointing to `ROADMAP.md` and standing workflow rules.
 - [`ABNF.md`](ABNF.md): the notation against RFC 5234, feature by feature.
-- [`CONTEXTS.md`](CONTEXTS.md): design notes, reviewed and kept current: how a rule says it is in a context (an embedded language, a picture string), has an attribute, or is a kind of thing; what is decided and what is built is in the table at the top.
-- [`CHARLAYER.md`](CHARLAYER.md): character rules, numeric terminals and UTF-8.
-- [`WIRE.md`](WIRE.md): octets and bit fields, enum numbers, text and bit rules
-  together, and parsers that also write bytes back.
-- [`COMPILER-COMPILER.md`](COMPILER-COMPILER.md): what HyperBNF is as a compiler-compiler.
-- [`METACOMPILERS.md`](METACOMPILERS.md): hbnf beside META II, IMP72, SNOBOL4 and
-  W-grammars.
-- [`IDREF.md`](IDREF.md): the id-ref serializer output of the C backend.
+- [`WIRE.md`](WIRE.md): octets and bit fields, enum numbers, text and bit rules together, and parsers that also write bytes back.
+- [`WHY.md`](WHY.md): the grammar and its design choices, for an RFC reader.
+- [`METACOMPILERS.md`](METACOMPILERS.md): hbnf beside META II, IMP72, SNOBOL4 and W-grammars.
 - [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md): the design paper, with measurements.
-- [`HISTORY.md`](HISTORY.md): a short history of the parser generator, including Backus's 1974
-  charges against PL/I and what HyperBNF takes from them.
-- [`STYLE.md`](STYLE.md): the Ada style the sources follow.
+- [`HISTORY.md`](HISTORY.md): a short history of the parser generator, including Backus's 1974 charges against PL/I and what HyperBNF takes from them.
 
 **Grammars, bindings and tests**
 - [`obconf.md`](obconf.md): the OpenBSD configuration file format hbnf started from: its grammar,
