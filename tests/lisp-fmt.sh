@@ -147,7 +147,7 @@ for s in session errors nav; do
 done
 n=$((n + 1))
 sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/noshutdown.jsonl corpus/lisp/tests/lsp/noshutdown.expected 1 || fail=1
-for g in scope shadow; do
+for g in scope; do
 	sh corpus/lisp/build.sh corpus/lisp/scheme-$g.hbnf "$W/$g" lint.c 2> "$W/err" || { echo "lisp-fmt: FAIL ($g grammar: $(head -c 300 "$W/err"))"; exit 1; }
 done
 sh corpus/lisp/build.sh corpus/lisp/scheme-pat.hbnf "$W/pat" 2> "$W/err" || { echo "lisp-fmt: FAIL (pattern lint grammar: $(head -c 300 "$W/err"))"; exit 1; }
@@ -202,7 +202,7 @@ for d in elisp cl racket; do
 done
 for i in corpus/lisp/tests/shadow/*.scm; do
 	n=$((n + 1))
-	"$W/shadow" "$i" 2>&1 > /dev/null | awk -F'[: ]+' '{ print $1, $2 }' > "$W/got"
+	"$W/pat" "$i" 2>&1 > /dev/null | grep ': shadowed-binding:' | awk -F'[: ]+' '{ print $1, $2 }' > "$W/got"
 	cmp -s "$W/got" "${i%.scm}.expect" || { echo "lisp-fmt: FAIL (shadow case $(basename "$i" .scm))"; diff "$W/got" "${i%.scm}.expect" | head -4; fail=1; }
 done
 # the commands: lint, fix, check, the formats, list-checkers, explain (the files in tests/commands are what they printed and were read by eye; the exit status is 1 for findings, 0 for none)

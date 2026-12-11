@@ -20,10 +20,10 @@ const fmt_api_t *fmt_api_racket(void);
 const fmt_api_t *fmt_api_elisp(void);
 const fmt_api_t *fmt_api_cl(void);
 int lispfmt_cli_parse(const char *joined, size_t len, char *err, size_t errlen, size_t *arg);
-/* the four linters (lintwrap.c, one unit each): the findings go to lint_emit; with fix, the text with the fixes made (or NULL) */
+/* the three linters (lintwrap.c, one unit each): the findings go to lint_emit; with fix, the text with the fixes made (or NULL) */
 typedef int (*lint_fn)(const char *text, size_t n, int fix, char **fixed, char *err, size_t errlen);
 int lint_scope(const char *, size_t, int, char **, char *, size_t), lint_pat(const char *, size_t, int, char **, char *, size_t),
-    lint_shadow(const char *, size_t, int, char **, char *, size_t), lint_lint(const char *, size_t, int, char **, char *, size_t);
+    lint_lint(const char *, size_t, int, char **, char *, size_t);
 const char *rewrite_text;
 int lispfmt_cfg_parse(const char *text, char *err, size_t errlen, size_t *line, size_t *col);
 
@@ -487,23 +487,23 @@ static int report(const char *const *names) {
 }
 /* every linter on the text; findings are collected (cur_file, cur_dialect say whose) */
 static int lint_text(const char *text, size_t n, const char *name, char *err, size_t errlen) {
-    static const lint_fn engines[4] = { lint_scope, lint_pat, lint_shadow, lint_lint };
+    static const lint_fn engines[3] = { lint_scope, lint_pat, lint_lint };
     char *fixed;
     export_lint_options();
     setenv("LINT_DIALECT", dialect_names[cur_dialect], 1);
     if (strcmp(name, "<stdin>") != 0) setenv("LINT_FILE", name, 1); else unsetenv("LINT_FILE");
-    for (int e = 0; e < 4; e++) if (engines[e](text, n, 0, &fixed, err, errlen)) { char m[512]; snprintf(m, sizeof m, "%s: %s", name, err); snprintf(err, errlen, "%s", m); return 1; }
+    for (int e = 0; e < 3; e++) if (engines[e](text, n, 0, &fixed, err, errlen)) { char m[512]; snprintf(m, sizeof m, "%s: %s", name, err); snprintf(err, errlen, "%s", m); return 1; }
     return 0;
 }
 /* the text with every fix made: each linter takes what the one before left, and the round is made again until nothing changes (at most five) */
 static char *fix_text(const char *text, size_t *n, char *err, size_t errlen) {
-    static const lint_fn engines[4] = { lint_scope, lint_pat, lint_shadow, lint_lint };
+    static const lint_fn engines[3] = { lint_scope, lint_pat, lint_lint };
     char *cur = copy(text, *n);
     export_lint_options();
     setenv("LINT_DIALECT", dialect_names[cur_dialect], 1);
     for (int round = 0; round < 5; round++) {
         int changed = 0;
-        for (int e = 0; e < 4; e++) {
+        for (int e = 0; e < 3; e++) {
             char *fixed;
             size_t m = strlen(cur);
             if (engines[e](cur, m, 1, &fixed, err, errlen)) { free(cur); return NULL; }

@@ -15,8 +15,8 @@ static size_t hbnf_orig_offset(const char *s);
 static int lint_litsym(const char *s, size_t n);
 static int lint_say(const char *code, const char *msg, const char *at);
 static int lint_note(const char *code, const char *msg, const char *at);
-static void su_use(const char *s, size_t n);
-static int su_close(const char *rule, const char *text, size_t len);
+static void su_unused(const char *rule, const char *s, size_t n);
+static int su_shadow(const char *s, size_t n);
 static int su_dups(const char *text, size_t len);
 static int lint_say_head(const char *code, const char *msg, const char *at);
 extern const char *rewrite_text;
@@ -25,7 +25,7 @@ include "scheme.hbnf"
 context bound
 %start lisp
 
-datum = letform | defform | defunform | usesym | ifnoelse | condform | matchform | matchlam | syncase | caseform | qconst | qconst2 | eqnil | eqnil2 | eqnil3 | eqnil4 | applylist | applyempty | negif | nobody | nobody2 | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | sym
+datum = letrecform | letform | namedlet | letsform | lambdaform | defform | defunform | usesym | ifnoelse | condform | matchform | matchlam | syncase | caseform | qconst | qconst2 | eqnil | eqnil2 | eqnil3 | eqnil4 | applylist | applyempty | negif | nobody | nobody2 | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | sym
 
 bl  = *blank
 bl1 = 1*blank
@@ -122,9 +122,10 @@ ppre   = ptok [ pat ]
 ; Names bound and used, in the scope the binder makes.  A binder adds its names to `bound` (undone with the scope), a use of a bound name in code is noted by a hook,
 ; and the hook at the end of the binder asks, of each name it bound, whether a use was noted under it.  (A fact `N.used = N` is undone with the inner scope that
 ; set it, so a use deep in nested binders would be lost to the outer one: see ROADMAP, scoped facts.)  Only code counts as a use (a quoted name is data).
-usesym  = sym in bound %bind { su_use(text, len); }
+usesym  = sym in bound as N => N.uses += 1
 bsym    = 1*symch
-bname   = bsym %bind bound += bsym
+shadowchk = bsym %where { return su_shadow(text, len); }
+bname   = &shadowchk bsym %bind bound += bsym
 marker  = ( "#" | "&" | ":" ) *symch | "." !symch
 formal  = marker | ( "(" | "[" ) bg bname *( bg !")" !"]" datum ) bg ( ")" | "]" ) | bname
 binding = ( "(" | "[" ) bg ( "(" bg *( bname bg ) ")" | "[" bg *( bname bg ) "]" | bname ) *( bg !")" !"]" datum ) bg ( ")" | "]" ) | bname
@@ -133,12 +134,28 @@ bg1     = 1*gap
 body    = *( !")" ( gap | datum | "]" ) )
 bindlist = bindraw %where { return su_dups(text, len); }
 bindraw  = "(" bg *( binding bg ) ")"
-kw-let   = ( "letrec*" | "letrec" | "let*-values" | "let-values" | "let*" | "let" ) !symch
+kw-lets  = ( "let*" | "let" ) !symch
+kw-let   = ( "let*-values" | "let-values" ) !symch
+kw-rec   = ( "letrec*" | "letrec" ) !symch
 kw-def2  = ( "define*" | "define-public" | "define-inlinable" | "define-macro" | "define" ) !symch
 kw-def3  = ( "cl-defun" | "cl-defmacro" | "cl-defsubst" | "defun" | "defmacro" | "defsubst" ) !symch
-letform    = "(" bg kw-let bg1 %scope bindlist body ")" %where { return su_close("unused-binding", text, len); }
-defform    = "(" bg kw-def2 bg1 "(" bg sym bg %scope *( formal bg ) ")" body ")" %where { return su_close("unused-argument", text, len); }
-defunform  = "(" bg kw-def3 bg1 sym bg1 %scope "(" bg *( formal bg ) ")" body ")" %where { return su_close("unused-argument", text, len); }
+; a letrec binds all its names before it reads any initializer (an initializer may use a later name): the names first, in a lookahead
+letrecform = "(" bg kw-rec bg1 %scope &recnames recbinds body %exit(bound as N where N.uses == 0) { su_unused("unused-binding", text, len); } ")"
+recnames   = "(" bg *( recpair bg ) ")"
+recpair    = ( "(" | "[" ) bg bname *( bg !")" !"]" datum ) bg ( ")" | "]" )
+recbinds   = "(" bg *( ( "(" | "[" ) bg bsym *( bg !")" !"]" datum ) bg ( ")" | "]" ) bg ) ")"
+letform    = "(" bg kw-let bg1 %scope bindlist body %exit(bound as N where N.uses == 0) { su_unused("unused-binding", text, len); } ")"
+letsform   = "(" bg kw-lets bg1 %scope sbindlist body %exit(bound as N where N.uses == 0) { su_unused("unused-binding", text, len); } ")"
+; a let and a let* bind each name after its initializer (an initializer that mentions the name means the outer one); the values forms bind their names first
+sbindlist = sbindraw %where { return su_dups(text, len); }
+sbindraw  = "(" bg *( sbinding bg ) ")"
+sbinding = ( "(" | "[" ) bg &shadowchk bsym as X *( bg !")" !"]" datum ) bg ( ")" | "]" ) => bound += X
+         / &shadowchk bsym as X => bound += X
+; the binders that say nothing of use (a lambda, a named let) are here for the names they bind: a name that an enclosing form binds is shadowed
+lambdaform = "(" bg ( "lambda*" | "lambda" ) !symch bg1 %scope ( "(" bg *( formal bg ) ")" | bname ) body ")"
+namedlet   = "(" bg "let" !symch bg1 sym bg1 %scope sbindraw body ")"
+defform    = "(" bg kw-def2 bg1 "(" bg sym bg %scope *( formal bg ) ")" body %exit(bound as N where N.uses == 0) { su_unused("unused-argument", text, len); } ")"
+defunform  = "(" bg kw-def3 bg1 sym bg1 %scope "(" bg *( formal bg ) ")" body %exit(bound as N where N.uses == 0) { su_unused("unused-argument", text, len); } ")"
 
 ; quoted data: no rule of the patterns reads inside it (a quasiquote reads its unquotes as code again)
 quoted = ( "'" | "#'" ) data | "(" bl "quote" !symch bl1 data bl ")"
@@ -168,26 +185,17 @@ static int lint_litsym(const char *s, size_t n) {
 }
 /* the names the binder bound (entries of `bound` that point into its text), and whether a use was noted after each */
 static int su_ignored(const char *s, size_t n) { return s[0] == '_' || (n == 1 && s[0] == '-') || (n == 7 && !memcmp(s, "ignored", 7)); }
-static struct { const char *s; size_t n; } *su_uses;
-static size_t su_nuses, su_cap;
-static void su_use(const char *s, size_t n) {
-    if (su_nuses == su_cap) { su_cap = su_cap ? su_cap * 2 : 256; su_uses = realloc(su_uses, su_cap * sizeof *su_uses); }
-    su_uses[su_nuses].s = s; su_uses[su_nuses++].n = n;
-}
-static int sc_symch_c(unsigned char c) { return c && !strchr(" \t\r\n()[]{}\",;'`", c); }
-static int su_close(const char *rule, const char *text, size_t len) {
-    for (unsigned i = hbnf_cx.n; i-- > 0; ) {
-        const hbnf_ce_t *e = &hbnf_cx.e[i];
-        int used = 0;
-        if (e->c != CTX_bound || e->neg || e->s < text || e->s >= text + len || su_ignored(e->s, e->n)) continue;
-        for (size_t j = 0; j < su_nuses && !used; j++)
-            used = su_uses[j].s > e->s && su_uses[j].s < text + len && su_uses[j].n == e->n && !memcmp(su_uses[j].s, e->s, e->n);
-        /* sift counts every occurrence under the form: a use before the binding (a letrec's other initializers) is a use */
-        for (const char *q = text; rule[7] == 'b' && !used && q < e->s; q++)
-            used = !memcmp(q, e->s, e->n) && (q == text || !sc_symch_c((unsigned char)q[-1])) && !sc_symch_c((unsigned char)q[e->n]);
-        if (!used) { char m[300]; snprintf(m, sizeof m, "`%.*s` %s", (int)e->n, e->s, rule[7] == 'b' ? "is bound here and never used" : "is an argument that is never used"); lint_note(rule, m, e->s); }
-    }
+static int su_shadow(const char *s, size_t n) {
+    char m[300];
+    if (hbnf_ctx_has(CTX_bound, s, n)) { snprintf(m, sizeof m, "`%.*s` shadows a binding of an enclosing form", (int)(n > 200 ? 200 : n), s); lint_note("shadowed-binding", m, s); }
     return 1;
+}
+static void su_unused(const char *rule, const char *s, size_t n) {
+    char m[300];
+    size_t o = hbnf_orig_offset(s);
+    if (su_ignored(s, n) || o + n > strlen(rewrite_text) || memcmp(rewrite_text + o, s, n)) return;   /* the name is where the text says it is: a fix made in the same form moves it */
+    snprintf(m, sizeof m, "`%.*s` %s", (int)n, s, rule[7] == 'b' ? "is bound here and never used" : "is an argument that is never used");
+    lint_note(rule, m, s);
 }
 /* a name bound twice in one binding list */
 static int su_dups(const char *text, size_t len) {

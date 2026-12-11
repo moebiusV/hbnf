@@ -1,4 +1,4 @@
-/* lintwrap.c -- one of the four lint grammars (generated/scheme-scope.c, scheme-pat.c, scheme-shadow.c, scheme-lint.c) made a function of the program.
+/* lintwrap.c -- one of the lint grammars (generated/scheme-scope.c, scheme-pat.c, scheme-lint.c) made a function of the program.
    The Makefile compiles this file once for each, naming the parser (LINT_PARSER), the function (LINT_FN), what clears the grammar's own state
    before a text (LINT_RESET) and where its fixed text is (LINT_FIXED); the generated parser is included here, so that those names are in reach. */
 #include <stdio.h>

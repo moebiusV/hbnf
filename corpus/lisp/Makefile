@@ -11,12 +11,12 @@ BUILD ?= .
 HBNF ?= ../../hbnf
 VERSION = 0.1
 PARSERS = scheme racket elisp cl
-LINTERS = scope pat shadow lint
+LINTERS = scope pat lint
 OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) $(addsuffix -lint.o,$(LINTERS)) cli.o cfg.o lsp-json.o lsindex.o lsp.o lispfmt.o)
 # each generated parser is a translation unit of its own, with the names that would clash made different
 CC_GEN = $(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -w -I. -I$(RUNTIME)
 DISTFILES = configure Makefile README COPYING AUTHORS NEWS ChangeLog INSTALL README.distributions lispfmt.1 lispfmt.yaml.5 lispfmt.c lispfmt.h lsp.c lsp.h lsindex.c lsindex.h \
-$(addsuffix -indent.inc,$(PARSERS)) lintwrap.c rules.inc rules-examples.inc configkeys.inc extract-rules.py extract-examples.py extract-config-keys.py lint-*.inc $(addprefix generated/,$(addsuffix -fmt.c,$(PARSERS)) lispfmt-cli.c sift-yaml.c lsp-json.c scheme-index.c scheme-scope.c scheme-pat.c scheme-shadow.c scheme-lint.c)
+$(addsuffix -indent.inc,$(PARSERS)) lintwrap.c rules.inc rules-examples.inc configkeys.inc extract-rules.py extract-examples.py extract-config-keys.py lint-*.inc $(addprefix generated/,$(addsuffix -fmt.c,$(PARSERS)) lispfmt-cli.c sift-yaml.c lsp-json.c scheme-index.c scheme-scope.c scheme-pat.c scheme-lint.c)
 
 .SECONDEXPANSION:
 .PHONY: all check install uninstall clean distclean dist regen-parsers
@@ -29,15 +29,12 @@ $(BUILD)/%-fmt.o: generated/%-fmt.c lispfmt.h
 # a linter: its generated parser and lintwrap.c in one unit, the parser's root type found in the parser
 LINT_scope = scheme-scope
 LINT_pat = scheme-pat
-LINT_shadow = scheme-shadow
 LINT_lint = scheme-lint
 RESET_scope = sc_ne = 0; sc_last_rule = 0
 RESET_pat = lint_n = 0
-RESET_shadow = sh_last = 0
 RESET_lint = lint_last = 0
 FIXED_scope = sc_apply(text)
 FIXED_pat = hbnf_rr_count() ? strdup(hbnf_rr_buf) : NULL
-FIXED_shadow = NULL
 FIXED_lint = hbnf_rr_count() ? strdup(hbnf_rr_buf) : NULL
 $(BUILD)/%-lint.o: lintwrap.c generated/$$(LINT_$$*).c lint-*.inc lispfmt.h
 	$(CC_GEN) -Dparse_text=parse_text_$* -Dparse_text_n=parse_text_n_$* -DLINT_PARSER='"generated/$(LINT_$*).c"' -DLINT_FN=lint_$* \
