@@ -49,7 +49,7 @@ static char *value_of(const char *key, const char *val, size_t n) {
     v = lower(val, n);
     if (strcmp(key, "indent-char") == 0) { if (strcmp(v, "spaces") == 0) strcpy(v, "space"); else if (strcmp(v, "tabs") == 0) strcpy(v, "tab"); }
     else if (strcmp(key, "comment-align") == 0 || strcmp(key, "force") == 0) strcpy(v, strcmp(v, "true") == 0 || strcmp(v, "yes") == 0 || strcmp(v, "on") == 0 ? "true" : "false");
-    else if (strcmp(key, "indent-rule") == 0 || strcmp(key, "encoding") == 0) { free(v); v = copy(val, n); }      /* a macro's name keeps its case */
+    else if (strcmp(key, "indent-rule") == 0 || strcmp(key, "encoding") == 0 || strcmp(key, "stdlib") == 0) { free(v); v = copy(val, n); }      /* a macro's name keeps its case */
     return v;
 }
 static void put(setting *a, int *n, const char *key, const char *val, size_t vlen) {
@@ -69,11 +69,11 @@ static const char *const lint_keys[] = { "line-length", "max-depth", "max-elemen
 static int is_lint_key(const char *k) { for (int i = 0; lint_keys[i]; i++) if (strcmp(k, lint_keys[i]) == 0) return 1; return 0; }
 static int is_names_key(const char *k) { return strcmp(k, "single-letter-names") == 0 || strcmp(k, "field-macros") == 0 || strcmp(k, "checkers") == 0 || strcmp(k, "exclude-checkers") == 0; }
 /* the names of a value (a name, `a,b`, `[a, b]`, or the `- a` lines of a block) as "(a b)"; quotes are taken off, a comment after a blank is not read */
-static char *names_of(const char *v, size_t n) {
+static char *names_of(const char *v, size_t n, char sep) {
     char *r = (char *)malloc(n + 3);
     size_t k = 0, i = 0;
     int bol = 1, first = 1;
-    r[k++] = '(';
+    if (sep == ' ') r[k++] = '(';
     while (i < n) {
         char c = v[i];
         if (c == '\n' || c == '\r') { bol = 1; i++; continue; }
@@ -81,19 +81,20 @@ static char *names_of(const char *v, size_t n) {
         if (c == '#' && (bol || i == 0 || v[i - 1] == ' ')) { while (i < n && v[i] != '\n' && v[i] != '\r') i++; continue; }
         if (c == '-' && bol && i + 1 < n && v[i + 1] == ' ') { bol = 0; i++; continue; }
         bol = 0;
-        if (!first) r[k++] = ' ';
+        if (!first) r[k++] = sep;
         first = 0;
         if (c == '"' || c == '\'') { i++; while (i < n && v[i] != c) r[k++] = v[i++]; i++; }
         else while (i < n && !strchr(" ,[]\n\r", v[i])) r[k++] = v[i++];
     }
-    r[k++] = ')'; r[k] = 0;
+    if (sep == ' ') r[k++] = ')';
+    r[k] = 0;
     return r;
 }
 /* a linter option, from a file (layer 0) or from the command line (1); a repeated --checker adds to the names already given */
 static void put_lint(int layer, const char *key, const char *val, size_t vlen) {
     char *v;
     if (nlopt == 256) die(2, "too many options%s%s", "", "");
-    v = is_names_key(key) ? names_of(val, vlen) : value_of(key, val, vlen);
+    v = is_names_key(key) ? names_of(val, vlen, ' ') : value_of(key, val, vlen);
     for (int i = 0; layer && i < nlopt; i++) if (lopt[i].layer && strcmp(lopt[i].name, key) == 0 && is_names_key(key)) {
         size_t a = strlen(lopt[i].value), b = strlen(v);
         char *m = (char *)malloc(a + b + 2);
@@ -181,6 +182,7 @@ void lispfmt_cfg_entry(const char *key, size_t klen, const char *val, size_t vle
     if (strcmp(k, "indent-rules") == 0) { if (!is(val, vlen, "[]")) rules_of(val, vlen); }
     else if (strcmp(k, "severity") == 0) { char *v = lower(val[0] == '"' || val[0] == '\'' ? val + 1 : val, 1); cfg_sev = v[0] == 'i' ? 0 : v[0] == 'w' ? 1 : 2; free(v); }
     else if (!strcmp(k, "hover") || !strcmp(k, "completion") || !strcmp(k, "inlay-hints")) put(srv, &nsrv, k, val, vlen);
+    else if (!strcmp(k, "stdlib")) { char *v = names_of(val, vlen, '\n'); put(srv, &nsrv, k, v, strlen(v)); free(v); }      /* the directories, one to a line (stdlib.c) */
     else if (is_lint_key(k) && strcmp(k, "brackets") != 0) put_lint(0, k, val, vlen);
     else if (strcmp(k, "force") != 0) { put(cfg, &ncfg, k, val, vlen); if (strcmp(k, "brackets") == 0) put_lint(0, k, val, vlen); }        /* force: a text with a fault is formatted anyway, here */
     free(k);
@@ -659,9 +661,9 @@ static const struct { const char *key, *type, *def, *flag, *desc; } config_keys[
 #include "configkeys.inc"
 };
 /* what this program does with a key of sift's configuration */
-static const char *const used_keys[] = { "dialect", "style", "indent", "indent-char", "indent-rules", "brackets", "blank-lines", "comment-align", "force", "hover", "completion", "inlay-hints", NULL };
+static const char *const used_keys[] = { "dialect", "style", "indent", "indent-char", "indent-rules", "brackets", "blank-lines", "comment-align", "force", "hover", "completion", "inlay-hints", "stdlib", NULL };
 static const char *const ignored_keys[] = { "line-length", "inputs-simplification", "max-depth", "max-elements", "max-definition-depth", "max-cognitive-complexity", "max-cyclomatic-complexity",
-    "max-positional", "single-letter-names", "field-macros", "stdlib", "download-sources", "compiler-diagnostics", "optimize-imports", "sort-imports",
+    "max-positional", "single-letter-names", "field-macros", "download-sources", "compiler-diagnostics", "optimize-imports", "sort-imports",
     "file-filter", "checkers", "exclude-checkers", "severity", "format", "color", "quiet", "verbose", "loop-keywords", NULL };
 static int in_list(const char *const *l, const char *k) { for (; *l; l++) if (strcmp(*l, k) == 0) return 1; return 0; }
 /* the settings this program shows: key, default (as the yaml file says it), how the scheme form writes it (b boolean or false, s symbol, n number, q string) */

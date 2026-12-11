@@ -1,0 +1,8 @@
+#!/bin/sh
+# A stand-in for guile (tests/lsp/run.sh puts this directory first on PATH): it never runs Scheme.  Without LISPFMT_STUB it fails, as an installation
+# that cannot be asked does; with it, it writes to $LISPFMT_STDLIB_OUT what the script of stdidx.c writes: the version, the load path, and one definition
+# to a line (builtins/guile.scm), and appends its name to $LISPFMT_STUB_LOG, so that a test can count how often the implementation was asked.
+here=$(cd "$(dirname "$0")/.." && pwd)
+[ -n "${LISPFMT_STUB_LOG:-}" ] && echo guile >> "$LISPFMT_STUB_LOG"
+[ -n "${LISPFMT_STUB:-}" ] || exit 1
+{ printf ';; lispfmt: implementation 3.0.9-stub\n;; lispfmt: root %s/share/guile/3.0\n;; lispfmt: root %s/share/guile/site\n\n' "$here" "$here"; cat "$here/builtins/guile.scm"; } > "$LISPFMT_STDLIB_OUT"

@@ -1,0 +1,4 @@
+stdlib:
+  - @STD@/share/guile/3.0
+  - "@STD@/share/emacs/lisp"
+  - @STD@/share/common-lisp/source

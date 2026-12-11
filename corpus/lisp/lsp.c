@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include "lsp.h"
 #include "lsindex.h"
+#include "stdidx.h"
 #include "act.h"
 #include "lspmsg.h"
 
@@ -307,6 +308,7 @@ static void on_initialize(const char *id) {
     const char *uri = R.folder, *path = R.root_path;
     sb b = { 0 };
     lsp_svc_init();
+    stdlib_configure(lsp_svc_option("stdlib"));
     if (!uri) uri = R.root_uri;
     if (uri && strncmp(uri, "file://", 7) == 0) { char *r = path_of_uri(uri); ix_root(r); free(r); } else ix_root(path);
     watchers = R.watch;

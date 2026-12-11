@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include "lsindex.h"
 #include "lsp.h"
+#include "stdidx.h"
 #include "generated/scheme-index.c"
 
 /* ---- the files ---- */
@@ -477,6 +478,13 @@ static void name_uri(ix_file *f) {                  /* a file that is not open i
     *q = 0; f->uri = u;
 }
 const ix_file *ix_get(const char *path) { ix_file *f = find(path); if (f) { analyse(f); name_uri(f); } return f; }
+ix_file *ix_read(const char *path, char *text, size_t n, int dialect) {      /* open = 1: the text is not read from disk */
+    ix_file *f = (ix_file *)calloc(1, sizeof *f);
+    f->path = dups(path); f->text = text; f->n = n; f->dialect = dialect; f->open = 1;
+    analyse(f); name_uri(f);
+    return f;
+}
+void ix_release(ix_file *f) { release(f); }
 static int order(const void *a, const void *b) {
     const ix_file *x = *(ix_file *const *)a, *y = *(ix_file *const *)b;
     if (x->open != y->open) return y->open - x->open;
@@ -544,6 +552,7 @@ size_t ix_definitions_at(const ix_file *f, size_t off, ix_site **out) {
                 if (d->outline && d->scope == -1 && !strcmp(d->name, s.name) && (!s.pkg || same(s.pkg, d->package))) { ix_site *r = (ix_site *)push((void **)out, &n, sizeof **out); r->file = all[i]; r->def = j; }
             }
         }
+        { ix_site *lib; size_t k = stdlib_sites(f->dialect, s.name, &lib); for (size_t i = 0; i < k; i++) *(ix_site *)push((void **)out, &n, sizeof **out) = lib[i]; free(lib); }
     }
     unsym(&s);
     return n;
@@ -806,6 +815,7 @@ size_t ix_complete(const ix_file *f, size_t off, ix_item **out) {
                 x->name = d->name; x->kind = g->open || g == f ? lsp_kind[d->kind] : 6; x->local = g == f; x->seq = seq++;
             }
         }
+    { std_name *lib; size_t k = stdlib_names(f->dialect, needle, &lib); for (size_t i = 0; i < k; i++) { cand *x = (cand *)push((void **)&c, &nc, sizeof *c); x->name = (char *)lib[i].name; x->kind = lsp_kind[lib[i].kind]; x->seq = seq++; } free(lib); }
     qsort(c, nc, sizeof *c, by_cand);
     for (size_t i = 0; i < nc; i++) {
         char *low, rank[2], *sort;

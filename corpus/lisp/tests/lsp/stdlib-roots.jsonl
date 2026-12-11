@@ -1,0 +1,16 @@
+{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"processId":null,"rootUri":"file://@PROJ@","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/std/a.scm","languageId":"scheme","version":1,"text":"(use-modules (ice-9 format) (srfi srfi-1))\n(define (go xs)\n  (display (car xs))\n  (format #t \"~a\" (fold + 0 xs))\n  (iota 3 1)\n  (when xs (display %load-path))\n  (string-j xs))\n"}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/std/b.el","languageId":"elisp","version":1,"text":"(defun my-fn (xs)\n  (mapconcat (quote car) xs \",\")\n  (string-trim \" a \")\n  (newline-and-indent)\n  (when xs (alist-get (quote a) xs))\n  (string-j xs))\n"}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/std/c.lisp","languageId":"commonlisp","version":1,"text":"(defun my-fn (xs)\n  (mapcar (function car) (flatten xs))\n  (mappend (function list) xs))\n"}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/std/r.rkt","languageId":"racket","version":1,"text":"#lang racket\n(define (go xs) (first xs))\n(take xs 2)\n"}}}
+{"jsonrpc":"2.0","id":1,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://@PROJ@/std/a.scm"},"position":{"line":3,"character":4}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://@PROJ@/std/a.scm"},"position":{"line":2,"character":13}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://@PROJ@/std/a.scm"},"position":{"line":4,"character":4}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://@PROJ@/std/b.el"},"position":{"line":2,"character":4}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://@PROJ@/std/b.el"},"position":{"line":3,"character":4}}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://@PROJ@/std/c.lisp"},"position":{"line":1,"character":27}}}
+{"jsonrpc":"2.0","id":7,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://@PROJ@/std/a.scm"},"position":{"line":6,"character":11}}}
+{"jsonrpc":"2.0","id":8,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://@PROJ@/std/b.el"},"position":{"line":5,"character":11}}}
+{"jsonrpc":"2.0","id":9,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

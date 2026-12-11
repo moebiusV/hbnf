@@ -4,6 +4,21 @@
 	  reads the parameter list beside the name only); the formals' events are read from the end, so a file of many lambdas stays linear.  tests/lsp/sigs.
 	  Not done: `case-lambda` (its clauses' arities are a union that the definition does not keep), calls inside quoted data (sift's, which is a guess).
 
+	* stdidx.c, stdidx.h, grammar/stdlib-meta.hbnf, generated/stdlib-meta.c: the standard library of sift's stdlib.scm.  A name the project does not define
+	  is looked for in the dialect's library (definition, hover, signatureHelp and inlayHint answer on it as on any definition), and a prefix typed is
+	  completed from its names (at most 200, those that begin with it first; none when nothing is typed).  The library is read when a question first needs it,
+	  never at start-up, from the SOURCE under the roots (Guile's %load-path, Emacs's load-path, the Common Lisp source registries, Racket's collects and pkgs,
+	  and the directories of `stdlib:'; at most 10000 files of 500000 bytes, .el.gz decompressed as read) and from what the implementation says of ITSELF:
+	  guile, emacs or sbcl is run once, by a script in stdidx.c, to write every documented name as source in the dialect (a define or defun with its
+	  docstring; a macro or a value documented by the comment above it).  Both are indexed as the project's files are (ix_read, lsindex.c) and kept in
+	  $XDG_CACHE_HOME/lispfmt/stdlib (DIALECT-builtins.EXT, DIALECT.index), each written to a temporary name and renamed, keyed on the implementation's
+	  binary (path, mtime, size) and on the roots.  The header of those files is read by grammar/stdlib-meta.hbnf.  What the implementation wrote is read in
+	  parts of 64 kB (lsindex's analysis of a file grows with the square of its definitions: 30000 in one file took minutes, in parts 0.4 s).
+	  Nothing downloads anything.  tests/lsp/stdlib (stand-ins for guile, emacs, sbcl and racket, and a fixture library), tests/lsp/stdlib*.jsonl.
+	* grammar/sift-yaml.hbnf, lispfmt.c: `stdlib' is a key: true, false, or a list of directories read in place of those found (as the names keys are read);
+	  `download-sources' stays ignored.  lsp.c: stdlib_configure on initialize.  lsindex.c: ix_read and ix_release (a file outside the project), and the
+	  library's places and names added in ix_definitions_at and ix_complete.  tests/lsp/run.sh: the implementations are the stand-ins, the cache the run's own.
+
 	* grammar/lsp-json.hbnf, lspmsg.h, lsp.c: the messages are read as the protocol's, each value the server uses typed by where it stands (the method by
 	  name, params.textDocument, position, range, contentChanges, context, files, changes, workspaceFolders, capabilities) and handed to a typed hook
 	  (lsp_str, lsp_num, lsp_flag, lsp_at, lsp_new, lsp_method, lsp_id); what the grammar does not name is read and dropped.  The tree of the message (jn),

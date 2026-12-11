@@ -9,6 +9,12 @@ lispfmt 0.1 (2026-12-10)
   --write, --stdin, --severity, --format=text|json|github.  Not yet: SARIF, --watch, config/doctor, the options of the linter in the
   configuration file.
 
+lsp standard library (2026-12-11)
+  The language server knows the standard library of the dialect, as sift's does: a name the project does not define is found in the library's source
+  (Guile's load path, Emacs's, the Common Lisp source registries, Racket's collects and pkgs) and in what guile, emacs and sbcl say of themselves, asked
+  once for each binary and cached in $XDG_CACHE_HOME/lispfmt/stdlib; definition, hover, signature help and inlay hints answer on it, and completion offers
+  its names for what is typed.  The configuration key stdlib is read: true, false, or directories to read.  Nothing is downloaded.  README, lispfmt(1).
+
 lsp queries (2026-12-11)
   The language server answers hover, completion, signatureHelp and inlayHint as sift's does; the settings hover, completion and inlay-hints are read.
   scheme-index.hbnf records the formals, docstring and arity of a definition and the spans of the data.
