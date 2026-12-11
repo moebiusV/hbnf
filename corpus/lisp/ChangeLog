@@ -1,4 +1,10 @@
 2026-12-11  David Walther
+	* tests/lsp/real.sh, stdidx.c: the standard library is checked against the REAL guile, emacs, sbcl and racket (a dialect whose program is not installed is
+	  said to be skipped): hover, signatureHelp and completion on names every installation has, from an empty cache and again from the cache (no program asked).
+	  It found, and these are mended: the SBCL script stopped at the first dotted lambda list (a generic function's) and wrote nothing; Emacs printed the argument
+	  list (function sequence) of mapcar as #'sequence (print-quoted); Guile's primitives have no formals from procedure-arguments, so they are read from the
+	  first line of their documentation (`- Scheme Procedure: vector-ref vector k`); the prefix of racket is found from the real path of the program (/bin/racket).
+	  A docstring is shown with its escapes as the characters they write.  The sessions with stand-in programs stay for the exact shapes, and are fixtures.
 	* scheme-index.hbnf, lsindex.c, lsindex.h: `&aux` variables are in the signature (sift's signature-of-formals shows them; they take no argument); a
 	  definition whose value is `(lambda formals ...)` (define, defvar ..., defalias) has the signature of the lambda, and no inlay hints (sift's call-formals
 	  reads the parameter list beside the name only); the formals' events are read from the end, so a file of many lambdas stays linear.  tests/lsp/sigs.

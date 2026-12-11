@@ -21,7 +21,19 @@ static const char *const dname[4] = { "scheme", "racket", "elisp", "cl" };
 static const char *const program[4] = { "guile", "racket", "emacs", "sbcl" };
 static const char *const bext[4] = { "scm", NULL, "el", "lisp" };
 static const char *const guile_script =
-    "(use-modules (ice-9 documentation))\n"
+    "(use-modules (ice-9 documentation) (srfi srfi-13))\n"
+    "(define (doc-args doc)\n"
+    " (let ((w (string-tokenize (car (string-split doc #\\newline)))))\n"
+    "  (and (> (length w) 3) (string=? (cadr w) \"Scheme\")\n"
+    "   (let loop ((ws (list-tail w 4)) (req '()) (opt '()) (rest #f) (o #f) (dot #f))\n"
+    "    (if (null? ws) `((required . ,(reverse req)) (optional . ,(reverse opt)) (rest . ,rest))\n"
+    "     (let* ((t (car ws)) (n (string-delete (char-set #\\[ #\\]) t)) (sym (string->symbol n)))\n"
+    "      (cond ((string=? t \".\") (loop (cdr ws) req opt rest o #t))\n"
+    "            ((string=? t \"...\") (loop (cdr ws) req opt (or rest 'rest) o dot))\n"
+    "            ((string-null? n) (loop (cdr ws) req opt rest (or o (string-index t #\\[)) dot))\n"
+    "            (dot (loop (cdr ws) req opt sym o #f))\n"
+    "            ((or o (string-index t #\\[)) (loop (cdr ws) req (cons sym opt) rest (not (string-index t #\\])) dot))\n"
+    "            (else (loop (cdr ws) (cons sym req) opt rest #f dot))))))))) \n"
     "(with-output-to-file (getenv \"LISPFMT_STDLIB_OUT\") (lambda ()\n"
     " (format #t \";; lispfmt: implementation ~a\\n\" (version))\n"
     " (for-each (lambda (d) (format #t \";; lispfmt: root ~a\\n\" d)) %load-path)\n"
@@ -30,7 +42,7 @@ static const char *const guile_script =
     "  (let* ((v (and (variable-bound? var) (variable-ref var))) (doc (and v (false-if-exception (object-documentation v)))))\n"
     "   (when (and (string? doc) (not (string-null? doc)))\n"
     "    (if (procedure? v)\n"
-    "     (let* ((a (false-if-exception (procedure-arguments v))) (opt (or (and a (assq-ref a 'optional)) '())))\n"
+    "     (let* ((a (or (false-if-exception (procedure-arguments v)) (false-if-exception (doc-args doc)))) (opt (or (and a (assq-ref a 'optional)) '())))\n"
     "      (write `(define (,name ,@(or (and a (assq-ref a 'required)) '()) ,@(if (null? opt) '() (cons #:optional opt)) . ,(if a (or (assq-ref a 'rest) '()) 'args)) ,doc #f))\n"
     "      (newline))\n"
     "     (begin (for-each (lambda (l) (format #t \";; ~a\\n\" l)) (string-split doc #\\newline))\n"
@@ -47,10 +59,11 @@ static const char *const elisp_script =
     "        (args (condition-case nil (help-function-arglist s t) (error nil))))\n"
     "   (unless (listp args) (setq args '(&rest args)))\n"
     "   (cond ((and (stringp fdoc) (> (length fdoc) 0))\n"
-    "          (insert (format \"(%s %S %s\\n  %S\\n  nil)\\n\\n\" (if (macrop s) \"defmacro\" \"defun\") s (if args (format \"%S\" args) \"()\") fdoc)))\n"
+    "          (insert (format \"(%s %S %s\\n  %S\\n  nil)\\n\\n\" (if (macrop s) \"defmacro\" \"defun\") s (if args (let ((print-quoted nil)) (format \"%S\" args)) \"()\") fdoc)))\n"
     "         ((and (stringp vdoc) (> (length vdoc) 0)) (insert (format \"(defvar %S nil\\n  %S)\\n\\n\" s vdoc))))))))\n";
 static const char *const cl_script =
-    "(let ((seen (make-hash-table)) (ll (ignore-errors (require :sb-introspect) (find-symbol \"FUNCTION-LAMBDA-LIST\" \"SB-INTROSPECT\"))))\n"
+    "(labels ((fix (l) (cond ((null l) nil) ((atom l) (list '&rest l)) (t (cons (car l) (fix (cdr l)))))))\n"
+    " (let ((seen (make-hash-table)) (ll (ignore-errors (require :sb-introspect) (find-symbol \"FUNCTION-LAMBDA-LIST\" \"SB-INTROSPECT\"))))\n"
     " (with-open-file (s (sb-ext:posix-getenv \"LISPFMT_STDLIB_OUT\") :direction :output :if-exists :supersede :external-format :utf-8)\n"
     "  (format s \";; lispfmt: implementation ~a~%~%\" (lisp-implementation-version))\n"
     "  (dolist (p '(\"COMMON-LISP\" \"SB-EXT\" \"SB-MOP\" \"SB-THREAD\"))\n"
@@ -60,8 +73,8 @@ static const char *const cl_script =
     "     (let* ((m (macro-function y)) (f (and (not m) (fboundp y))) (v (and (not m) (not f) (boundp y)))\n"
     "            (doc (or (ignore-errors (documentation y (if v 'variable 'function))) \"\")))\n"
     "      (cond ((or m f) (format s \"(~a ~(~a~) (~{~(~a~)~^ ~})~%  ~s~%  nil)~%~%\" (if m \"defmacro\" \"defun\") y\n"
-    "                              (or (and ll (ignore-errors (funcall ll y))) '(&rest args)) doc))\n"
-    "            (v (format s \"(defvar ~(~a~) nil~%  ~s)~%~%\" y doc)))))))))\n";
+    "                              (let ((l (if ll (handler-case (funcall ll y) (error () '(&rest args))) '(&rest args)))) (fix l)) doc))\n"
+    "            (v (format s \"(defvar ~(~a~) nil~%  ~s)~%~%\" y doc))))))))))\n";
 static const char *script_of(int d) { return d == 0 ? guile_script : d == 2 ? elisp_script : d == 3 ? cl_script : NULL; }
 /* the arguments that make each implementation run a script given as the last: --noinform is a runtime option of sbcl and comes before the Lisp ones */
 static const char *const run_args[4][5] = { { "-q", "--no-auto-compile", "-c", 0 }, { 0 }, { "--batch", "-Q", "--eval", 0 }, { "--noinform", "--non-interactive", "--eval", 0 } };
@@ -203,7 +216,7 @@ static void roots_under(const char *dir, const char *a, const char *b) {   /* DI
 static void discover(int d, const char *prog, const meta *b) {            /* the source of a dialect: Guile's and Emacs's own load paths (in b), else by convention */
     const char *home = getenv("HOME"), *xdg = getenv("XDG_DATA_DIRS"), *xh = getenv("XDG_DATA_HOME"), *pl = getenv("PLTCOLLECTS");
     char prefix[PATH_MAX], p[PATH_MAX];
-    snprintf(prefix, sizeof prefix, "%s", prog);
+    if (!realpath(prog, prefix)) snprintf(prefix, sizeof prefix, "%s", prog);          /* /bin/racket is /usr/bin/racket */
     for (int k = 0; k < 2; k++) { char *s = strrchr(prefix, '/'); if (s) *s = 0; }           /* /usr/bin/racket: /usr */
     if (b) for (size_t i = 0; i < b->nroot; i++) root_add(b->root[i]);
     if (d == 1) {

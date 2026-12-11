@@ -653,7 +653,14 @@ static char *leading_comment(const ix_file *f, size_t at) {
 }
 char *ix_docstring(const ix_file *f, const ix_def *d, int comment) {
     size_t b = d->doc.b, e = d->doc.e;
-    if (e > b) { if (e - b >= 2 && f->text[b] == '"' && f->text[e - 1] == '"') { b++; e--; } return grow(NULL, f->text + b, e - b); }
+    if (e > b) {                                          /* the value of the string: \n \t \" \\ as the character they write */
+        char *r, *w;
+        if (e - b >= 2 && f->text[b] == '"' && f->text[e - 1] == '"') { b++; e--; }
+        r = w = grow(NULL, f->text + b, e - b);
+        for (const char *q = r; *q; q++) *w++ = *q == '\\' && q[1] ? (*++q == 'n' ? '\n' : *q == 't' ? '\t' : *q) : *q;
+        *w = 0;
+        return r;
+    }
     return comment ? leading_comment(f, d->form.b) : NULL;
 }
 
