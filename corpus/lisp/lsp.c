@@ -9,6 +9,10 @@
 #include <string.h>
 #include <strings.h>
 #include <stdarg.h>
+#include <errno.h>
+#include <poll.h>
+#include <unistd.h>
+#include "compiler.h"
 #include "lsp.h"
 #include "lsindex.h"
 #include "stdidx.h"
@@ -233,7 +237,7 @@ static void put_range(sb *b, size_t l0, size_t c0, size_t l1, size_t c1) { puts_
 static void put_whole(sb *b, const char *t, size_t n) { size_t l, c; position_of(t, n, &l, &c); put_range(b, 0, 0, l, c); }
 
 /* ---- documents ---- */
-typedef struct { char *uri, *text, *published; size_t n; long version; int has_version, dialect; } doc;
+typedef struct { char *uri, *text, *published; size_t n; long version; int has_version, dialect; char *ctext; cd_diag *cdiag; size_t ncdiag; int cdialect, cnotice; } doc;       /* ctext: the text the compiler's findings (cdiag) are about */
 static doc *docs;
 static size_t ndocs, capdocs;
 static doc *find_doc(const char *uri) { for (size_t i = 0; i < ndocs; i++) if (strcmp(docs[i].uri, uri) == 0) return &docs[i]; return NULL; }
@@ -274,6 +278,11 @@ static size_t finding_offset(const char *t, size_t n, const lsp_finding *f) {   
     return off > n ? n : off;
 }
 static size_t finding_end(const doc *d, size_t off) { return off < d->n ? (off + u8len((unsigned char)d->text[off]) > d->n ? d->n : off + u8len((unsigned char)d->text[off])) : off; }
+static size_t offset_of_chars(const char *t, size_t n, size_t line, size_t col) {          /* where the character `col' of `line' is: the compilers count characters */
+    size_t off = line_start(t, n, line);
+    for (size_t k = 0; k < col && off < n && t[off] != '\n'; k++) off += u8len((unsigned char)t[off]);
+    return off > n ? n : off;
+}
 /* one finding as a diagnostic: the character it starts at */
 static void put_diag(sb *b, const doc *d, const lsp_finding *f) {
     size_t off = finding_offset(d->text, d->n, f), l0, c0, l1, c1;
@@ -282,6 +291,15 @@ static void put_diag(sb *b, const doc *d, const lsp_finding *f) {
     putf(b, ",\"severity\":%ld,\"code\":", f->severity == 2 ? 1 : f->severity == 1 ? 2 : 3); put_cstr(b, f->code);
     puts_(b, ",\"codeDescription\":{\"href\":"); { sb h = { 0 }; puts_(&h, rules_page); put(&h, "#", 1); puts_(&h, f->code); put_cstr(b, h.p); free(h.p); }
     puts_(b, "},\"source\":\"lispfmt\",\"message\":"); put_cstr(b, f->msg); put(b, "}", 1);
+}
+/* a finding of the compiler, as a diagnostic: its line and its column in characters */
+static void put_cdiag(sb *b, const doc *d, const cd_diag *c) {
+    size_t off = offset_of_chars(d->text, d->n, c->line, c->col), l0, c0, l1, c1;
+    position_of(d->text, off, &l0, &c0);
+    position_of(d->text, finding_end(d, off), &l1, &c1);
+    puts_(b, "{\"range\":"); put_range(b, l0, c0, l1, c1);
+    putf(b, ",\"severity\":%ld,\"code\":", (long)c->severity); put_cstr(b, c->tool);
+    puts_(b, ",\"source\":"); put_cstr(b, c->tool); puts_(b, ",\"message\":"); put_cstr(b, c->message); put(b, "}", 1);
 }
 /* the findings of the text of a document, as the array an editor expects (free it) */
 static char *diagnostics_of(doc *d, char *err, size_t errlen) {
@@ -294,6 +312,7 @@ static char *diagnostics_of(doc *d, char *err, size_t errlen) {
     if (bad) { free(b.p); return NULL; }
     put(&b, "[", 1);
     for (i = 0; i < nf; i++) { if (i) put(&b, ",", 1); put_diag(&b, d, &f[i]); }
+    if (d->ctext && d->cdialect == d->dialect && !strcmp(d->ctext, d->text)) for (size_t k = 0; k < d->ncdiag; k++) { if (i || k) put(&b, ",", 1); put_cdiag(&b, d, &d->cdiag[k]); }
     put(&b, "]", 1);
     lsp_svc_free(f, nf);
     return b.p;
@@ -326,7 +345,8 @@ static void on_initialize(const char *id) {
     const char *uri = R.folder, *path = R.root_path;
     sb b = { 0 };
     lsp_svc_init();
-    stdlib_configure(lsp_svc_option("stdlib"));
+    stdlib_report(log_message);
+    stdlib_configure(lsp_svc_option("stdlib"), lsp_svc_option("download-sources") && !strcmp(lsp_svc_option("download-sources"), "true"));
     if (!uri) uri = R.root_uri;
     if (uri && strncmp(uri, "file://", 7) == 0) { char *r = path_of_uri(uri); ix_root(r); snprintf(root_name, sizeof root_name, "%s", r); free(r); } else { ix_root(path); snprintf(root_name, sizeof root_name, "%s", path ? path : ""); }
     watchers = R.watch;
@@ -370,6 +390,73 @@ static int dialect_for(const char *language, const char *uri, const char *text, 
     return d < 0 ? 0 : d;           /* sift's last answer: a buffer it cannot place is Scheme */
 }
 
+/* ---- the compiler's second opinion: one compile at a time, in a process of its own that the loop of the input reads, a later report for the text it was asked about ---- */
+static cd_job *cjob;
+static char *cjob_uri, *cjob_text;
+static int cjob_dialect;
+typedef struct { char *uri, *text; int dialect; } cpend;
+static cpend *cqueue;
+static size_t ncqueue;
+static int compiler_sync(void) { return getenv("LISPFMT_COMPILER_SYNC") != NULL; }       /* the tests: the report is waited for, so the order of the messages is the same each run */
+static void start_next(void);
+static int enabled(const char *key) { const char *v = lsp_svc_option(key); return !v || (strcmp(v, "false") && strcmp(v, "no") && strcmp(v, "off")); }
+static void job_done(void) {
+    cd_diag *found = NULL;
+    size_t nf = 0;
+    int status = cd_finish(cjob, &found, &nf);
+    doc *d = find_doc(cjob_uri);
+    static const char *const names[4] = { "scheme", "racket", "elisp", "cl" };
+    cjob = NULL;
+    if (d && status == CD_FAILED && d->cnotice != status) {         /* one notice for a buffer and a status: a compiler that cannot read the project is one fact about the session */
+        char m[300];
+        snprintf(m, sizeof m, "lispfmt: the %s compiler could not read this buffer (a package or a dependency is missing); its diagnostics are skipped until it can", names[cjob_dialect]);
+        d->cnotice = status;
+        log_message(m);
+    }
+    if (d && status == CD_OK) d->cnotice = 0;
+    if (d && status != CD_UNAVAILABLE && !strcmp(d->text, cjob_text) && d->dialect == cjob_dialect) {
+        for (size_t k = 0; k < d->ncdiag; k++) { free(d->cdiag[k].tool); free(d->cdiag[k].message); }
+        free(d->cdiag); free(d->ctext);
+        d->cdiag = found; d->ncdiag = nf; d->ctext = dup_n(cjob_text, strlen(cjob_text)); d->cdialect = cjob_dialect;
+        found = NULL; nf = 0;
+        publish_doc(d, 1);
+    }
+    cd_free(found, nf);
+    free(cjob_uri); free(cjob_text); cjob_uri = cjob_text = NULL;
+    start_next();
+}
+static void start_next(void) {
+    while (!cjob && ncqueue) {
+        cpend p = cqueue[0];
+        doc *d = find_doc(p.uri);
+        char *path;
+        memmove(cqueue, cqueue + 1, --ncqueue * sizeof *cqueue);
+        if (d && !strcmp(d->text, p.text) && d->dialect == p.dialect) {
+            path = path_of_uri(p.uri);
+            cjob = cd_start(p.dialect, p.text, strlen(p.text), path, root_name);
+            free(path);
+        }
+        if (cjob) { cjob_uri = p.uri; cjob_text = p.text; cjob_dialect = p.dialect; } else { free(p.uri); free(p.text); }
+    }
+}
+static void drain_job(void) { while (cjob) { if (cd_pump(cjob)) job_done(); } }
+/* only an open or a save asks: a compile is a process, and a process for each keystroke is a server that spends its time starting compilers; a text compiled before, or being compiled, is not asked again */
+static void queue_compile(doc *d) {
+    if (!enabled("compiler-diagnostics") || d->n > 200000 || !cd_available(d->dialect)) return;
+    if (d->ctext && d->cdialect == d->dialect && !strcmp(d->ctext, d->text)) return;
+    if (cjob && !strcmp(cjob_uri, d->uri) && !strcmp(cjob_text, d->text) && cjob_dialect == d->dialect) return;
+    for (size_t i = 0; i < ncqueue; i++) if (!strcmp(cqueue[i].uri, d->uri)) { free(cqueue[i].text); cqueue[i].text = dup_n(d->text, d->n); cqueue[i].dialect = d->dialect; start_next(); if (compiler_sync()) drain_job(); return; }
+    cqueue = (cpend *)realloc(cqueue, (ncqueue + 1) * sizeof *cqueue);
+    cqueue[ncqueue].uri = dup_n(d->uri, strlen(d->uri)); cqueue[ncqueue].text = dup_n(d->text, d->n); cqueue[ncqueue].dialect = d->dialect; ncqueue++;
+    start_next();
+    if (compiler_sync()) drain_job();
+}
+static void stop_compiler(void) {
+    if (cjob) { cd_cancel(cjob); cjob = NULL; free(cjob_uri); free(cjob_text); cjob_uri = cjob_text = NULL; }
+    for (size_t i = 0; i < ncqueue; i++) { free(cqueue[i].uri); free(cqueue[i].text); }
+    ncqueue = 0;
+}
+
 static void index_doc(const doc *d) { pos_reset(); char *pa = path_of_uri(d->uri); ix_set(pa, d->text, d->n, d->dialect, d->uri); free(pa); }
 static void on_open(void) {
     const char *uri = R.uri, *text = R.text, *lang = R.lang;
@@ -390,6 +477,7 @@ static void on_open(void) {
     free(d->published); d->published = NULL;
     { static const char *const names[4] = { "scheme", "racket", "elisp", "cl" }; snprintf(msg, sizeof msg, "lispfmt: opened %s as %s", uri, names[d->dialect]); log_message(msg); }
     publish_doc(d, 1);
+    queue_compile(d);
 }
 static void on_change(void) {
     doc *d = R.uri ? find_doc(R.uri) : NULL;
@@ -417,13 +505,13 @@ static void on_close(void) {
     const char *uri = R.uri;
     doc *d = uri ? find_doc(uri) : NULL;
     if (!uri) return;
-    if (d) { char *pa = path_of_uri(uri); ix_close(pa); free(pa); free(d->uri); free(d->text); free(d->published); *d = docs[--ndocs]; }
+    if (d) { char *pa = path_of_uri(uri); ix_close(pa); free(pa); free(d->uri); free(d->text); free(d->published); free(d->ctext); for (size_t k = 0; k < d->ncdiag; k++) { free(d->cdiag[k].tool); free(d->cdiag[k].message); } free(d->cdiag); *d = docs[--ndocs]; }
     publish(uri, 0, 0, "[]");        /* an editor keeps the findings it was last given until it is told they are gone */
 }
 static void on_save(void) {
     const char *uri = R.uri;
     doc *d = uri ? find_doc(uri) : NULL;
-    if (d) publish_doc(d, 1);
+    if (d) { publish_doc(d, 1); queue_compile(d); }
 }
 
 static void on_formatting(const char *id) {
@@ -710,7 +798,6 @@ static void on_rename(const char *id) {
 }
 
 /* ---- what an editor asks about a place: hover, completion, signature help, inlay hints (the index answers, lsindex.c; this writes the JSON) ---- */
-static int enabled(const char *key) { const char *v = lsp_svc_option(key); return !v || (strcmp(v, "false") && strcmp(v, "no") && strcmp(v, "off")); }
 /* a name a form binds, hovered: the form that binds it (its first line is the detail, as sift's symbol-detail has it) and whether it is a parameter
    (a define or lambda formal) or a variable (a let, do or named-let binder): the nearest enclosing list whose head is a binding form */
 static int binder_form(const ix_file *f, const ix_def *d, ix_span *form, int *param) {
@@ -951,6 +1038,28 @@ static int handle(void) {
 }
 
 /* ---- the framing ---- */
+/* the input, read by the descriptor so that the loop can also read the compiler that is working: this waits for bytes of the editor and, meanwhile, reads the compiler's output and reports what it said */
+static unsigned char ibuf[65536];
+static size_t ipos, ilen;
+static int ieof;
+static int fill(void) {
+    while (ipos >= ilen && !ieof) {
+        struct pollfd p[2] = { { 0, POLLIN, 0 }, { cjob ? cd_fd(cjob) : -1, POLLIN, 0 } };
+        int r = poll(p, 2, cjob ? 1000 : -1);
+        ssize_t k;
+        if (r < 0 && errno != EINTR) { ieof = 1; break; }
+        if (cjob && cd_expired(cjob)) { cd_cancel(cjob); cjob = NULL; free(cjob_uri); free(cjob_text); cjob_uri = cjob_text = NULL; start_next(); continue; }
+        if (r <= 0) continue;
+        if (cjob && p[1].revents && cd_pump(cjob)) job_done();
+        if (!(p[0].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+        k = read(0, ibuf, sizeof ibuf);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) ieof = 1; else { ipos = 0; ilen = (size_t)k; }
+    }
+    return ipos < ilen;
+}
+static int in_getc(void) { return fill() ? ibuf[ipos++] : EOF; }
+static size_t in_read(char *to, size_t n) { size_t got = 0; while (got < n && fill()) { size_t k = ilen - ipos < n - got ? ilen - ipos : n - got; memcpy(to + got, ibuf + ipos, k); ipos += k; got += k; } return got; }
 /* the next message's text (free it), its length in *len; NULL at the end of the input, and, with *bad set, a reason in err when a frame is not one */
 static char *read_frame(size_t *len, char *err, size_t errlen, int *bad) {
     long want = -1;
@@ -960,7 +1069,7 @@ static char *read_frame(size_t *len, char *err, size_t errlen, int *bad) {
     for (;;) {
         size_t k = 0;
         int c;
-        while ((c = getchar()) != EOF && c != '\n') if (k < sizeof line - 1) line[k++] = (char)c;
+        while ((c = in_getc()) != EOF && c != '\n') if (k < sizeof line - 1) line[k++] = (char)c;
         if (c == EOF && !k) return NULL;
         while (k && line[k - 1] == '\r') k--;
         line[k] = 0;
@@ -973,7 +1082,7 @@ static char *read_frame(size_t *len, char *err, size_t errlen, int *bad) {
     }
     if (want < 0 || want > (64L << 20)) { *bad = 1; snprintf(err, errlen, "a Content-Length that is not one"); return NULL; }
     body = (char *)malloc((size_t)want + 1);
-    { size_t got = fread(body, 1, (size_t)want, stdin);
+    { size_t got = in_read(body, (size_t)want);
       if (got < (size_t)want) { *bad = 2; snprintf(err, errlen, "the message was %ld bytes long and %zu arrived", want, got); free(body); return NULL; } }
     body[want] = 0;
     *len = (size_t)want;
@@ -989,6 +1098,7 @@ int lispfmt_lsp(void) {
         char *body = read_frame(&len, err, sizeof err, &bad);
         int stop;
         if (!body) {
+            stop_compiler();
             if (!bad) return 0;
             if (bad == 2) { reply_error(NULL, -32700, err); return 0; }
             reply_error(NULL, -32700, err);
@@ -999,6 +1109,6 @@ int lispfmt_lsp(void) {
         if (bad) { char msg[600]; snprintf(msg, sizeof msg, "the message is not JSON: %s", err); reply_error(NULL, -32700, msg); continue; }
         stop = handle();
         req_free();
-        if (stop) return shut ? 0 : 1;
+        if (stop) { stop_compiler(); return shut ? 0 : 1; }
     }
 }

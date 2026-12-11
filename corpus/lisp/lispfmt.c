@@ -226,6 +226,7 @@ void lispfmt_cfg_entry(const char *key, size_t klen, const char *val, size_t vle
 void lispfmt_cfg_ignored(const char *key, size_t klen, const char *val, size_t vlen, size_t line, size_t col) {
     if (nraw < 256) { raw[nraw].name = copy(key, klen); raw[nraw].value = raw_text(val, vlen); raw[nraw].src = copy(cfg_path ? cfg_path : "", cfg_path ? strlen(cfg_path) : 0); nraw++; }
     if (is(key, klen, "quiet") || is(key, klen, "color") || is(key, klen, "file-filter") || is(key, klen, "format")) lispfmt_cfg_entry(key, klen, val, vlen, line, col);
+    else if (is(key, klen, "download-sources") || is(key, klen, "compiler-diagnostics")) { char *k = copy(key, klen); put(srv, &nsrv, k, val, vlen); free(k); }      /* the language server's */
 }
 void lispfmt_cfg_unknown(const char *key, size_t klen, size_t line, size_t col) {
     if (!cfg_error[0]) snprintf(cfg_error, sizeof cfg_error, "%s:%zu:%zu: unknown configuration key `%.*s'", cfg_path, line, col, (int)klen, key);

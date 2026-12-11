@@ -11,6 +11,7 @@
 #include <limits.h>
 #include <unistd.h>
 #include "inflate.h"
+#include "sources.h"
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include "stdidx.h"
@@ -280,6 +281,8 @@ typedef struct { int state; meta m; ix_file **read; } lib;      /* state 0 not t
 static lib L[4];
 static char *builtins_path[4];
 static int is_builtin(int d, const char *path) { return builtins_path[d] && !strcmp(path, builtins_path[d]); }
+static int download_ok;                                                  /* download-sources */
+static void (*report_fn)(const char *);                                 /* where the fetching of a source says what it does */
 static int mode = 1;                                                     /* 0 off, 1 as found, 2 the roots of the setting */
 static char **cfg_roots; static size_t ncfg;
 
@@ -363,7 +366,16 @@ static int load(int d) {
         }
     }
     roots = NULL; nroots = 0;
-    if (mode == 2) for (size_t i = 0; i < ncfg; i++) root_add(cfg_roots[i]);
+    if (mode == 2) {
+        int skipped = 0;
+        for (size_t i = 0; i < ncfg; i++) {
+            if (source_url(cfg_roots[i])) {                      /* a source named by URL is a root once it is fetched (download-sources), else it is left out */
+                char *t = download_ok ? source_resolve(cfg_roots[i], 1, report_fn) : NULL;
+                if (t) { root_add(t); free(t); } else if (!download_ok) skipped = 1;
+            } else root_add(cfg_roots[i]);
+        }
+        if (skipped && report_fn) report_fn("sources: URLs in stdlib need download-sources: true");
+    }
     else if (prog) discover(d, prog, bpath[0] ? &b : NULL);
     nested_out();
     n = walk(d, &paths);                                                     /* the files under the roots now: a package installed since the cache was made changes their number */
@@ -391,7 +403,9 @@ static int load(int d) {
     return l->state == 1;
 }
 
-void stdlib_configure(const char *setting) {
+void stdlib_report(void (*report)(const char *)) { report_fn = report; }
+void stdlib_configure(const char *setting, int download) {
+    download_ok = download;
     for (size_t i = 0; i < ncfg; i++) free(cfg_roots[i]);
     free(cfg_roots); cfg_roots = NULL; ncfg = 0;
     for (int d = 0; d < 4; d++) { for (size_t i = 0; i < L[d].m.nfile && L[d].read; i++) if (L[d].read[i]) ix_release(L[d].read[i]); free(L[d].read); drop(&L[d].m); memset(&L[d], 0, sizeof L[d]); free(builtins_path[d]); builtins_path[d] = NULL; }

@@ -1,4 +1,11 @@
 2026-12-11  David Walther
+	* compiler.c, compiler.h, grammar/compiler-out.hbnf, lsp.c: compiler-diagnostics: on open and save the compiler of the dialect (guild, emacs, sbcl) is asked about
+	  a copy of the buffer in a process of its own, read by the loop of the input, and its findings are published as a later report; the output is read by a grammar.
+	  SBCL's blocks keep each their own form (sift's reader gives the form of the next block to the one before).  LISPFMT_COMPILER_SYNC for the tests.
+	* proc.c, sources.c, stdidx.c: download-sources: a URL of `stdlib' is fetched with curl, checked, unpacked with tar into $XDG_CACHE_HOME/lispfmt/sources; an unsafe
+	  archive is refused.  tests/lsp/sources, sources-off, sources-unsafe, compiler.
+
+2026-12-11  David Walther
 	* scheme-index.hbnf, lsindex.c, lsindex.h, lsp.c: case-lambda signatures: one signature for each clause, the active one the first that takes as many
 	  arguments as the call has; the hover text tells what each clause takes.  tests/lsp/caselambda.
 	* lispfmt.1, NEWS: said.

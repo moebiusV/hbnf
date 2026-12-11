@@ -14,7 +14,9 @@
 typedef struct { const char *name; int kind; } std_name;      /* a name of the library (the table's own), its IX_ kind */
 
 /* the setting `stdlib': NULL or "true" the library this machine has, "false" none, else the directories to read (one to a line) in place of those found */
-void stdlib_configure(const char *setting);
+void stdlib_configure(const char *setting, int download);   /* download: the setting `download-sources', which lets an entry that is a URL be fetched */
+/* where the steps of fetching a source are told, one line each (sources.h); NULL for nowhere */
+void stdlib_report(void (*report)(const char *line));
 /* up to 200 names of the dialect's library that contain `typed' (any case), those that begin with it first; none when nothing is typed; free the array */
 size_t stdlib_names(int dialect, const char *typed, std_name **out);
 /* every place the library defines `name': a definition that has formals first, then a value, then what the implementation wrote of itself; free the array */

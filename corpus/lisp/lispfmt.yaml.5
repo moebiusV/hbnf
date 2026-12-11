@@ -83,11 +83,15 @@ Read by \fBlispfmt lsp\fR only:
 \fBhover\fR and \fBcompletion\fR (true or false, default true) turn the server's answers off;
 \fBinlay\-hints\fR is \fBfalse\fR, or \fBparameters\fR and \fBtypes\fR in a list (\fB[parameters, types]\fR, or one to a line), default \fBparameters\fR.
 \fBstdlib\fR is \fBtrue\fR (the default: the standard library the machine has), \fBfalse\fR (none), or a list of directories of Lisp source to read in place of those found (\fB[/usr/src/guile/module, ~/src/emacs/lisp]\fR, or one to a line); the implementation is still asked what it knows of itself.  Nothing is downloaded, and \fBdownload\-sources\fR is ignored.
+.PP
+\fBdownload\-sources\fR (true or false, default false): an entry of \fBstdlib\fR that is a URL (\fBhttps://\fR, \fBhttp://\fR or \fBfile://\fR, of a \fB.tar.gz\fR, \fB.tgz\fR, \fB.tar\fR, \fB.tar.xz\fR, \fB.txz\fR, \fB.tar.bz2\fR or \fB.tbz2\fR) is fetched with \fBcurl\fR(1) (at most 100 MB, 300 seconds), checked, unpacked with \fBtar\fR(1) under \fI$XDG_CACHE_HOME/lispfmt/sources\fR, and read as a directory of source; it is never fetched unless this is true, so a project file cannot reach the network on its own.  An archive with a member outside the tree (an absolute name, a \fB..\fR) or one that is not a file or a directory (a link) is refused.  The fetching is told in the server's log.
+.PP
+\fBcompiler\-diagnostics\fR (true or false, default true): when a buffer is opened or saved, the compiler of its dialect (\fBguild compile\fR for Scheme, \fBemacs \-\-batch\fR byte\-compile for Emacs Lisp, \fBsbcl\fR compile\-file for Common Lisp; Racket has none) is asked about a copy of the text, in a process of its own, and what it says is added to the findings as a later report for the same text.  The copy is in a directory made for it under \fB$TMPDIR\fR and is removed; nothing is written into the project.  A compiler that is not installed is left out without a word; one that cannot read the buffer (a package or a library missing) is told once in the log.  A text over 200 000 bytes is not sent, and a compiler that takes over two minutes is stopped.
 .SH OUTPUT KEYS
 \fBquiet\fR (true or false), \fBcolor\fR (\fBauto\fR, \fBalways\fR, \fBnever\fR), \fBfile\-filter\fR (a list of globs, as \fB\-\-file\-filter\fR) and \fBformat\fR (\fBhuman\fR, \fBjson\fR or \fBnull\fR) are read; the command line wins.  \fBlispfmt config show\fR lists all the keys of sift's configuration, in its order, with the value that holds and, with \fB\-\-verbose\fR, where it comes from.
 .SH IGNORED KEYS
 These belong to the language server and the output of sift and are accepted so that a project's file is not refused; their values are not read:
-download-sources, compiler-diagnostics, verbose.
+verbose.
 .PP
 Any other key is an error: \fBFILE:LINE:COL: unknown configuration key `KEY'\fR.
 .SH SEE ALSO

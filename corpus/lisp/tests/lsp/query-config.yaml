@@ -2,3 +2,4 @@ inlay-hints: [parameters, types]
 hover: false
 completion: false
 stdlib: false
+compiler-diagnostics: false

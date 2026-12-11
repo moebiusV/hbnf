@@ -183,7 +183,7 @@ ce 1 --indent-rule=nobody
 ce 1 --line-length=0
 c "command lsp" lsp
 # the language server (`lispfmt lsp'): recorded sessions (corpus/lisp/tests/lsp), the JSON of each message read by the grammar grammar/lsp-json.hbnf
-for s in session errors nav query query-config actions refactor typed sigs caselambda; do
+for s in session errors nav query query-config actions refactor typed sigs caselambda sources sources-off sources-unsafe compiler; do
 	n=$((n + 1))
 	sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/$s.jsonl corpus/lisp/tests/lsp/$s.expected 0 || fail=1
 done

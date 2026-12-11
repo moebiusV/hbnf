@@ -10,8 +10,9 @@ status=${4:-0}; lf=$(realpath "$1"); in=$(realpath "$2"); want=$(realpath -m "$3
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 export HOME="$W" XDG_CONFIG_HOME="$W/xdg" XDG_CACHE_HOME="$W/cache" XDG_DATA_DIRS="$W/none" XDG_DATA_HOME="$W/none"
 unset PLTCOLLECTS
-printf 'stdlib: false\n' > "$W/sift.yaml"
-[ -f "${in%.jsonl}.yaml" ] && cp "${in%.jsonl}.yaml" "$W/sift.yaml"      # SESSION.yaml, if there is one, is the configuration of the run (the server runs in $W)
+export LISPFMT_COMPILER_SYNC=1        # the compiler's report is waited for, so the messages come in the same order each run
+printf 'stdlib: false\ncompiler-diagnostics: false\n' > "$W/sift.yaml"
+[ -f "${in%.jsonl}.yaml" ] && sed "s|@PROJ@|$proj|g" "${in%.jsonl}.yaml" > "$W/sift.yaml"      # SESSION.yaml, if there is one, is the configuration of the run (the server runs in $W)
 while IFS= read -r line; do
 	case $line in
 	"RAW "*) printf '%b' "${line#RAW }" ;;
@@ -21,7 +22,7 @@ done < "$in" > "$W/in"
 (cd "$W" && "$lf" lsp < "$W/in" > "$W/out" 2> "$W/err"); st=$?
 cc -O1 -o "$W/unframe" "$here/unframe.c" || exit 1
 "$W/unframe" < "$W/out" > "$W/got1" || { echo "lsp: FAIL (a frame the server wrote is not one)"; cat "$W/got1"; exit 1; }
-sed "s|$proj|@PROJ@|g; s|$XDG_CACHE_HOME|@WORK@/cache|g; s|$W|@WORK@|g" "$W/got1" > "$W/got2"
+sed "s|$proj|@PROJ@|g; s|$XDG_CACHE_HOME|@WORK@/cache|g; s|/sources/[0-9a-f]*/|/sources/HASH/|g; s|$W|@WORK@|g" "$W/got1" > "$W/got2"
 [ "$st" = "$status" ] || { echo "lsp: FAIL (exit status $st, want $status)"; cat "$W/err"; exit 1; }
 [ -s "$W/err" ] && { echo "lsp: FAIL (the server wrote to standard error)"; cat "$W/err"; exit 1; }
 if [ "${WRITE:-}" = 1 ]; then cp "$W/got2" "$want"; echo "lsp: wrote $want"; exit 0; fi

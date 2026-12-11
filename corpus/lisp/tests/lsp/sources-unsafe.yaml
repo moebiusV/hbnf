@@ -1,0 +1,3 @@
+stdlib: ["file://@PROJ@/evil.tar.gz"]
+download-sources: true
+compiler-diagnostics: false

@@ -1,0 +1,68 @@
+; compiler-out.hbnf -- what the compilers print when lispfmt asks them about a buffer (the second opinion of the language server; lispfmt.1, `compiler-diagnostics'), read as
+; the diagnostics of the editor.  One text, three tongues, each line told to a hook of compiler.c:
+;
+;   guild (Guile)   FILE:LINE:COLUMN: warning: MESSAGE            the file is the temporary copy; the name may hold a colon, the first `:N:N: word:' is the position
+;   emacs           FILE:LINE:COLUMN: Warning: MESSAGE            or FILE:LINE: Warning (bytecomp): MESSAGE, no column; `error' and `note' too
+;   sbcl            ; caught STYLE-WARNING:                       a block: the form echoed in `;     ', the condition's words in `;   ', and, for a read error,
+;                   ;   undefined function: FOO                   `in form starting at line: N, column: M'; `; in:' and `; file:' begin a block (the form echoed
+;                                                                 in `;     ' is the first line of a block's own form); `; compilation unit', `; wrote' and `; compiling' end one
+;
+; A line that is none of these is dropped.  The words of severity are read in any of the three cases the compilers write (warning, Warning, WARNING).  The program
+; says which tongue it wants when it takes the findings out (compiler.c).  Regenerate the parser (corpus/lisp/Makefile, `make regen-parsers`) with
+;
+;   sh corpus/lisp/regen-parsers.sh            writes corpus/lisp/generated/compiler-out.c
+prefix none
+whitespace none
+{
+#include <stddef.h>
+#include "compiler.h"
+}
+include "../../../grammars/common.hbnf"
+context cdiag
+%start out
+
+out     = *entry
+entry   = &any ( caught | fpline | block | five | three | marker | located | bare | skip ) ( LF | !any )
+any     = 0x01..0x10FFFF
+rest    = *~LF
+skip    = rest
+
+; the position of a finding of guild and emacs
+sevw    = "warning" | "Warning" | "WARNING" | "error" | "Error" | "ERROR" | "note" | "Note" | "NOTE"
+locmark = ":" 1*DIGIT ":" 1*DIGIT ": " sevw
+barmark = ":" 1*DIGIT ": " sevw
+category = " (" *~( ")" | LF ) ")"
+lfile   = *( !locmark ~LF )
+located = lfile ":" l-line ":" l-col ": " l-sev [ category ] ":" *WSP l-msg %bind { cd_located(); }
+l-line  = 1*DIGIT %bind { cd_set(0, text, len); }
+l-col   = 1*DIGIT %bind { cd_set(1, text, len); }
+l-sev   = sevw %bind { cd_set(2, text, len); }
+l-msg   = rest %bind { cd_set(3, text, len); }
+bfile   = *( !barmark ~LF )
+bare    = bfile ":" b-line ": " b-sev [ category ] ":" *WSP b-msg %bind { cd_bare(); }
+b-line  = 1*DIGIT %bind { cd_set(0, text, len); }
+b-sev   = sevw %bind { cd_set(2, text, len); }
+b-msg   = rest %bind { cd_set(3, text, len); }
+
+; SBCL
+caught  = "; caught " c-sev ":" rest %bind { cd_sb_caught(); }
+c-sev   = ( "STYLE-WARNING" | "WARNING" | "ERROR" ) %bind { cd_set(4, text, len); }
+fp      = "in form starting at line: " f-line ", column: " f-col
+f-line  = 1*DIGIT %bind { cd_set(5, text, len); }
+f-col   = 1*DIGIT %bind { cd_set(6, text, len); }
+fpline  = *( !fp ~LF ) fp rest %bind { cd_sb_form(); }
+five    = ";     " five-rest
+five-rest = rest %bind { cd_sb_five(text, len); }
+three   = ";   " three-rest
+three-rest = rest %bind { cd_sb_three(text, len); }
+block   = ( "; in: " | "; file: " ) rest %bind { cd_sb_block(); }
+marker  = ( "; compilation" | "; wrote" | "; compiling" ) rest %bind { cd_sb_end(); }
+{
+/* the output (a text of n bytes) read: 1, or 0 when it is not read (it is always: a line of none of the tongues is dropped) */
+int compiler_out_parse(const char *text, size_t n) {
+    struct out_list tree;
+    char err[256];
+    size_t line, col;
+    return parse_text_n(text, n, &tree, err, sizeof err, &line, &col) ? 1 : 0;
+}
+}
