@@ -1,0 +1,1 @@
+sift.yaml is data, which this program always reads; there is nothing to trust (lispfmt keeps no list of trusted projects)

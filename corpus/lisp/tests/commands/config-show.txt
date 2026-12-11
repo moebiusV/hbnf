@@ -1,0 +1,12 @@
+dialect: false   # default
+style: dangling   # ./sift.yaml
+indent: 8   # command line (--indent)
+indent-char: space   # default
+indent-rules: [(with-thing . body), (my-macro . 1)]   # ./sift.yaml
+brackets: false   # default
+blank-lines: preserve   # default
+comment-align: false   # default
+force: false   # default
+encoding: utf-8   # default
+
+# provenance: defaults < system < user < project < command line

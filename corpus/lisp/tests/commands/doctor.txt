@@ -1,0 +1,21 @@
+lispfmt 0.1
+  rules       111
+  dialects    scheme, racket, elisp, cl
+
+Compilers
+  none: lispfmt calls no compiler
+
+Configuration
+  project  ./sift.yaml
+
+Settings that are not the default
+  style: dangling  # ./sift.yaml
+  indent: 4  # ./sift.yaml
+  indent-char: tab  # command line (--indent-char)
+  indent-rules: ((with-thing . body) (my-macro . 1))  # ./sift.yaml
+  severity: warning  # command line (--severity)
+
+Dialect
+  decided for each file: its extension, the interpreter on its first line, a marker in its first 200 lines
+
+Try `lispfmt ci .' to check a tree, or `lispfmt explain RULE' to read a rule.

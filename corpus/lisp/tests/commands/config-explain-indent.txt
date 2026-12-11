@@ -1,0 +1,6 @@
+indent
+  Indentation width in columns.
+  type:    integer
+  default: 2
+  flag:    --indent
+  lispfmt: reads this key and uses it

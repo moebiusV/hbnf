@@ -1,0 +1,17 @@
+lispfmt 0.1
+  rules       111
+  dialects    scheme, racket, elisp, cl
+
+Compilers
+  none: lispfmt calls no compiler
+
+Configuration
+  project  ./sift.scm  (not read: lispfmt does not read Scheme configuration; use sift.yaml)
+
+Settings that are not the default
+  none
+
+Dialect
+  decided for each file: its extension, the interpreter on its first line, a marker in its first 200 lines
+
+Try `lispfmt ci .' to check a tree, or `lispfmt explain RULE' to read a rule.
