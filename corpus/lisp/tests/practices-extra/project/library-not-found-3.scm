@@ -1,0 +1,5 @@
+(define-module (app main)
+  #:use-module (app util)
+  #:use-module (app nothing)
+  #:use-module (ice-9 match))
+(display 1)

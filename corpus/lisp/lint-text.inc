@@ -25,7 +25,7 @@ static void lr_text_list(const char *base, const char *form, const char *end, sc
 static void lr_text_file(const char *base, const char *text, size_t n) {
     const char *end = text + n, *p, *q, *s, *st[8192];
     char m[96];
-    int depth = 0, nl = 0, len;
+    int depth = 0, nl = 0, len, limit = (int)lint_option_long("line-length", lint_elisp() ? 80 : 96);
     /* the lines: trailing-whitespace and line-length */
     for (p = text; p < end; p = q + 1) {
         const char *w, *c = 0;
@@ -33,8 +33,8 @@ static void lr_text_file(const char *base, const char *text, size_t n) {
         if (!q) q = end;
         for (w = q; w > p && (w[-1] == ' ' || w[-1] == '\t'); ) w--;
         if (w < q) { sc_warn(base, w, "trailing-whitespace", "line ends with whitespace"); sc_fix(w, q, sc_str(w, w)); }
-        for (s = p, len = 0; s < q; s++) if (((unsigned char)*s & 0xC0) != 0x80 && len++ == 96) c = s;
-        if (len > 96) { snprintf(m, sizeof m, "line is %d columns long, over the limit of 96", len); sc_warn(base, c, "line-length", m); }
+        for (s = p, len = 0; s < q; s++) if (((unsigned char)*s & 0xC0) != 0x80 && len++ == limit) c = s;
+        if (len > limit) { snprintf(m, sizeof m, "line is %d columns long, over the limit of %d", len, limit); sc_warn(base, c, "line-length", m); }
     }
     /* the end: more than two blank lines */
     for (p = end; p > text && sc_ws((unsigned char)p[-1]); ) p--;

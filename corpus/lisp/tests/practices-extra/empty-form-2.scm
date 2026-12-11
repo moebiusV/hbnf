@@ -1,0 +1,5 @@
+(syntax-case x ()
+  [(_ ()) (g ())])
+(define-syntax-rule (m) (list ()))
+(case x ((a) (list ())) (() 1))
+(f '(()) `(,(g ()) ()))

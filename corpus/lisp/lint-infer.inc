@@ -2,6 +2,8 @@
    Included by scheme-scope.hbnf after the helpers (sc_tok, sc_kids, sc_is, sc_warn, sc_fix, sc_make ...).  lr_infer_list is called for every list as its
    closer is read (form = its opener, end = its end, k[0..nk) = its children), lr_infer_file once with the whole text. */
 #include <stdarg.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 static void lr_infer_warn(const char *base, const char *at, const char *rule, const char *fmt, ...) {
     char m[1024];
@@ -42,7 +44,7 @@ static void lr_infer_list(const char *base, const char *form, const char *end, s
 
 /* ---- call-arity: what the top-level definitions of the file take (clauses of lo..hi, hi -1 for no limit; the keywords, or any) against the calls ---- */
 typedef struct { int n, lo[8], hi[8], nk, any; sc_tok kw[16]; } lr_infer_ar;
-static struct { sc_tok name, f; int skip; } lr_infer_defs[256];
+static struct { sc_tok name, form; } lr_infer_defs[256];
 static int lr_infer_nd;
 static sc_tok lr_infer_top[4096];
 static int lr_infer_nt;
@@ -77,6 +79,48 @@ static int lr_infer_formals(lr_infer_ar *a, sc_tok f, int skip, const char *end)
     if (a->n < 8) { a->lo[a->n] = req; a->hi[a->n++] = inf ? -1 : req + opt; }
     return 1;
 }
+/* the arity a lambda, lambda* or case-lambda expression e states, added to a as clauses; 0 when none */
+static int lr_infer_lam(lr_infer_ar *a, sc_tok e, const char *end) {
+    sc_tok c[SC_MAX], x[1];
+    int nc = sc_is_list(e) && *e.b != '#' ? sc_kids(e.b, end, c, SC_MAX) : 0, r = 0;
+    if (nc >= 2 && (sc_is(c[0], "lambda") || sc_is(c[0], "lambda*"))) return lr_infer_formals(a, c[1], 0, end);
+    for (int j = 1; nc && sc_is(c[0], "case-lambda") && j < nc; j++) if (sc_is_list(c[j]) && sc_kids(c[j].b, end, x, 1) == 1) r |= lr_infer_formals(a, x[0], 0, end);
+    return r;
+}
+/* the name a definition form defines (the head of its second element, or that element), and its arity added to a (when a is not 0) */
+static int lr_infer_def(lr_infer_ar *a, sc_tok form, const char *end, sc_tok *name) {
+    sc_tok k[SC_MAX], c[1];
+    int nk = sc_is_list(form) && *form.b != '#' ? sc_kids(form.b, end, k, SC_MAX) : 0;
+    if (nk < 2 || !sc_in(k[0], lr_infer_defh)) return 0;
+    if (sc_is_list(k[1])) { if (sc_kids(k[1].b, end, c, 1) != 1 || !sc_symbol(c[0])) return 0; *name = c[0]; return !a || lr_infer_formals(a, k[1], 1, end); }
+    if (nk < 3 || !sc_symbol(k[1])) return 0;
+    *name = k[1];
+    return !a || lr_infer_lam(a, k[2], end);
+}
+/* the arity the forms around the call mean by its name: a lambda a let binds, a named let, a definition in a body (nearest first, then the last before the call) */
+static int lr_infer_local(lr_infer_ar *a, const char *end, sc_tok *k, sc_tok *anc, int na) {
+    sc_tok c[SC_MAX], b[SC_MAX], v[2], nm;
+    for (int i = na - 1; i >= 0; i--) {
+        int nc = sc_kids(anc[i].b, end, c, SC_MAX);
+        if (nc >= 3 && sc_in(c[0], sc_let_heads) && sc_symbol(c[1]) && sc_tok_eq(c[1], k[0]) && sc_is_list(c[2])) {
+            int count = sc_kids(c[2].b, end, b, SC_MAX);
+            a->lo[0] = a->hi[0] = count; a->n = 1;
+            return 1;
+        }
+        if (nc >= 2 && sc_in(c[0], sc_let_heads) && sc_is_list(c[sc_symbol(c[1]) && nc > 2 ? 2 : 1]))
+            for (int j = 0, nb = sc_kids(c[sc_symbol(c[1]) && nc > 2 ? 2 : 1].b, end, b, SC_MAX); j < nb; j++)
+                if (sc_is_list(b[j]) && sc_kids(b[j].b, end, v, 2) == 2 && sc_tok_eq(v[0], k[0]) && lr_infer_lam(a, v[1], end)) return 1;
+    }
+    for (int i = na - 1; i >= 0; i--) {
+        sc_tok c2[SC_MAX], pick = { 0, 0 };
+        int nc = sc_kids(anc[i].b, end, c2, SC_MAX);
+        if (lr_infer_def(0, anc[i], end, &nm) && sc_tok_eq(nm, k[0])) { if (lr_infer_def(a, anc[i], end, &nm) && a->n) return 1; continue; }
+        for (int j = 0; j < nc; j++)
+            if (lr_infer_def(0, c2[j], end, &nm) && sc_tok_eq(nm, k[0]) && (!pick.b || c2[j].b < k[0].b)) pick = c2[j];
+        if (pick.b && lr_infer_def(a, pick, end, &nm) && a->n) return 1;
+    }
+    return 0;
+}
 /* t binds the name for the forms under it: its parameters, its let bindings, a loop name, a definition among its children (the head of a top-level definition is not its own shadow) */
 static int lr_infer_shadow(sc_tok t, const char *end, sc_tok name, int top) {
     sc_tok k[SC_MAX], c[SC_MAX], nm[64];
@@ -95,9 +139,12 @@ static void lr_infer_check(const char *base, const char *end, sc_tok *k, int n, 
     lr_infer_ar a = { 0 };
     int p = 0, in = 0, lo = 1 << 30, ok = 0;
     char ph[128], ks[256];
-    for (int i = 0; i < lr_infer_nd; i++) if (sc_tok_eq(lr_infer_defs[i].name, k[0])) lr_infer_formals(&a, lr_infer_defs[i].f, lr_infer_defs[i].skip, end);
-    if (!a.n) return;
-    for (int i = 0; i < na; i++) if (lr_infer_shadow(anc[i], end, k[0], i == 0)) return;
+    if (!lr_infer_local(&a, end, k, anc, na) || !a.n) {
+        memset(&a, 0, sizeof a);
+        for (int i = 0; i < na; i++) if (lr_infer_shadow(anc[i], end, k[0], i == 0)) return;
+        for (int i = 0; i < lr_infer_nd; i++) if (sc_tok_eq(lr_infer_defs[i].name, k[0])) lr_infer_def(&a, lr_infer_defs[i].form, end, &(sc_tok){ 0 });
+        if (!a.n) return;
+    }
     for (int i = 0; i < a.n; i++) if (a.lo[i] < lo) lo = a.lo[i];
     for (int i = 1; i < n; i++) {
         sc_tok x = k[i];
@@ -153,21 +200,9 @@ static void lr_infer_walk(const char *base, sc_tok t, const char *end, int q, sc
     }
 }
 static void lr_infer_collect(const char *end) {
-    sc_tok k[SC_MAX], c[SC_MAX], x[1];
-    for (int t = 0; t < lr_infer_nt; t++) {
-        int nk = sc_is_list(lr_infer_top[t]) ? sc_kids(lr_infer_top[t].b, end, k, SC_MAX) : 0, nc;
-        if (nk < 2 || !sc_in(k[0], lr_infer_defh) || lr_infer_nd >= 250) continue;
-        if (sc_is_list(k[1])) {
-            if (sc_kids(k[1].b, end, c, 1) == 1 && sc_symbol(c[0])) { lr_infer_defs[lr_infer_nd].name = c[0]; lr_infer_defs[lr_infer_nd].f = k[1]; lr_infer_defs[lr_infer_nd++].skip = 1; }
-        } else if (nk > 2 && sc_symbol(k[1]) && sc_is_list(k[2]) && (nc = sc_kids(k[2].b, end, c, SC_MAX)) >= 2) {
-            int cl = sc_is(c[0], "case-lambda");
-            for (int j = 1; j < nc && lr_infer_nd < 250 && (cl || j == 1); j++) {
-                if (!(sc_is(c[0], "lambda") || sc_is(c[0], "lambda*") || cl)) break;
-                if (cl && !(sc_is_list(c[j]) && sc_kids(c[j].b, end, x, 1) == 1)) continue;
-                lr_infer_defs[lr_infer_nd].name = k[1]; lr_infer_defs[lr_infer_nd].f = cl ? x[0] : c[1]; lr_infer_defs[lr_infer_nd++].skip = 0;
-            }
-        }
-    }
+    sc_tok nm;
+    for (int t = 0; t < lr_infer_nt && lr_infer_nd < 250; t++)
+        if (lr_infer_def(0, lr_infer_top[t], end, &nm)) { lr_infer_defs[lr_infer_nd].name = nm; lr_infer_defs[lr_infer_nd++].form = lr_infer_top[t]; }
 }
 
 /* ---- unused-definition: in a module that says what it exports, a define written once in the whole file and not exported ---- */
@@ -226,34 +261,139 @@ static char *lr_infer_line(sc_tok t) {
     *w = 0;
     return r;
 }
+/* ---- the libraries a text declares (define-library, library, define-module: its name and what it exports), of this file and of the project ---- */
+static struct { char *key, **ex; int n, here; } lr_infer_lib[512];
+static int lr_infer_nl;
+static char *lr_infer_key(sc_tok spec, const char *end) {   /* the names of (a b c) joined by a space */
+    sc_tok c[SC_MAX];
+    int n = sc_is_list(spec) ? sc_kids(spec.b, end, c, SC_MAX) : 0;
+    char *r = (char *)calloc(1, (size_t)(spec.e - spec.b) + 1);
+    for (int i = 0; i < n; i++) if (!sc_is_list(c[i])) { if (*r) strcat(r, " "); strncat(r, c[i].b, (size_t)(c[i].e - c[i].b)); }
+    return r;
+}
+/* the names (a (rename b c)) exports: a and c */
+static void lr_infer_exports(int l, sc_tok *el, int n, const char *end) {
+    sc_tok c[3];
+    for (int i = 0; i < n && lr_infer_lib[l].n < 255; i++) {
+        sc_tok x = el[i];
+        if (sc_is_list(x) && sc_kids(x.b, end, c, 3) == 3 && sc_is(c[0], "rename")) x = c[2];
+        if (!sc_is_list(x)) lr_infer_lib[l].ex[lr_infer_lib[l].n++] = sc_str(x.b, x.e);
+    }
+}
+static void lr_infer_declared(const char *text, const char *end, int here) {
+    for (const char *s = sc_trivia(text, end); s < end; s = sc_trivia(s, end)) {
+        sc_tok t = { s, sc_datum(s, end) }, k[SC_MAX], e[SC_MAX];
+        int nk = sc_is_list(t) && *s != '#' ? sc_kids(s, end, k, SC_MAX) : 0, mod = nk && sc_is(k[0], "define-module"), l = lr_infer_nl;
+        s = t.e;
+        if (nk < 2 || l >= 512 || !(mod || sc_is(k[0], "define-library") || sc_is(k[0], "library"))) continue;
+        lr_infer_lib[l].key = lr_infer_key(k[1], end);
+        lr_infer_lib[l].ex = (char **)calloc(256, sizeof(char *));
+        lr_infer_lib[l].here = here;
+        for (int j = 2; j < nk; j++) {
+            int ne = 0;
+            if (mod && (sc_is(k[j], "#:export") || sc_is(k[j], "#:re-export")) && j + 1 < nk && sc_is_list(k[j + 1])) ne = sc_kids(k[j + 1].b, end, e, SC_MAX);
+            else if (!mod && sc_is_list(k[j]) && (ne = sc_kids(k[j].b, end, e, SC_MAX)) > 0 && (sc_is(e[0], "export") || sc_is(e[0], "re-export"))) { lr_infer_exports(l, e + 1, ne - 1, end); continue; }
+            lr_infer_exports(l, e, ne, end);
+        }
+        lr_infer_nl++;
+    }
+}
+/* the libraries of the files under the directory of the file named in LINT_FILE (sift's scan: .scm .ss .sld .sls .sps, not under a dot, depth 5, 400 files, 300000 bytes each) */
+static void lr_infer_project(void) {
+    static const char *const skip[] = { "node_modules", "build", "dist", "target", "vendor", 0 }, *const ext[] = { ".scm", ".ss", ".sld", ".sls", ".sps", 0 };
+    const char *f = getenv("LINT_FILE");
+    char *queue[512], *slash;
+    int files = 0, depth[512], nq = 1;
+    if (!f) return;
+    queue[0] = strdup(f); depth[0] = 0;
+    if ((slash = strrchr(queue[0], '/'))) { if (slash == queue[0]) slash[1] = 0; else *slash = 0; } else strcpy(queue[0], ".");
+    for (int q = 0; q < nq && files < 400 && depth[q] <= 5; q++) {
+        struct dirent **names;
+        int nn = scandir(queue[q], &names, 0, alphasort);
+        for (int i = 0; i < nn; i++) {
+            const char *nm = names[i]->d_name;
+            char *path = (char *)malloc(strlen(queue[q]) + strlen(nm) + 2);
+            struct stat st;
+            size_t len = strlen(nm);
+            int ok = 0;
+            sprintf(path, "%s/%s", queue[q], nm);
+            if (nm[0] != '.' && !stat(path, &st) && S_ISDIR(st.st_mode) && nq < 512 && !sc_in((sc_tok){ nm, nm + len }, skip)) { queue[nq] = path; depth[nq++] = depth[q] + 1; continue; }
+            for (int e = 0; ext[e]; e++) ok |= len > strlen(ext[e]) && !strcmp(nm + len - strlen(ext[e]), ext[e]);
+            if (nm[0] != '.' && ok && files < 400) {
+                FILE *fp = fopen(path, "rb");
+                files++;
+                if (fp) {
+                    char *b = (char *)malloc(300001);
+                    size_t got = fread(b, 1, 300000, fp);
+                    fclose(fp);
+                    b[got] = 0;
+                    if (got < 300000 && !memchr(b, 0, got) && (strstr(b, "library") || strstr(b, "define-module"))) lr_infer_declared(b, b + got, 0);   /* the names are copies */
+                    free(b);
+                }
+            }
+            free(path); free(names[i]);
+        }
+        free(names);
+    }
+}
+/* the exports of the library of the key, this file's first (-1 when none declares it) */
+static int lr_infer_find(const char *key) {
+    for (int pass = 1; pass >= 0; pass--) for (int i = 0; i < lr_infer_nl; i++) if (lr_infer_lib[i].here == pass && !strcmp(lr_infer_lib[i].key, key)) return i;
+    return -1;
+}
+/* the library a spec names, as a key, and the node of the name */
+static char *lr_infer_spec_key(sc_tok spec, const char *end, sc_tok *node) {
+    sc_tok c[SC_MAX];
+    int n = sc_is_list(spec) && *spec.b != '#' ? sc_kids(spec.b, end, c, SC_MAX) : 0;
+    if (!n || !sc_symbol(c[0])) return 0;
+    if (sc_in(c[0], (const char *const[]){ "only", "except", "prefix", "rename", 0 })) { if (n < 2 || !sc_is_list(c[1])) return 0; *node = c[1]; }
+    else *node = spec;
+    return lr_infer_key(*node, end);
+}
 static int lr_infer_dead(sc_tok spec, const char *end) {
-    sc_tok k[SC_MAX];
+    sc_tok k[SC_MAX], nd;
     int n = sc_is_list(spec) ? sc_kids(spec.b, end, k, SC_MAX) : 0, names = 0;
+    if (n >= 1 && !sc_is(k[0], "only") && !sc_in(k[0], (const char *const[]){ "except", "prefix", "rename", 0 }) && !sc_is_list(k[0])) {   /* a library: its exports are known and none is used */
+        char *key = lr_infer_spec_key(spec, end, &nd);
+        int l = key ? lr_infer_find(key) : -1, any = 0;
+        free(key);
+        for (int i = 0; l >= 0 && i < lr_infer_lib[l].n; i++) any |= lr_infer_used_file((sc_tok){ lr_infer_lib[l].ex[i], lr_infer_lib[l].ex[i] + strlen(lr_infer_lib[l].ex[i]) }, end);
+        return l >= 0 && lr_infer_lib[l].n && !any;
+    }
     if (n < 3 || !sc_is(k[0], "only")) return 0;
     for (int i = 2; i < n; i++) if (!sc_is_list(k[i])) { names++; if (lr_infer_used_file(k[i], end)) return 0; }
     return names > 0;
 }
-static void lr_infer_site(const char *base, sc_tok form, const char *end) {
-    sc_tok k[SC_MAX], s[SC_MAX];
+/* a site: an `import` form (sp = its specs) or a clause of define-module (kw: its keyword, sp: the one datum) */
+static void lr_infer_site(const char *base, sc_tok form, sc_tok *anchor, sc_tok *sp, int nk, const char *end) {
+    sc_tok s[SC_MAX];
     char dead[SC_MAX];
-    int nk = sc_kids(form.b, end, k, SC_MAX), nu = 0;
-    for (int i = 1; i < nk; i++) nu += dead[i] = (char)lr_infer_dead(k[i], end);
-    if (nk > 1 && nu == nk - 1) {
-        const char *e = form.e;
-        char *t = lr_infer_line(form);
-        while (e < end && (*e == ' ' || *e == '\t')) e++;
+    int nu = 0;
+    for (int i = 0; i < nk; i++) nu += dead[i] = (char)lr_infer_dead(sp[i], end);
+    if (nk > 0 && nu == nk) {
+        const char *e = form.e, *b = form.b;
+        char *t = lr_infer_line((sc_tok){ form.b, anchor ? anchor->e : form.e });
+        if (anchor) {   /* the lines of the clause */
+            const char *x = anchor->e + 1 > end ? end : anchor->e + 1;
+            while (b > base && b[-1] != '\n') b--;
+            while (x > base && x[-1] != '\n') x--;
+            e = x;
+        } else {
+            while (e < end && (*e == ' ' || *e == '\t')) e++;
+            e = e >= end ? e : *e == '\n' ? e + 1 : form.e;
+        }
         lr_infer_warn(base, form.b, "unused-import", "`%s` imports nothing this file uses", t);
-        sc_fix(form.b, e >= end ? e : *e == '\n' ? e + 1 : form.e, sc_str(t, t));
+        sc_fix(b, e, sc_str(t, t));
         free(t);
         return;
     }
-    for (int i = 1; i < nk; i++) {
-        char *t = lr_infer_line(k[i]);
-        int ns = sc_is_list(k[i]) ? sc_kids(k[i].b, end, s, SC_MAX) : 0, all = 1, some = 0;
+    for (int i = 0; i < nk; i++) {
+        char *t = lr_infer_line(sp[i]);
+        int ns = sc_is_list(sp[i]) ? sc_kids(sp[i].b, end, s, SC_MAX) : 0, all = 1, some = 0;
         const char *cb, *ce;
         if (dead[i]) {
-            lr_infer_cut(k + 1, nk - 1, i - 1, &cb, &ce);
-            lr_infer_warn(base, k[i].b, "unused-import", "`%s` imports nothing this file uses", t);
+            lr_infer_cut(sp, nk, i, &cb, &ce);
+            lr_infer_warn(base, sp[i].b, "unused-import", "`%s` imports nothing this file uses", t);
             sc_fix(cb, ce, sc_str(cb, cb));
         }
         free(t);
@@ -268,22 +408,42 @@ static void lr_infer_site(const char *base, sc_tok form, const char *end) {
         }
     }
 }
+/* library-not-found: an import of a library that no file declares (silent when nothing is declared anywhere, and for the well-known namespaces) */
+static void lr_infer_notfound(const char *base, sc_tok *sp, int n, const char *end) {
+    static const char *const ns[] = { "scheme", "srfi", "srfi-1", "rnrs", "r6rs", "r7rs", "guile", "ice-9", "gnu", "chibi", "chicken", "racket", "gambit", "kawa", "loko", "sagittarius", "mit", "chez", "larceny", "slib", "sld", "spock", 0 };
+    for (int i = 0; i < n; i++) {
+        sc_tok node, c[SC_MAX];
+        char *key = lr_infer_spec_key(sp[i], end, &node);
+        int nc = key ? sc_kids(node.b, end, c, SC_MAX) : 0, known = !key || !nc || (nc && !strncmp(c[0].b, "srfi", 4));
+        for (int j = 0; j < nc && !known; j++) known = !sc_is_list(c[j]) && sc_in(c[j], ns);
+        if (key && !known && lr_infer_find(key) < 0) lr_infer_warn(base, node.b, "library-not-found", "`(%s)` is imported but no file of this project declares it", key);
+        free(key);
+    }
+}
 
 static void lr_infer_file(const char *base, const char *text, size_t n) {
     const char *end = text + n, *s;
     sc_tok k[SC_MAX], anc[64];
-    lr_infer_nt = lr_infer_nd = 0;
+    int scheme = !strcmp(lint_dialect(), "scheme");
+    lr_infer_nt = lr_infer_nd = lr_infer_nl = 0;
     for (s = sc_trivia(text, end); s < end && lr_infer_nt < 4096; s = sc_trivia(s, end)) { lr_infer_top[lr_infer_nt].b = s; s = lr_infer_top[lr_infer_nt++].e = sc_datum(s, end); }
     lr_infer_collect(end);
     for (int t = 0; t < lr_infer_nt; t++) lr_infer_walk(base, lr_infer_top[t], end, 0, anc, 0);
-    lr_infer_unused_def(base, text, end);
+    if (scheme) lr_infer_unused_def(base, text, end);
+    if (!scheme) return;
+    lr_infer_declared(text, end, 1);
+    lr_infer_project();
     for (int t = 0; t < lr_infer_nt; t++) {
         int nk = sc_is_list(lr_infer_top[t]) ? sc_kids(lr_infer_top[t].b, end, k, SC_MAX) : 0;
-        if (nk && sc_is(k[0], "import")) lr_infer_site(base, lr_infer_top[t], end);
+        if (nk && sc_is(k[0], "import")) { lr_infer_site(base, lr_infer_top[t], 0, k + 1, nk - 1, end); if (nk > 1) lr_infer_notfound(base, k + 1, nk - 1, end); }
+        if (nk && sc_is(k[0], "define-module"))
+            for (int i = 1; i + 1 < nk; i++)
+                if (sc_is(k[i], "#:use-module") || sc_is(k[i], "#:autoload") || sc_is(k[i], "#:use-syntax")) { lr_infer_site(base, k[i], &k[i + 1], k + i + 1, 1, end); lr_infer_notfound(base, k + i + 1, 1, end); }
         if (nk && (sc_is(k[0], "define-library") || sc_is(k[0], "library")))
             for (int i = 1; i < nk; i++) {
-                sc_tok c[1];
-                if (sc_is_list(k[i]) && sc_kids(k[i].b, end, c, 1) == 1 && sc_is(c[0], "import")) lr_infer_site(base, k[i], end);
+                sc_tok c[SC_MAX];
+                int nc = sc_is_list(k[i]) ? sc_kids(k[i].b, end, c, SC_MAX) : 0;
+                if (nc && sc_is(c[0], "import")) { lr_infer_site(base, k[i], 0, c + 1, nc - 1, end); lr_infer_notfound(base, c + 1, nc - 1, end); }
             }
     }
 }

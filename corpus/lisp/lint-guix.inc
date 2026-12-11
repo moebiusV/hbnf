@@ -142,10 +142,14 @@ static void lr_guix_form(const char *base, sc_tok t, lr_guix_ctx c, sc_tok *k, i
     if (c.pkg.b && sc_in(k[0], lr_guix_inputs) && na == 1 && lr_guix_wrap(a[0], E, '`', "quasiquote", &d) && sc_is_list(d)) {
         sc_tok pk[SC_MAX], e[SC_MAX], en[3];
         int ne = sc_kids(d.b, E, e, SC_MAX), any = 0, drop = 1;
+        const char *pol = lint_option("inputs-simplification") ? lint_option("inputs-simplification") : "silent";
         for (int i = 0; i < ne; i++) {
             int ok = lr_guix_kids(e[i], E, 0, en, 3) == 2 && lr_guix_str(en[0]) && lr_guix_wrap(en[1], E, ',', "unquote", &pk[i]);
             any |= ok;
-            drop = drop && ok && en[0].e - en[0].b - 2 == pk[i].e - pk[i].b && memcmp(en[0].b + 1, pk[i].b, (size_t)(pk[i].e - pk[i].b)) == 0;
+            int same = ok && en[0].e - en[0].b - 2 == pk[i].e - pk[i].b && memcmp(en[0].b + 1, pk[i].b, (size_t)(pk[i].e - pk[i].b)) == 0, seen = 0;
+            if (ok && !same && !strcmp(pol, "safe"))   /* the label is written nowhere else in the package */
+                for (const char *s = c.pkg.b; (s = memmem(s, (size_t)(c.pkg.e - s), en[0].b + 1, (size_t)(en[0].e - en[0].b - 2))) != NULL; s++) seen++;
+            drop = drop && ok && (same || !strcmp(pol, "always") || (!strcmp(pol, "safe") && seen <= 1));
         }
         if (any) {
             char pre[128];
