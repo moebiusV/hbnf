@@ -49,7 +49,7 @@ HyperBNF is not yacc with prettier syntax. It combines EBNF/ABNF/RFC-readable pr
 1. First-class source locations (start..end spans, including multi-line spans and rewrite origin chains).
 2. Typed, named semantic values visible to `%action{}` and `%emit{}`.
 3. Reentrant parser/scanner state (no hidden globals breaking multi-threaded callers).
-4. First-class scanner modes (per-grammar whitespace, tokens, and switches).
+4. First-class scanner modes (per-grammar whitespace, code pages, tokens, and switches).
 5. Abstracted input sources (buffer, length-bounded slice, file stream, include stack).
 6. Explicit, opt-in error recovery (fail-fast default; Common Lisp-style restarts opt-in).
 7. Wire values as first-class typed semantic values (width, signedness, endianness, exact bit offsets).
@@ -190,14 +190,14 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 
 ### Phase 1 — Islands, Switches, Scanner Fixes & Core Notation
 
-1. [ ] **Island own-`ws` & Bounded Islands (`guest.rule in $R`):** Per-guest whitespace scanner and bounded slice parsing with host position mapping.
-2. [ ] **Switch Phase 2 & Phase 3 (`CONTEXTS` §22, `§26/31`):** Token/scalar overrides, explicit return to host grammar, and phrase variants in `ast`/`tape`.
+1. [ ] **Island own-`ws`, own-`charset` & Bounded Islands (`guest.rule in $R`):** Per-guest whitespace scanner, per-island character encoding (`charset`), and bounded slice parsing with host position mapping, so a guest island (`include "guest.hbnf" as x`) can decode in one code page (e.g., `Shift_JIS`, `EBCDIC`, `Windows-1252`) while the host grammar uses another (`UTF-8`, raw ASCII).
+2. [ ] **Switch Phase 2 & Phase 3 (`CONTEXTS` §22, `§26/31`):** Token/scalar overrides, explicit return to host grammar, backtrack-safe code-page switching (`=> charset(name)` / `=> charset(tag)` alongside `=> grammar(x)`, restoring the outer code page on speculative backtrack, `%scope` exit, or host return), and phrase variants in `ast`/`tape`.
 3. [ ] **Scanner & Factoring Fixes (`§26/46`–`49`, `§26/35`–`40`, `§26/44`–`45`, `§26/53`, `§26/60`).**
 4. [ ] **Multi-line start..end error spans (`R381`)** and **rewrite hygiene** (fresh/gensym names).
 5. [ ] **Core notation & wire completions:**
    - `unique` / `distinct` synonyms (`R642`, `R650`) and `( a b c ) intersect ( b )` semantics (`R651`).
    - Value refinements `where (v <= 65535)` over typed scalars (`CHARLAYER` I2).
-   - `charset` directive & full code-page decoding beyond raw bytes and UTF-8 (`R28`, `R351`): single-byte code pages (`ISO-8859-*`, `Windows-125x`, `CP437`/`CP850`, `EBCDIC CP037`/`CP1140`), multi-byte/stateful Asian & legacy code pages (`Shift_JIS`/`CP932`, `EUC-JP`, `GBK`/`GB18030`, `Big5` — proper lead/trail byte decoding so literals, escapes, and character ranges never misfire on trail bytes such as Shift_JIS `0x5C` `\` or `0x22` `"`), `UTF-16`/`UTF-32` (with surrogate pairs), optional `iconv`, and round-trip writing.
+   - `charset` directive & full code-page decoding beyond raw bytes and UTF-8 (`R28`, `R351`): single-byte code pages (`ISO-8859-*`, `Windows-125x`, `CP437`/`CP850`, `EBCDIC CP037`/`CP1140`), multi-byte/stateful Asian & legacy code pages (`Shift_JIS`/`CP932`, `EUC-JP`, `GBK`/`GB18030`, `Big5` — proper lead/trail byte decoding so literals, escapes, and character ranges never misfire on trail bytes such as Shift_JIS `0x5C` `\` or `0x22` `"`), `UTF-16`/`UTF-32` (with surrogate pairs), optional `iconv`, and round-trip writing. Integrates directly with islands and switching: file/island-level `charset <encoding>` plus dynamic `=> charset(x)` for embedded islands (MIME parts, XML/HTML encoding declarations, EBCDIC-in-ASCII frames) with zero overhead when unused.
    - String slice `@Off:Len` and unit suffixes (`b`/`B`/`c`/`W`, `R350`, pending Q19).
    - Enum-typed bit fields (`sub:4 of sub-LDU-B28-1`, `§26/70`).
    - `--idref` per-type `*_find()` and `merge_*` helpers (pending §5 Q15).
