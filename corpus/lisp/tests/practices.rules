@@ -62,3 +62,6 @@ unused-import
 use-modules-in-gexp
 when-without-body
 wrap-in-let
+cognitive-complexity
+cyclomatic-complexity
+docstring-before-interactive

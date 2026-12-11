@@ -2,9 +2,7 @@
    naming-convention, predicate-name, single-letter-name, nesting-depth (sift's checkers/bodies.scm, naming.scm, ergonomics.scm; Scheme dialect).
    Included by scheme-scope.hbnf after the helpers.  These rules ask whether a form is code or quoted data, which the list-by-list callback cannot
    know, so the work is lr_bodies_file's: one walk of the text that carries that one bit.  lr_bodies_list has nothing to do.
-   Not here: special-variable-name (sift runs it for Emacs Lisp and Common Lisp only), and the match-pattern exemption of empty-form. */
-static const char *const lr_bodies_params[] = { "lambda", "lambda*", "define", "define*", "define-public", "let", "let*", "letrec", "letrec*", "let-values", "let*-values",
-    "case-lambda", "do", "guard", "parameterize", "with-exception-handler", "define-values", "syntax-rules", "syntax-case", 0 };
+   Not here: special-variable-name (sift runs it for Emacs Lisp and Common Lisp only). empty-form is in lint-scheme.inc (it needs the pattern state of its walk). */
 static const char *const lr_bodies_nobody[] = { "let", "let*", "letrec", "letrec*", "flet", "labels", "lambda", 0 };
 static const char *const lr_bodies_lets[] = { "let", "let*", "letrec", "letrec*", "let-values", "let*-values", 0 };
 static const char *const lr_bodies_skip1[] = { "lambda", "lambda*", "cl-lambda", 0 };
@@ -94,7 +92,7 @@ static void lr_bodies_form(const char *base, sc_tok t, const char *end, sc_tok *
             for (int i = sc_in(k[0], lr_bodies_named1) ? 1 : 0; i < ne; i++) {
                 sc_tok n = el[i];
                 if (bind && lr_bodies_l(n) && sc_kids(n.b, end, q, 1) == 1) n = q[0];
-                if (sc_symbol(n) && n.e - n.b == 1 && ((n.b[0] | 32) >= 'a' && (n.b[0] | 32) <= 'z') && n.b[0] != 'i' && n.b[0] != 'j')
+                if (sc_symbol(n) && n.e - n.b == 1 && ((n.b[0] | 32) >= 'a' && (n.b[0] | 32) <= 'z') && !lint_option_has("single-letter-names", "(i j)", n.b, 1))
                     lr_bodies_say(base, n, "single-letter-name", " is a single-letter name; give it a word, or list it in `single-letter-names`");
             }
         }
@@ -102,7 +100,7 @@ static void lr_bodies_form(const char *base, sc_tok t, const char *end, sc_tok *
     if (sc_in(k[0], sc_def_heads) && skip >= 0 && !sc_in(k[0], lr_bodies_lets)) {
         int d = 0;
         for (int i = lr_bodies_start(k, nk, skip); i < nk; i++) { int x = lr_bodies_depth(k[i], end); if (x > d) d = x; }
-        if (d > 4) { snprintf(m, sizeof m, "this definition chains %d conditionals deep; split it", d); sc_warn(base, t.b, "nesting-depth", m); }
+        if (d > lint_option_long("max-definition-depth", 4)) { snprintf(m, sizeof m, "this definition chains %d conditionals deep; split it", d); sc_warn(base, t.b, "nesting-depth", m); }
     }
 }
 /* t and what is under it; code is false inside a quote (and the datum of a case clause), true again under an unquote */
@@ -118,8 +116,6 @@ static void lr_bodies_walk(const char *base, sc_tok t, const char *end, int code
             for (int j = 0; j < i; j++) if (sc_tok_eq(k[i], k[j])) { char m[256]; snprintf(m, sizeof m, "`%.*s` is given twice in this call; the second one wins", (int)(k[i].e - k[i].b), k[i].b); sc_warn(base, k[i].b, "duplicate-keyword", m); break; }
     if (sc_symbol(k[0]) && code) {
         lr_bodies_form(base, t, end, k, nk);
-        if (!sc_in(k[0], lr_bodies_params))
-            for (int i = 1; i < nk; i++) if (lr_bodies_l(k[i]) && sc_kids(k[i].b, end, c, 1) == 0) sc_warn(base, k[i].b, "empty-form", "`()` is not a value here; the empty list needs quoting");
     }
     for (int i = 1; i < nk; i++) {
         int sub = sc_is(k[0], "quote") || sc_is(k[0], "quasiquote") || sc_is(k[0], "quasisyntax") ? 0 : sc_is(k[0], "unquote") || sc_is(k[0], "unquote-splicing") ? 1 : code;

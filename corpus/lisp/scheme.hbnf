@@ -17,14 +17,28 @@ whitespace none
 static const char *lint_option(const char *name) {
     static char buf[256]; const char *o = getenv("LINT_OPTIONS"); size_t n = strlen(name);
     while (o && *o) {
+        int par = 0;
         while (*o == ' ') o++;
-        if (!strncmp(o, name, n) && o[n] == '=') { size_t k = 0; o += n + 1; while (o[k] && o[k] != ' ' && k < sizeof buf - 1) { buf[k] = o[k]; k++; } buf[k] = 0; return buf; }
-        while (*o && *o != ' ') o++;
+        if (!strncmp(o, name, n) && o[n] == '=') { size_t k = 0; o += n + 1; while (o[k] && (o[k] != ' ' || par) && k < sizeof buf - 1) { par += (o[k] == '(') - (o[k] == ')'); buf[k] = o[k]; k++; } buf[k] = 0; return buf; }
+        while (*o && (*o != ' ' || par)) { par += (*o == '(') - (*o == ')'); o++; }
     }
     return NULL;
 }
 static long lint_option_long(const char *name, long dflt) { const char *v = lint_option(name); return v ? strtol(v, NULL, 10) : dflt; }
-static int lint_elisp(void) { const char *d = getenv("LINT_DIALECT"); return d && !strcmp(d, "elisp"); }
+/* whether the word b[0..n) is among the names of a list option "(a b c)", whose default is dflt */
+static int lint_option_has(const char *name, const char *dflt, const char *b, size_t n) {
+    const char *v = lint_option(name);
+    for (v = v ? v : dflt; *v; ) {
+        size_t k;
+        while (*v == '(' || *v == ' ' || *v == ')') v++;
+        for (k = 0; v[k] && v[k] != ' ' && v[k] != ')'; k++) ;
+        if (k == n && !memcmp(v, b, n)) return 1;
+        v += k;
+    }
+    return 0;
+}
+static const char *lint_dialect(void) { const char *d = getenv("LINT_DIALECT"); return d && *d ? d : "scheme"; }
+static int lint_elisp(void) { return !strcmp(lint_dialect(), "elisp"); }
 }
 include "../../grammars/common.hbnf"
 

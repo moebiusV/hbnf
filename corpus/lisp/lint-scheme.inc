@@ -22,6 +22,23 @@ static int lr_scheme_lead(sc_tok h) {
          : lr_scheme_has(h, "case ecase ccase typecase etypecase ctypecase cl-case cl-ecase cl-typecase cl-etypecase pcase handler-case restart-case match match* syntax-parse") ? 1
          : lr_scheme_has(h, "match-lambda match-lambda*") ? 0 : 999;
 }
+static int lr_scheme_head_in(sc_tok t, const char *end, const char *words) { sc_tok h[1]; return lr_scheme_call(t, end, h, 1) && lr_scheme_has(h[0], words); }
+/* sift's complexity.scm: the decisions under a definition (not under a definition inside it, nor a quoted datum); a decision at nesting n costs 1 + n */
+static const char *const lr_scheme_defs = "define define* define-public define-record-type define-syntax define-syntax-rule define-macro define-inlinable define-values define-constant define-primitive define-option-constant lambda define-lambda"
+    " defun defmacro defsubst defcustom defvar defconst defalias cl-defun cl-defmacro cl-defgeneric cl-defmethod defmethod defgeneric defstruct defclass deftype define-derived-mode define-minor-mode define-globalized-minor-mode";
+static void lr_scheme_cx(sc_tok t, const char *end, int nest, int *score, int *decisions) {
+    sc_tok k[SC_MAX];
+    int p = sc_prefix(t.b), n, dec;
+    if (p) { if (p == 1 && *t.b == '\'') return; if (t.b + p < t.e) lr_scheme_cx((sc_tok){ t.b + p, t.e }, end, nest, score, decisions); return; }
+    if (!sc_is_list(t)) return;
+    n = sc_kids(t.b, end, k, SC_MAX);
+    dec = *t.b != '#' && n && sc_symbol(k[0]) && lr_scheme_has(k[0], "if when unless cond case case-lambda and or let let* letrec letrec* let-values let*-values do loop dolist dotimes while guard condition-case"
+                                                                  " ignore-errors unwind-protect cond-expand typecase etypecase handler-case restart-case catch throw");
+    if (dec) { ++*decisions; *score += 1 + nest; }
+    for (int i = 0; i < n; i++)
+        if (!(lr_scheme_head_in(k[i], end, lr_scheme_defs)))
+            lr_scheme_cx(k[i], end, nest + dec, score, decisions);
+}
 static int lr_scheme_depth(sc_tok t, const char *end) {
     sc_tok k[SC_MAX];
     int n = sc_is_list(t) ? sc_kids(t.b, end, k, SC_MAX) : -1, m = 0;
@@ -30,7 +47,7 @@ static int lr_scheme_depth(sc_tok t, const char *end) {
 }
 /* the rules that look at every list, quoted or not (qq: a quasiquote encloses it, with no comma between) */
 static void lr_scheme_any(const char *base, sc_tok t, const char *end, sc_tok *k, int n, int qq, int hs) {
-    if (hs && (sc_is(k[0], "lambda") || (sc_is(k[0], "define") && n > 1 && sc_is_list(k[1])))) {
+    if (hs && !strcmp(lint_dialect(), "scheme") && (sc_is(k[0], "lambda") || (sc_is(k[0], "define") && n > 1 && sc_is_list(k[1])))) {
         int i = 2, seen = 0;
         if (i < n && *k[i].b == '"') i++;
         for (; i < n; i++)
@@ -51,21 +68,28 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
     sc_tok *a = k + 1, f[SC_MAX], b[3];
     int na = nk - 1, i, nb;
     char m[320];
-    if (lr_scheme_has(k[0], "cond case match match* match-lambda match-lambda*"))
-        for (i = sc_is(k[0], "cond") ? 0 : lr_scheme_lead(k[0]); i < na; i++)
-            if (*a[i].b == '(' && (a[i].e[-1] == ')' || a[i].e[-1] == ']')) {
+    if (lr_scheme_has(k[0], "cond case match match* match-lambda match-lambda*")) {   /* brackets=square|parens|preserve; Scheme and Racket default to square */
+        const char *bs = lint_option("brackets"), *dia = lint_dialect();
+        char want = bs ? (!strcmp(bs, "square") ? '[' : !strcmp(bs, "parens") ? '(' : 0) : !strcmp(dia, "scheme") || !strcmp(dia, "racket") ? '[' : 0;
+        for (i = want ? (sc_is(k[0], "cond") ? 0 : lr_scheme_lead(k[0])) : na; i < na; i++)
+            if ((*a[i].b == '(' || *a[i].b == '[') && *a[i].b != want && (a[i].e[-1] == ')' || a[i].e[-1] == ']')) {
                 char *r = sc_str(a[i].b, a[i].e);
-                sc_warn(base, a[i].b, "clause-brackets", "a clause is written with parentheses; this project writes it with square brackets");
-                r[0] = '['; r[a[i].e - a[i].b - 1] = ']';
+                sc_tok c[1];
+                int hd = sc_kids(a[i].b, end, c, 1) == 1 && sc_symbol(c[0]);
+                snprintf(m, sizeof m, "`%.*s` clause is written with %s; this project writes it with %s", hd ? (int)(c[0].e - c[0].b) : 6, hd ? c[0].b : "clause",
+                         want == '[' ? "parentheses" : "square brackets", want == '[' ? "square brackets" : "parentheses");
+                sc_warn(base, a[i].b, "clause-brackets", m);
+                r[0] = want; r[a[i].e - a[i].b - 1] = want == '[' ? ']' : ')';
                 sc_fix(a[i].b, a[i].e, r);
             }
+    }
     if (lr_scheme_has(k[0], "letrec letrec*") && na >= 1 && sc_is_list(a[0])) {
         sc_tok bs[SC_MAX], names[SC_MAX];
         int nn = 0;
         nb = sc_kids(a[0].b, end, bs, SC_MAX);
         for (i = 0; i < nb; i++) if (sc_is_list(bs[i]) && sc_kids(bs[i].b, end, b, 3) >= 2 && !sc_is_list(b[0])) names[nn++] = b[0];
         if (nb == 1 && nn == 1) { sc_kids(bs[0].b, end, b, 3); if (sc_count(b[1].b, b[1].e, b[0]) == 0) { snprintf(m, sizeof m, "`%.*s` with one binding that is not recursive; use `let`", (int)(k[0].e - k[0].b), k[0].b); sc_warn(base, t.b, "letrec-single-binding", m); } }
-        for (i = 0; i < nb && sc_is(k[0], "letrec"); i++)
+        for (i = 0; i < nb && sc_is(k[0], "letrec") && !strcmp(lint_dialect(), "scheme"); i++)
             if (sc_is_list(bs[i]) && sc_kids(bs[i].b, end, b, 3) >= 2 && !sc_is_list(b[0]) && !lr_scheme_head(b[1], end, "lambda"))
                 for (int j = 0; j < nn; j++)
                     if (sc_count(b[1].b, b[1].e, names[j]) > 0) {
@@ -74,7 +98,7 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
                         break;
                     }
     }
-    if (lr_scheme_has(k[0], "define define* define-public lambda lambda*") && na >= 2 && sc_is_list(a[0]) && *a[1].b == '"') {
+    if (lr_scheme_has(k[0], "define define* define-public lambda lambda*") && !strcmp(lint_dialect(), "scheme") && na >= 2 && sc_is_list(a[0]) && *a[1].b == '"') {
         nb = sc_kids(a[0].b, end, f, SC_MAX);
         for (i = 1; i < nb; i++) {
             size_t len = (size_t)(f[i].e - f[i].b);
@@ -87,11 +111,11 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
         }
     }
     {   /* keyword-arguments: a call, not a declaration or a definition, with too many positional arguments */
-        int paired = lr_scheme_has(k[0], "setq setq-default setq-local setopt setf psetf psetq"), count = paired ? na / 2 : na;
-        if (count > (paired ? 10 : 5) && !sc_in(k[0], sc_def_heads)
+        int paired = lr_scheme_has(k[0], "setq setq-default setq-local setopt setf psetf psetq"), count = paired ? na / 2 : na, maxp = (int)lint_option_long("max-positional", 5);
+        if (count > (paired ? 2 * maxp : maxp) && !lint_option_has("field-macros", "(package operating-system)", k[0].b, (size_t)(k[0].e - k[0].b)) && !sc_in(k[0], sc_def_heads)
             && !lr_scheme_has(k[0], "define-module use-modules import export re-export include include-ci include-library-declarations library define-library cond-expand declare in-package defpackage require provide use-package require-theme declare-function eval-after-load with-eval-after-load eval-when-compile eval-when proclaim declaim"
-                                    " list vector list* append apply call-with-values values format error warn display string-append string-join + * and or begin cond case package operating-system")
-            && (paired || !lr_scheme_has(k[0], "lambda lambda* case-lambda define define* define-public define-syntax define-syntax-rule define-record-type define-values define-module define-class define-generic define-method define-inlinable define-constant library define-library import export include include-ci include-library-declarations eval-when with-syntax syntax-parameterize define-syntax-parameter identifier-syntax quasisyntax unsyntax unsyntax-splicing package package/inherit origin gexp ungexp ungexp-splicing modify-phases add-before add-after replace delete substitute* modify-inputs substitute-keyword-arguments call-with-prompt call-with-port test-eq with-fluids match-record with-imported-modules with-extensions let let* letrec letrec* let-values let*-values let-syntax letrec-syntax let-optionals let-keywords cond case cond-expand when unless if and or begin do delay delay-force force parameterize with-exception-handler guard dynamic-wind call-with-values call-with-current-continuation call/cc with-input-from-file with-output-to-file call-with-output-string call-with-input-string quasiquote unquote unquote-splicing quote syntax-rules syntax-case match-lambda match assert test test-assert test-equal test-error test-group assert-equal assert-true assert-false assert-error assert-no-error assert-raises assert-eq assert-eqv assert-contains assert-matches assert-empty assert-in-range assert-not-equal assert-length assert-one-of suite test-each suite-each scenario given when-step then and-step but-step while benchmark veritas-run data-driven")))
+                                    " list vector list* append apply call-with-values values format error warn display string-append string-join + * and or begin cond case ")
+            && (paired || !lr_scheme_has(k[0], "lambda lambda* case-lambda define define* define-public define-syntax define-syntax-rule define-record-type define-values define-module define-class define-generic define-method define-inlinable define-constant library define-library import export include include-ci include-library-declarations eval-when with-syntax syntax-parameterize define-syntax-parameter identifier-syntax quasisyntax unsyntax unsyntax-splicing package/inherit origin gexp ungexp ungexp-splicing modify-phases add-before add-after replace delete substitute* modify-inputs substitute-keyword-arguments call-with-prompt call-with-port test-eq with-fluids match-record with-imported-modules with-extensions let let* letrec letrec* let-values let*-values let-syntax letrec-syntax let-optionals let-keywords cond case cond-expand when unless if and or begin do delay delay-force force parameterize with-exception-handler guard dynamic-wind call-with-values call-with-current-continuation call/cc with-input-from-file with-output-to-file call-with-output-string call-with-input-string quasiquote unquote unquote-splicing quote syntax-rules syntax-case match-lambda match assert test test-assert test-equal test-error test-group assert-equal assert-true assert-false assert-error assert-no-error assert-raises assert-eq assert-eqv assert-contains assert-matches assert-empty assert-in-range assert-not-equal assert-length assert-one-of suite test-each suite-each scenario given when-step then and-step but-step while benchmark veritas-run data-driven")))
         {
             for (i = 0; i < na && !(a[i].b[0] == ':' || (a[i].b[0] == '#' && a[i].b[1] == ':')); i++) ;
             if (i == na) {
@@ -101,6 +125,12 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
             }
         }
     }
+    if (lr_scheme_has(k[0], lr_scheme_defs)) {   /* cognitive-complexity and cyclomatic-complexity: a definition over its budget */
+        int score = 0, decisions = 0;
+        lr_scheme_cx(t, end, 0, &score, &decisions);
+        if (score > lint_option_long("max-cognitive-complexity", 15)) { snprintf(m, sizeof m, "this definition's cognitive complexity is %d, over the budget of %ld; split it", score, lint_option_long("max-cognitive-complexity", 15)); sc_warn(base, t.b, "cognitive-complexity", m); }
+        if (decisions + 1 > lint_option_long("max-cyclomatic-complexity", 10)) { snprintf(m, sizeof m, "this definition has %d paths, over the budget of %ld; split it", decisions + 1, lint_option_long("max-cyclomatic-complexity", 10)); sc_warn(base, t.b, "cyclomatic-complexity", m); }
+    }
     if (lr_scheme_has(k[0], "define define* define-public lambda let let* letrec letrec* let-values let*-values parameterize defun defmacro defsubst cl-defun cl-defmacro defmethod defgeneric")) {
         int skip = lr_scheme_has(k[0], "defun defmacro defsubst cl-defun cl-defmacro defmethod defgeneric") ? 3 : 2;
         for (i = skip; i < nk; i++) {
@@ -108,8 +138,8 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
             if (!sc_is_list(k[i])) continue;   /* a docstring is not a list either */
             depth = lr_scheme_depth(k[i], end);
             elements = sc_kids(k[i].b, end, f, SC_MAX);
-            if (depth > 6) { snprintf(m, sizeof m, "this body form nests %d deep; bind part of it", depth); sc_warn(base, k[i].b, "wrap-in-let", m); }
-            else if (elements > 20 && !(elements && *k[i].b != '#' && sc_symbol(f[0]) && lr_scheme_has(f[0], "cond case"))) {
+            if (depth > lint_option_long("max-depth", 6)) { snprintf(m, sizeof m, "this body form nests %d deep; bind part of it", depth); sc_warn(base, k[i].b, "wrap-in-let", m); }
+            else if (elements > lint_option_long("max-elements", 20) && !(elements && *k[i].b != '#' && sc_symbol(f[0]) && lr_scheme_has(f[0], "cond case"))) {
                 snprintf(m, sizeof m, "this body form has %d elements; bind part of it in a `let`", elements);
                 sc_warn(base, k[i].b, "wrap-in-let", m);
             }
@@ -152,8 +182,14 @@ static void lr_scheme_walk(const char *base, sc_tok t, const char *end, int d, i
         if (st == 1) s = i == 0 ? 2 : 0;
         else if (st == 2) s = hs && (sc_is(k[0], "==") || (i == 1 && lr_scheme_has(k[0], "? app"))) ? 0 : 2;
         else if (hs) s = sc_is(k[0], "syntax-case") && arg == 1 ? 2 : arg >= lead ? 1 : 0;
-        lr_scheme_walk(base, k[i], end, hs && ((i == 1 && lr_scheme_has(k[0], "lambda lambda* case-lambda define define* define-public define-inlinable define-values destructuring-bind"))
-                                            || (i == 2 && lr_scheme_has(k[0], "defun defmacro defsubst cl-defun cl-defmacro cl-defsubst cl-defmethod defmethod defgeneric cl-defgeneric defsetf define-setf-expander"))) ? 1 : dn, qn, s);
+        int cd = hs && ((i == 1 && lr_scheme_has(k[0], "lambda lambda* case-lambda define define* define-public define-inlinable define-values destructuring-bind"))
+                     || (i == 2 && lr_scheme_has(k[0], "defun defmacro defsubst cl-defun cl-defmacro cl-defsubst cl-defmethod defmethod defgeneric cl-defgeneric defsetf define-setf-expander"))) ? 1 : dn;
+        /* empty-form (Scheme and Racket): `()` as an argument of a call, in code (not data, not a pattern), where it is no parameter list or literal list */
+        if (i && hs && !vec && !cd && s != 2 && sc_is_list(k[i]) && *k[i].b != '#' && sc_kids(k[i].b, end, (sc_tok[1]){ 0 }, 1) == 0
+            && (!strcmp(lint_dialect(), "scheme") || !strcmp(lint_dialect(), "racket"))
+            && !lr_scheme_has(k[0], "lambda λ lambda* define define* define-public let let* letrec letrec* let-values let*-values case-lambda do guard parameterize with-exception-handler define-values syntax-rules syntax-case"))
+            sc_warn(base, k[i].b, "empty-form", "`()` is not a value here; the empty list needs quoting");
+        lr_scheme_walk(base, k[i], end, cd, qn, s);
     }
 }
 
