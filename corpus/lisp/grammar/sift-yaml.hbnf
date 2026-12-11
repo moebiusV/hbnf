@@ -17,7 +17,8 @@
 ;   indent-rules:                    a list, one item to a line, at the key's column or further in
 ;     - [with-my-thing, 2]           a project's own macro: a column count, `body` or `align`
 ;
-; A key of the language server or of the output that this program does not use is read and ignored (`hover`, `completion` and `inlay-hints` it uses); a key nobody knows is an error, `unknown configuration key`;
+; `stdlib` is `true`, `false`, or the directories of Lisp source to read for the standard library beside the ones found (a list as the names keys below);
+; a key of the language server or of the output that this program does not use is read and ignored (`hover`, `completion` and `inlay-hints` it uses; `download-sources` is ignored: nothing downloads); a key nobody knows is an error, `unknown configuration key`;
 ; a value that does not fit its key is an error that says what was expected, with the line and the column.  What this grammar
 ; refuses that sift reads (and gets wrong): anchors, tags, `{a: b}`, `|` blocks, a list over several lines in square brackets.
 prefix none
@@ -69,7 +70,7 @@ typed   = "dialect:" 1*SP q(v-dialect) stmt-end
 v-hint  = "parameters" | "types"
 ; the keys the linters read (they reach them as LINT_OPTIONS), and sift's selection of checkers and its least severity
 count-key = "line-length" | "max-depth" | "max-elements" | "max-definition-depth" | "max-cognitive-complexity" | "max-cyclomatic-complexity" | "max-positional"
-names-key = "single-letter-names" | "field-macros" | "checkers" | "exclude-checkers"
+names-key = "single-letter-names" | "field-macros" | "checkers" | "exclude-checkers" | "stdlib"
 v-inputs  = i"silent" | i"safe" | i"always"
 v-loop    = i"either" | i"literal" | i"symbolic"
 v-severity = i"error" | i"warning" | i"info"
@@ -85,7 +86,7 @@ q(X)    := X | DQUOTE X DQUOTE | "'" X "'"
 
 ; the keys of the language server and the output, which this program does not use: a scalar, a list on a line, or a list one item to a line
 ignored = ignored-key ":" ( 1*SP *~( LF | CR ) stmt-end | stmt-end *( *skip *SP "-" 1*SP *~( LF | CR ) stmt-end ) )
-ignored-key = "stdlib" | "download-sources" | "compiler-diagnostics"
+ignored-key = "download-sources" | "compiler-diagnostics"
             | "file-filter" | "format" | "color" | "quiet" | "verbose"
 
 ; any other key is an error (a known key with a value that does not fit is refused above, not here)

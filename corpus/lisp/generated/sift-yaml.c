@@ -263,7 +263,8 @@ typedef enum {
     NAMES_KEY_SINGLE_LETTER_NAMES,   /* single-letter-names */
     NAMES_KEY_FIELD_MACROS,   /* field-macros */
     NAMES_KEY_CHECKERS,   /* checkers */
-    NAMES_KEY_EXCLUDE_CHECKERS   /* exclude-checkers */
+    NAMES_KEY_EXCLUDE_CHECKERS,   /* exclude-checkers */
+    NAMES_KEY_STDLIB   /* stdlib */
 } names_key_t;
 
 typedef enum {
@@ -299,7 +300,6 @@ typedef enum {
 } v_bool_t;
 
 typedef enum {
-    IGNORED_KEY_STDLIB,   /* stdlib */
     IGNORED_KEY_DOWNLOAD_SOURCES,   /* download-sources */
     IGNORED_KEY_COMPILER_DIAGNOSTICS,   /* compiler-diagnostics */
     IGNORED_KEY_FILE_FILTER,   /* file-filter */
@@ -2699,7 +2699,7 @@ alt_fail_1:
     p->pos = save; free_entry_fields(&r); memset(&r.typed, 0, sizeof r.typed); hbnf_arena_back(am_);
 alt_entry_2: ;
 alt_skip_2: ;
-    if (p->quiet && p->pos < p->len) { static const unsigned char gb2_[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,}; if (!gb2_[(unsigned char)p->text[p->pos]]) goto alt_skip_3; }
+    if (p->quiet && p->pos < p->len) { static const unsigned char gb2_[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,}; if (!gb2_[(unsigned char)p->text[p->pos]]) goto alt_skip_3; }
     size_t sg6_;  sg6_ = p->pos;
     { __typeof__(*r.ignored) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_ignored(p, &t_)) { goto alt_fail_2; } r.ignored = hbnf_alloc(sizeof t_); *r.ignored = t_; }
     { size_t k_ = p->pos, st_ = sg6_; bindc_2 (p, p->text + st_, k_ - st_, &r); }
@@ -3022,7 +3022,9 @@ static inline bool parse_body_names_key(parser_t *p, names_key_t *out) {
         p->pos += 8; *out = NAMES_KEY_CHECKERS; return true; }
     else if (p->pos + 16 <= p->len && strncmp(p->text + p->pos, "exclude-checkers", 16) == 0) {
         p->pos += 16; *out = NAMES_KEY_EXCLUDE_CHECKERS; return true; }
-    else { fail(p, "`single-letter-names` or `field-macros` or `checkers` or `exclude-checkers`", 0, p->text + p->pos, 0); return false; }
+    else if (p->pos + 6 <= p->len && strncmp(p->text + p->pos, "stdlib", 6) == 0) {
+        p->pos += 6; *out = NAMES_KEY_STDLIB; return true; }
+    else { fail(p, "`single-letter-names` or `field-macros` or `checkers` or `exclude-checkers` or `stdlib`", 0, p->text + p->pos, 0); return false; }
 }
 #undef r
 
@@ -3241,9 +3243,7 @@ static bool (parse_rule_ignored_key)(parser_t *p, ignored_key_t *out) {
 }
 static inline bool parse_body_ignored_key(parser_t *p, ignored_key_t *out) {
     if (p->pos >= p->len) { fail(p, "a ignored_key", 0, "end of input", 0); return false; }
-    if (p->pos + 6 <= p->len && strncmp(p->text + p->pos, "stdlib", 6) == 0) {
-        p->pos += 6; *out = IGNORED_KEY_STDLIB; return true; }
-    else if (p->pos + 16 <= p->len && strncmp(p->text + p->pos, "download-sources", 16) == 0) {
+    if (p->pos + 16 <= p->len && strncmp(p->text + p->pos, "download-sources", 16) == 0) {
         p->pos += 16; *out = IGNORED_KEY_DOWNLOAD_SOURCES; return true; }
     else if (p->pos + 20 <= p->len && strncmp(p->text + p->pos, "compiler-diagnostics", 20) == 0) {
         p->pos += 20; *out = IGNORED_KEY_COMPILER_DIAGNOSTICS; return true; }
@@ -3257,7 +3257,7 @@ static inline bool parse_body_ignored_key(parser_t *p, ignored_key_t *out) {
         p->pos += 5; *out = IGNORED_KEY_QUIET; return true; }
     else if (p->pos + 7 <= p->len && strncmp(p->text + p->pos, "verbose", 7) == 0) {
         p->pos += 7; *out = IGNORED_KEY_VERBOSE; return true; }
-    else { fail(p, "`stdlib` or `download-sources` or `compiler-diagnostics` or `file-filter` or `format` or `color` or `quiet` or `verbose`", 0, p->text + p->pos, 0); return false; }
+    else { fail(p, "`download-sources` or `compiler-diagnostics` or `file-filter` or `format` or `color` or `quiet` or `verbose`", 0, p->text + p->pos, 0); return false; }
 }
 #undef r
 

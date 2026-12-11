@@ -82,9 +82,10 @@ severity: warning
 Read by \fBlispfmt lsp\fR only:
 \fBhover\fR and \fBcompletion\fR (true or false, default true) turn the server's answers off;
 \fBinlay\-hints\fR is \fBfalse\fR, or \fBparameters\fR and \fBtypes\fR in a list (\fB[parameters, types]\fR, or one to a line), default \fBparameters\fR.
+\fBstdlib\fR is \fBtrue\fR (the default: the standard library the machine has), \fBfalse\fR (none), or a list of directories of Lisp source to read in place of those found (\fB[/usr/src/guile/module, ~/src/emacs/lisp]\fR, or one to a line); the implementation is still asked what it knows of itself.  Nothing is downloaded, and \fBdownload\-sources\fR is ignored.
 .SH IGNORED KEYS
 These belong to the language server and the output of sift and are accepted so that a project's file is not refused; their values are not read:
-hover, completion, inlay-hints, stdlib, download-sources, compiler-diagnostics, file-filter, format, color, quiet, verbose.
+hover, completion, inlay-hints, download-sources, compiler-diagnostics, file-filter, format, color, quiet, verbose.
 .PP
 Any other key is an error: \fBFILE:LINE:COL: unknown configuration key `KEY'\fR.
 .SH SEE ALSO
