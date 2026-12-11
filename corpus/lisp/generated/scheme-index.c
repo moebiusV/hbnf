@@ -8023,9 +8023,11 @@ enum { CTX_bound, HBNF_NCTX };
    is out of line. */
 typedef struct {
     const char *s; size_t n; unsigned hash; int prev; unsigned c;
-    unsigned char neg;                /* takes the name out (`=> set -= tag`) */
+    unsigned char neg;                /* 0: add, 1: del (`-=`), 2: fact_str, 3: fact_inc */
 #ifdef HBNF_FACTS
     const char *vs; size_t vn;        /* a fact (`=> tag.attr = tag2`): the value kept under the name, in the context `attr` */
+    long long cnt; long long delta;   /* counting fact (`=> tag.attr += K`): running count and signed step */
+    unsigned char shadow;             /* 1 if `add` shadowed an active name in the same context */
 #endif
 } hbnf_ce_t;
 static struct {
@@ -8077,13 +8079,15 @@ static void hbnf_ctx_put(unsigned c, const char *s, size_t n, unsigned char neg)
     hbnf_cx.e[hbnf_cx.n].prev = hbnf_cx.bucket[c][h & 255];
     hbnf_cx.bucket[c][h & 255] = (int)hbnf_cx.n++;
 }
-static inline __attribute__((unused)) void hbnf_ctx_add(unsigned c, const char *s, size_t n) { hbnf_ctx_put(c, s, n, 0); }
+static int hbnf_ctx_has(unsigned c, const char *s, size_t n);
+static void hbnf_reset_slow(unsigned to);
+static inline __attribute__((unused)) void hbnf_ctx_add(unsigned c, const char *s, size_t n);
 /* Taking a name out is an entry that says so, newest first, so a mark still undoes it, and adding the name again puts it back. */
 static inline __attribute__((unused)) void hbnf_ctx_del(unsigned c, const char *s, size_t n) { hbnf_ctx_put(c, s, n, 1); }
 #ifdef HBNF_FACTS
 /* A fact is an entry of its own context with a value: undone with the match, like an add; the newest entry of a name wins. */
 static inline __attribute__((unused)) void hbnf_fact_put(unsigned c, const char *s, size_t n, const char *v, size_t vn) {
-    hbnf_ctx_put(c, s, n, 0);
+    hbnf_ctx_put(c, s, n, 2);
     hbnf_cx.e[hbnf_cx.n - 1].vs = v;  hbnf_cx.e[hbnf_cx.n - 1].vn = vn;
 }
 static int hbnf_fact_get(unsigned c, const char *s, size_t n, const char **v, size_t *vn) {
@@ -8091,11 +8095,29 @@ static int hbnf_fact_get(unsigned c, const char *s, size_t n, const char **v, si
     int i;
     for (i = hbnf_cx.bucket[c][h & 255]; i >= 0; i = hbnf_cx.e[i].prev)
         if (hbnf_cx.e[i].hash == h && hbnf_cx.e[i].n == n && memcmp(hbnf_cx.e[i].s, s, n) == 0) {
-            if (hbnf_cx.e[i].neg) return 0;
-            *v = hbnf_cx.e[i].vs;  *vn = hbnf_cx.e[i].vn;
-            return 1;
+            if (hbnf_cx.e[i].neg == 1) return 0;
+            if (hbnf_cx.e[i].neg == 2) {
+                *v = hbnf_cx.e[i].vs;  *vn = hbnf_cx.e[i].vn;
+                return 1;
+            }
         }
     return 0;
+}
+static long long hbnf_fact_count(unsigned c, const char *s, size_t n) {
+    unsigned h = hbnf_chash(s, n);
+    int i;
+    for (i = hbnf_cx.bucket[c][h & 255]; i >= 0; i = hbnf_cx.e[i].prev)
+        if (hbnf_cx.e[i].hash == h && hbnf_cx.e[i].n == n && memcmp(hbnf_cx.e[i].s, s, n) == 0) {
+            if (hbnf_cx.e[i].neg == 3) return hbnf_cx.e[i].cnt;
+            if (hbnf_cx.e[i].neg == 1) return 0;
+        }
+    return 0;
+}
+static inline __attribute__((unused)) void hbnf_fact_inc(unsigned c, const char *s, size_t n, long long d) {
+    long long cur = hbnf_fact_count(c, s, n);
+    hbnf_ctx_put(c, s, n, 3);
+    hbnf_cx.e[hbnf_cx.n - 1].cnt = cur + d;
+    hbnf_cx.e[hbnf_cx.n - 1].delta = d;
 }
 #endif
 static int hbnf_ctx_has(unsigned c, const char *s, size_t n) {
@@ -8103,9 +8125,30 @@ static int hbnf_ctx_has(unsigned c, const char *s, size_t n) {
     int i;
     for (i = hbnf_cx.bucket[c][h & 255]; i >= 0; i = hbnf_cx.e[i].prev)
         if (hbnf_cx.e[i].hash == h && hbnf_cx.e[i].n == n
-            && memcmp(hbnf_cx.e[i].s, s, n) == 0)
-            return !hbnf_cx.e[i].neg;
+            && memcmp(hbnf_cx.e[i].s, s, n) == 0) {
+            if (hbnf_cx.e[i].neg == 3) continue;
+            return hbnf_cx.e[i].neg != 1;
+        }
     return 0;
+}
+static inline __attribute__((unused)) void hbnf_ctx_add(unsigned c, const char *s, size_t n) {
+#ifdef HBNF_FACTS
+    int was = hbnf_ctx_has(c, s, n);
+    hbnf_ctx_put(c, s, n, 0);
+    hbnf_cx.e[hbnf_cx.n - 1].shadow = (unsigned char)(was ? 1 : 0);
+    if (was) {
+        unsigned fc;
+        for (fc = 0; fc < HBNF_NCTX; fc++) {
+            const char *ov; size_t ovn; long long cur;
+            if (fc == c) continue;
+            if (hbnf_fact_get(fc, s, n, &ov, &ovn)) hbnf_ctx_put(fc, s, n, 1);
+            cur = hbnf_fact_count(fc, s, n);
+            if (cur != 0) hbnf_fact_inc(fc, s, n, -cur);
+        }
+    }
+#else
+    hbnf_ctx_put(c, s, n, 0);
+#endif
 }
 static inline __attribute__((unused)) hbnf_mark_t hbnf_mark(void) {
     hbnf_mark_t m;
@@ -8122,6 +8165,76 @@ static void hbnf_reset_slow(unsigned to) {
 static inline __attribute__((unused)) void hbnf_reset(const hbnf_mark_t *m) {
     if (hbnf_cx.n > m->n) hbnf_reset_slow(m->n);
 }
+#ifdef HBNF_FACTS
+static int hbnf_ctx_has_any(const char *s, size_t n) {
+    unsigned fc;
+    for (fc = 0; fc < HBNF_NCTX; fc++)
+        if (hbnf_ctx_has(fc, s, n)) return 1;
+    return 0;
+}
+/* Committed %scope close: unwind local bindings added since m while keeping facts/counts on outer names. */
+static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) {
+    unsigned cnt, k, j;
+    hbnf_ce_t stk[64], *tmp;
+    if (hbnf_cx.n <= m->n) return;
+    cnt = hbnf_cx.n - m->n;
+    tmp = cnt <= 64 ? stk : (hbnf_ce_t *)malloc(cnt * sizeof *tmp);
+    if (!tmp) hbnf_oom();
+    memcpy(tmp, hbnf_cx.e + m->n, cnt * sizeof *tmp);
+    hbnf_reset_slow(m->n);
+    for (k = 0; k < cnt; k++) {
+        int local = 0;
+        if (tmp[k].neg != 2 && tmp[k].neg != 3) continue;
+        for (j = 0; j < k; j++) {
+            if (tmp[j].neg == 0 && tmp[j].hash == tmp[k].hash && tmp[j].n == tmp[k].n
+                && memcmp(tmp[j].s, tmp[k].s, tmp[k].n) == 0
+                && (tmp[j].shadow || !hbnf_ctx_has_any(tmp[k].s, tmp[k].n))) {
+                local = 1;
+                break;
+            }
+        }
+        if (!local) {
+            if (tmp[k].neg == 2) hbnf_fact_put(tmp[k].c, tmp[k].s, tmp[k].n, tmp[k].vs, tmp[k].vn);
+            else hbnf_fact_inc(tmp[k].c, tmp[k].s, tmp[k].n, tmp[k].delta);
+        }
+    }
+    if (tmp != stk) free(tmp);
+}
+typedef struct { const char *s; size_t n; } hbnf_name_t;
+static size_t hbnf_scope_names(unsigned c, const hbnf_mark_t *m, hbnf_name_t **out) {
+    size_t n = 0, cap = 0;
+    hbnf_name_t *res = 0;
+    unsigned i, j;
+    for (i = m->n; i < hbnf_cx.n; i++) {
+        int dup = 0;
+        if (hbnf_cx.e[i].c != c || hbnf_cx.e[i].neg != 0) continue;
+        if (!hbnf_ctx_has(c, hbnf_cx.e[i].s, hbnf_cx.e[i].n)) continue;
+        for (j = m->n; j < i; j++) {
+            if (hbnf_cx.e[j].c == c && hbnf_cx.e[j].neg == 0
+                && hbnf_cx.e[j].hash == hbnf_cx.e[i].hash && hbnf_cx.e[j].n == hbnf_cx.e[i].n
+                && memcmp(hbnf_cx.e[j].s, hbnf_cx.e[i].s, hbnf_cx.e[i].n) == 0) {
+                dup = 1;
+                break;
+            }
+        }
+        if (dup) continue;
+        if (n == cap) {
+            cap = cap ? cap * 2 : 8;
+            res = (hbnf_name_t *)realloc(res, cap * sizeof *res);
+            if (!res) hbnf_oom();
+        }
+        res[n].s = hbnf_cx.e[i].s;
+        res[n].n = hbnf_cx.e[i].n;
+        n++;
+    }
+    *out = res;
+    return n;
+}
+#define HBNF_COUNT(c, s, n) hbnf_fact_count(CTX_##c, (s), (n))
+#define HBNF_INC(c, s, n, d) hbnf_fact_inc(CTX_##c, (s), (n), (d))
+#else
+static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) { hbnf_reset(m); }
+#endif
 /* For %where { } and %bind { }: HBNF_IN (types, text, len) asks, HBNF_ADD adds. */
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
@@ -11206,7 +11319,7 @@ static inline bool parse_body_dfun(parser_t *p, dfun_t *out) {
     if (!parse_rule_body(p, &r.body)) { free_dfun_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_dfun_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = sg97_; bindc_5 (p, p->text + st_, k_ - st_, &r); }
-    hbnf_reset (&sc97_7);
+    hbnf_scope_end (&sc97_7);
     return true;
 }
 #undef r
@@ -11271,7 +11384,7 @@ static inline bool parse_body_dmacro(parser_t *p, dmacro_t *out) {
     if (!parse_rule_body(p, &r.body)) { free_dmacro_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_dmacro_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = sg99_; bindc_7 (p, p->text + st_, k_ - st_, &r); }
-    hbnf_reset (&sc99_7);
+    hbnf_scope_end (&sc99_7);
     return true;
 }
 #undef r
@@ -11344,7 +11457,7 @@ static inline bool parse_body_dmacrol(parser_t *p, dmacrol_t *out) {
     if (!parse_rule_body(p, &r.body)) { free_dmacrol_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_dmacrol_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = sg101_; bindc_9 (p, p->text + st_, k_ - st_, &r); }
-    hbnf_reset (&sc101_10);
+    hbnf_scope_end (&sc101_10);
     return true;
 }
 #undef r
@@ -11380,7 +11493,7 @@ static inline bool parse_body_dmethod(parser_t *p, dmethod_t *out) {
     if (!parse_rule_body(p, &r.body)) { free_dmethod_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_dmethod_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = sg102_; bindc_10 (p, p->text + st_, k_ - st_, &r); }
-    hbnf_reset (&sc102_7);
+    hbnf_scope_end (&sc102_7);
     return true;
 }
 #undef r
@@ -11445,7 +11558,7 @@ static inline bool parse_body_ddefl(parser_t *p, ddefl_t *out) {
     if (!parse_rule_body(p, &r.body)) { free_ddefl_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_ddefl_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = sg104_; bindc_12 (p, p->text + st_, k_ - st_, &r); }
-    hbnf_reset (&sc104_9);
+    hbnf_scope_end (&sc104_9);
     return true;
 }
 #undef r
@@ -12499,7 +12612,7 @@ static inline bool parse_body_letform(parser_t *p, letform_t *out) {
     if (!parse_rule_names(p, &r.names)) { free_letform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!parse_rule_body(p, &r.body)) { free_letform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_letform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_reset (&sc147_7);
+    hbnf_scope_end (&sc147_7);
     return true;
 }
 #undef r
@@ -12546,7 +12659,7 @@ static inline bool parse_body_namedlet(parser_t *p, namedlet_t *out) {
     if (!parse_rule_names(p, &r.names)) { free_namedlet_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!parse_rule_body(p, &r.body)) { free_namedlet_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_namedlet_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_reset (&sc148_9);
+    hbnf_scope_end (&sc148_9);
     return true;
 }
 #undef r
@@ -12586,7 +12699,7 @@ static inline bool parse_body_letstarform(parser_t *p, letstarform_t *out) {
     if (!expect_lit(p, ")", 1)) { free_letstarform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!parse_rule_body(p, &r.body)) { free_letstarform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_letstarform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_reset (&sc149_6);
+    hbnf_scope_end (&sc149_6);
     return true;
 }
 #undef r
@@ -12626,7 +12739,7 @@ static inline bool parse_body_letrecform(parser_t *p, letrecform_t *out) {
     if (!expect_lit(p, ")", 1)) { free_letrecform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!parse_rule_body(p, &r.body)) { free_letrecform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_letrecform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_reset (&sc150_6);
+    hbnf_scope_end (&sc150_6);
     return true;
 }
 #undef r
@@ -12671,7 +12784,7 @@ static inline bool parse_body_doform(parser_t *p, doform_t *out) {
     if (!parse_rule_names(p, &r.names)) { free_doform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!parse_rule_body(p, &r.body)) { free_doform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_doform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_reset (&sc151_7);
+    hbnf_scope_end (&sc151_7);
     return true;
 }
 #undef r
@@ -12708,7 +12821,7 @@ static inline bool parse_body_lambdaform(parser_t *p, lambdaform_t *out) {
     if (!parse_rule_formals(p, &r.formals)) { free_lambdaform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!parse_rule_body(p, &r.body)) { free_lambdaform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_lambdaform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_reset (&sc152_6);
+    hbnf_scope_end (&sc152_6);
     return true;
 }
 #undef r
@@ -12750,7 +12863,7 @@ static inline bool parse_body_dolistform(parser_t *p, dolistform_t *out) {
     if (!expect_lit(p, ")", 1)) { free_dolistform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!parse_rule_body(p, &r.body)) { free_dolistform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_dolistform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_reset (&sc153_6);
+    hbnf_scope_end (&sc153_6);
     return true;
 }
 #undef r
@@ -12790,7 +12903,7 @@ static inline bool parse_body_mvbform(parser_t *p, mvbform_t *out) {
     if (!expect_lit(p, ")", 1)) { free_mvbform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!parse_rule_body(p, &r.body)) { free_mvbform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (!expect_lit(p, ")", 1)) { free_mvbform_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_reset (&sc154_6);
+    hbnf_scope_end (&sc154_6);
     return true;
 }
 #undef r
