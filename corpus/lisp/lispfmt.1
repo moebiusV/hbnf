@@ -36,6 +36,25 @@ The table of rules: name, code, dialects, severity, description (\fB\-\-dialect\
 .BI explain " RULE"
 What is known of one rule.
 .TP
+.B doctor
+What ran, what it read, what it decided: the program, the number of rules, the configuration files found (system, user, project, or the one named by \fB\-\-config\fR; a \fIsift.scm\fR is listed as not read),
+the settings that are not the default with the file or the command-line option each comes from, and how the dialect is chosen.
+.TP
+.B install-hooks
+Write a git \fIpre-commit\fR hook that runs \fBlispfmt ci .\fR (set \fBLISPFMT\fR to the program it should run).  The hook is written to a file of its own and put in place without
+replacing one that is there: with a hook already there the command refuses (status 2) unless \fB\-\-force\fR is given.  It finds the repository from the current directory, also where
+\fI.git\fR is a file (a linked worktree, a separate git directory; the hook goes in the common directory).
+.TP
+.BR indent-rules " [" \-\-dialect=\fINAME\fR "] [" \-\-emacs ]
+The indentation table of the dialect (scheme by default), one \fINAME COLUMNS\fR a line in the order of the names; the forms laid out by their own rule (a \fBcond\fR) are not in it.
+With \fB\-\-emacs\fR the table as \fB(put 'NAME 'lisp\-indent\-function N)\fR forms (the Emacs property is one less than the column) for an init file.
+.TP
+.BR config " show|explain|trust"
+\fBconfig show\fR [\fB\-\-format=yaml\fR|\fBscheme\fR] [\fB\-\-verbose\fR] prints the settings as they stand (the command line over the files over the defaults); with \fB\-\-verbose\fR each is followed by where it came from.
+\fBconfig explain\fR \fIKEY\fR says what a key of sift's configuration does, its type, default and flag, and what lispfmt does with it (uses it, reads and ignores it, or does not read it).
+\fBconfig trust\fR \fIFILE\fR: sift keeps a list of the projects whose \fIsift.scm\fR it may run; lispfmt runs no code and keeps no list, so for a \fI.scm\fR file it refuses (status 2, nothing recorded)
+and for a data file it says that there is nothing to trust.
+.TP
 .B version
 Print the version.
 .PP
@@ -56,7 +75,9 @@ Read one text from standard input; the file named, if any, is its name in the fi
 \fBinfo\fR, \fBwarning\fR or \fBerror\fR: show the findings of at least that level.
 .TP
 .BI \-\-format= FORMAT
-\fBtext\fR (the default; also \fBhuman\fR), \fBjson\fR (one array for the run) or \fBgithub\fR (workflow commands).
+\fBtext\fR (the default; also \fBhuman\fR), \fBjson\fR (one array for the run), \fBgithub\fR (workflow commands) or \fBsarif\fR (one SARIF 2.1.0 document, as sift writes it: the tool
+\fBsift\fR with the rules that fired and their help, the files, the results with a fingerprint of the rule, the file and the message; the help of a rule carries its example).
+For \fBconfig show\fR: \fByaml\fR (the default) or \fBscheme\fR.
 .TP
 .BI \-\-dialect= NAME
 \fBscheme\fR (also guile), \fBracket\fR (rkt), \fBelisp\fR (emacs-lisp, emacs), \fBcl\fR (common-lisp, lisp).
@@ -97,6 +118,20 @@ Read only this configuration file; no other is looked for.
 .TP
 .BR \-h ", " \-\-help
 Print the options.
+.TP
+.B \-\-watch
+With \fBformat\fR, \fBlint\fR, \fBcheck\fR, \fBfix\fR or \fBci\fR: run once, then again whenever a file the run read or a configuration file changes (looked at every half second: the time of change and the size, as sift's watch does).
+The files are found again at every look, so a new file in a directory is noticed.  It needs a file or directory and refuses \fB\-\-stdin\fR; the messages \fBwaiting for a change\fR and \fBchanged; running again\fR go to standard error; Ctrl-C ends it.
+The environment \fBLISPFMT_WATCH_INTERVAL_MS\fR sets the interval, and \fBLISPFMT_WATCH_ROUNDS\fR the number of looks after which the program ends with status 0 (for tests).
+.TP
+.B \-\-emacs
+With \fBindent-rules\fR: Emacs forms.
+.TP
+.B \-\-verbose
+With \fBconfig show\fR: the source of each setting.
+.TP
+.B \-\-force
+With \fBinstall-hooks\fR: replace a hook that is there.
 .TP
 .BR \-V ", " \-\-version
 Print the version.

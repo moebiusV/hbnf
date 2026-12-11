@@ -1,0 +1,7 @@
+# a project file for the tests of doctor and config
+style: dangling
+indent: 4
+indent-rules:
+  - [with-thing, body]
+  - [my-macro, 1]
+line-length: 100

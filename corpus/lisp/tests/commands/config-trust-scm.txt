@@ -1,0 +1,1 @@
+lispfmt: sift.scm is a Scheme configuration file, which this program does not read (it would have to run it); use sift.yaml; nothing was trusted

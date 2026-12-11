@@ -1,0 +1,6 @@
+line-length
+  Soft line limit; #f means 96, or 80 for Emacs Lisp.
+  type:    integer
+  default: #f
+  flag:    --line-length
+  lispfmt: reads this key and ignores it (it is for sift's linter, server or output)

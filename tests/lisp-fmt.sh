@@ -102,6 +102,18 @@ operand [-]" --alphabetical-sort -
 ce 1 --indent=0
 ce 1 --style=other
 ce 2 f.scm --bogus
+c "command config
+operand [show]
+flag verbose" config show --verbose
+c "command indent-rules
+flag emacs
+valued dialect cl" indent-rules --emacs --dialect=cl
+c "command install-hooks
+flag force" install-hooks --force
+c "flag watch
+valued format sarif
+operand [a.scm]" --watch --format=sarif a.scm
+c "command doctor" doctor
 ce 3 --sort f --indent=x
 ce 1 --indent-char=TAB f
 ce 1 --indent-rule=nobody
@@ -169,6 +181,75 @@ for t in "lint sample.scm sample.el:lint.txt" "lint --format=json --severity=war
 	n=$((n + 1))
 	(cd $C && "$W/lispfmt" ${t%%:*} > "$W/cmd.out" 2> /dev/null; cmp -s "$W/cmd.out" ${t##*:}) || { echo "lisp-fmt: FAIL (lispfmt ${t%%:*})"; fail=1; }
 done
+# the commands of the second round (SARIF, doctor, config, indent-rules, install-hooks, --watch); the expected files were read against sift's cli.scm, render.scm, config.scm,
+# format.scm and watch.scm; the home and the configuration directory of the user are out of the way, and the directory of the run is written as "."
+ct() {
+	want=$1; dir=$2; shift 2; n=$((n + 1))
+	(cd "$C/$dir" && HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent "$W/lispfmt" "$@" 2>&1 | sed "s|$PWD|.|g") > "$W/ct.out"
+	cmp -s "$W/ct.out" "$C/$want" || { echo "lisp-fmt: FAIL (lispfmt $* in $dir: $want)"; diff "$W/ct.out" "$C/$want" | head -6; fail=1; }
+}
+ct lint.sarif . lint --format=sarif sample.scm sample.el
+ct check.sarif . check --format=sarif sample.scm
+ct doctor.txt doctor doctor --indent-char=tab --severity=warning
+ct doctor-scm.txt doctor-scm doctor
+ct config-show.txt doctor config show --verbose --indent=8
+ct config-show.scm doctor config show --format=scheme
+ct config-explain.txt doctor config explain line-length
+ct config-explain-indent.txt doctor config explain indent
+ct config-trust-scm.txt doctor-scm config trust sift.scm
+ct config-trust-yaml.txt doctor config trust sift.yaml
+ct indent-scheme.txt . indent-rules
+ct indent-cl.txt . indent-rules --dialect=cl
+ct indent-elisp.emacs . indent-rules --dialect=elisp --emacs
+if command -v python3 > /dev/null 2>&1; then
+	n=$((n + 1))
+	(cd $C && "$W/lispfmt" lint --format=sarif sample.scm sample.el | python3 -c 'import json, sys
+d = json.load(sys.stdin)
+run = d["runs"][0]
+assert d["version"] == "2.1.0" and len(d["runs"]) == 1
+rules = [r["id"] for r in run["tool"]["driver"]["rules"]]
+for x in run["results"]:
+    assert rules[x["ruleIndex"]] == x["ruleId"]') || { echo "lisp-fmt: FAIL (the SARIF document is not what SARIF 2.1.0 says)"; fail=1; }
+fi
+# install-hooks: in a repository of its own; never over a hook that is there without --force; the hook runs lispfmt ci
+n=$((n + 12))
+R="$W/hookrepo"; mkdir -p "$R/sub" "$W/norepo"; (cd "$R" && git init -q .)
+H="$R/.git/hooks/pre-commit"
+[ "$(cd "$R/sub" && "$W/lispfmt" install-hooks)" = "installed $H" ] && [ -x "$H" ] && grep -q 'exec "$lispfmt" ci \.' "$H" || { echo "lisp-fmt: FAIL (install-hooks)"; fail=1; }
+[ -z "$(ls "$R/.git/hooks" | grep 'lispfmt\.')" ] || { echo "lisp-fmt: FAIL (install-hooks leaves a temporary file)"; fail=1; }
+cksum < "$H" > "$W/hook.ck"
+(cd "$R" && "$W/lispfmt" install-hooks > /dev/null 2> "$W/hook.err"; [ $? -eq 2 ]) && grep -q 'already exists' "$W/hook.err" || { echo "lisp-fmt: FAIL (install-hooks over its own hook without --force)"; fail=1; }
+printf '#!/bin/sh\necho mine\n' > "$H"; cksum < "$H" > "$W/hook.ck"
+(cd "$R" && "$W/lispfmt" install-hooks > /dev/null 2>&1; [ $? -eq 2 ]) && [ "$(cksum < "$H")" = "$(cat "$W/hook.ck")" ] || { echo "lisp-fmt: FAIL (install-hooks replaced a hook of the user)"; fail=1; }
+(cd "$R" && "$W/lispfmt" install-hooks --force > /dev/null 2>&1) && grep -q lispfmt "$H" || { echo "lisp-fmt: FAIL (install-hooks --force)"; fail=1; }
+(cd "$W/norepo" && "$W/lispfmt" install-hooks > /dev/null 2>&1; [ $? -eq 2 ]) || { echo "lisp-fmt: FAIL (install-hooks outside a repository)"; fail=1; }
+printf '(define (area width height)\n  (* width height))\n' > "$R/ok.scm"
+(cd "$R" && LISPFMT="$W/lispfmt" sh "$H" > /dev/null 2>&1) || { echo "lisp-fmt: FAIL (the hook fails on a clean tree)"; fail=1; }
+printf '(define (f x)\n(g x))\n' > "$R/bad.scm"
+(cd "$R" && LISPFMT="$W/lispfmt" sh "$H" > /dev/null 2>&1; [ $? -eq 1 ]) || { echo "lisp-fmt: FAIL (the hook does not fail on an unformatted file)"; fail=1; }
+git init -q --separate-git-dir "$W/sep.git" "$W/sep" > /dev/null 2>&1
+(cd "$W/sep" && "$W/lispfmt" install-hooks > /dev/null 2>&1) && [ -x "$W/sep.git/hooks/pre-commit" ] || { echo "lisp-fmt: FAIL (install-hooks where .git is a file)"; fail=1; }
+(cd "$R" && git add ok.scm && git -c user.name=t -c user.email=t@t commit -q --no-verify -m one > /dev/null 2>&1 && git worktree add -q "$W/wt" > /dev/null 2>&1 && cd "$W/wt" && rm -f "$H" && "$W/lispfmt" install-hooks > /dev/null 2>&1) && [ -x "$H" ] || { echo "lisp-fmt: FAIL (install-hooks in a linked worktree puts the hook in the common directory)"; fail=1; }
+(cd "$R" && "$W/lispfmt" install-hooks --force > /dev/null && "$W/lispfmt" install-hooks > /dev/null 2>&1; [ $? -eq 2 ]) || { echo "lisp-fmt: FAIL (a second install-hooks without --force)"; fail=1; }
+[ -z "$(ls "$R/.git/hooks" | grep 'lispfmt\.')" ] || { echo "lisp-fmt: FAIL (install-hooks leaves a temporary file after a refusal)"; fail=1; }
+# --watch: the run is made, then again when a file read changes (short interval, a bounded number of looks); refused where there is nothing to watch
+n=$((n + 5))
+D="$W/watch"; mkdir -p "$D"; printf '(define (f x)\n(g x))\n' > "$D/a.scm"
+(cd "$D" && LISPFMT_WATCH_ROUNDS=100 LISPFMT_WATCH_INTERVAL_MS=50 "$W/lispfmt" check --watch a.scm > "$D/out" 2>&1 & echo $! > "$D/pid")
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q 'waiting' "$D/out" 2> /dev/null && break; sleep 0.1; done
+sleep 0.3; printf '(define (f x)\n  (g x))\n' > "$D/a.scm"
+for i in $(seq 1 100); do kill -0 "$(cat "$D/pid")" 2> /dev/null || break; sleep 0.1; done
+cat > "$D/want" <<'EOT'
+a.scm:1:1: error: [format] the file is not formatted the way lispfmt would format it
+lispfmt: 1 file watched; waiting for a change (Ctrl-C to stop)
+lispfmt: a.scm changed; running again
+lispfmt: 1 file watched; waiting for a change (Ctrl-C to stop)
+EOT
+cmp -s "$D/out" "$D/want" || { echo "lisp-fmt: FAIL (--watch)"; diff "$D/out" "$D/want" | head -6; fail=1; }
+(cd "$D" && "$W/lispfmt" check --watch --stdin a.scm > /dev/null 2>&1; [ $? -eq 2 ]) || { echo "lisp-fmt: FAIL (--watch --stdin is not refused)"; fail=1; }
+(cd "$D" && "$W/lispfmt" check --watch > /dev/null 2>&1 < /dev/null; [ $? -eq 2 ]) || { echo "lisp-fmt: FAIL (--watch with nothing to watch is not refused)"; fail=1; }
+(cd "$D" && "$W/lispfmt" doctor --watch > /dev/null 2>&1; [ $? -eq 2 ]) || { echo "lisp-fmt: FAIL (--watch of a command that reads no files is not refused)"; fail=1; }
+(cd "$D" && LISPFMT_WATCH_ROUNDS=3 LISPFMT_WATCH_INTERVAL_MS=10 "$W/lispfmt" lint --watch a.scm > /dev/null 2>&1) || { echo "lisp-fmt: FAIL (a bounded --watch does not end with 0)"; fail=1; }
 n=$((n + 3))
 [ "$(cd $C && "$W/lispfmt" list-checkers --dialect=cl | wc -l)" = "$(cat $C/list-cl.count)" ] || { echo "lisp-fmt: FAIL (list-checkers)"; fail=1; }
 (cd $C && "$W/lispfmt" lint sample.scm > /dev/null 2>&1; [ $? -eq 1 ]) || { echo "lisp-fmt: FAIL (lint with findings does not exit 1)"; fail=1; }

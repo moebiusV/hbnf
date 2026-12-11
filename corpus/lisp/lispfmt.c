@@ -8,6 +8,9 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <stdint.h>
+#include <time.h>
+#include <fcntl.h>
 #include "hbnf_argv.h"
 #include "lispfmt.h"
 
@@ -23,11 +26,12 @@ int lint_scope(const char *, size_t, int, char **, char *, size_t), lint_pat(con
 const char *rewrite_text;
 int lispfmt_cfg_parse(const char *text, char *err, size_t errlen, size_t *line, size_t *col);
 
-typedef struct { char *name, *value; } setting;
+typedef struct { char *name, *value, *src; } setting;     /* src: the file the setting is from, or the command line */
 static setting cfg[256], cli[256];                  /* the settings of the configuration files (in the order of their layers) and of the command line */
 static int ncfg, ncli;
 static const char *files[256];
-static int nfiles, want_help, want_version, want_write, want_stdin, want_check, min_sev, out_json, out_github;
+static int nfiles, want_help, want_version, want_write, want_stdin, want_check, want_watch, want_emacs, want_verbose, min_sev, out_json, out_github, out_sarif;
+static const char *config_fmt;                      /* --format=yaml|yml|scheme (for config show) */
 static const char *command = "format";
 static const char *config_file, *cfg_path;          /* --config, and the file being read */
 static char cfg_error[512];                         /* the first thing wrong in it that the grammar does not refuse: an unknown key */
@@ -49,7 +53,10 @@ static char *value_of(const char *key, const char *val, size_t n) {
 }
 static void put(setting *a, int *n, const char *key, const char *val, size_t vlen) {
     if (*n == 256) die(2, "too many options%s%s", "", "");
-    a[*n].name = copy(key, strlen(key)); a[*n].value = value_of(key, val, vlen); (*n)++;
+    a[*n].name = copy(key, strlen(key)); a[*n].value = value_of(key, val, vlen);
+    if (a == cli) { char s[300]; snprintf(s, sizeof s, "command line (--%s)", key); a[*n].src = copy(s, strlen(s)); }
+    else a[*n].src = copy(cfg_path ? cfg_path : "", cfg_path ? strlen(cfg_path) : 0);
+    (*n)++;
 }
 
 /* ---- what the command line says (called by the grammar of the command line, as it reads) ---- */
@@ -60,6 +67,9 @@ void lispfmt_cli_flag(const char *t, size_t n) {
     else if (is(t, n, "write") || is(t, n, "w")) want_write = 1;
     else if (is(t, n, "stdin")) want_stdin = 1;
     else if (is(t, n, "check") || is(t, n, "c")) want_check = 1;
+    else if (is(t, n, "watch")) want_watch = 1;
+    else if (is(t, n, "emacs")) want_emacs = 1;
+    else if (is(t, n, "verbose")) want_verbose = 1;
     else { char *k = copy(t, n); put(cli, &ncli, is(t, n, "alphabetical-sort") ? "sort" : k, "true", 4); free(k); }
 }
 void lispfmt_cli_valued(const char *t, size_t n) {
@@ -69,7 +79,7 @@ void lispfmt_cli_valued(const char *t, size_t n) {
     key = copy(t, k);
     if (strcmp(key, "config") == 0) config_file = copy(t + k + 1, n - k - 1);
     else if (strcmp(key, "severity") == 0) min_sev = t[k + 1] == 'i' ? 0 : t[k + 1] == 'w' ? 1 : 2;
-    else if (strcmp(key, "format") == 0) { out_json = t[k + 1] == 'j'; out_github = t[k + 1] == 'g'; }
+    else if (strcmp(key, "format") == 0) { config_fmt = copy(t + k + 1, n - k - 1); out_json = t[k + 1] == 'j'; out_github = t[k + 1] == 'g'; out_sarif = strcmp(config_fmt, "sarif") == 0; }
     else put(cli, &ncli, key, t + k + 1, n - k - 1);
     free(key);
 }
@@ -107,6 +117,11 @@ void lispfmt_cfg_unknown(const char *key, size_t klen, size_t line, size_t col) 
     if (!cfg_error[0]) snprintf(cfg_error, sizeof cfg_error, "%s:%zu:%zu: unknown configuration key `%.*s'", cfg_path, line, col, (int)klen, key);
 }
 
+/* the configuration files met, lowest layer first, for `doctor' and for --watch: the kind (system, user, project, explicit), the path, whether it was read */
+static struct { const char *kind; char *path; int read; } layers[16];
+static int nlayers, doctor_mode;
+static const char *layer_kind = "explicit";
+static void layer(const char *path, int read) { if (nlayers < 16) { layers[nlayers].kind = layer_kind; layers[nlayers].path = copy(path, strlen(path)); layers[nlayers++].read = read; } }
 static char *slurp(const char *path, size_t *n) {
     FILE *f = path && strcmp(path, "-") != 0 ? fopen(path, "rb") : stdin;
     size_t cap = 1 << 16, len = 0, k;
@@ -124,6 +139,7 @@ static void load(const char *path) {
     if (!t) die(2, "cannot read %s%s", path, "");
     t = (char *)realloc(t, n + 1); t[n] = 0;
     cfg_path = path; cfg_error[0] = 0;
+    layer(path, 1);
     if (memchr(t, 0, n)) die(2, "%s: the file holds a NUL byte%s", path, "");
     if (lispfmt_cfg_parse(t, err, sizeof err, &line, &col)) { fprintf(stderr, "lispfmt: %s:%zu:%zu: %s\n", path, line, col, err); exit(2); }
     if (cfg_error[0]) die(2, "%s%s", cfg_error, "");
@@ -135,6 +151,8 @@ static int try_dir(const char *dir) {
     static const char *const names[] = { "sift.yaml", "sift.yml", ".sift.yaml", ".sift.yml", NULL };
     char p[4096];
     for (int i = 0; names[i]; i++) { snprintf(p, sizeof p, "%s/%s", dir, names[i]); if (exists(p)) { load(p); return 1; } }
+    snprintf(p, sizeof p, "%s/sift.scm", dir); if (exists(p) && doctor_mode) { layer(p, 0); return 1; }
+    snprintf(p, sizeof p, "%s/.sift.scm", dir); if (exists(p) && doctor_mode) { layer(p, 0); return 1; }
     snprintf(p, sizeof p, "%s/sift.scm", dir); if (exists(p)) die(2, "%s is a Scheme configuration file, which this program does not read; use sift.yaml", p, "");
     snprintf(p, sizeof p, "%s/.sift.scm", dir); if (exists(p)) die(2, "%s is a Scheme configuration file, which this program does not read; use sift.yaml", p, "");
     return 0;
@@ -143,9 +161,12 @@ static int try_dir(const char *dir) {
 static void discover(void) {
     char dir[4096], p[4096];
     const char *x = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+    layer_kind = "system";
     snprintf(p, sizeof p, "/etc/sift/config.yaml"); if (exists(p)) load(p); else { snprintf(p, sizeof p, "/etc/sift/config.yml"); if (exists(p)) load(p); }
     if (x && *x) snprintf(dir, sizeof dir, "%s/sift", x); else if (h) snprintf(dir, sizeof dir, "%s/.config/sift", h); else dir[0] = 0;
+    layer_kind = "user";
     if (dir[0]) try_dir(dir);
+    layer_kind = "project";
     if (!getcwd(dir, sizeof dir)) return;
     for (;;) {
         char *s;
@@ -210,23 +231,162 @@ static int by_place(const void *a, const void *b) {
     if (x->col != y->col) return x->col < y->col ? -1 : 1;
     return strcmp(x->rule, y->rule);
 }
-static void json_str(const char *s) { putchar('"'); for (; *s; s++) { if (*s == '"' || *s == '\\') printf("\\%c", *s); else if (*s == '\n') fputs("\\n", stdout); else if ((unsigned char)*s < 32) printf("\\u%04x", *s); else putchar(*s); } putchar('"'); }
+/* a text that grows (every length checked), for the SARIF document and the hook */
+typedef struct { char *s; size_t n, cap; } buf;
+static void bcat(buf *b, const char *s, size_t n) {
+    if (b->n + n + 1 > b->cap) { b->cap = (b->n + n + 1) * 2; b->s = (char *)realloc(b->s, b->cap); if (!b->s) die(2, "no memory%s%s", "", ""); }
+    memcpy(b->s + b->n, s, n); b->n += n; b->s[b->n] = 0;
+}
+static void bs(buf *b, const char *s) { bcat(b, s, strlen(s)); }
+static void bu(buf *b, size_t v) { char t[32]; snprintf(t, sizeof t, "%zu", v); bs(b, t); }
+/* sift's json-escape: the quote, the backslash, newline, return and tab by name, the other controls as \u00XX */
+static void bjson(buf *b, const char *s) {
+    bs(b, "\"");
+    for (; *s; s++) {
+        char t[8];
+        if (*s == '"') bs(b, "\\\""); else if (*s == '\\') bs(b, "\\\\"); else if (*s == '\n') bs(b, "\\n"); else if (*s == '\r') bs(b, "\\r"); else if (*s == '\t') bs(b, "\\t");
+        else if ((unsigned char)*s < 32) { snprintf(t, sizeof t, "\\u%04x", (unsigned)*s); bs(b, t); }
+        else bcat(b, s, 1);
+    }
+    bs(b, "\"");
+}
+static void json_str(const char *s) { buf b = { 0, 0, 0 }; bjson(&b, s); fputs(b.s, stdout); free(b.s); }
 static const char *code_of(const char *rule) { for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++) if (strcmp(rules[i].name, rule) == 0) return rules[i].code[0] ? rules[i].code : rule; return rule; }
-/* the report of the whole run: text (file:line:col: severity: [rule] message), json (one array) or github (workflow commands); the number of findings shown */
+
+/* ---- SARIF 2.1.0, as sift's warnings->sarif writes it (render.scm): one run, the rules that fired, the files they are in, the results ---- */
+static const struct { const char *name, *input, *fix; } examples[] = {
+#include "rules-examples.inc"
+};
+static const char sift_home[] = "https://github.com/jjba23/sift", sift_version[] = "1.45.1";
+static void sentence(buf *b, const char *t) { bs(b, t); if (!*t || t[strlen(t) - 1] != '.') bs(b, "."); }
+static void indent_block(buf *b, const char *t) { for (; *t; t++) { bcat(b, t, 1); if (*t == '\n') bs(b, "  "); } }
+/* the dialects of a rule as sift names them: one name, or `a, b and c' */
+static void dialects_sentence(buf *b, int mask) {
+    int names[4], k = 0;
+    for (int d = 0; d < 4; d++) if (mask >> d & 1) names[k++] = d;
+    for (int i = 0; i < k; i++) { if (i) bs(b, i == k - 1 ? " and " : ", "); bs(b, dialect_names[names[i]]); }
+}
+/* what a SARIF document says of a rule; a finding that is no rule of the linter (`format', a file that could not be read) answers from sift's table of pseudo rules */
+typedef struct { const char *id, *name, *desc; int sev, dialects, pseudo; const char *input, *fix; } rinfo;
+static rinfo rule_info(const char *name) {
+    rinfo r = { name, name, name, 1, 15, 1, NULL, NULL };
+    if (strcmp(name, "reader") == 0) r.desc = "the file could not be read as Lisp";
+    else if (strcmp(name, "format") == 0) r.desc = "the file is not formatted the way sift would format it";
+    for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++) if (strcmp(rules[i].name, name) == 0) {
+        r.id = rules[i].code[0] ? rules[i].code : name; r.desc = rules[i].description; r.dialects = rules[i].dialects; r.pseudo = 0;
+        r.sev = rules[i].severity[0] == 'i' ? 0 : rules[i].severity[0] == 'w' ? 1 : 2;
+        for (size_t e = 0; e < sizeof examples / sizeof examples[0]; e++) if (strcmp(examples[e].name, name) == 0) { r.input = examples[e].input; r.fix = examples[e].fix; }
+        break;
+    }
+    return r;
+}
+static const char *sarif_level(int sev) { return sev == 2 ? "error" : sev == 1 ? "warning" : "note"; }
+static void sarif_rule(buf *b, const char *name) {
+    rinfo r = rule_info(name);
+    buf t = { 0, 0, 0 };
+    bs(b, "{\"id\":"); bjson(b, r.id);
+    bs(b, ",\"name\":"); bjson(b, r.name);
+    bs(b, ",\"shortDescription\":{\"text\":"); bjson(b, r.desc); bs(b, "}");
+    sentence(&t, r.desc); bs(&t, " Reported in "); dialects_sentence(&t, r.dialects); bs(&t, ".");
+    bs(b, ",\"fullDescription\":{\"text\":"); bjson(b, t.s); bs(b, "}");
+    t.n = 0; bs(&t, r.desc); bs(&t, "\n\n");
+    if (r.input) {
+        bs(&t, "Reported, for example, for:\n\n  "); indent_block(&t, r.input); bs(&t, "\n\n");
+        if (r.fix) { bs(&t, "which is written:\n\n  "); indent_block(&t, r.fix); bs(&t, "\n\n"); }
+    }
+    bs(&t, "Rule "); bs(&t, r.id); bs(&t, " is documented with the others at "); bs(&t, sift_home); bs(&t, "/blob/trunk/doc/rules.org.");
+    bs(b, ",\"help\":{\"text\":"); bjson(b, t.s); bs(b, "}");
+    t.n = 0; bs(&t, sift_home);
+    if (!r.pseudo) { bs(&t, "/blob/trunk/doc/rules.org#"); bs(&t, r.id); }
+    bs(b, ",\"helpUri\":"); bjson(b, t.s);
+    bs(b, ",\"defaultConfiguration\":{\"level\":\""); bs(b, sarif_level(r.sev)); bs(b, "\"}");
+    bs(b, ",\"properties\":{\"tags\":[\"sift\"");
+    for (int d = 0; d < 4; d++) if (r.dialects >> d & 1) { bs(b, ",\""); bs(b, dialect_names[d]); bs(b, "\""); }
+    bs(b, "]}}");
+    free(t.s);
+}
+/* sift's fingerprint: FNV-1a over the code points of the parts joined by newlines, as eight hexadecimal digits; the rule, the file and the message, not the line */
+static void fingerprint(buf *b, const char *rule, const char *file, const char *msg) {
+    const unsigned char *parts[3] = { (const unsigned char *)rule, (const unsigned char *)file, (const unsigned char *)msg };
+    uint32_t h = 0x811c9dc5u;
+    char t[16];
+    for (int k = 0; k < 3; k++) {
+        const unsigned char *p = parts[k];
+        if (k) h = (h ^ 10u) * 0x01000193u;
+        while (*p) {
+            uint32_t cp = *p, need = 0;
+            if (cp >= 0xf0 && cp < 0xf8) { cp &= 7; need = 3; } else if (cp >= 0xe0) { cp &= 15; need = 2; } else if (cp >= 0xc0) { cp &= 31; need = 1; }
+            p++;
+            for (uint32_t i = 0; i < need && (*p & 0xc0) == 0x80; i++) cp = (cp << 6) | (*p++ & 0x3f);
+            h = (h ^ cp) * 0x01000193u;
+        }
+    }
+    snprintf(t, sizeof t, "%08x", (unsigned)h); bjson(b, t);
+}
+static void artifact_uri(buf *b, const char *path) {
+    buf t = { 0, 0, 0 };
+    if (path[0] == '/' && path[1] != '/') bs(&t, "file://");
+    bs(&t, path); bjson(b, t.s); free(t.s);
+}
+static int by_place(const void *a, const void *b);
+static void emit_sarif(const size_t *sel, size_t ns, const char *const *names) {
+    buf b = { 0, 0, 0 };
+    const char **rl = (const char **)calloc(ns + 1, sizeof *rl), **al = (const char **)calloc(ns + 1, sizeof *al);
+    size_t nr = 0, na = 0;
+    for (size_t i = 0; i < ns; i++) {                         /* the rules and the files, each once, in the order they come */
+        const finding *f = &found[sel[i]];
+        size_t k;
+        for (k = 0; k < nr && strcmp(rl[k], f->rule) != 0; k++);
+        if (k == nr) rl[nr++] = f->rule;
+        for (k = 0; k < na && strcmp(al[k], names[f->file]) != 0; k++);
+        if (k == na) al[na++] = names[f->file];
+    }
+    bs(&b, "{\"$schema\":\"https://json.schemastore.org/sarif-2.1.0.json\",\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"sift\",");
+    bs(&b, "\"fullName\":\"sift, a dialect-aware formatter and linter\",\"version\":\""); bs(&b, sift_version);
+    bs(&b, "\",\"informationUri\":\""); bs(&b, sift_home); bs(&b, "\",\"rules\":[");
+    for (size_t k = 0; k < nr; k++) { if (k) bs(&b, ","); sarif_rule(&b, rl[k]); }
+    bs(&b, "]}},\"invocations\":[{\"executionSuccessful\":true}],\"artifacts\":[");
+    for (size_t k = 0; k < na; k++) { if (k) bs(&b, ","); bs(&b, "{\"location\":{\"uri\":"); artifact_uri(&b, al[k]); bs(&b, "},\"roles\":[\"analysisTarget\"]}"); }
+    bs(&b, "],\"columnKind\":\"unicodeCodePoints\",\"results\":[");
+    for (size_t i = 0; i < ns; i++) {
+        const finding *f = &found[sel[i]];
+        rinfo r = rule_info(f->rule);
+        size_t ri = 0, ai = 0;
+        buf m = { 0, 0, 0 };
+        while (strcmp(rl[ri], f->rule) != 0) ri++;
+        while (strcmp(al[ai], names[f->file]) != 0) ai++;
+        bs(&m, f->msg); bs(&m, " ["); bs(&m, f->rule); bs(&m, "]");
+        if (i) bs(&b, ",");
+        bs(&b, "{\"ruleId\":"); bjson(&b, r.id);
+        bs(&b, ",\"ruleIndex\":"); bu(&b, ri);
+        bs(&b, ",\"level\":\""); bs(&b, sarif_level(sev_of(f->rule))); bs(&b, "\"");
+        bs(&b, ",\"message\":{\"text\":"); bjson(&b, m.s); bs(&b, "}");
+        bs(&b, ",\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":"); artifact_uri(&b, names[f->file]);
+        bs(&b, ",\"index\":"); bu(&b, ai);
+        bs(&b, "},\"region\":{\"startLine\":"); bu(&b, f->line); bs(&b, ",\"startColumn\":"); bu(&b, f->col);
+        bs(&b, "}}}],\"partialFingerprints\":{\"siftFingerprint/v1\":"); fingerprint(&b, r.id, names[f->file], f->msg); bs(&b, "}}");
+        free(m.s);
+    }
+    bs(&b, "]}]}\n");
+    fputs(b.s, stdout);
+    free(b.s); free(rl); free(al);
+}
+/* the report of the whole run: text (file:line:col: severity: [rule] message), json (one array), github (workflow commands) or sarif; the number of findings shown */
 static int report(const char *const *names) {
-    size_t shown = 0, first = 1;
+    size_t shown = 0, first = 1, *sel = (size_t *)malloc((nfound + 1) * sizeof *sel);
     qsort(found, nfound, sizeof *found, by_place);
+    for (size_t i = 0; i < nfound; i++) if (sev_of(found[i].rule) >= min_sev && !(i && by_place(&found[i], &found[i - 1]) == 0)) sel[shown++] = i;
+    if (out_sarif) { emit_sarif(sel, shown, names); free(sel); return (int)shown; }
     if (out_json) putchar('[');
-    for (size_t i = 0; i < nfound; i++) {
-        const finding *f = &found[i];
+    for (size_t k = 0; k < shown; k++) {
+        const finding *f = &found[sel[k]];
         int sev = sev_of(f->rule);
-        if (sev < min_sev || (i && by_place(f, f - 1) == 0)) continue;
-        shown++;
         if (out_json) { printf("%s{\"file\":", first ? "" : ","); json_str(names[f->file]); printf(",\"line\":%zu,\"column\":%zu,\"checker\":", f->line, f->col); json_str(f->rule); printf(",\"code\":"); json_str(code_of(f->rule)); printf(",\"severity\":\"%s\",\"message\":", sev_names[sev]); json_str(f->msg); putchar('}'); first = 0; }
         else if (out_github) printf("::%s file=%s,line=%zu,col=%zu,title=%s [%s]::%s\n", sev == 2 ? "error" : sev == 1 ? "warning" : "notice", names[f->file], f->line, f->col, code_of(f->rule), f->rule, f->msg);
         else printf("%s:%zu:%zu: %s: [%s] %s\n", names[f->file], f->line, f->col, sev_names[sev], f->rule, f->msg);
     }
     if (out_json) puts("]");
+    free(sel);
     return (int)shown;
 }
 /* every linter on the text; findings are collected (cur_file, cur_dialect say whose) */
@@ -258,7 +418,8 @@ static char *fix_text(const char *text, size_t *n, char *err, size_t errlen) {
 }
 /* a file or directory operand: a directory is walked for the files of the four languages (a name that starts with a dot is skipped) */
 static const char *list[4096];
-static int nlist;
+static int nlist, list_owned;       /* list_owned: the names were made by expand (free them); else they are the operands */
+static void clear_list(void) { if (list_owned) for (int i = 0; i < nlist; i++) free((void *)list[i]); nlist = 0; list_owned = 0; }
 static int by_name(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
 static void expand(const char *path) {
     static const char *const ext[] = { ".scm", ".ss", ".sld", ".sls", ".sps", ".rkt", ".rktd", ".rktl", ".el", ".lisp", ".cl", ".asd", ".lsp", ".system", NULL };
@@ -266,7 +427,7 @@ static void expand(const char *path) {
     DIR *d;
     struct dirent *e;
     int first = nlist;
-    if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) { if (nlist < 4096) list[nlist++] = path; return; }
+    if (stat(path, &st) != 0 || !S_ISDIR(st.st_mode)) { if (nlist < 4096) list[nlist++] = copy(path, strlen(path)); return; }
     if (!(d = opendir(path))) return;
     while ((e = readdir(d))) {
         char *p;
@@ -303,61 +464,248 @@ static void print_checkers(int only) {
     }
 }
 
-int main(int argc, char **argv) {
-    static const fmt_api_t *(*const apis[4])(void) = { fmt_api_scheme, fmt_api_racket, fmt_api_elisp, fmt_api_cl };
-    size_t len, arg;
-    char *joined = hbnf_argv_join(argc, argv, &len), err[512];
-    const char *dialect = NULL;
-    const char *names[4096];
-    int formatting, linting, fixing, status = 0, nsrc;
-    if (!joined) die(2, "no memory%s%s", "", "");
-    if (lispfmt_cli_parse(joined, len, err, sizeof err, &arg)) { fprintf(stderr, "lispfmt: argument %zu: %s\n", arg, err); return 2; }
-    if (want_help) {
-        puts("usage: lispfmt [COMMAND] [OPTION]... [FILE-OR-DIR]...\n\n"
-             "Format and lint Scheme, Racket, Emacs Lisp and Common Lisp (standard input if no FILE or --stdin).  Nothing is written to a file unless --write says so.\n\n"
-             "commands:  format (the default: the formatted text on standard output)   lint   check (is it formatted?)   fix (lint --fix)\n"
-             "           ci (check and lint; exit 1 if either finds something)   list-checkers [--dialect=NAME]   explain RULE   version\n\n"
-             "  --dialect=NAME        scheme, racket, elisp or cl (else from the name, the first line or the text of the file)\n"
-             "  --write, -w           format and fix: write the files; --check, -c: format only says whether it would change a file\n"
-             "  --severity=LEVEL      info, warning or error: show the findings of at least that level     --format=text|json|github\n"
-             "  --style=STYLE         community, or dangling (each closer on a line of its own)\n"
-             "  --indent=N            the indentation width (2)           --indent-char=space|tab\n"
-             "  --indent-rule=NAME=SPEC   a macro's own indentation: a column count, body or align\n"
-             "  --brackets=square|parens|preserve    --blank-lines=preserve|one\n"
-             "  --comment-align       put the comments of consecutive lines in one column\n"
-             "  --sort                put the top-level definitions in alphabetical order\n"
-             "  --encoding=NAME       utf-8, latin1, euc-jp, shift_jis, gbk or big5: the text is read and written as it is\n"
-             "  --config=FILE         read only this configuration file (else sift.yaml, as sift looks for it)\n"
-             "  -h, --help            -V, --version");
+
+/* ---- indent-rules: the indentation table of a dialect (sift's, in the -indent.inc files); an entry of -1 is a form whose clauses are laid out another way, which sift's table does not list as a column count ---- */
+typedef struct { const char *name; int cols; } indent_entry;
+static const indent_entry indent_scheme[] = {
+#include "scheme-indent.inc"
+}, indent_racket[] = {
+#include "racket-indent.inc"
+}, indent_elisp[] = {
+#include "elisp-indent.inc"
+}, indent_cl[] = {
+#include "cl-indent.inc"
+};
+static int cmd_indent_rules(void) {
+    static const indent_entry *const tab[4] = { indent_scheme, indent_racket, indent_elisp, indent_cl };
+    static const size_t len[4] = { sizeof indent_scheme / sizeof *indent_scheme, sizeof indent_racket / sizeof *indent_racket, sizeof indent_elisp / sizeof *indent_elisp, sizeof indent_cl / sizeof *indent_cl };
+    static const char *const prop[4] = { "scheme-indent-function", "racket-indent-function", "lisp-indent-function", "common-lisp-indent-function" };
+    int d = 0;
+    for (int i = 0; i < ncli; i++) if (strcmp(cli[i].name, "dialect") == 0) d = dialect_named(cli[i].value);
+    if (want_emacs) printf(";; sift's %s indentation, for Emacs\n", dialect_names[d]);
+    for (size_t i = 0; i < len[d]; i++) {
+        if (tab[d][i].cols < 0) continue;
+        if (want_emacs) printf("(put '%s '%s %d)\n", tab[d][i].name, prop[d], tab[d][i].cols > 0 ? tab[d][i].cols - 1 : 0);
+        else printf("%s %d\n", tab[d][i].name, tab[d][i].cols);
+    }
+    return 0;
+}
+
+/* ---- install-hooks: a pre-commit hook that runs `lispfmt ci .'; written to a name of its own and put in place without replacing a hook that is there (unless --force) ---- */
+static char *git_hooks_dir(void) {
+    char dir[4096], p[8192];
+    if (!getcwd(dir, sizeof dir)) return NULL;
+    for (;;) {
+        struct stat st;
+        char *s;
+        snprintf(p, sizeof p, "%s/.git", dir);
+        if (stat(p, &st) == 0) {
+            size_t n;
+            char *t, *e, *g, *r;
+            if (S_ISDIR(st.st_mode)) { strncat(p, "/hooks", sizeof p - strlen(p) - 1); return copy(p, strlen(p)); }
+            /* a worktree or a submodule: `.git' is a file `gitdir: PATH'; the hooks are in the common directory of the repository */
+            if (!(t = slurp(p, &n))) return NULL;
+            t = (char *)realloc(t, n + 1); t[n] = 0;
+            if (strncmp(t, "gitdir:", 7) != 0) { free(t); return NULL; }
+            g = t + 7; while (*g == ' ') g++;
+            if ((e = strchr(g, '\n'))) *e = 0;
+            r = (char *)malloc(strlen(dir) + strlen(g) + 64);
+            if (g[0] == '/') strcpy(r, g); else sprintf(r, "%s/%s", dir, g);
+            { char cp[8192]; size_t cn; char *c;
+              snprintf(cp, sizeof cp, "%s/commondir", r);
+              if ((c = slurp(cp, &cn))) {
+                  char *ce;
+                  c = (char *)realloc(c, cn + 1); c[cn] = 0;
+                  if ((ce = strchr(c, '\n'))) *ce = 0;
+                  if (c[0] == '/') snprintf(cp, sizeof cp, "%s", c); else snprintf(cp, sizeof cp, "%s/%s", r, c);
+                  free(c); free(r); r = copy(cp, strlen(cp)); r = (char *)realloc(r, strlen(r) + 8);
+              } }
+            strcat(r, "/hooks");
+            free(t);
+            return r;
+        }
+        if (!(s = strrchr(dir, '/')) || s == dir) return NULL;
+        *s = 0;
+    }
+}
+static int cmd_install_hooks(void) {
+    static const char script[] = "#!/bin/sh\n# installed by `lispfmt install-hooks'; remove this file to stop it\n# running, or set LISPFMT to the program you want it to run.\nlispfmt=${LISPFMT:-lispfmt}\nexec \"$lispfmt\" ci .\n";
+    char *hooks = git_hooks_dir(), path[8300], tmp[8400];
+    struct stat st;
+    int force = 0, fd;
+    size_t done = 0;
+    for (int i = 0; i < ncli; i++) if (strcmp(cli[i].name, "force") == 0) force = 1;
+    if (!hooks) die(2, "no git repository here; run this inside one%s%s", "", "");
+    snprintf(path, sizeof path, "%s/pre-commit", hooks);
+    if (lstat(path, &st) == 0 && !force) die(2, "%s already exists; move it away, or pass --force to replace it", path, "");
+    if (stat(hooks, &st) != 0 && mkdir(hooks, 0777) != 0) die(2, "cannot make %s", hooks, "");
+    snprintf(tmp, sizeof tmp, "%s.lispfmt.%ld", path, (long)getpid());
+    if ((fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL, 0755)) < 0) die(2, "cannot write %s", tmp, "");
+    fchmod(fd, 0755);
+    while (done < sizeof script - 1) { ssize_t w = write(fd, script + done, sizeof script - 1 - done); if (w <= 0) { close(fd); unlink(tmp); die(2, "cannot write %s", tmp, ""); } done += (size_t)w; }
+    if (fsync(fd) != 0 || close(fd) != 0) { unlink(tmp); die(2, "cannot write %s", tmp, ""); }
+    if (force) { if (rename(tmp, path) != 0) { unlink(tmp); die(2, "cannot replace %s", path, ""); } }
+    else {                                         /* link fails if a hook came into being since the look: that one is never replaced */
+        int r = link(tmp, path);
+        unlink(tmp);
+        if (r != 0) die(2, "%s already exists; move it away, or pass --force to replace it", path, "");
+    }
+    printf("installed %s\n", path);
+    free(hooks);
+    return 0;
+}
+
+/* ---- config show|explain|trust, and doctor ---- */
+static const struct { const char *key, *type, *def, *flag, *desc; } config_keys[] = {
+#include "configkeys.inc"
+};
+/* what this program does with a key of sift's configuration */
+static const char *const used_keys[] = { "dialect", "style", "indent", "indent-char", "indent-rules", "brackets", "blank-lines", "comment-align", "force", NULL };
+static const char *const ignored_keys[] = { "line-length", "inputs-simplification", "max-depth", "max-elements", "max-definition-depth", "max-cognitive-complexity", "max-cyclomatic-complexity",
+    "max-positional", "single-letter-names", "field-macros", "hover", "completion", "inlay-hints", "stdlib", "download-sources", "compiler-diagnostics", "optimize-imports", "sort-imports",
+    "file-filter", "checkers", "exclude-checkers", "severity", "format", "color", "quiet", "verbose", "loop-keywords", NULL };
+static int in_list(const char *const *l, const char *k) { for (; *l; l++) if (strcmp(*l, k) == 0) return 1; return 0; }
+/* the settings this program shows: key, default (as the yaml file says it), how the scheme form writes it (b boolean or false, s symbol, n number, q string) */
+static const struct { const char *key, *def; char kind; } shown_keys[] = {
+    { "dialect", "false", 's' }, { "style", "community", 's' }, { "indent", "2", 'n' }, { "indent-char", "space", 's' }, { "indent-rules", "[]", 'r' }, { "brackets", "false", 's' },
+    { "blank-lines", "preserve", 's' }, { "comment-align", "false", 'b' }, { "force", "false", 'b' }, { "encoding", "utf-8", 'q' } };
+static int last_of(const setting *a, int n, const char *key) { int r = -1; for (int i = 0; i < n; i++) if (strcmp(a[i].name, key) == 0) r = i; return r; }
+/* the value of a key as it stands (the command line over the files over the default), and where it comes from */
+static const char *value_for(const char *key, const char *def, const char **src) {
+    int i = last_of(cli, ncli, key);
+    if (i >= 0) { *src = cli[i].src; return cli[i].value; }
+    if ((i = last_of(cfg, ncfg, key)) >= 0) { *src = cfg[i].src; return cfg[i].value; }
+    *src = "default";
+    return def;
+}
+static void scheme_value(buf *b, const char *v, char kind) {
+    if (strcmp(v, "true") == 0) bs(b, "#t"); else if (strcmp(v, "false") == 0) bs(b, "#f");
+    else if (kind == 'q') bjson(b, v); else bs(b, v);
+}
+/* the indent rules of the files and the command line as `(name . spec)', in the order given; sources go to *src (the last one) */
+static void rules_value(buf *b, const char **src) {
+    int k = 0;
+    *src = "default";
+    bs(b, "(");
+    for (int pass = 0; pass < 2; pass++) {
+        const setting *a = pass ? cli : cfg;
+        int n = pass ? ncli : ncfg;
+        for (int i = 0; i < n; i++) if (strcmp(a[i].name, "indent-rule") == 0) {
+            const char *eq = strchr(a[i].value, '=');
+            if (k++) bs(b, " ");
+            bs(b, "("); bcat(b, a[i].value, eq ? (size_t)(eq - a[i].value) : strlen(a[i].value)); bs(b, " . "); bs(b, eq ? eq + 1 : ""); bs(b, ")");
+            *src = a[i].src;
+        }
+    }
+    bs(b, ")");
+}
+static int cmd_config(void) {
+    const char *sub = nfiles ? files[0] : NULL;
+    if (!sub) die(2, "config needs a subcommand: show, explain or trust%s%s", "", "");
+    if (strcmp(sub, "show") == 0) {
+        int scheme = 0;
+        if (config_fmt && strcmp(config_fmt, "yaml") != 0 && strcmp(config_fmt, "yml") != 0 && strcmp(config_fmt, "scheme") != 0) die(2, "config show --format is yaml or scheme%s%s", "", "");
+        scheme = config_fmt && strcmp(config_fmt, "scheme") == 0;
+        if (config_file) load(config_file); else discover();
+        if (scheme) puts("(");
+        for (size_t k = 0; k < sizeof shown_keys / sizeof *shown_keys; k++) {
+            buf b = { 0, 0, 0 };
+            const char *src, *v;
+            if (shown_keys[k].kind == 'r') {
+                bs(&b, scheme ? "" : "[");
+                { buf r = { 0, 0, 0 }; rules_value(&r, &src);
+                  if (scheme) bs(&b, r.s);
+                  else { size_t m = strlen(r.s); if (m > 2) { bcat(&b, r.s + 1, m - 2); for (size_t i = 0; i < b.n; i++) if (b.s[i] == ')' && i + 1 < b.n && b.s[i + 1] == ' ') { memmove(b.s + i + 2, b.s + i + 1, b.n - i); b.s = (char *)realloc(b.s, b.n + 3); b.s[i + 1] = ','; b.n++; i++; } } }
+                  free(r.s); }
+                if (!scheme) bs(&b, "]");
+                if (scheme && strcmp(b.s, "") == 0) bs(&b, "()");
+            } else {
+                v = value_for(shown_keys[k].key, shown_keys[k].def, &src);
+                if (scheme) scheme_value(&b, v, shown_keys[k].kind); else bs(&b, v);
+            }
+            if (scheme) printf("  (%s . %s)%s%s\n", shown_keys[k].key, b.s, want_verbose ? "  ; " : "", want_verbose ? src : "");
+            else printf("%s: %s%s%s\n", shown_keys[k].key, b.s, want_verbose ? "   # " : "", want_verbose ? src : "");
+            free(b.s);
+        }
+        if (scheme) puts(")");
+        else if (want_verbose) puts("\n# provenance: defaults < system < user < project < command line");
         return 0;
     }
-    if (want_version || strcmp(command, "version") == 0) { puts("lispfmt 0.1"); return 0; }
-    if (strcmp(command, "list-checkers") == 0) {
-        int only = -1;
-        for (int i = 0; i < ncli; i++) if (strcmp(cli[i].name, "dialect") == 0) only = dialect_named(cli[i].value);
-        print_checkers(only);
-        return 0;
-    }
-    if (strcmp(command, "explain") == 0) {
-        if (!nfiles) die(2, "explain needs a checker name%s%s", "", "");
-        for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++) if (strcmp(rules[i].name, files[0]) == 0) {
-            printf("CODE\n%s\n\nNAME\n%s\n\nDESCRIPTION\n%s\n\nDIALECTS\n", rules[i].code, rules[i].name, rules[i].description);
-            if (rules[i].dialects == 15) puts("all dialects: scheme, racket, elisp, cl");
-            else { for (int d = 0, k = 0; d < 4; d++) if (rules[i].dialects >> d & 1) printf("%s%s", k++ ? ", " : "", dialect_names[d]); putchar('\n'); }
-            printf("\nSEVERITY\n%s\n", rules[i].severity);
+    if (strcmp(sub, "explain") == 0) {
+        if (nfiles < 2) die(2, "config explain needs a key%s%s", "", "");
+        for (size_t i = 0; i < sizeof config_keys / sizeof *config_keys; i++) if (strcmp(config_keys[i].key, files[1]) == 0) {
+            printf("%s\n  %s\n  type:    %s\n  default: %s\n  flag:    %s\n", config_keys[i].key, config_keys[i].desc, config_keys[i].type, config_keys[i].def, config_keys[i].flag ? config_keys[i].flag : "none (config-only)");
+            printf("  lispfmt: %s\n", in_list(used_keys, config_keys[i].key) ? "reads this key and uses it" : in_list(ignored_keys, config_keys[i].key) ? "reads this key and ignores it (it is for sift's linter, server or output)" : "does not read this key; a file that has it is refused");
             return 0;
         }
-        die(2, "unknown checker `%s'; run `lispfmt list-checkers' to see them all%s", files[0], "");
+        if (strcmp(files[1], "encoding") == 0) { puts("encoding\n  The codepage of the text: utf-8, latin1, euc-jp, shift_jis, gbk or big5; the text is read and written as it is (an addition of lispfmt).\n  type:    encoding\n  default: utf-8\n  flag:    --encoding\n  lispfmt: reads this key and uses it"); return 0; }
+        die(2, "unknown configuration key `%s'", files[1], "");
     }
-    formatting = strcmp(command, "format") == 0 || strcmp(command, "check") == 0 || strcmp(command, "ci") == 0;
-    linting = strcmp(command, "lint") == 0 || strcmp(command, "ci") == 0;
-    fixing = strcmp(command, "fix") == 0;
-    if (!formatting && !linting && !fixing) die(2, "unknown command %s%s", command, "");
+    if (strcmp(sub, "trust") == 0) {
+        size_t l;
+        if (nfiles < 2) die(2, "config trust needs a file%s%s", "", "");
+        if (!exists(files[1])) die(2, "no such file: %s", files[1], "");
+        l = strlen(files[1]);
+        if (l > 4 && strcmp(files[1] + l - 4, ".scm") == 0) die(2, "%s is a Scheme configuration file, which this program does not read (it would have to run it); use sift.yaml; nothing was trusted", files[1], "");
+        printf("%s is data, which this program always reads; there is nothing to trust (lispfmt keeps no list of trusted projects)\n", files[1]);
+        return 0;
+    }
+    die(2, "unknown config subcommand `%s'", sub, "");
+    return 2;
+}
+static int cmd_doctor(void) {
+    const char *src;
+    int none = 1;
+    doctor_mode = 1;
+    if (config_file) load(config_file); else discover();
+    printf("lispfmt 0.1\n  rules       %zu\n  dialects    scheme, racket, elisp, cl\n\nCompilers\n  none: lispfmt calls no compiler\n\nConfiguration\n", sizeof rules / sizeof rules[0]);
+    for (int i = 0; i < nlayers; i++) {
+        printf("  %-8s %s%s\n", layers[i].kind, layers[i].path, layers[i].read ? "" : "  (not read: lispfmt does not read Scheme configuration; use sift.yaml)");
+        none = 0;
+    }
+    if (none) puts("  no file found; the defaults are in effect");
+    puts("\nSettings that are not the default");
+    none = 1;
+    for (size_t k = 0; k < sizeof shown_keys / sizeof *shown_keys; k++) {
+        buf b = { 0, 0, 0 };
+        if (shown_keys[k].kind == 'r') { rules_value(&b, &src); if (strcmp(b.s, "()") != 0) { printf("  indent-rules: %s  # %s\n", b.s, src); none = 0; } }
+        else {
+            const char *v = value_for(shown_keys[k].key, shown_keys[k].def, &src);
+            if (strcmp(v, shown_keys[k].def) != 0) { scheme_value(&b, v, shown_keys[k].kind); printf("  %s: %s  # %s\n", shown_keys[k].key, b.s, src); none = 0; }
+        }
+        free(b.s);
+    }
+    if (min_sev) { printf("  severity: %s  # command line (--severity)\n", sev_names[min_sev]); none = 0; }
+    if (out_json || out_github || out_sarif) { printf("  format: %s  # command line (--format)\n", config_fmt); none = 0; }
+    if (none) puts("  none");
+    { const char *d = value_for("dialect", "false", &src);
+      printf("\nDialect\n  %s\n", strcmp(d, "false") != 0 ? (strcmp(src, "default") && strncmp(src, "command line", 12) == 0 ? "from the command line" : "from the configuration") : "decided for each file: its extension, the interpreter on its first line, a marker in its first 200 lines"); }
+    puts("\nTry `lispfmt ci .' to check a tree, or `lispfmt explain RULE' to read a rule.");
+    return 0;
+}
+
+/* ---- running a command on the files ---- */
+static const fmt_api_t *(*const apis[4])(void) = { fmt_api_scheme, fmt_api_racket, fmt_api_elisp, fmt_api_cl };
+static int run_command(void) {
+    size_t len_unused;
+    char err[512];
+    const char *dialect = NULL;
+    static const char *names[4096];
+    int formatting = strcmp(command, "format") == 0 || strcmp(command, "check") == 0 || strcmp(command, "ci") == 0;
+    int linting = strcmp(command, "lint") == 0 || strcmp(command, "ci") == 0;
+    int fixing = strcmp(command, "fix") == 0, status = 0, nsrc;
+    (void)len_unused;
+    for (size_t i = 0; i < nfound; i++) free(found[i].msg);
+    nfound = 0;
+    for (int i = 0; i < ncfg; i++) { free(cfg[i].name); free(cfg[i].value); free(cfg[i].src); }
+    for (int i = 0; i < nlayers; i++) free(layers[i].path);
+    ncfg = 0; nlayers = 0;
     if (config_file) load(config_file); else discover();
     for (int i = 0; i < ncfg; i++) if (strcmp(cfg[i].name, "dialect") == 0) dialect = cfg[i].value;
     for (int i = 0; i < ncli; i++) if (strcmp(cli[i].name, "dialect") == 0) dialect = cli[i].value;
+    clear_list();
     if (want_stdin || !nfiles) { list[0] = nfiles ? files[0] : NULL; nlist = 1; }
-    else for (int i = 0; i < nfiles; i++) expand(files[i]);
+    else { list_owned = 1; for (int i = 0; i < nfiles; i++) expand(files[i]); }
     nsrc = nlist;
     for (int k = 0; k < nsrc; k++) {
         const char *path = list[k], *label = path ? path : "<stdin>";
@@ -368,9 +716,9 @@ int main(int argc, char **argv) {
         names[k] = label;
         if (!text) { fprintf(stderr, "lispfmt: cannot read %s: %s\n", label, strerror(errno)); status = 2; continue; }
         text = (char *)realloc(text, n + 1); text[n] = 0;
-        if (memchr(text, 0, n)) { fprintf(stderr, "lispfmt: %s: contains a NUL byte; not read\n", label); status = 2; continue; }
+        if (memchr(text, 0, n)) { fprintf(stderr, "lispfmt: %s: contains a NUL byte; not read\n", label); status = 2; free(text); continue; }
         d = dialect ? dialect_named(dialect) : detect(path, text, n);
-        if (d < 0) { fprintf(stderr, "lispfmt: %s: cannot tell the dialect; say --dialect=scheme, racket, elisp or cl\n", label); status = 2; continue; }
+        if (d < 0) { fprintf(stderr, "lispfmt: %s: cannot tell the dialect; say --dialect=scheme, racket, elisp or cl\n", label); status = 2; free(text); continue; }
         cur_file = k; cur_dialect = d;
         api = apis[d]();
         for (int i = 0; i < ncfg; i++) if (strcmp(cfg[i].name, "dialect") != 0 && api->option(cfg[i].name, cfg[i].value)) die(2, "the configuration holds an option the formatter does not have: %s%s", cfg[i].name, "");
@@ -397,4 +745,132 @@ int main(int argc, char **argv) {
     }
     if ((linting || strcmp(command, "check") == 0 || strcmp(command, "ci") == 0) && report(names) && status == 0) status = 1;
     return status;
+}
+
+/* ---- --watch: what the run read (the files, the configuration) is looked at again every interval (stat: the time of change and the size, as sift's watch.scm does), and the run is made again when it differs ---- */
+typedef struct { char *path; long long sec, nsec, size; int ok; } stamp;
+static size_t snap(stamp **out) {
+    size_t n = 0, cap = (size_t)nlist + (size_t)nlayers + 1;
+    stamp *s = (stamp *)calloc(cap, sizeof *s);
+    for (int i = 0; i < nlist + nlayers; i++) {
+        const char *p = i < nlist ? list[i] : layers[i - nlist].path;
+        struct stat st;
+        s[n].path = copy(p, strlen(p));
+        if (stat(p, &st) == 0) { s[n].ok = 1; s[n].sec = st.st_mtim.tv_sec; s[n].nsec = st.st_mtim.tv_nsec; s[n].size = st.st_size; }
+        n++;
+    }
+    *out = s;
+    return n;
+}
+static void snap_free(stamp *s, size_t n) { for (size_t i = 0; i < n; i++) free(s[i].path); free(s); }
+static int differs(const stamp *a, const stamp *b) { return a->ok != b->ok || a->sec != b->sec || a->nsec != b->nsec || a->size != b->size || strcmp(a->path, b->path) != 0; }
+static void watch_loop(void) {
+    const char *r = getenv("LISPFMT_WATCH_ROUNDS"), *iv = getenv("LISPFMT_WATCH_INTERVAL_MS");
+    long rounds = r ? atol(r) : -1, ms = iv && atol(iv) > 0 ? atol(iv) : 500;
+    stamp *before, *after;
+    size_t nb, na;
+    int nsrc;
+    nb = snap(&before); nsrc = nlist;
+    for (;;) {
+        char what[1024] = "";
+        int changed = 0;
+        fprintf(stderr, "lispfmt: %d file%s watched; waiting for a change (Ctrl-C to stop)\n", nsrc, nsrc == 1 ? "" : "s");
+        fflush(stdout); fflush(stderr);
+        for (;;) {
+            struct timespec ts = { ms / 1000, (ms % 1000) * 1000000L };
+            if (rounds == 0) { snap_free(before, nb); return; }
+            if (rounds > 0) rounds--;
+            nanosleep(&ts, NULL);
+            clear_list();                                   /* what the command would read now: a new file is noticed, and a directory is walked again */
+            if (!want_stdin && nfiles) { list_owned = 1; for (int i = 0; i < nfiles; i++) expand(files[i]); }
+            na = snap(&after);
+            { size_t m = nb > na ? nb : na, shown = 0, more = 0;
+              what[0] = 0;
+              if (nb != na) changed = 1;
+              for (size_t i = 0; i < m; i++) {
+                  const char *p = i < na ? after[i].path : before[i].path;
+                  if (i >= nb || i >= na || differs(&before[i], &after[i])) {
+                      changed = 1;
+                      if (shown < 3) { if (shown) strncat(what, ", ", sizeof what - strlen(what) - 1); strncat(what, p, sizeof what - strlen(what) - 1); shown++; } else more++;
+                  }
+              }
+              if (more) snprintf(what + strlen(what), sizeof what - strlen(what), " and %zu more", more);
+            }
+            if (changed) break;
+            snap_free(after, na);
+        }
+        snap_free(before, nb);
+        fprintf(stderr, "lispfmt: %s changed; running again\n", what[0] ? what : "the list of files");
+        fflush(stderr);
+        run_command();
+        fflush(stdout); fflush(stderr);
+        snap_free(after, na);
+        nb = snap(&before); nsrc = nlist;
+    }
+}
+
+int main(int argc, char **argv) {
+    size_t len, arg;
+    char *joined = hbnf_argv_join(argc, argv, &len), err[512];
+    int status;
+    if (!joined) die(2, "no memory%s%s", "", "");
+    if (lispfmt_cli_parse(joined, len, err, sizeof err, &arg)) { fprintf(stderr, "lispfmt: argument %zu: %s\n", arg, err); return 2; }
+    if (want_help) {
+        puts("usage: lispfmt [COMMAND] [OPTION]... [FILE-OR-DIR]...\n\n"
+             "Format and lint Scheme, Racket, Emacs Lisp and Common Lisp (standard input if no FILE or --stdin).  Nothing is written to a file unless --write says so.\n\n"
+             "commands:  format (the default: the formatted text on standard output)   lint   check (is it formatted?)   fix (lint --fix)\n"
+             "           ci (check and lint; exit 1 if either finds something)   list-checkers [--dialect=NAME]   explain RULE   version\n"
+             "           doctor (what ran, what it read, what it decided)   install-hooks [--force] (a git pre-commit hook that runs `lispfmt ci .')\n"
+             "           indent-rules [--dialect=NAME] [--emacs]   config show [--format=yaml|scheme] [--verbose] | config explain KEY | config trust FILE\n\n"
+             "  --dialect=NAME        scheme, racket, elisp or cl (else from the name, the first line or the text of the file)\n"
+             "  --write, -w           format and fix: write the files; --check, -c: format only says whether it would change a file\n"
+             "  --severity=LEVEL      info, warning or error: show the findings of at least that level     --format=text|json|github|sarif\n"
+             "  --watch               run again whenever a file read (or the configuration) changes: format, lint, check, fix, ci\n"
+             "  --style=STYLE         community, or dangling (each closer on a line of its own)\n"
+             "  --indent=N            the indentation width (2)           --indent-char=space|tab\n"
+             "  --indent-rule=NAME=SPEC   a macro's own indentation: a column count, body or align\n"
+             "  --brackets=square|parens|preserve    --blank-lines=preserve|one\n"
+             "  --comment-align       put the comments of consecutive lines in one column\n"
+             "  --sort                put the top-level definitions in alphabetical order\n"
+             "  --encoding=NAME       utf-8, latin1, euc-jp, shift_jis, gbk or big5: the text is read and written as it is\n"
+             "  --config=FILE         read only this configuration file (else sift.yaml, as sift looks for it)\n"
+             "  -h, --help            -V, --version");
+        return 0;
+    }
+    if (want_version || strcmp(command, "version") == 0) { puts("lispfmt 0.1"); return 0; }
+    if (config_fmt && !out_json && !out_github && !out_sarif && strcmp(config_fmt, "text") != 0 && strcmp(config_fmt, "human") != 0 && strcmp(command, "config") != 0)
+        die(2, "--format=%s is for `config show'", config_fmt, "");
+    if (want_watch && strcmp(command, "format") && strcmp(command, "lint") && strcmp(command, "check") && strcmp(command, "fix") && strcmp(command, "ci"))
+        die(2, "--watch re-runs a command that reads files: format, lint, check, fix or ci%s%s", "", "");
+    if (strcmp(command, "list-checkers") == 0) {
+        int only = -1;
+        for (int i = 0; i < ncli; i++) if (strcmp(cli[i].name, "dialect") == 0) only = dialect_named(cli[i].value);
+        print_checkers(only);
+        return 0;
+    }
+    if (strcmp(command, "explain") == 0) {
+        if (!nfiles) die(2, "explain needs a checker name%s%s", "", "");
+        for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++) if (strcmp(rules[i].name, files[0]) == 0) {
+            printf("CODE\n%s\n\nNAME\n%s\n\nDESCRIPTION\n%s\n\nDIALECTS\n", rules[i].code, rules[i].name, rules[i].description);
+            if (rules[i].dialects == 15) puts("all dialects: scheme, racket, elisp, cl");
+            else { for (int d = 0, k = 0; d < 4; d++) if (rules[i].dialects >> d & 1) printf("%s%s", k++ ? ", " : "", dialect_names[d]); putchar('\n'); }
+            printf("\nSEVERITY\n%s\n", rules[i].severity);
+            return 0;
+        }
+        die(2, "unknown checker `%s'; run `lispfmt list-checkers' to see them all%s", files[0], "");
+    }
+    if (strcmp(command, "indent-rules") == 0) return cmd_indent_rules();
+    if (strcmp(command, "install-hooks") == 0) return cmd_install_hooks();
+    if (strcmp(command, "doctor") == 0) return cmd_doctor();
+    if (strcmp(command, "config") == 0) return cmd_config();
+    if (strcmp(command, "format") && strcmp(command, "check") && strcmp(command, "ci") && strcmp(command, "lint") && strcmp(command, "fix")) die(2, "unknown command %s%s", command, "");
+    if (want_watch) {
+        if (want_stdin) die(2, "--watch waits for files to change; --stdin is read once%s%s", "", "");
+        if (!nfiles) die(2, "--watch needs a file or a directory to watch%s%s", "", "");
+    }
+    status = run_command();
+    if (!want_watch) return status;
+    fflush(stdout);
+    watch_loop();
+    return 0;
 }

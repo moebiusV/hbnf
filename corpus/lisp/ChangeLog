@@ -1,2 +1,6 @@
 2026-12-10  David Walther
+	* lispfmt.c, grammar/lispfmt-cli.hbnf: --format=sarif, doctor, install-hooks, indent-rules, config show|explain|trust, --watch;
+	rules-examples.inc and configkeys.inc (extract-examples.py, extract-config-keys.py) for the help of a SARIF rule and `config explain'.
+
+2026-12-10  David Walther
 	* lispfmt 0.1: configure, install, uninstall, dist; manual pages lispfmt(1) and lispfmt.yaml(5).

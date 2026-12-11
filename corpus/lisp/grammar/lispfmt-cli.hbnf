@@ -10,11 +10,13 @@ include "../../../grammars/optarg.hbnf"
 include "lispfmt-options.hbnf"
 
 command      = "format" | "lint" | "check" | "fix" | "ci" | "list-checkers" | "explain" | "version"
+             | "doctor" | "install-hooks" | "indent-rules" | "config"
 long-flag    = "comment-align" | "alphabetical-sort" | "sort" | "force" | "help" | "version" | "write" | "stdin" | "check"
+             | "watch" | "emacs" | "verbose"
 long-valued  = "dialect" EQ v-dialect | "style" EQ v-style | "indent-char" EQ v-indent-char | "indent-rule" EQ v-rule
              | "indent" EQ v-indent | "brackets" EQ v-brackets | "blank-lines" EQ v-blank-lines | "encoding" EQ v-encoding
              | "config" EQ 1*argch
-             | "severity" EQ ( "info" | "warning" | "error" ) | "format" EQ ( "text" | "human" | "json" | "github" )
+             | "severity" EQ ( "info" | "warning" | "error" ) | "format" EQ ( "text" | "human" | "json" | "github" | "sarif" | "yaml" | "yml" | "scheme" )
 short-flag   = "h" | "V" | "w" | "c"
 short-valued = "x" !"x" 0x00
 {

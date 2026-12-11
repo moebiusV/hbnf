@@ -1,0 +1,12 @@
+(
+  (dialect . #f)
+  (style . dangling)
+  (indent . 4)
+  (indent-char . space)
+  (indent-rules . ((with-thing . body) (my-macro . 1)))
+  (brackets . #f)
+  (blank-lines . preserve)
+  (comment-align . #f)
+  (force . #f)
+  (encoding . "utf-8")
+)
