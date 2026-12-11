@@ -1,0 +1,5 @@
+rule: unused-argument
+2 15
+2 34
+3 21
+4 14

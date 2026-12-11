@@ -63,14 +63,14 @@ static void lr_text_file(const char *base, const char *text, size_t n) {
             while (p[semis] == ';') semis++;
             for (s = p; s > text && s[-1] != '\n'; s--) inline_ |= !sc_ws((unsigned char)s[-1]);
             if (!inline_) {
-                int space = p + semis == q || p[semis] == ' ', right = depth ? semis == 2 : semis >= 3, lvl = right ? semis : depth ? 2 : 3;
+                int space = p + semis == q || p[semis] == ' ', top = lint_is("racket") ? 2 : 3, right = depth ? semis == 2 : semis >= top, lvl = right ? semis : depth ? 2 : top;
                 if (!space || !right) {
                     char *r = (char *)malloc((size_t)(q - p) + 4), *o = r;
                     for (s = p + semis; s < q && (*s == ' ' || *s == '\t'); ) s++;
                     memset(o, ';', (size_t)lvl); o += lvl;
                     if (s < q) { *o++ = ' '; memcpy(o, s, (size_t)(q - s)); o += q - s; }
                     *o = 0;
-                    sc_warn(base, p, "comment-semicolons", !space ? "write a space between the semicolons and the text" : depth ? "a comment inside a form takes two semicolons" : "a top-level comment takes three semicolons");
+                    sc_warn(base, p, "comment-semicolons", !space ? "write a space between the semicolons and the text" : depth ? "a comment inside a form takes two semicolons" : top == 2 ? "a top-level comment takes two semicolons" : "a top-level comment takes three semicolons");
                     sc_fix(p, q, r);
                 }
             }

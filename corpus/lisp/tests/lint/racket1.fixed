@@ -1,0 +1,9 @@
+#lang racket
+(define (g xs) (map f xs))
+(define (h xs) (map (lambda (x) (match x [1 2])) xs))
+(display (let ((n (read))) (* n n)))
+(define y (compute 1))
+(define z (let ([b (compute 2)]) (add1 b)))
+(define w (displayln 1))
+(define v (let ([c 1] [d 2]) (list c d #:k)))
+(define u (let ([e (vector 1 2)]) (#(1 2) e)))

@@ -1,2 +1,6 @@
 2026-12-10  David Walther
+	* lint, Racket: comment-semicolons asks two semicolons at top level (sift's comment-level); keyword-arguments says `#:key`; let-simplification reads
+	  `[x e]` bindings; unused-binding reads let-values and a use before the binding (letrec); 40 Racket practice cases (tests/practices-racket), scope and lint cases.
+
+2026-12-10  David Walther
 	* lispfmt 0.1: configure, install, uninstall, dist; manual pages lispfmt(1) and lispfmt.yaml(5).

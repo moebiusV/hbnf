@@ -120,7 +120,7 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
             for (i = 0; i < na && !(a[i].b[0] == ':' || (a[i].b[0] == '#' && a[i].b[1] == ':')); i++) ;
             if (i == na) {
                 if (paired) snprintf(m, sizeof m, "`%.*s` states %d pairs in one form; split it", (int)(k[0].e - k[0].b), k[0].b, count);
-                else snprintf(m, sizeof m, "`%.*s` takes %d positional arguments; consider `:key`", (int)(k[0].e - k[0].b), k[0].b, count);
+                else snprintf(m, sizeof m, "`%.*s` takes %d positional arguments; consider `%s`", (int)(k[0].e - k[0].b), k[0].b, count, lint_is("racket") ? "#:key" : ":key");
                 sc_warn(base, t.b, "keyword-arguments", m);
             }
         }

@@ -1,0 +1,4 @@
+#lang racket
+(define (f xs)
+  (for ([x xs])
+    (when [> x 1] (displayln x))))
