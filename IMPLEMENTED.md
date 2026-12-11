@@ -124,3 +124,4 @@
 - [x] **Test suites (`tests/`):** Differential tests, round-trip checks, byte-identity suites, `check.sh`, `consequence.sh`, `setlogic.sh`, `column.sh`, `cpp.sh`, `cobol.sh`, `cobol-copy.sh`, `znclog.sh`, `emit.sh`, `wire.sh`, `layout.sh`, `tapecap.sh`, `upscope.sh`, `operators.sh`.
 - [x] **Benchmark harness (`bench/`):** `run.sh`, `libs.sh`, `cspeed.sh`, `scalar.sh`, `notation.sh`, `tokens.sh`, `xml-conformance.sh`, Haskell/Raku/ANTLR/PEG/yacc/tree-sitter comparisons, `update-docs.sh` doc-table updater.
 - [x] **Build & packaging:** `ada-toolchain` Docker image, Alpine Linux packaging (`aports`), static binary builds, `gprbuild`/`gnatmake` project files.
+- [x] **CLI basics:** `hbnf -v` / `--version` prints the version; `--layouts=DIR` is read (it never matched before); generated Ada parsers read a text that starts at 1 in place instead of copying it (`8c7d594`).

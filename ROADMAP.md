@@ -129,7 +129,6 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 - [ ] **`§26/52` — Zig exponential nesting:** Zig backend slows ~3.5× per nesting level (`[[[[[[[[1]]]]]]]]` takes 22 s at depth 8 vs. 1 ms in C).
 - [ ] **`§26/34 & 51` — Keyword word-boundary bug under `sensitivity string %i`:** Without naming `word` or `keywords`, letter-led literals prefix-match (`ID` matches `IDREF`, `"new"` matches `newValues`), and defining `word` without using it silently does nothing.
 - [ ] **`§26/21` — C NUL truncation on rewrite grammars:** `parse_text_n(const char *, size_t)` now handles NUL bytes for non-rewrite C grammars (`d5753b7`, `tests/parsen.sh`), but grammars with rewrites still truncate at the first NUL byte.
-- [ ] **`hbnf.adb:283` — Dead `--layouts=DIR` CLI flag:** Compares an 11-char slice against 10-char `"--layouts="`, so `--layouts=` never matches.
 - [ ] **C99 & C++-clean C output (`R146`, `R147`, Q21):** Generated C emits C11 `_Thread_local` (3 sites in `hbnf_c.adb`) and GNU extensions (`({ ... })`, `__typeof__`, `__asm__`, `MADV_POPULATE_WRITE`), with no `-std=c99` or `g++` compile gate.
 
 ### 3.2 Engine, Scanner, and Backend Correctness Bugs
@@ -182,7 +181,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 
 ### Phase 0 — Triage, Hard Blockers & Name Mangling
 
-1. [ ] Fix `hbnf.adb:283` (`--layouts=DIR`) and cherry-pick `silentpc/parse-no-copy` (`8c7d594`) + `-v`/`--version` (`0f869a2`).
+1. [x] Fix `hbnf.adb:283` (`--layouts=DIR`), cherry-pick `parse-no-copy` (`8c7d594`), and `-v`/`--version` (the named commit `0f869a2` does not exist in the repository; the flag was written fresh).
 2. [ ] Fix `§26/50` (merge single-range classes in `Char_DNF`), `§26/52` (Zig exponential nesting), `§26/34 & 51` (`%i` keyword word-boundaries), and the rewrite-grammar remainder of `§26/21` (`parse_text_n`).
 3. [ ] Settle Q18–Q21 and add `-std=c99`/`-std=gnu99` and `g++` compile gates (`R146`, `R147`).
 4. [ ] Implement decided name-mangling rules (`R678`–`R684`): `hyper_` default prefix for HyperBNF dialect (preserving `bnf_`/`ebnf_`/`abnf_`/`ybnf_`), dialect-prefix on output-language reserved-word fields, `-` → `_` without counter, global counter `_1`, `_2`, ... only for non-identifier chars and case-folded collisions.

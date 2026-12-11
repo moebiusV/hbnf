@@ -166,6 +166,8 @@ procedure Hbnf is
       when others => return Templates & "/layouts";
    end Layouts_Directory;
 
+   Version : constant String := "0.8.0";
+
    procedure Usage is
    begin
       Ada.Text_IO.Put_Line
@@ -175,12 +177,19 @@ procedure Hbnf is
          & " [--idref] [--ast] [--ast-tools] [--paths] [--spans] [--parents] [--writer] [--compare]"
          & " [--forks] [--quiet-forks] [--run-params|--expand-params]"
          & " [--no-compact] [--no-views] [--no-factor] [--no-tail-loop] [--no-ladder] [--no-unwind] [--no-overlay] [--unwind] [--overlay] [--lint] [--werror]"
-         & " [--ts-conflicts=a,b;c,d] [--ts-ordered] [--ts-scanner=FILE]");
+         & " [--ts-conflicts=a,b;c,d] [--ts-ordered] [--ts-scanner=FILE]" & " | hbnf -v | --version");
    end Usage;
 
 begin
    if Ada.Command_Line.Argument_Count = 0 then
       Usage;
+      return;
+   end if;
+
+   if Ada.Command_Line.Argument_Count = 1
+     and then (Ada.Command_Line.Argument (1) = "-v" or else Ada.Command_Line.Argument (1) = "--version")
+   then
+      Ada.Text_IO.Put_Line ("hbnf " & Version);
       return;
    end if;
 
@@ -282,8 +291,8 @@ begin
             Prefix := To_Unbounded_String (A (10 .. A'Last));
          elsif A'Length >= 12 and then A (1 .. 12) = "--templates=" then
             Template_Dir := To_Unbounded_String (A (13 .. A'Last));
-         elsif A'Length >= 11 and then A (1 .. 11) = "--layouts=" then
-            Layouts_Dir := To_Unbounded_String (A (12 .. A'Last));
+         elsif A'Length >= 10 and then A (1 .. 10) = "--layouts=" then
+            Layouts_Dir := To_Unbounded_String (A (11 .. A'Last));
          elsif A (A'First) /= '-' then
             Schema_Path := To_Unbounded_String (A);
          end if;
