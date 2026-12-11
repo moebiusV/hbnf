@@ -6,9 +6,9 @@ with "libhbnf.gpr";
 
 project Hbnf is
 
-   for Languages use ("Ada");
-   for Source_Dirs use (".");
-   for Source_Files use ("hbnf.adb");
+   for Languages use ("Ada", "C");
+   for Source_Dirs use (".", "cli");
+   for Source_Files use ("hbnf.adb", "hbnf-cli.c");
    for Main use ("hbnf.adb");
    for Object_Dir use "obj-cli";
    for Create_Missing_Dirs use "True";
@@ -19,6 +19,7 @@ project Hbnf is
    end Builder;
 
    package Compiler is
+      for Default_Switches ("C") use ("-O2", "-std=gnu11", "-w");
       for Default_Switches ("Ada") use
         ("-gnat2022", "-gnatwa", "-gnatVa", "-gnato",
          "-gnaty3abcefhiklmnprt");

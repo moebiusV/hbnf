@@ -9,6 +9,9 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Maps;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with Interfaces.C;
+with Interfaces.C.Strings;
+with System;
 with HBNF_Template;
 with HBNF_Grammar;
 with HBNF_Lookahead;
@@ -168,6 +171,17 @@ procedure Hbnf is
 
    Version : constant String := "0.8.0";
 
+   --  The command line is read by the parser hbnf makes of grammars/hbnf-cli.hbnf (cli/hbnf-cli.c, C, linked in): it gives back one string for each
+   --  argument, an option as `--name` or `--name=value` and an operand as it stands.
+   function Cli_Parse
+     (Joined : System.Address; Len : Interfaces.C.size_t; Err : System.Address;
+      Err_Len : Interfaces.C.size_t; Arg : access Interfaces.C.size_t) return Interfaces.C.int
+     with Import, Convention => C, External_Name => "hbnf_cli_parse";
+   function Cli_Count return Interfaces.C.size_t
+     with Import, Convention => C, External_Name => "hbnf_cli_count";
+   function Cli_Item (I : Interfaces.C.size_t) return Interfaces.C.Strings.chars_ptr
+     with Import, Convention => C, External_Name => "hbnf_cli_item";
+
    procedure Usage is
    begin
       Ada.Text_IO.Put_Line
@@ -186,18 +200,41 @@ begin
       return;
    end if;
 
-   if Ada.Command_Line.Argument_Count = 1
-     and then (Ada.Command_Line.Argument (1) = "-v" or else Ada.Command_Line.Argument (1) = "--version")
-   then
-      Ada.Text_IO.Put_Line ("hbnf " & Version);
-      return;
-   end if;
-
-   for I in 1 .. Ada.Command_Line.Argument_Count loop
+   declare
+      use type Interfaces.C.int;
+      Joined : Unbounded_String;     --  each argument followed by NUL, so the end of one is never in doubt
+      Err    : aliased String (1 .. 512) := (others => Character'Val (0));
+      Arg    : aliased Interfaces.C.size_t := 0;
+   begin
+      for I in 1 .. Ada.Command_Line.Argument_Count loop
+         Append (Joined, Ada.Command_Line.Argument (I) & Character'Val (0));
+      end loop;
+      Append (Joined, Character'Val (0));
       declare
-         A : constant String := Ada.Command_Line.Argument (I);
+         Text : constant String := To_String (Joined);
       begin
-         if A'Length >= 10 and then A (1 .. 10) = "--backend=" then
+         if Cli_Parse (Text'Address, Interfaces.C.size_t (Text'Length - 1), Err'Address, Err'Length, Arg'Access) /= 0 then
+            Ada.Text_IO.Put_Line
+              (Ada.Text_IO.Standard_Error,
+               "hbnf: argument" & Interfaces.C.size_t'Image (Arg) & ": "
+               & Err (1 .. Ada.Strings.Fixed.Index (Err, "" & Character'Val (0)) - 1));
+            Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+            return;
+         end if;
+      end;
+   end;
+
+   for I in 0 .. Natural (Cli_Count) - 1 loop
+      declare
+         A : constant String := Interfaces.C.Strings.Value (Cli_Item (Interfaces.C.size_t (I)));
+      begin
+         if A = "-v" or else A = "--version" then
+            Ada.Text_IO.Put_Line ("hbnf " & Version);
+            return;
+         elsif A = "-h" or else A = "--help" then
+            Usage;
+            return;
+         elsif A'Length >= 10 and then A (1 .. 10) = "--backend=" then
             Backend := To_Unbounded_String (A (11 .. A'Last));
          elsif A'Length >= 10 and then A (1 .. 10) = "--package=" then
             Package_Name := To_Unbounded_String (A (11 .. A'Last));

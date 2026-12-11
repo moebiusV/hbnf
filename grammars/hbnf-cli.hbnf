@@ -1,0 +1,69 @@
+; hbnf-cli.hbnf -- the command line of hbnf itself (hbnf.adb; usage is printed by `hbnf` with no argument).
+;
+; The arguments are made one text, each followed by NUL, and read with this grammar (grammars/optarg.hbnf is the shape of a GNU-style command
+; line: `--name`, `--name=value`, `--name value`, `--` and operands among the options).  What is read comes back to hbnf.adb as one string for each
+; argument, in the form the program tests (`--backend=c`, `--forks`, `-v`, the schema file as it is), through hbnf_cli_count and hbnf_cli_item.
+; hbnf is Ada and links the C of this parser (cli/hbnf-cli.c, which is committed, so building does not need hbnf); regenerate it with
+;
+;   sh scripts/gen-cli.sh
+prefix none
+whitespace none
+include "optarg.hbnf"
+
+; a flag is the whole of its argument (so `--overlay` is not the front of `--overlay-min=8`); the longer name goes first where one is the front of another
+long-flag    = ( "ast-tools" | "ast" | "abnf" | "ebnf" | "spans" | "parents" | "ts-conflicts" | "ts-ordered" | "expand-params" | "run-params"
+               | "forks" | "quiet-forks" | "compact" | "no-compact" | "lint" | "no-tail-loop" | "no-factor" | "no-ladder" | "no-unwind"
+               | "no-overlay" | "overlay" | "unwind" | "views" | "no-views" | "paths" | "writer" | "idref" | "compare" | "werror"
+               | "version" | "help" ) &ARGSEP
+long-valued  = ( "backend" | "package" | "root" | "dialect" | "layouts" | "layout" | "prefix" | "templates" | "ts-scanner" ) EQ 1*argch
+             | "ts-conflicts" "=" *argch
+             | "overlay-min" EQ 1*DIGIT
+short-flag   = "v" | "h"
+short-valued = !ARGSEP ARGSEP              ; hbnf has no short option with a value: this never matches
+{
+#include <stdlib.h>
+#include <string.h>
+/* what is read, one string for each argument: `--name`, `--name=value`, `-v`, or an operand as it stands */
+static char **items;
+static size_t nitems, capitems;
+/* make the string "--name=value" (or what the arguments say) and keep it */
+static void keep(const char *prefix, const char *name, size_t nlen, const char *sep, const char *value, size_t vlen) {
+    size_t pl = strlen(prefix), sl = strlen(sep);
+    char *s;
+    if (nitems == capitems) {
+        capitems = capitems ? capitems * 2 : 32;
+        items = (char **)realloc(items, capitems * sizeof *items);
+        if (!items) abort();
+    }
+    s = (char *)malloc(pl + nlen + sl + vlen + 1);
+    if (!s) abort();
+    memcpy(s, prefix, pl); memcpy(s + pl, name, nlen); memcpy(s + pl + nlen, sep, sl); memcpy(s + pl + nlen + sl, value, vlen);
+    s[pl + nlen + sl + vlen] = 0;
+    items[nitems++] = s;
+}
+static void optarg_command(const char *text, size_t len) { (void)text; (void)len; }
+static void optarg_flag(const char *text, size_t len) { keep(len == 1 ? "-" : "--", text, len, "", "", 0); }
+static void optarg_valued(const char *text, size_t len) {
+    size_t i = 0;
+    while (i < len && text[i] != '=' && text[i] != 0) i++;                     /* the name; then `=` or NUL, then the value */
+    keep("--", text, i, "=", text + (i < len ? i + 1 : i), i < len ? len - i - 1 : 0);
+}
+static void optarg_operand(const char *text, size_t len) { keep("", text, len, "", "", 0); }
+
+/* the arguments joined (each followed by NUL) and len long: 0 if the line is read, and then hbnf_cli_count and hbnf_cli_item give what it said; 1 if it is not,
+   with the message in err and the number (from 1) of the argument it is about in *arg */
+int hbnf_cli_parse(const char *joined, size_t len, char *err, size_t errlen, size_t *arg) {
+    cmdline_t tree;
+    size_t l, c, off = 0, i;
+    char *m = err;
+    int k;
+    if (parse_text_n(joined, len, &tree, err, errlen, &l, &c)) return 0;
+    for (k = 0; k < 2 && (m = strchr(m, ':')); k++) m++;          /* "LINE:COL:OFFSET: message" */
+    if (m) { off = (size_t)strtoul(m, &m, 10); if (*m == ':') m += 2; memmove(err, m, strlen(m) + 1); }
+    { char *nl = strchr(err, '\n'); if (nl) *nl = 0; }
+    for (*arg = 1, i = 0; i < off && i < len; i++) if (joined[i] == 0) (*arg)++;
+    return 1;
+}
+size_t hbnf_cli_count(void) { return nitems; }
+const char *hbnf_cli_item(size_t i) { return i < nitems ? items[i] : ""; }
+}
