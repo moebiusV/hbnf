@@ -80,7 +80,7 @@ static void lr_bodies_form(const char *base, sc_tok t, const char *end, sc_tok *
         start = lr_bodies_start(k, nk, skip >= 0 ? skip : 2);
         if (start < nk && lr_bodies_l(k[nk - 1]) && sc_kids(k[nk - 1].b, end, q, 1) == 1 && (sc_in(q[0], lr_bodies_bool) || lr_bodies_suffix(q[0], "?") || lr_bodies_suffix(q[0], "-p"))
             && !lr_bodies_suffix(name, "?") && !lr_bodies_suffix(name, "-p")) {
-            snprintf(m, sizeof m, " returns a boolean; name it `%.*s?`", (int)len, name.b);
+            snprintf(m, sizeof m, " returns a boolean; name it `%.*s%s`", (int)len, name.b, !strcmp(lint_dialect(), "elisp") || !strcmp(lint_dialect(), "cl") ? "-p" : "?");
             lr_bodies_say(base, name, "predicate-name", m);
         }
     }
@@ -100,7 +100,7 @@ static void lr_bodies_form(const char *base, sc_tok t, const char *end, sc_tok *
     if (sc_in(k[0], sc_def_heads) && skip >= 0 && !sc_in(k[0], lr_bodies_lets)) {
         int d = 0;
         for (int i = lr_bodies_start(k, nk, skip); i < nk; i++) { int x = lr_bodies_depth(k[i], end); if (x > d) d = x; }
-        if (d > lint_option_long("max-definition-depth", 4)) { snprintf(m, sizeof m, "this definition chains %d conditionals deep; split it", d); sc_warn(base, t.b, "nesting-depth", m); }
+        if (d > lint_option_long("max-definition-depth", 6)) { snprintf(m, sizeof m, "this definition chains %d conditionals deep; split it", d); sc_warn(base, t.b, "nesting-depth", m); }
     }
 }
 /* t and what is under it; code is false inside a quote (and the datum of a case clause), true again under an unquote */
@@ -117,7 +117,7 @@ static void lr_bodies_walk(const char *base, sc_tok t, const char *end, int code
     if (sc_symbol(k[0]) && code) {
         lr_bodies_form(base, t, end, k, nk);
     }
-    for (int i = 1; i < nk; i++) {
+    for (int i = sc_symbol(k[0]) ? 1 : 0; i < nk; i++) {      /* a first element that is no operator (the first binding of a binding list) is code too */
         int sub = sc_is(k[0], "quote") || sc_is(k[0], "quasiquote") || sc_is(k[0], "quasisyntax") ? 0 : sc_is(k[0], "unquote") || sc_is(k[0], "unquote-splicing") ? 1 : code;
         if ((i == 1 && (sc_in(k[0], sc_def_heads) || sc_in(k[0], lr_bodies_skip1))) || (i == 2 && sc_in(k[0], lr_bodies_skip3))) continue;   /* the formals are not code */
         if (i >= 2 && (sc_is(k[0], "case") || sc_is(k[0], "ecase")) && lr_bodies_l(k[i])) {

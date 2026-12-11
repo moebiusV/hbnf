@@ -288,6 +288,7 @@ static void lr_infer_declared(const char *text, const char *end, int here) {
         if (nk < 2 || l >= 512 || !(mod || sc_is(k[0], "define-library") || sc_is(k[0], "library"))) continue;
         lr_infer_lib[l].key = lr_infer_key(k[1], end);
         lr_infer_lib[l].ex = (char **)calloc(256, sizeof(char *));
+        lr_infer_lib[l].n = 0;                      /* the slot was another file's: its count is not this library's */
         lr_infer_lib[l].here = here;
         for (int j = 2; j < nk; j++) {
             int ne = 0;
@@ -439,7 +440,7 @@ static void lr_infer_file(const char *base, const char *text, size_t n) {
         if (nk && sc_is(k[0], "import")) { lr_infer_site(base, lr_infer_top[t], 0, k + 1, nk - 1, end); if (nk > 1) lr_infer_notfound(base, k + 1, nk - 1, end); }
         if (nk && sc_is(k[0], "define-module"))
             for (int i = 1; i + 1 < nk; i++)
-                if (sc_is(k[i], "#:use-module") || sc_is(k[i], "#:autoload") || sc_is(k[i], "#:use-syntax")) { lr_infer_site(base, k[i], &k[i + 1], k + i + 1, 1, end); lr_infer_notfound(base, k + i + 1, 1, end); }
+                if (sc_is(k[i], "#:use-module") || sc_is(k[i], "#:autoload") || sc_is(k[i], "#:use-syntax")) { lr_infer_site(base, k[i], &k[i + 1], k + i + 1, 1, end); }          /* a #:use-module clause is not an import form: sift's library-not-found reads `import' only */
         if (nk && (sc_is(k[0], "define-library") || sc_is(k[0], "library")))
             for (int i = 1; i < nk; i++) {
                 sc_tok c[SC_MAX];

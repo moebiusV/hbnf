@@ -43,10 +43,12 @@ static int lint_litsym(const char *s, size_t n);
 static int lint_say(const char *code, const char *msg, const char *at);
 static int lint_note(const char *code, const char *msg, const char *at);
 static void su_unused(const char *rule, const char *s, size_t n);
+static size_t su_off(const char *s);
 static int su_shadow(const char *s, size_t n);
 static int lint_at(const char *at);
 static int su_dups(const char *text, size_t len);
 static int lint_say_head(const char *code, const char *msg, const char *at);
+static int lint_say_neg(const char *at);
 extern const char *rewrite_text;
 
 
@@ -9237,7 +9239,7 @@ static bool where_9 (parser_t *p, const char *text, size_t len, applyempty_t *n)
 }
 static bool where_10 (parser_t *p, const char *text, size_t len, negif_t *n) {
     (void)p; (void)text; (void)len; (void)n;
- return lint_say("negated-if", "a negated test is an `unless`", text); 
+ return lint_say_neg(text); 
 }
 static bool where_11 (parser_t *p, const char *text, size_t len, nobody_t *n) {
     (void)p; (void)text; (void)len; (void)n;
@@ -27055,11 +27057,27 @@ static int su_shadow(const char *s, size_t n) {
     if (hbnf_ctx_has(CTX_bound, s, n)) { snprintf(m, sizeof m, "`%.*s` shadows a binding of an enclosing form", (int)(n > 200 ? 200 : n), s); lint_note("shadowed-binding", m, s); }
     return 1;
 }
+/* (name init ...): does the rest of the binding write the name? */
+static int su_self(const char *s, size_t n) {
+    int depth = 0;
+    for (const char *p = s + n; *p; p++) {
+        if (*p == '(' || *p == '[') depth++;
+        else if (*p == ')' || *p == ']') { if (depth-- == 0) break; }
+        else if (!strncmp(p, s, n) && !strchr(" \t\r\n()[]\"';`,", p[n]) && p[n] && strchr(" \t\r\n()[]\"';`,", p[-1])) return 1;
+    }
+    return 0;
+}
+/* where a place stands in the text the user wrote: a name read before a rewrite of its form still points into that text itself */
+static size_t su_off(const char *s) {
+    return hbnf_text0 && s >= hbnf_text0 && s < hbnf_text0 + strlen(hbnf_text0) ? (size_t)(s - hbnf_text0) : hbnf_orig_offset(s);
+}
 static void su_unused(const char *rule, const char *s, size_t n) {
     char m[300];
-    size_t o = hbnf_orig_offset(s);
+    size_t o = su_off(s);
     if (su_ignored(s, n) || o + n > strlen(rewrite_text) || memcmp(rewrite_text + o, s, n)) return;   /* the name is where the text says it is: a fix made in the same form moves it */
-    snprintf(m, sizeof m, "`%.*s` %s", (int)n, s, rule[7] == 'b' ? "is bound here and never used" : "is an argument that is never used");
+    if (rule[7] == 'b' && su_self(s, n)) return;                                   /* (x x): sift counts the initializer's mention as a use */
+    if (rule[7] == 'b') snprintf(m, sizeof m, "`%.*s` is bound here and never used", (int)n, s);
+    else snprintf(m, sizeof m, "the argument `%.*s` is never used; name it `_%.*s`", (int)n, s, (int)n, s);
     lint_note(rule, m, s);
 }
 /* a name bound twice in one binding list */
@@ -27072,7 +27090,14 @@ static int su_dups(const char *text, size_t len) {
             if (d->c == CTX_bound && !d->neg && d->s < text + len && d->n == e->n && !memcmp(d->s, e->s, e->n)) {
                 char m[300]; const char *at = d->s;
                 while (at > text && at[-1] != '(' && at[-1] != '[') at--;
-                snprintf(m, sizeof m, "`%.*s` is bound twice in one binding list", (int)d->n, d->s);
+                const char *hb = text;                                           /* the form that owns the list: the word before it */
+                char hd[40];
+                size_t hl = 0;
+                while (hb > rewrite_text && (hb[-1] == ' ' || hb[-1] == '\n' || hb[-1] == '\t')) hb--;
+                while (hb > rewrite_text && hb[-1] != '(' && hb[-1] != '[' && hb[-1] != ' ' && hb[-1] != '\n' && hl < sizeof hd - 1) { hb--; hl++; }
+                memcpy(hd, hb, hl); hd[hl] = 0;
+                if (!strstr(" let let* letrec letrec* flet labels macrolet symbol-macrolet ", (hl < sizeof hd - 1 ? (snprintf(m, sizeof m, " %s ", hd), m) : "")))   continue;   /* only the binding forms sift reads */
+                snprintf(m, sizeof m, "`%.*s` is bound twice in one `%s`", (int)d->n, d->s, hd);
                 lint_note("duplicate-binding", m, at > text ? at - 1 : d->s);
             }
         }
@@ -27089,7 +27114,7 @@ static void lint_lc(size_t o, size_t *line, size_t *col) {
     for (size_t i = 0; i < o && rewrite_text[i]; i++) { if (rewrite_text[i] == '\n') { ++*line; *col = 1; } else if (((unsigned char)rewrite_text[i] & 0xC0) != 0x80) ++*col; }
 }
 static int lint_note(const char *code, const char *msg, const char *at) {
-    size_t o = hbnf_orig_offset(at), line, col;
+    size_t o = su_off(at), line, col;
     const char *only = getenv("SC_ONLY");
     if (only && strcmp(only, code)) return 0;
     for (int i = 0; i < lint_n; i++) if (lint_seen_at[i] == o && lint_seen[i] == code) return 0;
@@ -27104,7 +27129,7 @@ static int lint_at(const char *at) {
     size_t line, col;
     char t[64];
     if (!w) return 1;
-    lint_lc(hbnf_orig_offset(at), &line, &col);
+    lint_lc(su_off(at), &line, &col);
     snprintf(t, sizeof t, "%zu:%zu", line, col);
     return strcmp(w, t) == 0;
 }
@@ -27113,6 +27138,16 @@ static int lint_say_head(const char *code, const char *msg, const char *at) {
     const char *h = at + 1;
     while (*h == ' ' || *h == '\t' || *h == '\n' || *h == '\r') h++;
     return lint_say(code, msg, h);
+}
+/* `if` or `when` with a negated test: the message names the one written */
+static int lint_say_neg(const char *at) {
+    char m[120];
+    size_t o = hbnf_orig_offset(at);
+    const char *p = rewrite_text[o] == '(' ? rewrite_text + o + 1 : at + 1, *e;      /* the head as it was written: a fix made before may have turned an `if' into a `when' */
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    for (e = p; *e && !strchr(" \t\r\n()[]", *e); e++) ;
+    snprintf(m, sizeof m, "`%.*s` with a negated test is an `unless`", (int)(e - p), p);
+    return lint_say("negated-if", m, at);
 }
 static int lint_say(const char *code, const char *msg, const char *at) {
     const char *only = getenv("SC_ONLY");

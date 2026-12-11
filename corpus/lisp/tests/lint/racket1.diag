@@ -1,5 +1,5 @@
-2:21: eta-reduction: a lambda that only passes its argument on is the procedure itself
+2:21: eta-reduction: `(lambda (x) (f x))` is `f`; write the procedure itself
 4:10: beta-reduction: a lambda applied in place is a let
-5:11: let-simplification: a let that binds a name only to return it is the value
-6:11: let-simplification: a let* with one binding binds it once; let says so
-7:11: let-simplification: a let with no bindings is the body; drop the scope
+5:11: let-simplification: a `let` that binds `a` to return it is its value
+6:12: let-simplification: a `let*` with one binding binds it once; `let` says so
+7:11: let-simplification: a `let` with no bindings is the body; drop the scope

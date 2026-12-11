@@ -19,6 +19,9 @@ static size_t hbnf_orig_place(const char *s, const char **file);
 static int lint_plain(const char *s, size_t n);
 static int lint_proc(const char *s, size_t n);
 static int lint_say(const char *code, const char *msg, const char *at);
+static int lint_say_head(const char *code, const char *msg, const char *at);
+static int lint_say_ret(const char *at);
+static int lint_say_eta(const char *at);
 static int lint_not_same(const char *s, size_t n);
 }
 include "scheme.hbnf"
@@ -28,7 +31,7 @@ context lint
 datum = eta | beta | letret | letret2 | letret3 | letret4 | letempty | letstar | prefixed | plist | blist | chr | strlit | bar | sym
 
 kw-lambda = "lambda" !symch
-kw-let    = "let" !symch
+kw-let    = ( "let*" | "let" ) !symch
 bl        = *blank
 bl1       = 1*blank
 blank     = 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D
@@ -38,7 +41,7 @@ proc      = sym as P %where { return lint_proc(text, len); }
 ; `(lambda (x) (f x))` is `f`: the formals are one plain symbol, the call passes exactly that symbol and nothing
 ; else, and the operator is a procedure and not the symbol itself
 eta  = "(" bl kw-lambda bl1 "(" bl plain as X bl ")" bl1 "(" bl proc as F bl1 $X !symch bl ")" bl ")"
-         %where { return lint_not_same(text, len) && lint_say("eta-reduction", "a lambda that only passes its argument on is the procedure itself", text); }
+         %where { return lint_not_same(text, len) && lint_say_eta(text); }
          => F
 
 ; `((lambda (x) body ...) value)` is `(let ((x value)) body ...)`
@@ -48,26 +51,26 @@ beta = "(" bl "(" bl kw-lambda bl1 "(" bl plain as X bl ")" bl1 datum as B1 *( b
 
 ; `(let ((x e)) x)` is `e`
 letret = "(" bl kw-let bl1 "(" bl "(" bl plain as X bl1 datum as E bl ")" bl ")" bl1 $X !symch bl ")"
-         %where { return lint_say("let-simplification", "a let that binds a name only to return it is the value", text); }
+         %where { return lint_say_ret(text); }
          => E
 letret2 = "(" bl kw-let bl1 "(" bl "[" bl plain as X bl1 datum as E bl "]" bl ")" bl1 $X !symch bl ")"
-         %where { return lint_say("let-simplification", "a let that binds a name only to return it is the value", text); }
+         %where { return lint_say_ret(text); }
          => E
 letret3 = "(" bl kw-let bl1 "[" bl "(" bl plain as X bl1 datum as E bl ")" bl "]" bl1 $X !symch bl ")"
-         %where { return lint_say("let-simplification", "a let that binds a name only to return it is the value", text); }
+         %where { return lint_say_ret(text); }
          => E
 letret4 = "(" bl kw-let bl1 "[" bl "[" bl plain as X bl1 datum as E bl "]" bl "]" bl1 $X !symch bl ")"
-         %where { return lint_say("let-simplification", "a let that binds a name only to return it is the value", text); }
+         %where { return lint_say_ret(text); }
          => E
 
 ; `(let () body)` is `body`
 letempty = "(" bl kw-let bl "(" bl ")" bl1 datum as B bl ")"
-         %where { return lint_say("let-simplification", "a let with no bindings is the body; drop the scope", text); }
+         %where { return lint_say("let-simplification", "a `let` with no bindings is the body; drop the scope", text); }
          => B
 
 ; `(let* ((x e)) body ...)` is `(let ((x e)) body ...)`: one binding is bound once
 letstar = "(" bl "let*" !symch one-binding as T ")"
-         %where { return lint_say("let-simplification", "a let* with one binding binds it once; let says so", text); }
+         %where { return lint_say_head("let-simplification", "a `let*` with one binding binds it once; `let` says so", text); }
          => "(let" T ")"
 
 one-binding = bl1 ( "(" bl ( "(" bl plain bl1 datum bl ")" | "[" bl plain bl1 datum bl "]" ) bl ")" | "[" bl ( "(" bl plain bl1 datum bl ")" | "[" bl plain bl1 datum bl "]" ) bl "]" ) *( bl1 datum ) bl
@@ -123,5 +126,38 @@ static int lint_say(const char *code, const char *msg, const char *at) {
     if (at != lint_last) { lint_last = at; lint_emit(line, col, code, msg); }
     snprintf(t, sizeof t, "%zu:%zu", line, col);       /* SC_ONLY and SC_AT: only the fix of the one finding a quickfix asks for */
     return (!only || !strcmp(only, code)) && (!w || !strcmp(w, t));
+}
+/* the finding at the keyword after the opening parenthesis, where sift reports a form's head */
+static int lint_say_head(const char *code, const char *msg, const char *at) {
+    const char *h = at + 1;
+    while (*h == ' ' || *h == '\t' || *h == '\n' || *h == '\r') h++;
+    return lint_say(code, msg, h);
+}
+/* (lambda (x) (f x)): the message quotes it */
+static int lint_say_eta(const char *at) {
+    char m[300], x[100], f[100];
+    const char *p = at + 1;
+    size_t i = 0, j = 0;
+    while (*p && !strchr(" \t\r\n()[]", *p)) p++;                                   /* lambda */
+    while (*p && strchr(" \t\r\n(", *p)) p++;
+    while (*p && i < sizeof x - 1 && !strchr(" \t\r\n()[]", *p)) x[i++] = *p++;
+    x[i] = 0;
+    while (*p && strchr(" \t\r\n()", *p)) p++;
+    while (*p && j < sizeof f - 1 && !strchr(" \t\r\n()[]", *p)) f[j++] = *p++;
+    f[j] = 0;
+    snprintf(m, sizeof m, "`(lambda (%s) (%s %s))` is `%s`; write the procedure itself", x, f, x, f);
+    return lint_say("eta-reduction", m, at);
+}
+/* (let ((x e)) x): sift names the variable in its message */
+static int lint_say_ret(const char *at) {
+    char m[200], n[100];
+    const char *p = at + 1;
+    size_t k = 0;
+    while (*p && !strchr(" \t\r\n()[]", *p)) p++;                                   /* let or let* */
+    while (*p && strchr(" \t\r\n([", *p)) p++;                                       /* the binding list and the binding */
+    while (*p && k < sizeof n - 1 && !strchr(" \t\r\n()[]", *p)) n[k++] = *p++;
+    n[k] = 0;
+    snprintf(m, sizeof m, "a `let` that binds `%s` to return it is its value", n);
+    return lint_say("let-simplification", m, at);
 }
 }

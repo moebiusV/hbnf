@@ -1,4 +1,14 @@
 2026-12-11  David Walther
+	* lispfmt.c, grammar/lispfmt-cli.hbnf, grammar/sift-yaml.hbnf: sift's parity audit.  -q/--quiet, --color/--no-color, -p/--file-filter (sift's glob),
+	  --format=null; the config keys quiet, color, file-filter, format; check and ci print sift's unified diff, lint and ci its count line; JSON and
+	  SARIF are listed by file name; package-summary is an error when there is no summary; `config show' lists all 36 keys.
+	* scheme-lint.hbnf, scheme-pat.hbnf, scheme-scope.hbnf, lint-*.inc: sift's messages and positions for the simplification, negated-if, unused-argument,
+	  duplicate-binding, too-many-arguments and eq-on-literal checkers; the first binding of a list is walked; findings that share a place are kept in the
+	  order found (docstring checkers); unused-argument is found after a rewrite in its form; a stale library count that crashed `lint .' is reset.
+	* lsp.c: experimental.lispfmt.indexStatus, the `serving ROOT' and watch log messages, the lispfmt/indexStatus notification.
+	  Not done: the character range of a finding (sift's SARIF charOffset and an LSP range longer than one character).
+
+2026-12-11  David Walther
 	* tests/lsp: the stand-in programs and the fixture library are removed (stdlib/, stdlib*.jsonl|expected|env|yaml|ran): the standard library is tested against
 	  the real guile, emacs, sbcl and racket by real.sh.  run.sh writes `stdlib: false' for the other sessions, unless SESSION.yaml says otherwise.
 	* lsindex.c, lsp.c, scheme-scope.hbnf: what the index and the answers did in time that grew with the square of the file is mended.  settle(): the scope of a

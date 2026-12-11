@@ -312,6 +312,7 @@ static void publish_doc(doc *d, int force) {
 /* ---- the server ---- */
 static int started, initialized_, shut;
 
+static char root_name[4096];      /* the root being served, for the log */
 static int watchers;       /* the client registers file watchers when asked */
 /* the extensions of the four languages, as the file operations and the watchers name the files */
 static const char *const extensions[] = { ".scm", ".ss", ".sld", ".sls", ".sps", ".rkt", ".rktd", ".rktl", ".el", ".lisp", ".cl", ".asd", ".lsp", ".system" };
@@ -327,7 +328,7 @@ static void on_initialize(const char *id) {
     lsp_svc_init();
     stdlib_configure(lsp_svc_option("stdlib"));
     if (!uri) uri = R.root_uri;
-    if (uri && strncmp(uri, "file://", 7) == 0) { char *r = path_of_uri(uri); ix_root(r); free(r); } else ix_root(path);
+    if (uri && strncmp(uri, "file://", 7) == 0) { char *r = path_of_uri(uri); ix_root(r); snprintf(root_name, sizeof root_name, "%s", r); free(r); } else { ix_root(path); snprintf(root_name, sizeof root_name, "%s", path ? path : ""); }
     watchers = R.watch;
     pf(&b, "{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":false}},"
         "\"documentFormattingProvider\":true,"
@@ -336,12 +337,20 @@ static void on_initialize(const char *id) {
         "\"renameProvider\":{\"prepareProvider\":true},\"positionEncoding\":\"utf-16\","
         "\"hoverProvider\":true,\"inlayHintProvider\":{\"resolveProvider\":false},\"completionProvider\":{\"resolveProvider\":false,\"triggerCharacters\":[\"#\",\":\"]},"
         "\"signatureHelpProvider\":{\"triggerCharacters\":[\" \",\"(\"],\"retriggerCharacters\":[\" \"]},"
+        "\"experimental\":{\"lispfmt\":{\"indexStatus\":true,\"indexStatusNotification\":\"lispfmt/indexStatus\"}},"
         "\"workspace\":{\"fileOperations\":{\"willRename\":{\"filters\":");
     put_filters(&b);
     puts_(&b, "},\"didRename\":{\"filters\":"); put_filters(&b);
     puts_(&b, "}}}},\"serverInfo\":{\"name\":\"lispfmt\",\"version\":\"0.1\"}}");
     reply(id, b.p); free(b.p);
     started = 1;
+    { char m[4200]; snprintf(m, sizeof m, "lispfmt 0.1: serving %s", root_name[0] ? root_name : "the open buffers"); log_message(m); }
+}
+/* the index is made before any request is answered, so it is always ready: said in the server's own notification, as sift's `sift/indexStatus' is */
+static void index_status(void) {
+    sb b = { 0 };
+    puts_(&b, "{\"jsonrpc\":\"2.0\",\"method\":\"lispfmt/indexStatus\",\"params\":{\"state\":\"ready\",\"done\":0,\"total\":0}}");
+    send_body(&b); free(b.p);
 }
 /* once the client says it is ready: the Lisp files are watched, so that the index hears of a file that changes on disk */
 static void register_watchers(void) {
@@ -871,7 +880,7 @@ static int handle(void) {
     if (!started && request && R.m != M_SHUTDOWN && R.m != M_INITIALIZE) { reply_error(id, -32002, "lispfmt: the server has not been initialized"); return 0; }
     switch (R.m) {
     case M_INITIALIZE: on_initialize(id); break;
-    case M_INITIALIZED: initialized_ = 1; register_watchers(); break;
+    case M_INITIALIZED: initialized_ = 1; index_status(); register_watchers(); log_message(watchers ? "lispfmt: watching the project's Lisp files and its configuration" : "lispfmt: this client does not watch files; a save is the only news I get about the project"); break;
     case M_SHUTDOWN: shut = 1; reply(id, "null"); break;
     case M_OPEN: on_open(); break;
     case M_CHANGE: on_change(); break;

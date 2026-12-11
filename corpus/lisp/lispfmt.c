@@ -28,10 +28,13 @@ const char *rewrite_text;
 int lispfmt_cfg_parse(const char *text, char *err, size_t errlen, size_t *line, size_t *col);
 
 typedef struct { char *name, *value, *src; } setting;     /* src: the file the setting is from, or the command line */
-static setting cfg[256], cli[256], srv[256];        /* the settings of the configuration files (in the order of their layers), of the command line, and those only the language server reads (hover, completion, inlay-hints) */
+static setting cfg[256], cli[256], srv[256], raw[256];
+static int nraw;        /* raw: every key of the files as it was written, for `config show'; the settings of the configuration files (in the order of their layers), of the command line, and those only the language server reads (hover, completion, inlay-hints) */
 static int ncfg, ncli, nsrv;
 static const char *files[256];
 static int nfiles, want_help, want_version, want_write, want_stdin, want_check, want_watch, want_emacs, want_verbose, min_sev, out_json, out_github, out_sarif;
+static int want_quiet, color_cli, cfg_quiet = -1, cfg_color, out_null;      /* -q; --no-color (-1) or --color (1); the file's quiet and color; format null */
+static char *filter_cli, *filter_cfg;               /* file-filter: the patterns, one to a line */
 static const char *config_fmt;                      /* --format=yaml|yml|scheme (for config show) */
 static const char *command = "format";
 static const char *config_file, *cfg_path;          /* --config, and the file being read */
@@ -127,6 +130,15 @@ static void export_lint_options(void) {
     free(b);
 }
 
+/* the patterns of a file-filter (one, `a,b`, `[a, b]` or `- a` lines) added to a list, one to a line */
+static void add_patterns(char **list, const char *v, size_t n) {
+    char *w = names_of(v, n, '\n'), *s;
+    size_t a = *list ? strlen(*list) : 0;
+    for (s = w; *s; s++) if (*s == ',') *s = '\n';
+    *list = (char *)realloc(*list, a + strlen(w) + 2);
+    sprintf(*list + a, "%s%s", a ? "\n" : "", w);
+    free(w);
+}
 /* ---- what the command line says (called by the grammar of the command line, as it reads) ---- */
 void lispfmt_cli_command(const char *t, size_t n) { command = copy(t, n); }
 void lispfmt_cli_flag(const char *t, size_t n) {
@@ -138,6 +150,9 @@ void lispfmt_cli_flag(const char *t, size_t n) {
     else if (is(t, n, "watch")) want_watch = 1;
     else if (is(t, n, "emacs")) want_emacs = 1;
     else if (is(t, n, "verbose")) want_verbose = 1;
+    else if (is(t, n, "quiet") || is(t, n, "q")) want_quiet = 1;
+    else if (is(t, n, "no-color")) color_cli = -1;
+    else if (is(t, n, "color")) color_cli = 1;
     else { char *k = copy(t, n); put(cli, &ncli, is(t, n, "alphabetical-sort") ? "sort" : k, "true", 4); free(k); }
 }
 void lispfmt_cli_valued(const char *t, size_t n) {
@@ -147,6 +162,7 @@ void lispfmt_cli_valued(const char *t, size_t n) {
     key = copy(t, k);
     if (strcmp(key, "config") == 0) config_file = copy(t + k + 1, n - k - 1);
     else if (strcmp(key, "severity") == 0) cli_sev = t[k + 1] == 'i' ? 0 : t[k + 1] == 'w' ? 1 : 2;
+    else if (strcmp(key, "file-filter") == 0 || strcmp(key, "p") == 0) add_patterns(&filter_cli, t + k + 1, n - k - 1);
     else if (strcmp(key, "line-length") == 0) put_lint(1, key, t + k + 1, n - k - 1);
     else if (strcmp(key, "checker") == 0) put_lint(1, "checkers", t + k + 1, n - k - 1);
     else if (strcmp(key, "exclude-checker") == 0) put_lint(1, "exclude-checkers", t + k + 1, n - k - 1);
@@ -176,10 +192,29 @@ static void rules_of(const char *v, size_t n) {
         v = rb + 1;
     }
 }
+/* a value as `config show' writes it: a block list (- a, - b) as [a, b], the rest as written */
+static char *raw_text(const char *val, size_t vlen) {
+    size_t i = 0;
+    while (i < vlen && (val[i] == ' ' || val[i] == '\n' || val[i] == '\t')) i++;
+    if (i < vlen && val[i] == '-' && (i + 1 == vlen || val[i + 1] == ' ')) {
+        char *n = names_of(val, vlen, '\n'), *r = (char *)malloc(strlen(n) * 2 + 3), *w = r;
+        *w++ = '[';
+        for (char *c = n; *c; c++) { if (*c == '\n') { *w++ = ','; *w++ = ' '; } else *w++ = *c; }
+        *w++ = ']'; *w = 0;
+        free(n);
+        return r;
+    }
+    return copy(val, vlen);
+}
 void lispfmt_cfg_entry(const char *key, size_t klen, const char *val, size_t vlen, size_t line, size_t col) {
     char *k = copy(key, klen);
     (void)line; (void)col;
+    if (nraw < 256) { raw[nraw].name = copy(key, klen); raw[nraw].value = raw_text(val, vlen); raw[nraw].src = copy(cfg_path ? cfg_path : "", cfg_path ? strlen(cfg_path) : 0); nraw++; }
     if (strcmp(k, "indent-rules") == 0) { if (!is(val, vlen, "[]")) rules_of(val, vlen); }
+    else if (strcmp(k, "quiet") == 0) cfg_quiet = is(val, vlen, "true");
+    else if (strcmp(k, "color") == 0) cfg_color = is(val, vlen, "always") ? 1 : is(val, vlen, "never") || is(val, vlen, "false") ? -1 : 0;
+    else if (strcmp(k, "file-filter") == 0) { free(filter_cfg); filter_cfg = NULL; add_patterns(&filter_cfg, val, vlen); }
+    else if (strcmp(k, "format") == 0) { out_null = is(val, vlen, "null"); if (!config_fmt) out_json = is(val, vlen, "json"); }
     else if (strcmp(k, "severity") == 0) { char *v = lower(val[0] == '"' || val[0] == '\'' ? val + 1 : val, 1); cfg_sev = v[0] == 'i' ? 0 : v[0] == 'w' ? 1 : 2; free(v); }
     else if (!strcmp(k, "hover") || !strcmp(k, "completion") || !strcmp(k, "inlay-hints")) put(srv, &nsrv, k, val, vlen);
     else if (!strcmp(k, "stdlib")) { char *v = names_of(val, vlen, '\n'); put(srv, &nsrv, k, v, strlen(v)); free(v); }      /* the directories, one to a line (stdlib.c) */
@@ -187,7 +222,11 @@ void lispfmt_cfg_entry(const char *key, size_t klen, const char *val, size_t vle
     else if (strcmp(k, "force") != 0) { put(cfg, &ncfg, k, val, vlen); if (strcmp(k, "brackets") == 0) put_lint(0, k, val, vlen); }        /* force: a text with a fault is formatted anyway, here */
     free(k);
 }
-void lispfmt_cfg_ignored(const char *key, size_t klen, size_t line, size_t col) { (void)key; (void)klen; (void)line; (void)col; }
+/* the keys of the output this program uses (the others of this kind are read and not used) */
+void lispfmt_cfg_ignored(const char *key, size_t klen, const char *val, size_t vlen, size_t line, size_t col) {
+    if (nraw < 256) { raw[nraw].name = copy(key, klen); raw[nraw].value = raw_text(val, vlen); raw[nraw].src = copy(cfg_path ? cfg_path : "", cfg_path ? strlen(cfg_path) : 0); nraw++; }
+    if (is(key, klen, "quiet") || is(key, klen, "color") || is(key, klen, "file-filter") || is(key, klen, "format")) lispfmt_cfg_entry(key, klen, val, vlen, line, col);
+}
 void lispfmt_cfg_unknown(const char *key, size_t klen, size_t line, size_t col) {
     if (!cfg_error[0]) snprintf(cfg_error, sizeof cfg_error, "%s:%zu:%zu: unknown configuration key `%.*s'", cfg_path, line, col, (int)klen, key);
 }
@@ -284,7 +323,7 @@ static const struct { const char *name; int dialects; const char *severity, *cod
 #include "rules.inc"
 };
 static const char *const dialect_names[4] = { "scheme", "racket", "elisp", "cl" };
-typedef struct { size_t line, col; int file; const char *rule; char *msg; } finding;
+typedef struct { size_t line, col; int file; const char *rule; char *msg; size_t seq; } finding;      /* seq: the order they were found in, which keeps the findings of one place as sift gives them */
 static finding *found;
 static size_t nfound, capfound;
 static int cur_file, cur_dialect;
@@ -292,6 +331,11 @@ static const char *const sev_names[3] = { "info", "warning", "error" };
 static int sev_of(const char *rule) {
     for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++) if (strcmp(rules[i].name, rule) == 0) return rules[i].severity[0] == 'i' ? 0 : rules[i].severity[0] == 'w' ? 1 : 2;
     return strcmp(rule, "format") == 0 ? 2 : 1;
+}
+/* the severity of one finding: a rule's own, but sift's package-summary is an error when there is no summary at all */
+static int find_sev(const finding *f) {
+    if (strcmp(f->rule, "package-summary") == 0 && (strncmp(f->msg, "the file has no", 15) == 0 || strncmp(f->msg, "the summary after", 17) == 0)) return 2;
+    return sev_of(f->rule);
 }
 /* the checkers named by `checkers' and `exclude-checkers': each must be one of the rules (sift: unknown checker `x'), the lists kept for lint_emit */
 static char **names_list(const char *v) {
@@ -321,15 +365,20 @@ void lint_emit(size_t line, size_t col, const char *rule, const char *msg) {
         if (strcmp(rules[i].name, rule) == 0 && !(rules[i].dialects >> cur_dialect & 1)) return;   /* a rule of other dialects */
     if (sel_only && !selected(rule)) return;
     if (nfound == capfound) found = (finding *)realloc(found, (capfound = capfound ? capfound * 2 : 64) * sizeof *found);
-    found[nfound++] = (finding){ line, col, cur_file, rule, copy(msg, strlen(msg)) };
+    found[nfound] = (finding){ line, col, cur_file, rule, copy(msg, strlen(msg)), nfound };
+    nfound++;
 }
 static int by_place(const void *a, const void *b) {
     const finding *x = (const finding *)a, *y = (const finding *)b;
     if (x->file != y->file) return x->file < y->file ? -1 : 1;
     if (x->line != y->line) return x->line < y->line ? -1 : 1;
     if (x->col != y->col) return x->col < y->col ? -1 : 1;
-    return strcmp(x->rule, y->rule);
+    {   int c = strcmp(x->rule, y->rule); if (c) return c; }
+    return x->seq == y->seq ? 0 : x->seq < y->seq ? -1 : 1;
 }
+/* the same finding found twice (the engines meet at some forms) */
+static int same_finding(const finding *x, const finding *y) { return x->file == y->file && x->line == y->line && x->col == y->col && !strcmp(x->rule, y->rule) && !strcmp(x->msg, y->msg); }
+static int repeated(size_t i) { for (size_t j = i; j-- > 0 && found[j].file == found[i].file && found[j].line == found[i].line && found[j].col == found[i].col && !strcmp(found[j].rule, found[i].rule); ) if (same_finding(&found[j], &found[i])) return 1; return 0; }
 /* a text that grows (every length checked), for the SARIF document and the hook */
 typedef struct { char *s; size_t n, cap; } buf;
 static void bcat(buf *b, const char *s, size_t n) {
@@ -458,7 +507,7 @@ static void emit_sarif(const size_t *sel, size_t ns, const char *const *names) {
         if (i) bs(&b, ",");
         bs(&b, "{\"ruleId\":"); bjson(&b, r.id);
         bs(&b, ",\"ruleIndex\":"); bu(&b, ri);
-        bs(&b, ",\"level\":\""); bs(&b, sarif_level(sev_of(f->rule))); bs(&b, "\"");
+        bs(&b, ",\"level\":\""); bs(&b, sarif_level(find_sev(f))); bs(&b, "\"");
         bs(&b, ",\"message\":{\"text\":"); bjson(&b, m.s); bs(&b, "}");
         bs(&b, ",\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":"); artifact_uri(&b, names[f->file]);
         bs(&b, ",\"index\":"); bu(&b, ai);
@@ -470,17 +519,95 @@ static void emit_sarif(const size_t *sel, size_t ns, const char *const *names) {
     fputs(b.s, stdout);
     free(b.s); free(rl); free(al);
 }
+/* what check and ci say of a file that would change: sift's unified diff (render.scm), the lines the two texts share at the start and at the end taken off, the rest one hunk with three lines around */
+typedef struct { const char *p; size_t n; } ln;
+static size_t split_lines(const char *t, ln **out) {
+    size_t n = 0, cap = 16;
+    *out = (ln *)malloc(cap * sizeof **out);
+    for (const char *s = t; *s; ) {
+        const char *e = strchr(s, '\n');
+        if (n == cap) *out = (ln *)realloc(*out, (cap *= 2) * sizeof **out);
+        (*out)[n].p = s; (*out)[n++].n = e ? (size_t)(e - s) : strlen(s);
+        s = e ? e + 1 : s + strlen(s);
+    }
+    return n;
+}
+static int same_line(ln a, ln b) { return a.n == b.n && !memcmp(a.p, b.p, a.n); }
+static char *unified_diff(const char *a, const char *b, const char *label) {
+    ln *x, *y;
+    size_t nx = split_lines(a, &x), ny = split_lines(b, &y), pre = 0, suf = 0, ws, oe, ne, i;
+    buf o = { 0, 0, 0 };
+    char h[128];
+    while (pre < nx && pre < ny && same_line(x[pre], y[pre])) pre++;
+    while (suf < nx - pre && suf < ny - pre && same_line(x[nx - 1 - suf], y[ny - 1 - suf])) suf++;
+    if (pre + suf == nx && pre + suf == ny) { free(x); free(y); return NULL; }
+    ws = pre > 3 ? pre - 3 : 0; oe = nx - suf + 3 < nx ? nx - suf + 3 : nx; ne = ny - suf + 3 < ny ? ny - suf + 3 : ny;
+    bs(&o, "--- "); bs(&o, label); bs(&o, "\n+++ "); bs(&o, label);
+    snprintf(h, sizeof h, "\n@@ -%zu,%zu +%zu,%zu @@\n", ws + 1, oe - ws, ws + 1, ne - ws); bs(&o, h);
+    for (i = ws; i < pre; i++) { bs(&o, " "); bcat(&o, x[i].p, x[i].n); bs(&o, "\n"); }
+    for (i = pre; i < nx - suf; i++) { bs(&o, "-"); bcat(&o, x[i].p, x[i].n); bs(&o, "\n"); }
+    for (i = pre; i < ny - suf; i++) { bs(&o, "+"); bcat(&o, y[i].p, y[i].n); bs(&o, "\n"); }
+    for (i = nx - suf; i < oe; i++) { bs(&o, " "); bcat(&o, x[i].p, x[i].n); bs(&o, "\n"); }
+    free(x); free(y);
+    return o.s;
+}
+static char *diffs[4096];                           /* the diff of each file that check or ci found changed */
+static char checked[4096];                          /* the files that were read and linted: each has its summary line */
+static int use_color(void) { int c = color_cli ? color_cli : cfg_color; return c > 0 || (c == 0 && !getenv("NO_COLOR") && isatty(1)); }
+static void paint(int on, const char *code, const char *s, size_t n) { if (on) printf("\033[%sm%.*s\033[0m", code, (int)n, s); else printf("%.*s", (int)n, s); }
+/* the human report, a file at a time as sift's: its diff, its findings, and `N file checked, N warnings, N errors' unless -q; the colours when the output is a terminal (or --color), but not under NO_COLOR or --no-color */
+static int report_human(const char *const *names, int nsrc, const size_t *sel, size_t shown, int linting) {
+    int color = use_color(), total = 0, any = 0, clean;
+    size_t p = 0;
+    for (int k = 0; k < nsrc; k++) any |= diffs[k] != NULL;
+    clean = !shown && !any && strcmp(command, "ci") == 0;
+    for (int k = 0; k < nsrc; k++) {
+        int w = 0, e = 0;
+        if (diffs[k]) {
+            const char *d = diffs[k];
+            total++;
+            if (!out_null) fputs(d, stdout);                    /* never in colour, as sift's */
+        }
+        for ( ; p < shown && found[sel[p]].file == (size_t)k; p++) {
+            const finding *f = &found[sel[p]];
+            int sev = find_sev(f);
+            total++; w += sev == 1; e += sev == 2;
+            if (out_null) continue;
+            paint(color, "1", names[k], strlen(names[k]));
+            printf(":%zu:%zu: ", f->line, f->col);
+            paint(color, sev == 2 ? "31" : sev == 1 ? "33" : "36", sev_names[sev], strlen(sev_names[sev]));
+            printf(": [%s] %s\n", f->rule, f->msg);
+        }
+        if (linting && checked[k] && !want_quiet && cfg_quiet <= 0 && !out_null) {
+            char line[96];
+            snprintf(line, sizeof line, "1 file checked, %d warning%s, %d error%s", w, w == 1 ? "" : "s", e, e == 1 ? "" : "s");
+            paint(color, e ? "31" : w ? "33" : "32", line, strlen(line));
+            putchar('\n');
+        }
+    }
+    if (clean && !out_null) fputs("lispfmt: formatting and lint are clean\n", stderr);      /* sift's word for a clean ci */
+    return total;
+}
 /* the report of the whole run: text (file:line:col: severity: [rule] message), json (one array), github (workflow commands) or sarif; the number of findings shown */
-static int report(const char *const *names) {
+static const char *const *sort_names;
+static int by_report_file(const void *a, const void *b) {
+    size_t x = *(const size_t *)a, y = *(const size_t *)b;
+    int c = strcmp(sort_names[found[x].file], sort_names[found[y].file]);
+    return c ? c : x == y ? 0 : x < y ? -1 : 1;
+}
+static int report(const char *const *names, int nsrc, int linting) {
     size_t shown = 0, first = 1, *sel = (size_t *)malloc((nfound + 1) * sizeof *sel);
     if (nfound) qsort(found, nfound, sizeof *found, by_place);
-    for (size_t i = 0; i < nfound; i++) if (sev_of(found[i].rule) >= min_sev && !(i && by_place(&found[i], &found[i - 1]) == 0)) sel[shown++] = i;
+    for (size_t i = 0; i < nfound; i++) if (find_sev(&found[i]) >= min_sev && !repeated(i)) sel[shown++] = i;
+    if (out_sarif || out_json) { sort_names = names; qsort(sel, shown, sizeof *sel, by_report_file); }      /* sift lists a JSON or SARIF report by file name, not by the order given */
     if (out_sarif) { emit_sarif(sel, shown, names); free(sel); return (int)shown; }
+    if (!out_json && !out_github) { int r = report_human(names, nsrc, sel, shown, linting); free(sel); return r; }
     if (out_json) putchar('[');
     for (size_t k = 0; k < shown; k++) {
         const finding *f = &found[sel[k]];
-        int sev = sev_of(f->rule);
+        int sev = find_sev(f);
         if (out_json) { printf("%s{\"file\":", first ? "" : ","); json_str(names[f->file]); printf(",\"line\":%zu,\"column\":%zu,\"checker\":", f->line, f->col); json_str(f->rule); printf(",\"code\":"); json_str(code_of(f->rule)); printf(",\"severity\":\"%s\",\"message\":", sev_names[sev]); json_str(f->msg); putchar('}'); first = 0; }
+        else if (out_github && !strcmp(f->rule, "format")) printf("::error file=%s,line=%zu,title=lispfmt format::%s would be reformatted\n", names[f->file], f->line, names[f->file]);
         else if (out_github) printf("::%s file=%s,line=%zu,col=%zu,title=%s [%s]::%s\n", sev == 2 ? "error" : sev == 1 ? "warning" : "notice", names[f->file], f->line, f->col, code_of(f->rule), f->rule, f->msg);
         else printf("%s:%zu:%zu: %s: [%s] %s\n", names[f->file], f->line, f->col, sev_names[sev], f->rule, f->msg);
     }
@@ -521,8 +648,35 @@ static char *fix_text(const char *text, size_t *n, char *err, size_t errlen) {
 static const char *list[4096];
 static int nlist, list_owned;       /* list_owned: the names were made by expand (free them); else they are the operands */
 static void clear_list(void) { if (list_owned) for (int i = 0; i < nlist; i++) free((void *)list[i]); nlist = 0; list_owned = 0; }
-static int by_name(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
-static void expand(const char *path) {
+static int by_file_name(const void *a, const void *b) { return strcmp(*(const char *const *)a, *(const char *const *)b); }
+/* sift's glob (files.scm): `*` anything but a `/`, `**` anything, `?` one character but a `/`, the rest as it is; the whole text */
+static int glob_match(const char *p, const char *s) {
+    if (!*p) return !*s;
+    if (p[0] == '*' && p[1] == '*') { for (p += 2; ; s++) { if (glob_match(p, s)) return 1; if (!*s) return 0; } }
+    if (*p == '*') { for (p++; ; s++) { if (glob_match(p, s)) return 1; if (!*s || *s == '/') return 0; } }
+    return *s && (*p == '?' ? *s != '/' : *p == *s) && glob_match(p + 1, s + 1);
+}
+/* a file the walk of a directory (root) reads under the patterns (one to a line): the last that matches decides, a `!` excludes; a pattern with no `/` is matched against the name */
+static int filter_ok(const char *patterns, const char *root, const char *path) {
+    size_t rl = strlen(root);
+    const char *rel = !strncmp(path, root, rl) && path[rl] == '/' ? path + rl + 1 : path, *name = strrchr(path, '/') ? strrchr(path, '/') + 1 : path, *l = patterns;
+    int verdict = 0;
+    while (*l) {
+        const char *e = strchr(l, '\n'), *p = l;
+        size_t n = e ? (size_t)(e - l) : strlen(l);
+        char *pat;
+        int neg = *p == '!';
+        p += neg;
+        pat = copy(p, n - (size_t)neg);
+        if (glob_match(pat, strchr(pat, '/') ? rel : name)) verdict = !neg;
+        free(pat);
+        l += n + (e != NULL);
+    }
+    return verdict;
+}
+static void expand_in(const char *path, const char *root, const char *patterns);
+static void expand(const char *path) { expand_in(path, path, filter_cli ? filter_cli : filter_cfg); }
+static void expand_in(const char *path, const char *root, const char *patterns) {
     static const char *const ext[] = { ".scm", ".ss", ".sld", ".sls", ".sps", ".rkt", ".rktd", ".rktl", ".el", ".lisp", ".cl", ".asd", ".lsp", ".system", NULL };
     struct stat st;
     DIR *d;
@@ -535,11 +689,12 @@ static void expand(const char *path) {
         size_t l = strlen(e->d_name), pl = strlen(path);
         if (e->d_name[0] == '.') continue;
         p = (char *)malloc(pl + l + 2); snprintf(p, pl + l + 2, "%s/%s", path, e->d_name);
-        if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) expand(p);
+        if (stat(p, &st) == 0 && S_ISDIR(st.st_mode)) expand_in(p, root, patterns);
+        else if (patterns) { if (filter_ok(patterns, root, p) && nlist < 4096) list[nlist++] = p; else free(p); }
         else for (int i = 0; ext[i]; i++) { size_t el = strlen(ext[i]); if (l > el && strcmp(e->d_name + l - el, ext[i]) == 0) { if (nlist < 4096) list[nlist++] = p; break; } }
     }
     closedir(d);
-    qsort(list + first, (size_t)(nlist - first), sizeof list[0], by_name);   /* the files of a directory in the order of their names */
+    qsort(list + first, (size_t)(nlist - first), sizeof list[0], by_file_name);   /* the files of a directory in the order of their names */
 }
 /* the file written to a name of its own and renamed over the old (the mode kept) */
 static int write_file(const char *path, const char *text, size_t n) {
@@ -577,6 +732,12 @@ static const indent_entry indent_scheme[] = {
 }, indent_cl[] = {
 #include "cl-indent.inc"
 };
+int lispfmt_indent_known(const char *dialect, const char *name, size_t n) {
+    const indent_entry *t = !strcmp(dialect, "racket") ? indent_racket : !strcmp(dialect, "elisp") ? indent_elisp : !strcmp(dialect, "cl") ? indent_cl : indent_scheme;
+    size_t m = !strcmp(dialect, "racket") ? sizeof indent_racket / sizeof *t : !strcmp(dialect, "elisp") ? sizeof indent_elisp / sizeof *t : !strcmp(dialect, "cl") ? sizeof indent_cl / sizeof *t : sizeof indent_scheme / sizeof *t;
+    for (size_t i = 0; i < m; i++) if (strlen(t[i].name) == n && !strncmp(t[i].name, name, n)) return 1;
+    return 0;
+}
 static int cmd_indent_rules(void) {
     static const indent_entry *const tab[4] = { indent_scheme, indent_racket, indent_elisp, indent_cl };
     static const size_t len[4] = { sizeof indent_scheme / sizeof *indent_scheme, sizeof indent_racket / sizeof *indent_racket, sizeof indent_elisp / sizeof *indent_elisp, sizeof indent_cl / sizeof *indent_cl };
@@ -669,13 +830,14 @@ static int in_list(const char *const *l, const char *k) { for (; *l; l++) if (st
 /* the settings this program shows: key, default (as the yaml file says it), how the scheme form writes it (b boolean or false, s symbol, n number, q string) */
 static const struct { const char *key, *def; char kind; } shown_keys[] = {
     { "dialect", "false", 's' }, { "style", "community", 's' }, { "indent", "2", 'n' }, { "indent-char", "space", 's' }, { "indent-rules", "[]", 'r' }, { "brackets", "false", 's' },
-    { "blank-lines", "preserve", 's' }, { "comment-align", "false", 'b' }, { "force", "false", 'b' }, { "encoding", "utf-8", 'q' } };
+    { "blank-lines", "preserve", 's' }, { "comment-align", "false", 'b' }, { "force", "false", 'b' } };
 static int last_of(const setting *a, int n, const char *key) { int r = -1; for (int i = 0; i < n; i++) if (strcmp(a[i].name, key) == 0) r = i; return r; }
 /* the value of a key as it stands (the command line over the files over the default), and where it comes from */
 static const char *value_for(const char *key, const char *def, const char **src) {
     int i = last_of(cli, ncli, key);
     if (i >= 0) { *src = cli[i].src; return cli[i].value; }
     if ((i = last_of(cfg, ncfg, key)) >= 0) { *src = cfg[i].src; return cfg[i].value; }
+    if ((i = last_of(raw, nraw, key)) >= 0) { *src = raw[i].src; return raw[i].value; }
     *src = "default";
     return def;
 }
@@ -709,10 +871,14 @@ static int cmd_config(void) {
         scheme = config_fmt && strcmp(config_fmt, "scheme") == 0;
         if (config_file) load(config_file); else discover();
         if (scheme) puts("(");
-        for (size_t k = 0; k < sizeof shown_keys / sizeof *shown_keys; k++) {
+        for (size_t k = 0; k < sizeof config_keys / sizeof *config_keys; k++) {
             buf b = { 0, 0, 0 };
-            const char *src, *v;
-            if (shown_keys[k].kind == 'r') {
+            const char *src, *v, *key = config_keys[k].key, *tp = config_keys[k].type;
+            char kind = strcmp(tp, "rules") == 0 ? 'r' : strcmp(tp, "boolean") == 0 ? 'b' : strcmp(tp, "integer") == 0 ? 'n' : strcmp(tp, "names") == 0 || strcmp(tp, "hints") == 0 || strcmp(tp, "patterns") == 0 || strcmp(tp, "stdlib") == 0 ? 'l' : 's';
+            char *def = copy(config_keys[k].def, strlen(config_keys[k].def));
+            if (!strcmp(def, "#f")) strcpy(def, "false"); else if (!strcmp(def, "#t")) strcpy(def, "true"); else if (!strcmp(def, "()")) strcpy(def, "[]");
+            else if (def[0] == '(') { for (char *c = def; *c; c++) if (*c == ' ') { c[0] = ','; memmove(c + 2, c + 1, strlen(c)); c[1] = ' '; c++; } def[0] = '['; def[strlen(def) - 1] = ']'; }
+            if (kind == 'r') {
                 bs(&b, scheme ? "" : "[");
                 { buf r = { 0, 0, 0 }; rules_value(&r, &src);
                   if (scheme) bs(&b, r.s);
@@ -721,12 +887,17 @@ static int cmd_config(void) {
                 if (!scheme) bs(&b, "]");
                 if (scheme && strcmp(b.s, "") == 0) bs(&b, "()");
             } else {
-                v = value_for(shown_keys[k].key, shown_keys[k].def, &src);
-                if (scheme) scheme_value(&b, v, shown_keys[k].kind); else bs(&b, v);
+                v = value_for(key, def, &src);
+                if (!strcmp(key, "verbose") && want_verbose) { v = "true"; src = "command line (--verbose)"; }
+                if (scheme && kind == 'l' && v[0] == '[') {                 /* [a, b] is (a b) */
+                    char *l = copy(v, strlen(v));
+                    for (char *c = l; *c; c++) if (*c == '[') *c = '('; else if (*c == ']') *c = ')'; else if (*c == ',') memmove(c, c + 1, strlen(c));
+                    bs(&b, l); free(l);
+                } else if (scheme) scheme_value(&b, v, kind == 'b' || kind == 'n' ? kind : 's'); else bs(&b, v);
             }
-            if (scheme) printf("  (%s . %s)%s%s\n", shown_keys[k].key, b.s, want_verbose ? "  ; " : "", want_verbose ? src : "");
-            else printf("%s: %s%s%s\n", shown_keys[k].key, b.s, want_verbose ? "   # " : "", want_verbose ? src : "");
-            free(b.s);
+            if (scheme) printf("  (%s . %s)%s%s\n", key, b.s, want_verbose ? "  ; " : "", want_verbose ? src : "");
+            else printf("%s: %s%s%s\n", key, b.s, want_verbose ? "   # " : "", want_verbose ? src : "");
+            free(b.s); free(def);
         }
         if (scheme) puts(")");
         else if (want_verbose) puts("\n# provenance: defaults < system < user < project < command line");
@@ -799,10 +970,16 @@ static int run_command(void) {
     (void)len_unused;
     for (size_t i = 0; i < nfound; i++) free(found[i].msg);
     nfound = 0;
+    for (int i = 0; i < 4096; i++) { free(diffs[i]); diffs[i] = NULL; checked[i] = 0; }
+    cfg_quiet = -1; cfg_color = 0; out_null = 0;
     for (int i = 0; i < ncfg; i++) { free(cfg[i].name); free(cfg[i].value); free(cfg[i].src); }
     for (int i = 0; i < nlayers; i++) free(layers[i].path);
     ncfg = 0; nlayers = 0;
+    for (int i = 0; i < nraw; i++) { free(raw[i].name); free(raw[i].value); free(raw[i].src); }
+    nraw = 0;
+    if (!config_fmt) out_json = 0;
     if (config_file) load(config_file); else discover();
+    if (config_fmt) out_null = strcmp(config_fmt, "null") == 0;       /* the command line's format over the file's */
     min_sev = cli_sev >= 0 ? cli_sev : cfg_sev >= 0 ? cfg_sev : 0;
     select_checkers();
     for (int i = 0; i < ncfg; i++) if (strcmp(cfg[i].name, "dialect") == 0) dialect = cfg[i].value;
@@ -835,6 +1012,7 @@ static int run_command(void) {
             continue;
         }
         if (linting && lint_text(text, n, label, err, sizeof err)) { fprintf(stderr, "lispfmt: %s\n", err); status = 2; continue; }
+        checked[k] = 1;
         if (formatting) {
             out = api->run(text, n, err, sizeof err);
             if (!out) { fprintf(stderr, "lispfmt: %s: %s\n", label, err); status = status ? status : 1; continue; }
@@ -843,11 +1021,11 @@ static int run_command(void) {
                 else fputs(out, stdout);
             } else if (strlen(out) != n || memcmp(out, text, n)) {
                 if (strcmp(command, "format") == 0) { printf("%s\n", label); status = status ? status : 1; }   /* format --check: the files that would change */
-                else lint_emit(1, 1, "format", "the file is not formatted the way lispfmt would format it");
+                else { diffs[k] = unified_diff(text, out, label); if (out_json || out_github || out_sarif) lint_emit(1, 1, "format", "the file is not formatted the way lispfmt would format it"); }       /* a machine reads a finding, a person the diff */
             }
         }
     }
-    if ((linting || strcmp(command, "check") == 0 || strcmp(command, "ci") == 0) && report(names) && status == 0) status = 1;
+    if ((linting || strcmp(command, "check") == 0 || strcmp(command, "ci") == 0) && report(names, nsrc, linting) && status == 0) status = 1;
     return status;
 }
 
@@ -943,7 +1121,7 @@ int main(int argc, char **argv) {
     }
     if (want_version || strcmp(command, "version") == 0) { puts("lispfmt 0.1"); return 0; }
     if (strcmp(command, "lsp") == 0) return lispfmt_lsp();
-    if (config_fmt && !out_json && !out_github && !out_sarif && strcmp(config_fmt, "text") != 0 && strcmp(config_fmt, "human") != 0 && strcmp(command, "config") != 0)
+    if (config_fmt && !out_json && !out_github && !out_sarif && strcmp(config_fmt, "text") != 0 && strcmp(config_fmt, "human") != 0 && strcmp(config_fmt, "null") != 0 && strcmp(command, "config") != 0)
         die(2, "--format=%s is for `config show'", config_fmt, "");
     if (want_watch && strcmp(command, "format") && strcmp(command, "lint") && strcmp(command, "check") && strcmp(command, "fix") && strcmp(command, "ci"))
         die(2, "--watch re-runs a command that reads files: format, lint, check, fix or ci%s%s", "", "");
@@ -1019,7 +1197,7 @@ int lsp_svc_lint(int d, const char *name, const char *text, size_t n, lsp_findin
     for (size_t i = 0; i < nfound; i++) {
         const finding *f = &found[i];
         if (i && by_place(f, f - 1) == 0) { free(f->msg); continue; }
-        r[k++] = (lsp_finding){ f->line, f->col, f->rule, code_of(f->rule), sev_of(f->rule), f->msg };
+        r[k++] = (lsp_finding){ f->line, f->col, f->rule, code_of(f->rule), find_sev(f), f->msg };
     }
     nfound = 0;
     *out = r; *count = k;

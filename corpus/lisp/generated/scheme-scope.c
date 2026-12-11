@@ -4517,7 +4517,7 @@ static int sc_formals_count(sc_tok f, const char *end) {
     sc_tok k[SC_MAX];
     int n = sc_kids(f.b, end, k, SC_MAX), c = 0;
     for (int i = 0; i < n; i++) {
-        if (sc_is(k[i], "#:key") || sc_is(k[i], "#:optional") || sc_is(k[i], ".") || sc_is(k[i], "#:rest") || sc_is(k[i], "&optional") || sc_is(k[i], "&rest") || sc_is(k[i], "&key")) break;
+        if (sc_atom(k[i]) && (k[i].b[0] == '&' || k[i].b[0] == ':' || (k[i].b[0] == '#' && k[i].b[1] == ':') || sc_is(k[i], ".") || sc_is(k[i], "..."))) break;      /* a marker or a keyword: what follows is not positional (sift's formal-marker?) */
         c++;
     }
     return c;
@@ -4528,7 +4528,7 @@ static void sc_practices(const char *base, const char *form, const char *end, sc
     if (sc_in(k[0], sc_eq_heads))
         for (int i = 0; i < na; i++) {
             const char *adv = !sc_literal(arg[i]) ? 0 : arg[i].b[0] == '"' ? (lint_oldlisp() ? "equal" : "equal?") : arg[i].b[0] == '#' && arg[i].b[1] != '\\' ? 0 : lint_oldlisp() ? "eql" : "eqv?";
-            if (adv) { sc_warn(base, arg[i].b, "eq-on-literal", "`eq?` compares identity; a literal wants a value comparison"); sc_fix(k[0].b, k[0].e, sc_str(adv, adv + strlen(adv))); }
+            if (adv) { char m[160]; snprintf(m, sizeof m, "`%.*s` compares identity; a %s literal wants `%s`", (int)(k[0].e - k[0].b), k[0].b, arg[i].b[0] == '"' ? "string" : arg[i].b[0] == '#' ? "character" : "number", adv); sc_warn(base, arg[i].b, "eq-on-literal", m); sc_fix(k[0].b, k[0].e, sc_str(adv, adv + strlen(adv))); }
         }
     if (sc_in(k[0], sc_case_heads)) {
         sc_tok seen[SC_MAX], d[SC_MAX];
@@ -4574,9 +4574,13 @@ static void sc_practices(const char *base, const char *form, const char *end, sc
             sc_fix(form, end, nkept == 0 ? sc_str("'()", "'()" + 3) : nkept == 1 ? sc_str(kept[0].b, kept[0].e) : sc_make("(append", kept, nkept, 0, 0, ")"));
         }
     }
-    if ((sc_is(k[0], "define") || sc_is(k[0], "define*")) && na >= 1 && sc_is_list(arg[0]) && *arg[0].b == '(') {
+    {   /* too-many-arguments: a definition whose caller must pass more than 5 positionally (sift's definition heads; the formals are after the name, or the third element) */
         sc_tok f[SC_MAX];
-        if (sc_kids(arg[0].b, end, f, SC_MAX) >= 1 && sc_formals_count(arg[0], end) - 1 > 5) sc_warn(base, f[0].b, "too-many-arguments", "this definition takes too many positional arguments");
+        const char *at = 0;
+        int cnt = 0;
+        if (sc_in(k[0], (const char *const[]){ "define", "define*", "define-public", "define-inlinable", "define-macro", 0 }) && na >= 1 && sc_is_list(arg[0]) && *arg[0].b == '(' && sc_kids(arg[0].b, end, f, SC_MAX) >= 1) { cnt = sc_formals_count(arg[0], end) - 1; at = f[0].b; }
+        else if (sc_in(k[0], (const char *const[]){ "defun", "defmacro", "defsubst", "cl-defun", "cl-defmacro", "cl-defsubst", "defmethod", "defgeneric", "cl-defmethod", "cl-defgeneric", 0 }) && na >= 2 && sc_is_list(arg[1]) && *arg[1].b == '(') { cnt = sc_formals_count(arg[1], end); at = arg[0].b; }
+        if (at && cnt > 5) { char m[160]; snprintf(m, sizeof m, "this definition takes %d positional arguments; beyond 5 the call site stops reading as a sentence", cnt); sc_warn(base, at, "too-many-arguments", m); }
     }
 }
 /* the rules of the other files, each a function of the list (lr_NAME_list) or of the whole text (lr_NAME_file): see tests/practices.rules */

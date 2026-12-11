@@ -1,8 +1,10 @@
 sample.scm:1:11: warning: [line-length] line is 15 columns long, over the limit of 10
+sample.scm:1:14: info: [unused-argument] the argument `y` is never used; name it `_y`
 sample.scm:2:7: warning: [eq-nil] a comparison with the empty list asks whether the value is empty; `null?` says so
 sample.scm:2:11: warning: [line-length] line is 17 columns long, over the limit of 10
 sample.scm:3:11: warning: [line-length] line is 21 columns long, over the limit of 10
 sample.scm:4:7: info: [quote-of-constant] a self-evaluating datum does not need a quote
 sample.scm:4:11: warning: [line-length] line is 17 columns long, over the limit of 10
 sample.scm:5:11: warning: [line-length] line is 31 columns long, over the limit of 10
-sample.scm:5:15: info: [let-simplification] a let* with one binding binds it once; let says so
+sample.scm:5:16: info: [let-simplification] a `let*` with one binding binds it once; `let` says so
+1 file checked, 6 warnings, 0 errors

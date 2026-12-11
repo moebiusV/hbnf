@@ -1,12 +1,38 @@
 dialect: false   # default
 style: dangling   # ./sift.yaml
+line-length: 100   # ./sift.yaml
 indent: 8   # command line (--indent)
 indent-char: space   # default
 indent-rules: [(with-thing . body), (my-macro . 1)]   # ./sift.yaml
+inputs-simplification: silent   # default
 brackets: false   # default
 blank-lines: preserve   # default
+max-depth: 6   # default
+max-elements: 20   # default
+max-definition-depth: 6   # default
+max-cognitive-complexity: 15   # default
+max-cyclomatic-complexity: 10   # default
+max-positional: 5   # default
+single-letter-names: [i, j]   # default
+field-macros: [package, operating-system]   # default
+hover: true   # default
+completion: true   # default
+inlay-hints: [parameters]   # default
+stdlib: true   # default
+download-sources: false   # default
+compiler-diagnostics: true   # default
+optimize-imports: true   # default
+sort-imports: true   # default
 comment-align: false   # default
+file-filter: false   # default
+checkers: false   # default
+exclude-checkers: []   # default
+severity: info   # default
+format: human   # default
+color: auto   # default
+quiet: false   # default
+verbose: true   # command line (--verbose)
 force: false   # default
-encoding: utf-8   # default
+loop-keywords: either   # default
 
 # provenance: defaults < system < user < project < command line

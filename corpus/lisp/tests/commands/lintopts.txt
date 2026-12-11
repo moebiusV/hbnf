@@ -1,4 +1,5 @@
 sample.scm:1:1: info: [cyclomatic-complexity] this definition has 3 paths, over the budget of 1; split it
+sample.scm:1:14: info: [unused-argument] the argument `y` is never used; name it `_y`
 sample.scm:1:15: warning: [line-length] line is 15 columns long, over the limit of 14
 sample.scm:2:7: warning: [eq-nil] a comparison with the empty list asks whether the value is empty; `null?` says so
 sample.scm:2:15: warning: [line-length] line is 17 columns long, over the limit of 14
@@ -8,7 +9,8 @@ sample.scm:4:7: info: [quote-of-constant] a self-evaluating datum does not need 
 sample.scm:4:15: warning: [line-length] line is 17 columns long, over the limit of 14
 sample.scm:5:1: info: [cyclomatic-complexity] this definition has 2 paths, over the budget of 1; split it
 sample.scm:5:12: info: [single-letter-name] `a` is a single-letter name; give it a word, or list it in `single-letter-names`
-sample.scm:5:15: info: [let-simplification] a let* with one binding binds it once; let says so
 sample.scm:5:15: warning: [line-length] line is 31 columns long, over the limit of 14
+sample.scm:5:16: info: [let-simplification] a `let*` with one binding binds it once; `let` says so
 sample.scm:5:23: info: [single-letter-name] `b` is a single-letter name; give it a word, or list it in `single-letter-names`
 sample.scm:5:23: warning: [unused-binding] `b` is bound here and never used
+1 file checked, 8 warnings, 0 errors

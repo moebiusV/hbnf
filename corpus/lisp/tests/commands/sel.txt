@@ -1,3 +1,4 @@
 sample.scm:2:7: warning: [eq-nil] a comparison with the empty list asks whether the value is empty; `null?` says so
 sample.scm:3:14: warning: [unused-binding] `z` is bound here and never used
 sample.scm:5:23: warning: [unused-binding] `b` is bound here and never used
+1 file checked, 3 warnings, 0 errors

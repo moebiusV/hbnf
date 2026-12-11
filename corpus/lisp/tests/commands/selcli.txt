@@ -1,1 +1,2 @@
 sample.scm:4:7: info: [quote-of-constant] a self-evaluating datum does not need a quote
+1 file checked, 0 warnings, 0 errors

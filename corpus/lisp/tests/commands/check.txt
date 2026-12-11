@@ -1,1 +1,10 @@
-sample.scm:1:1: error: [format] the file is not formatted the way lispfmt would format it
+--- sample.scm
++++ sample.scm
+@@ -1,5 +1,5 @@
+ (define (f x y)
+   (if (eq? x '())
+-      (let ((z 1)) 2)
+-      (quote 5)))
++    (let ((z 1)) 2)
++    (quote 5)))
+ (define (g a) (let* ((b 1)) a))

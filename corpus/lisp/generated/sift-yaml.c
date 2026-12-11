@@ -9089,7 +9089,7 @@ static size_t scan_unknown_2(const char *s, size_t pos, size_t len) {
 /* what the program does with what is read: lispfmt.c defines these, the grammar calls them as it reads.  The value is the text after the colon, from its
    first non-blank to the end of the entry (a list's items follow, one to a line); the line and the column are those of the key, from 1. */
 void lispfmt_cfg_entry(const char *key, size_t klen, const char *val, size_t vlen, size_t line, size_t col);
-void lispfmt_cfg_ignored(const char *key, size_t klen, size_t line, size_t col);
+void lispfmt_cfg_ignored(const char *key, size_t klen, const char *val, size_t vlen, size_t line, size_t col);
 void lispfmt_cfg_unknown(const char *key, size_t klen, size_t line, size_t col);
 
 static void cfg_where(const char *base, const char *at, size_t *line, size_t *col) {
@@ -9130,7 +9130,7 @@ static void cfg_ignored(const char *base, const char *text, size_t len) {
     size_t k, v, line, col;
     cfg_where(base, text, &line, &col);
     cfg_split(text, len, &val, &k, &v);
-    lispfmt_cfg_ignored(text, k, line, col);
+    lispfmt_cfg_ignored(text, k, val, v, line, col);
 }
 static void cfg_unknown(const char *base, const char *text, size_t len) {
     const char *val;

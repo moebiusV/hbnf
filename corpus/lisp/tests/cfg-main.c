@@ -9,7 +9,7 @@ void lispfmt_cfg_entry(const char *k, size_t kn, const char *v, size_t vn, size_
     const char *nl = memchr(v, '\n', vn);
     printf("%zu:%zu entry %.*s %.*s%s\n", line, col, (int)kn, k, (int)(nl ? (size_t)(nl - v) : vn), v, nl ? " ..." : "");
 }
-void lispfmt_cfg_ignored(const char *k, size_t kn, size_t line, size_t col) { printf("%zu:%zu ignored %.*s\n", line, col, (int)kn, k); }
+void lispfmt_cfg_ignored(const char *k, size_t kn, const char *v, size_t vn, size_t line, size_t col) { (void)v; (void)vn; printf("%zu:%zu ignored %.*s\n", line, col, (int)kn, k); }
 void lispfmt_cfg_unknown(const char *k, size_t kn, size_t line, size_t col) { printf("%zu:%zu unknown %.*s\n", line, col, (int)kn, k); }
 
 int main(int argc, char **argv) {

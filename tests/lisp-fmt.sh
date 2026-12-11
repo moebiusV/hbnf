@@ -315,7 +315,12 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q 'waiting
 sleep 0.3; printf '(define (f x)\n  (g x))\n' > "$D/a.scm"
 for i in $(seq 1 100); do kill -0 "$(cat "$D/pid")" 2> /dev/null || break; sleep 0.1; done
 cat > "$D/want" <<'EOT'
-a.scm:1:1: error: [format] the file is not formatted the way lispfmt would format it
+--- a.scm
++++ a.scm
+@@ -1,2 +1,2 @@
+ (define (f x)
+-(g x))
++  (g x))
 lispfmt: 1 file watched; waiting for a change (Ctrl-C to stop)
 lispfmt: a.scm changed; running again
 lispfmt: 1 file watched; waiting for a change (Ctrl-C to stop)

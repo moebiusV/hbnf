@@ -63,6 +63,8 @@ static void lr_scheme_any(const char *base, sc_tok t, const char *end, sc_tok *k
         if (p == k[2].b) sc_fix(k[1].b, same ? v : comma_end, lr_scheme_s(same ? "unquote " : "unquote"));
     }
 }
+/* a form in the indentation table is a special form or a known macro, and knows its own argument list (lispfmt.c has the table; a test program of the grammar alone has none) */
+extern int lispfmt_indent_known(const char *dialect, const char *name, size_t n) __attribute__((weak));
 /* the rules of a form in a place where code is evaluated; k[0] is its symbol */
 static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *k, int nk) {
     sc_tok *a = k + 1, f[SC_MAX], b[3];
@@ -74,8 +76,10 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
         for (i = want ? (sc_is(k[0], "cond") ? 0 : lr_scheme_lead(k[0])) : na; i < na; i++)
             if ((*a[i].b == '(' || *a[i].b == '[') && *a[i].b != want && (a[i].e[-1] == ')' || a[i].e[-1] == ']')) {
                 char *r = sc_str(a[i].b, a[i].e);
-                sc_tok c[1];
-                int hd = sc_kids(a[i].b, end, c, 1) == 1 && sc_symbol(c[0]);
+                sc_tok c[SC_MAX];
+                int hd = sc_kids(a[i].b, end, c, SC_MAX) >= 1 && sc_is_list(c[0]);
+                if (hd) { sc_tok in[1]; hd = sc_kids(c[0].b, end, in, 1) >= 1; if (hd) c[0] = in[0]; }      /* a clause `((a x) body)` is named by the head of its head, as sift's node-head-name of node-head */
+                hd = hd && sc_symbol(c[0]);
                 snprintf(m, sizeof m, "`%.*s` clause is written with %s; this project writes it with %s", hd ? (int)(c[0].e - c[0].b) : 6, hd ? c[0].b : "clause",
                          want == '[' ? "parentheses" : "square brackets", want == '[' ? "square brackets" : "parentheses");
                 sc_warn(base, a[i].b, "clause-brackets", m);
@@ -112,7 +116,7 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
     }
     {   /* keyword-arguments: a call, not a declaration or a definition, with too many positional arguments */
         int paired = lr_scheme_has(k[0], "setq setq-default setq-local setopt setf psetf psetq"), count = paired ? na / 2 : na, maxp = (int)lint_option_long("max-positional", 5);
-        if (count > (paired ? 2 * maxp : maxp) && !lint_option_has("field-macros", "(package operating-system)", k[0].b, (size_t)(k[0].e - k[0].b)) && !sc_in(k[0], sc_def_heads)
+        if (count > (paired ? 2 * maxp : maxp) && (paired || !lispfmt_indent_known || !lispfmt_indent_known(lint_dialect(), k[0].b, (size_t)(k[0].e - k[0].b))) && !lint_option_has("field-macros", "(package operating-system)", k[0].b, (size_t)(k[0].e - k[0].b)) && !sc_in(k[0], sc_def_heads)
             && !lr_scheme_has(k[0], "define-module use-modules import export re-export include include-ci include-library-declarations library define-library cond-expand declare in-package defpackage require provide use-package require-theme declare-function eval-after-load with-eval-after-load eval-when-compile eval-when proclaim declaim"
                                     " list vector list* append apply call-with-values values format error warn display string-append string-join + * and or begin cond case ")
             && (paired || !lr_scheme_has(k[0], "lambda lambda* case-lambda define define* define-public define-syntax define-syntax-rule define-record-type define-values define-module define-class define-generic define-method define-inlinable define-constant library define-library import export include include-ci include-library-declarations eval-when with-syntax syntax-parameterize define-syntax-parameter identifier-syntax quasisyntax unsyntax unsyntax-splicing package/inherit origin gexp ungexp ungexp-splicing modify-phases add-before add-after replace delete substitute* modify-inputs substitute-keyword-arguments call-with-prompt call-with-port test-eq with-fluids match-record with-imported-modules with-extensions let let* letrec letrec* let-values let*-values let-syntax letrec-syntax let-optionals let-keywords cond case cond-expand when unless if and or begin do delay delay-force force parameterize with-exception-handler guard dynamic-wind call-with-values call-with-current-continuation call/cc with-input-from-file with-output-to-file call-with-output-string call-with-input-string quasiquote unquote unquote-splicing quote syntax-rules syntax-case match-lambda match assert test test-assert test-equal test-error test-group assert-equal assert-true assert-false assert-error assert-no-error assert-raises assert-eq assert-eqv assert-contains assert-matches assert-empty assert-in-range assert-not-equal assert-length assert-one-of suite test-each suite-each scenario given when-step then and-step but-step while benchmark veritas-run data-driven")))
