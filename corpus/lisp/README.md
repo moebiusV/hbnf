@@ -15,6 +15,8 @@ lint rules.  `tests/lisp-fmt.sh` is the gate.
 | `scheme-shadow.hbnf` | shadowing with hbnf's contexts: `let`, named `let`, `lambda` and `define` as productions that open a `%scope`, bind their names and say when one is already bound |
 | `lispfmt.c` `lispfmt.h` | the program: reads the command line and the configuration, finds the dialect of the file, and calls the formatter of that dialect (the four are in one binary, each its own translation unit) |
 | `grammar/` | the command line (`lispfmt-cli.hbnf`, on `grammars/optarg.hbnf`), the values of the options (`lispfmt-options.hbnf`) and the configuration file `sift.yaml` (`sift-yaml.hbnf`): the parsers generated from them are committed in `generated/`, with those of the four formatters, so building does not need hbnf (`make regen-parsers` makes them again; the gate checks they are what the grammars make) |
+| `ranges.inc` | the character range a finding names (sift's `lint-warning-range`): the whole form for the rules with a fix, the run of blanks or the comment for the text rules; read from sift's own SARIF over its source and over Emacs, Racket and Common Lisp files |
+| `inflate.c` `inflate.h` | gzip read in memory (the `.el.gz` files of Emacs's library), no process made |
 | `lispfmt.1` `lispfmt.yaml.5` | the manual of the program and of the configuration file (the second says what `sift-yaml.hbnf` says) |
 | `Makefile` `regen-parsers.sh` | `make` builds `lispfmt`; `make regen-parsers` (not part of `all`); `make check` |
 | `rewrite.c` `lint.c` | the driver: parse, then write the text the last rewrite left (`hbnf_rr_buf`); a file with a NUL byte is refused |
@@ -73,7 +75,7 @@ A spike on Scheme, with sift's own cases as the oracle (`tests/scope`, `tests/sh
   datum and a comment-out `#;` form all count as uses); its duplicate-binding compares the names of one binding list.
   There is nothing for a context to do in them.  `scheme.hbnf` is stricter than the formatter's scanners: it reads
   UTF-8 only, so a Latin-1 or EUC-JP file is refused.
-- **a rule that is scope analysis** (`scheme-shadow.hbnf`): a binding whose name an enclosing form binds.  About 37 lines,
+- **a rule that is scope analysis** (`scheme-shadow.hbnf`, since removed from the linter: it named a checker that neither sift nor `list-checkers` has, so no one could select or exclude it): a binding whose name an enclosing form binds.  About 37 lines,
   almost all grammar: the binders are productions (`let` and kin, named `let`, `lambda`, function `define`), each opens a
   `%scope`, adds its names with `%bind bound += name` and says so when `name in bound`; C only prints the line.  The
   contexts give the lifetime for nothing (a scope ends with its form, and a form that is given up on takes its names

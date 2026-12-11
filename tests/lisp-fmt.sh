@@ -245,11 +245,6 @@ for d in elisp cl racket; do
 	DIALECT=$d PAT="$W/pat" sh corpus/lisp/tests/practices.sh "$W/scope" > "$W/prac" 2>&1 || { echo "lisp-fmt: FAIL (practice rules, $d)"; head -8 "$W/prac"; fail=1; }
 	n=$((n + $(sed -n 's/^practices: \([0-9]*\) cases.*/\1/p' "$W/prac")))
 done
-for i in corpus/lisp/tests/shadow/*.scm; do
-	n=$((n + 1))
-	"$W/pat" "$i" 2>&1 > /dev/null | grep ': shadowed-binding:' | awk -F'[: ]+' '{ print $1, $2 }' > "$W/got"
-	cmp -s "$W/got" "${i%.scm}.expect" || { echo "lisp-fmt: FAIL (shadow case $(basename "$i" .scm))"; diff "$W/got" "${i%.scm}.expect" | head -4; fail=1; }
-done
 # the commands: lint, fix, check, the formats, list-checkers, explain (the files in tests/commands are what they printed and were read by eye; the exit status is 1 for findings, 0 for none)
 C=corpus/lisp/tests/commands
 for t in "lint sample.scm sample.el:lint.txt" "lint --format=json --severity=warning sample.scm:lint.json" "lint --format=github sample.el:lint.github" "fix sample.scm:fix.scm" "check sample.scm:check.txt" "explain eq-nil:explain.txt" "lint --config=sel.yaml sample.scm:sel.txt" "lint --config=lintopts.yaml sample.scm:lintopts.txt" "lint --config=sel.yaml --checker=quote-of-constant --severity=info sample.scm:selcli.txt" "lint --line-length=10 --exclude-checker=single-letter-name,unused-binding sample.scm:cliopts.txt"; do

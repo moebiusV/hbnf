@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <unistd.h>
+#include "inflate.h"
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include "stdidx.h"
@@ -111,21 +112,22 @@ static void drop(meta *m) {
 }
 
 /* ---- files ---- */
-static char *slurp(const char *path, size_t limit, int part, size_t *n) {      /* the file, or what gzip makes of it when it ends in .gz; NULL if it cannot be read or is over the limit (part: its first limit bytes instead) */
+static char *slurp(const char *path, size_t limit, int part, size_t *n) {      /* the file, or what gzip would make of it when it ends in .gz (read here, no process); NULL if it cannot be read or is over the limit (part: its first limit bytes) */
     size_t cap = 1 << 16, len = 0, k;
     char *b = (char *)malloc(cap);
-    int fd[2] = { -1, -1 }, gz = strlen(path) > 3 && !strcmp(path + strlen(path) - 3, ".gz");
-    pid_t pid = 0;
-    FILE *f;
-    if (gz && pipe(fd) == 0 && (pid = fork()) == 0) {
-        dup2(fd[1], 1); close(fd[0]); close(fd[1]); close(2);
-        execlp("gzip", "gzip", "-dc", "--", path, (char *)NULL); _exit(127);
-    }
-    if (gz) { close(fd[1]); f = pid > 0 ? fdopen(fd[0], "rb") : NULL; } else f = fopen(path, "rb");
-    while (f && (k = fread(b + len, 1, cap - len, f)) > 0) { len += k; if (len > limit) break; if (len == cap) b = (char *)realloc(b, cap *= 2); }
+    int gz = strlen(path) > 3 && !strcmp(path + strlen(path) - 3, ".gz");
+    FILE *f = fopen(path, "rb");
+    while (f && (k = fread(b + len, 1, cap - len, f)) > 0) { len += k; if (!gz && len > limit) break; if (len == cap) b = (char *)realloc(b, cap *= 2); }
     if (f) fclose(f);
-    if (pid > 0) waitpid(pid, NULL, 0);
-    if (!f || (len > limit && !part)) { free(b); return NULL; }
+    if (!f) { free(b); return NULL; }
+    if (gz) {
+        unsigned char *o;
+        size_t on;
+        int whole;
+        if (inflate_gzip((const unsigned char *)b, len, limit + 1, &o, &on, &whole)) { free(b); return NULL; }
+        free(b); b = (char *)o; len = on;
+    }
+    if (len > limit && !part) { free(b); return NULL; }
     if (len > limit) len = limit;
     b = (char *)realloc(b, len + 1); b[len] = 0; *n = len;
     return b;
@@ -282,6 +284,7 @@ static int mode = 1;                                                     /* 0 of
 static char **cfg_roots; static size_t ncfg;
 
 static int by_entry(const void *a, const void *b) { const entry *x = (const entry *)a, *y = (const entry *)b; int c = strcmp(x->name, y->name); return c ? c : (x->file > y->file) - (x->file < y->file); }
+static size_t files_in(const meta *m) { size_t k = 0; for (size_t i = 0; i < m->nfile; i++) if (!i || strcmp(m->file[i].path, m->file[i - 1].path)) k++; return k; }      /* the files of an index (a file may be several parts) */
 static int same_roots(const meta *m) { if (m->nroot != nroots) return 0; for (size_t i = 0; i < nroots; i++) if (strcmp(m->root[i], roots[i])) return 0; return 1; }
 static void index_part(int d, char *text, size_t len, part p, meta *m) {      /* what one file (or part of one; the text is the file's, it is taken) defines at its top level */
     size_t base = m->nfile;
@@ -363,11 +366,15 @@ static int load(int d) {
     if (mode == 2) for (size_t i = 0; i < ncfg; i++) root_add(cfg_roots[i]);
     else if (prog) discover(d, prog, bpath[0] ? &b : NULL);
     nested_out();
+    n = walk(d, &paths);                                                     /* the files under the roots now: a package installed since the cache was made changes their number */
     if (prog && dir && header_of(ipath, BUILTIN_BYTES, &idx) && idx.program && !strcmp(idx.program, prog) && idx.mtime == st.st_mtime && idx.size == st.st_size && same_roots(&idx)
-        && (!bpath[0] || (idx.nfile && !strcmp(idx.file[idx.nfile - 1].path, bpath)))) l->m = idx;
-    else {
+        && files_in(&idx) == n + (bpath[0] ? 1 : 0)
+        && (!bpath[0] || (idx.nfile && !strcmp(idx.file[idx.nfile - 1].path, bpath)))) {
+        l->m = idx;
+        for (size_t i = 0; i < n; i++) free(paths[i]);
+        free(paths);
+    } else {
         drop(&idx);
-        n = walk(d, &paths);
         if (bpath[0]) { char *p = dups(bpath); add(&paths, &n, &p, sizeof p); free(builtins_path[d]); builtins_path[d] = dups(bpath); }
         for (size_t i = 0; i < nroots; i++) { char *c = dups(roots[i]); add(&l->m.root, &l->m.nroot, &c, sizeof c); }
         index_files(d, paths, n, &l->m);

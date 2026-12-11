@@ -277,7 +277,7 @@ static size_t finding_end(const doc *d, size_t off) { return off < d->n ? (off +
 /* one finding as a diagnostic: the character it starts at */
 static void put_diag(sb *b, const doc *d, const lsp_finding *f) {
     size_t off = finding_offset(d->text, d->n, f), l0, c0, l1, c1;
-    position_of(d->text, off, &l0, &c0); position_of(d->text, finding_end(d, off), &l1, &c1);
+    position_of(d->text, off, &l0, &c0); position_of(d->text, f->blen && off + f->blen <= d->n ? off + f->blen : finding_end(d, off), &l1, &c1);
     puts_(b, "{\"range\":"); put_range(b, l0, c0, l1, c1);
     putf(b, ",\"severity\":%ld,\"code\":", f->severity == 2 ? 1 : f->severity == 1 ? 2 : 3); put_cstr(b, f->code);
     puts_(b, ",\"codeDescription\":{\"href\":"); { sb h = { 0 }; puts_(&h, rules_page); put(&h, "#", 1); puts_(&h, f->code); put_cstr(b, h.p); free(h.p); }
@@ -349,7 +349,8 @@ static void on_initialize(const char *id) {
 /* the index is made before any request is answered, so it is always ready: said in the server's own notification, as sift's `sift/indexStatus' is */
 static void index_status(void) {
     sb b = { 0 };
-    puts_(&b, "{\"jsonrpc\":\"2.0\",\"method\":\"lispfmt/indexStatus\",\"params\":{\"state\":\"ready\",\"done\":0,\"total\":0}}");
+    puts_(&b, "{\"jsonrpc\":\"2.0\",\"method\":\"lispfmt/indexStatus\",\"params\":{\"state\":\"ready\",\"done\":");
+    pf(&b, "%zu,\"total\":%zu}}", ix_count(), ix_count());
     send_body(&b); free(b.p);
 }
 /* once the client says it is ready: the Lisp files are watched, so that the index hears of a file that changes on disk */
@@ -710,6 +711,34 @@ static void on_rename(const char *id) {
 
 /* ---- what an editor asks about a place: hover, completion, signature help, inlay hints (the index answers, lsindex.c; this writes the JSON) ---- */
 static int enabled(const char *key) { const char *v = lsp_svc_option(key); return !v || (strcmp(v, "false") && strcmp(v, "no") && strcmp(v, "off")); }
+/* a name a form binds, hovered: the form that binds it (its first line is the detail, as sift's symbol-detail has it) and whether it is a parameter
+   (a define or lambda formal) or a variable (a let, do or named-let binder): the nearest enclosing list whose head is a binding form */
+static int binder_form(const ix_file *f, const ix_def *d, ix_span *form, int *param) {
+    static const char *const params[] = { "define", "define*", "define-public", "define-inlinable", "define-syntax-rule", "lambda", "lambda*", "case-lambda", "defun", "defmacro", "defsubst",
+        "cl-defun", "cl-defmacro", "cl-defsubst", "defmethod", "cl-defmethod", "defgeneric", "cl-defgeneric", "named-lambda", "λ", NULL };
+    static const char *const vars[] = { "let", "let*", "letrec", "letrec*", "let-values", "let*-values", "do", "do*", "flet", "labels", "macrolet", "cl-flet", "cl-labels", "cl-letf",
+        "dolist", "dotimes", "let-syntax", "letrec-syntax", "with-slots", "destructuring-bind", "multiple-value-bind", "pcase-let", "pcase-let*", "if-let", "when-let", "and-let*", NULL };
+    size_t *st = (size_t *)malloc((d->name_at.b + 1) * sizeof *st), top = 0;
+    int found = 0;
+    for (size_t i = 0; i < d->name_at.b; i++) {                 /* the lists open around the name, outermost first */
+        char c = f->text[i];
+        if (c == '"') { for (i++; i < d->name_at.b && f->text[i] != '"'; i++) if (f->text[i] == '\\') i++; }
+        else if (c == ';') { while (i < d->name_at.b && f->text[i] != '\n') i++; }
+        else if (c == '#' && f->text[i + 1] == '\\') i += 2;
+        else if (c == '(' || c == '[') st[top++] = i;
+        else if ((c == ')' || c == ']') && top) top--;
+    }
+    while (top && !found) {
+        size_t a = st[--top], p = a + 1, q, e = a;
+        while (p < f->n && strchr(" \t\r\n", f->text[p])) p++;
+        for (q = p; q < f->n && !strchr(" \t\r\n()[]\"';", f->text[q]); q++) ;
+        for (int k = 0; params[k] && !found; k++) if (strlen(params[k]) == q - p && !memcmp(f->text + p, params[k], q - p)) { *param = 1; found = 1; }
+        for (int k = 0; vars[k] && !found; k++) if (strlen(vars[k]) == q - p && !memcmp(f->text + p, vars[k], q - p)) { *param = 0; found = 1; }
+        if (found) { int dd = 0; for (e = a; e < f->n; e++) { char c = f->text[e]; if (c == '"') { for (e++; e < f->n && f->text[e] != '"'; e++) if (f->text[e] == '\\') e++; } else if (c == ';') { while (e < f->n && f->text[e] != '\n') e++; } else if (c == '(' || c == '[') dd++; else if ((c == ')' || c == ']') && --dd == 0) { e++; break; } } form->b = a; form->e = e; }
+    }
+    free(st);
+    return found;
+}
 static void on_hover(const char *id) {
     static const char *const kinds[] = { "function", "macro", "method", "variable", "constant", "class", "struct", "type", "package", "module", "alias", "parameter" };
     static const char *const dialects[] = { "scheme", "racket", "elisp", "cl" };
@@ -722,8 +751,11 @@ static void on_hover(const char *id) {
         const ix_file *g = s[0].file;
         const ix_def *d = &g->defs[s[0].def];
         char *sum = (d->kind == IX_FUNCTION || d->kind == IX_METHOD) && d->sig ? ix_summary(g, d) : NULL, *doc = ix_docstring(g, d, 1);
-        pf(&md, "**%s** \xe2\x80\x94 %s\n\n```%s\n", d->name, kinds[d->kind], dialects[f->dialect]);
-        detail_of(&md, g, d); puts_(&md, "\n```");
+        ix_def shown = *d;
+        int kind = (int)d->kind, isparam = 1;
+        if (d->binding && !d->outline && d->kind == IX_PARAMETER && binder_form(g, d, &shown.form, &isparam)) kind = isparam ? IX_PARAMETER : IX_VARIABLE;
+        pf(&md, "**%s** \xe2\x80\x94 %s\n\n```%s\n", d->name, kinds[kind], dialects[f->dialect]);
+        detail_of(&md, g, &shown); puts_(&md, "\n```");
         if (sum) { puts_(&md, "\n\n"); puts_(&md, sum); }
         if (doc) { puts_(&md, "\n\n"); puts_(&md, doc); }
         free(sum); free(doc);

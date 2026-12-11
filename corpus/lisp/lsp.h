@@ -4,7 +4,7 @@
 #define LSP_H
 #include <stddef.h>
 
-typedef struct { size_t line, col; const char *rule, *code; int severity; char *msg; } lsp_finding;   /* line and column from 1, the column in characters; severity 0 info, 1 warning, 2 error */
+typedef struct { size_t line, col; const char *rule, *code; int severity; char *msg; size_t blen; } lsp_finding;   /* line and column from 1, the column in characters; severity 0 info, 1 warning, 2 error; blen: the bytes the finding names from its place, 0 for one character */
 
 int lispfmt_lsp(void);                                                         /* the server on standard input and output: the exit status */
 void lsp_svc_init(void);                                                       /* read the configuration (once) */

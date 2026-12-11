@@ -135,10 +135,71 @@ static int lr_infer_shadow(sc_tok t, const char *end, sc_tok name, int top) {
         if (sc_is_list(k[i]) && sc_kids(k[i].b, end, c, SC_MAX) >= 2 && sc_in(c[0], sc_def_heads) && sc_binding_names(c[1], end, nm, 1) == 1 && sc_tok_eq(nm[0], name)) return 1;
     return 0;
 }
+/* a table of the symbols of a file: those it writes outside a quote and an import (for unused-import), and those a definition or a binding names (what a call can mean) */
+typedef struct { const char *b; size_t n; } lr_infer_slot;
+typedef struct { lr_infer_slot *s; size_t cap, n; int ready; } lr_infer_tab;
+static lr_infer_tab lr_infer_set, lr_infer_callable;
+static unsigned long lr_infer_hash(const char *b, size_t n) { unsigned long h = 5381; for (size_t i = 0; i < n; i++) h = h * 33 + (unsigned char)b[i]; return h; }
+static void lr_infer_tadd(lr_infer_tab *t, const char *b, size_t n) {
+    if ((t->n + 1) * 2 > t->cap) {
+        size_t oc = t->cap;
+        lr_infer_slot *old = t->s;
+        t->cap = oc ? oc * 2 : 256;
+        t->s = (lr_infer_slot *)calloc(t->cap, sizeof *t->s);
+        t->n = 0;
+        for (size_t i = 0; i < oc; i++) if (old[i].b) lr_infer_tadd(t, old[i].b, old[i].n);
+        free(old);
+    }
+    for (size_t j = lr_infer_hash(b, n) & (t->cap - 1); ; j = (j + 1) & (t->cap - 1)) {
+        if (!t->s[j].b) { t->s[j].b = b; t->s[j].n = n; t->n++; return; }
+        if (t->s[j].n == n && !memcmp(t->s[j].b, b, n)) return;
+    }
+}
+static int lr_infer_thas(const lr_infer_tab *t, sc_tok name) {
+    size_t n = (size_t)(name.e - name.b);
+    if (!t->cap) return 0;
+    for (size_t j = lr_infer_hash(name.b, n) & (t->cap - 1); t->s[j].b; j = (j + 1) & (t->cap - 1))
+        if (t->s[j].n == n && !memcmp(t->s[j].b, name.b, n)) return 1;
+    return 0;
+}
+static void lr_infer_treset(lr_infer_tab *t) { free(t->s); memset(t, 0, sizeof *t); }
+static void lr_infer_gather(sc_tok t, const char *end) {
+    sc_tok k[SC_MAX];
+    int p = sc_prefix(t.b), n;
+    if (t.b >= t.e) return;
+    if (p) { sc_tok d = { t.b + p, t.e }; if (t.b[0] != '\'' && d.b < d.e) lr_infer_gather(d, end); return; }
+    if (!sc_is_list(t)) { if (sc_symbol(t)) lr_infer_tadd(&lr_infer_set, t.b, (size_t)(t.e - t.b)); return; }
+    n = sc_kids(t.b, end, k, SC_MAX);
+    if (n && (sc_is(k[0], "import") || sc_is(k[0], "quote"))) return;
+    for (int i = 0; i < n; i++) lr_infer_gather(k[i], end);
+}
+/* every name a definition (at any depth), a let binding or a named let gives: all a call's name can mean besides the file's top-level definitions */
+static void lr_infer_names(sc_tok t, const char *end) {
+    sc_tok k[SC_MAX], b[SC_MAX], v[2], nm;
+    int n;
+    if (t.b >= t.e || !sc_is_list(t) || *t.b == '#') { if (t.b < t.e && sc_prefix(t.b)) { sc_tok d = { t.b + sc_prefix(t.b), t.e }; if (d.b < d.e) lr_infer_names(d, end); } return; }
+    n = sc_kids(t.b, end, k, SC_MAX);
+    if (n >= 2 && lr_infer_def(0, t, end, &nm)) lr_infer_tadd(&lr_infer_callable, nm.b, (size_t)(nm.e - nm.b));
+    if (n >= 2 && sc_in(k[0], sc_let_heads)) {
+        int at = sc_symbol(k[1]) && n > 2 ? 2 : 1;
+        if (at == 2) lr_infer_tadd(&lr_infer_callable, k[1].b, (size_t)(k[1].e - k[1].b));
+        if (sc_is_list(k[at])) {
+            int nb = sc_kids(k[at].b, end, b, SC_MAX);
+            for (int j = 0; j < nb; j++) if (sc_is_list(b[j]) && sc_kids(b[j].b, end, v, 2) == 2 && sc_symbol(v[0])) lr_infer_tadd(&lr_infer_callable, v[0].b, (size_t)(v[0].e - v[0].b));
+        }
+    }
+    for (int i = 0; i < n; i++) lr_infer_names(k[i], end);
+}
 static void lr_infer_check(const char *base, const char *end, sc_tok *k, int n, sc_tok *anc, int na) {
     lr_infer_ar a = { 0 };
     int p = 0, in = 0, lo = 1 << 30, ok = 0;
     char ph[128], ks[256];
+    if (!lr_infer_callable.ready) {
+        lr_infer_treset(&lr_infer_callable);
+        for (int t = 0; t < lr_infer_nt; t++) lr_infer_names(lr_infer_top[t], end);
+        lr_infer_callable.ready = 1;
+    }
+    if (!lr_infer_thas(&lr_infer_callable, k[0])) return;                    /* a name nothing in the file defines or binds: no arity to check */
     if (!lr_infer_local(&a, end, k, anc, na) || !a.n) {
         memset(&a, 0, sizeof a);
         for (int i = 0; i < na; i++) if (lr_infer_shadow(anc[i], end, k[0], i == 0)) return;
@@ -219,17 +280,26 @@ static void lr_infer_unused_def(const char *base, const char *text, const char *
             }
         break;
     }
-    for (int t = 0; ne >= 0 && t < lr_infer_nt; t++) {
-        sc_tok nm;
-        int dup = 0;
-        nk = sc_is_list(lr_infer_top[t]) ? sc_kids(lr_infer_top[t].b, end, k, SC_MAX) : 0;
-        if (nk < 2 || !(sc_is(k[0], "define") || sc_is(k[0], "define*"))) continue;
-        nm = k[1];
-        if (sc_is_list(nm) && sc_kids(nm.b, end, c, 1) == 1) nm = c[0];
-        if (!sc_atom(nm)) continue;
-        for (int i = 0; i < ne; i++) dup |= sc_tok_eq(ex[i], nm);
-        if (!dup && sc_count(text, end, nm) == 1)
-            lr_infer_warn(base, nm.b, "unused-definition", "`%.*s` is defined here, never used, and not exported; nothing can reach it", (int)(nm.e - nm.b), nm.b);
+    if (ne >= 0) {
+        sc_tok *names = (sc_tok *)malloc((size_t)(lr_infer_nt + 1) * sizeof *names);
+        int *counts = (int *)malloc((size_t)(lr_infer_nt + 1) * sizeof *counts), nn = 0;
+        for (int t = 0; t < lr_infer_nt; t++) {
+            sc_tok nm;
+            nk = sc_is_list(lr_infer_top[t]) ? sc_kids(lr_infer_top[t].b, end, k, SC_MAX) : 0;
+            if (nk < 2 || !(sc_is(k[0], "define") || sc_is(k[0], "define*"))) continue;
+            nm = k[1];
+            if (sc_is_list(nm) && sc_kids(nm.b, end, c, 1) == 1) nm = c[0];
+            if (!sc_atom(nm)) continue;
+            names[nn++] = nm;
+        }
+        sc_count_all(text, end, names, nn, counts);                            /* once for the whole file: a count for each name was a scan of the file for each */
+        for (int t = 0; t < nn; t++) {
+            int dup = 0;
+            for (int i = 0; i < ne; i++) dup |= sc_tok_eq(ex[i], names[t]);
+            if (!dup && counts[t] == 1)
+                lr_infer_warn(base, names[t].b, "unused-definition", "`%.*s` is defined here, never used, and not exported; nothing can reach it", (int)(names[t].e - names[t].b), names[t].b);
+        }
+        free(names); free(counts);
     }
 }
 
@@ -245,7 +315,14 @@ static int lr_infer_used(sc_tok t, const char *end, sc_tok name) {
     for (int i = 0; i < n; i++) if (lr_infer_used(k[i], end, name)) return 1;
     return 0;
 }
-static int lr_infer_used_file(sc_tok name, const char *end) { for (int t = 0; t < lr_infer_nt; t++) if (lr_infer_used(lr_infer_top[t], end, name)) return 1; return 0; }
+static int lr_infer_used_file(sc_tok name, const char *end) {
+    if (!lr_infer_set.ready) {
+        lr_infer_treset(&lr_infer_set);
+        for (int t = 0; t < lr_infer_nt; t++) lr_infer_gather(lr_infer_top[t], end);
+        lr_infer_set.ready = 1;
+    }
+    return sc_symbol(name) && lr_infer_thas(&lr_infer_set, name);
+}
 /* the element i of el with the space before it (the first, with the space after it): what a fix cuts */
 static void lr_infer_cut(sc_tok *el, int n, int i, const char **b, const char **e) { *b = i ? el[i - 1].e : el[i].b; *e = i || n == 1 ? el[i].e : el[1].b; }
 static void lr_infer_drop(const char *base, const char *at, const char *rule, sc_tok *el, int n, int i, const char *fmt, sc_tok a, sc_tok b) {
@@ -428,6 +505,8 @@ static void lr_infer_file(const char *base, const char *text, size_t n) {
     sc_tok k[SC_MAX], anc[64];
     int scheme = !strcmp(lint_dialect(), "scheme");
     lr_infer_nt = lr_infer_nd = lr_infer_nl = 0;
+    lr_infer_set.ready = 0;
+    lr_infer_callable.ready = 0;
     for (s = sc_trivia(text, end); s < end && lr_infer_nt < 4096; s = sc_trivia(s, end)) { lr_infer_top[lr_infer_nt].b = s; s = lr_infer_top[lr_infer_nt++].e = sc_datum(s, end); }
     lr_infer_collect(end);
     for (int t = 0; t < lr_infer_nt; t++) lr_infer_walk(base, lr_infer_top[t], end, 0, anc, 0);

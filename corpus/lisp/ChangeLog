@@ -1,4 +1,14 @@
 2026-12-11  David Walther
+	* ranges.inc, lispfmt.c, lsp.c: findings name the range sift's do (SARIF charOffset and charLength, the length of an LSP diagnostic), read from sift's SARIF
+	  over its source and over Emacs, Racket and Common Lisp files.  inflate.c: gzip read in memory (the first use of the Emacs library 27 s to 6 s); stdidx.c: the
+	  cache is made again when the number of files under the roots changes.  lsp.c: hover on a binder shows the form that binds it; lispfmt/indexStatus with the
+	  file count.  lispfmt.c: `fix' makes only the fixes of the checkers selected.
+	* scheme-pat.hbnf, scheme-scope.hbnf, lint-infer.inc, scheme.hbnf: `lint .' on sift's source 11 s to 2 s (the names of a file counted once); negated-if sees
+	  comments and does not rewrite an `if' with an else; (x x) is a use, special variables of Common Lisp and Emacs Lisp bound by a let are used, '#:x is no
+	  constant in Common Lisp, `, x' reads as an unquote, the comma ends a symbol; the shadowed-binding finding (no checker of sift's or ours) is removed with its test.
+	* lispfmt.1, lispfmt.yaml.5, NEWS, README.md: the new options, keys and output.
+
+2026-12-11  David Walther
 	* lispfmt.c, grammar/lispfmt-cli.hbnf, grammar/sift-yaml.hbnf: sift's parity audit.  -q/--quiet, --color/--no-color, -p/--file-filter (sift's glob),
 	  --format=null; the config keys quiet, color, file-filter, format; check and ci print sift's unified diff, lint and ci its count line; JSON and
 	  SARIF are listed by file name; package-summary is an error when there is no summary; `config show' lists all 36 keys.

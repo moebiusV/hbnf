@@ -515,6 +515,7 @@ static int order(const void *a, const void *b) {
     if (x->open != y->open) return y->open - x->open;
     return x->open ? (x->seq > y->seq) - (x->seq < y->seq) : strcmp(x->path, y->path);
 }
+size_t ix_count(void) { return nfiles; }
 const ix_file *const *ix_files(size_t *n) {
     qsort(files, nfiles, sizeof *files, order);
     for (size_t i = 0; i < nfiles; i++) { analyse(files[i]); name_uri(files[i]); }

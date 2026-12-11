@@ -1,3 +1,16 @@
+parity audit against sift (2026-12-11)
+  The command line: -q/--quiet, --color/--no-color, -p/--file-filter (sift's glob), --format=null; the keys quiet, color, file-filter and format.  check and ci
+  print sift's unified diff; lint and ci its count line; JSON and SARIF are listed by file name, and SARIF and the language server's diagnostics carry the range a
+  rule names (charOffset and charLength).  config show lists the 36 keys of sift's configuration.  fix makes only the fixes of the checkers selected.
+  Findings: sift's messages and positions for the simplification, negated-if, unused-argument, duplicate-binding, too-many-arguments and eq-on-literal
+  checkers; several findings at one place are all kept; the comma ends a symbol.  Where sift is wrong, lispfmt is right and says so here: it does not report
+  the formals of define-values, a repeated #:keyword of a Racket struct, a let-bound *special* variable, a call of a derived mode with no argument, or
+  (setf name) in a defgeneric as a call; it rewrites (if (not t) a) and never (if (not t) a b), which unless cannot say; and the shadowed-binding finding,
+  which no list of checkers named, is gone.  `lint .' on sift's own source takes 2 s (it took 11): the names of a file are counted once.
+  The language server: hover on a binder shows the form that binds it and calls it a parameter or a variable; lispfmt/indexStatus and the log messages; the
+  standard library's .el.gz files are read in place (inflate.c), a first use of the Emacs library takes 6 s (27), and the cache is made again when the number
+  of files under the roots has changed.
+
 lispfmt 0.1 (2026-12-10)
   Added after the first release: --format=sarif (sift's SARIF 2.1.0 document), the commands doctor, install-hooks [--force], indent-rules
   [--dialect] [--emacs] and config show|explain|trust, and --watch (format, lint, check, fix, ci run again when a file read changes).

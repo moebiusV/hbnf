@@ -317,7 +317,7 @@ typedef hbnf_str not_x0_21_23_5B_5D_10FFFF_t;
 
 typedef hbnf_str not_x0_5B_5D_7B_7D_10FFFF_t;
 
-typedef hbnf_str not_x0_8_E_1F_21_23_27_2A_3A_3C_5A_5C_5E_10FFFF_t;
+typedef hbnf_str not_x0_8_E_1F_21_23_27_2A_2B_2D_3A_3C_5A_5C_5E_10FFFF_t;
 
 typedef hbnf_str word_t;
 
@@ -2682,7 +2682,7 @@ alt_fail_6:
     p->pos = save; free_datum_fields(&r); memset(&r.bar, 0, sizeof r.bar); hbnf_arena_back(am_);
 alt_entry_7: ;
 alt_skip_7: ;
-    if (p->quiet && p->pos < p->len) { static const unsigned char gb7_[256] = {1,1,1,1,1,1,1,1,1,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,1,1,1,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,}; if (!gb7_[(unsigned char)p->text[p->pos]]) goto alt_fail_7; }
+    if (p->quiet && p->pos < p->len) { static const unsigned char gb7_[256] = {1,1,1,1,1,1,1,1,1,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,1,1,1,1,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,}; if (!gb7_[(unsigned char)p->text[p->pos]]) goto alt_fail_7; }
     if (!parse_rule_sym(p, &r.sym)) { goto alt_fail_7; }
     r._alt = 7;
     goto ok;
@@ -3962,7 +3962,10 @@ static size_t scan_chr(const char *s, size_t pos, size_t len) {
               if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 35 && c <= 39)) ok = 0; else o += n; }
               if (ok && o > br) br = o; }
             { size_t o = 0; int ok = 1;
-              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 58)) ok = 0; else o += n; }
+              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 43)) ok = 0; else o += n; }
+              if (ok && o > br) br = o; }
+            { size_t o = 0; int ok = 1;
+              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 45 && c <= 58)) ok = 0; else o += n; }
               if (ok && o > br) br = o; }
             { size_t o = 0; int ok = 1;
               if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 60 && c <= 90)) ok = 0; else o += n; }
@@ -4104,7 +4107,15 @@ static size_t scan_symch(const char *s, size_t pos, size_t len) {
         size_t off = 0;
         if (pos + off >= len) break;
         { unsigned char b = (unsigned char)s[pos + off];
-          if (!(b >= 42 && b <= 58)) break; }
+          if (!(b >= 42 && b <= 43)) break; }
+        off++;
+        if (off > best) best = off;
+    } while (0);
+    do {
+        size_t off = 0;
+        if (pos + off >= len) break;
+        { unsigned char b = (unsigned char)s[pos + off];
+          if (!(b >= 45 && b <= 58)) break; }
         off++;
         if (off > best) best = off;
     } while (0);
@@ -4180,7 +4191,10 @@ static size_t scan_sym_1(const char *s, size_t pos, size_t len) {
               if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 35 && c <= 39)) ok = 0; else o += n; }
               if (ok && o > br) br = o; }
             { size_t o = 0; int ok = 1;
-              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 58)) ok = 0; else o += n; }
+              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 43)) ok = 0; else o += n; }
+              if (ok && o > br) br = o; }
+            { size_t o = 0; int ok = 1;
+              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 45 && c <= 58)) ok = 0; else o += n; }
               if (ok && o > br) br = o; }
             { size_t o = 0; int ok = 1;
               if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 60 && c <= 90)) ok = 0; else o += n; }
@@ -4224,7 +4238,10 @@ static size_t scan_echar_1(const char *s, size_t pos, size_t len) {
                   if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 35 && c <= 39)) ok = 0; else o += n; }
                   if (ok && o > br) br = o; }
                 { size_t o = 0; int ok = 1;
-                  if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 58)) ok = 0; else o += n; }
+                  if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 43)) ok = 0; else o += n; }
+                  if (ok && o > br) br = o; }
+                { size_t o = 0; int ok = 1;
+                  if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 45 && c <= 58)) ok = 0; else o += n; }
                   if (ok && o > br) br = o; }
                 { size_t o = 0; int ok = 1;
                   if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 60 && c <= 90)) ok = 0; else o += n; }
@@ -4347,9 +4364,19 @@ static int sc_is(sc_tok t, const char *w) { return (size_t)(t.e - t.b) == strlen
 static int sc_in(sc_tok t, const char *const *list) { for (; *list; list++) if (sc_is(t, *list)) return 1; return 0; }
 
 /* how often the symbol is written in [s, e) (sift's symbol-uses: every atom under the form, quoted or not) */
-static int sc_count(const char *s, const char *e, sc_tok name) {
-    int c = 0;
-    size_t nl = (size_t)(name.e - name.b);
+/* how often each of `n` names is written in the text outside strings, comments and character literals: counts[i] for names[i], in one pass (a table of the names) */
+static void sc_count_all(const char *s, const char *e, const sc_tok *names, int n, int *counts) {
+    size_t cap = 16;
+    int *tab;
+    while (cap < (size_t)n * 2) cap <<= 1;
+    tab = (int *)malloc(cap * sizeof *tab);
+    for (size_t i = 0; i < cap; i++) tab[i] = -1;
+    for (int i = 0; i < n; i++) {
+        unsigned long h = 5381;
+        counts[i] = 0;
+        for (const char *p = names[i].b; p < names[i].e; p++) h = h * 33 + (unsigned char)*p;
+        for (size_t j = h & (cap - 1); ; j = (j + 1) & (cap - 1)) if (tab[j] < 0) { tab[j] = i; break; }
+    }
     while (s < e) {
         unsigned char ch = (unsigned char)*s;
         if (sc_ws(ch)) s++;
@@ -4361,10 +4388,13 @@ static int sc_count(const char *s, const char *e, sc_tok name) {
         else if (s[0] == '#' && s[1] == '\\') { s += 2; if (s < e) s++; while (s < e && !sc_delim((unsigned char)*s)) s++; }
         else if (ch == '(' || ch == ')' || ch == '[' || ch == ']') s++;
         else { int k = sc_prefix(s); if (k) { s += k; continue; }
-               { const char *b = s; while (s < e && !sc_delim((unsigned char)*s)) s++; if (s == b) s++; else if ((size_t)(s - b) == nl && memcmp(b, name.b, nl) == 0) c++; } }
+               { const char *b = s; unsigned long h = 5381; while (s < e && !sc_delim((unsigned char)*s)) { h = h * 33 + (unsigned char)*s; s++; }
+                 if (s == b) s++;
+                 else for (size_t j = h & (cap - 1); tab[j] >= 0; j = (j + 1) & (cap - 1)) { const sc_tok *nm = &names[tab[j]]; if ((size_t)(s - b) == (size_t)(nm->e - nm->b) && !memcmp(b, nm->b, (size_t)(s - b))) { counts[tab[j]]++; break; } } } }
     }
-    return c;
+    free(tab);
 }
+static int sc_count(const char *s, const char *e, sc_tok name) { int c; sc_count_all(s, e, &name, 1, &c); return c; }
 /* the names a binding binds: a symbol; the head of (name value); the symbols of ((a b) value) of a let-values */
 static int sc_binding_names(sc_tok binding, const char *end, sc_tok *names, int max);
 static int sc_formal_syms(const char *s, const char *end, sc_tok *names, int max) {
@@ -4410,6 +4440,9 @@ static void sc_warn(const char *base, const char *at, const char *rule, const ch
     sc_pb = base; sc_pa = at; sc_pl = line; sc_pc = col;
     lint_emit((size_t)line, (size_t)col, rule, msg);
 }
+extern int lint_fix_wanted(const char *rule) __attribute__((weak));
+/* whether the fix of a rule is made: the one rule asked for (SC_ONLY), else the checkers selected (lispfmt.c) */
+static int sc_wanted(const char *rule) { const char *o = getenv("SC_ONLY"); return o ? !strcmp(o, rule) : lint_fix_wanted ? lint_fix_wanted(rule) : 1; }
 static void sc_fix(const char *b, const char *e, char *rep) { if (sc_ne < 256) { sc_edits[sc_ne].b = b; sc_edits[sc_ne].e = e; sc_edits[sc_ne].rep = rep; sc_edits[sc_ne].rule = sc_last_rule; sc_edits[sc_ne].line = sc_last_line; sc_edits[sc_ne].col = sc_last_col; sc_ne++; } else free(rep); }
 static char *sc_str(const char *b, const char *e) { char *r = (char *)malloc((size_t)(e - b) + 1); memcpy(r, b, (size_t)(e - b)); r[e - b] = 0; return r; }
 /* pre, then the texts of the tokens a and b each after a space (none after a `(`), then post */
@@ -4439,7 +4472,7 @@ char *sc_apply(const char *text) {
     qsort(sc_edits, (size_t)sc_ne, sizeof sc_edits[0], sc_edit_cmp);
     for (int i = 0; i < sc_ne; i++) {
         size_t k, m = strlen(sc_edits[i].rep);
-        if (sc_edits[i].b < at || (getenv("SC_ONLY") && (!sc_edits[i].rule || strcmp(sc_edits[i].rule, getenv("SC_ONLY")))) || !sc_at(sc_edits[i].line, sc_edits[i].col)) continue;
+        if (sc_edits[i].b < at || (!sc_edits[i].rule || !sc_wanted(sc_edits[i].rule)) || !sc_at(sc_edits[i].line, sc_edits[i].col)) continue;
         k = (size_t)(sc_edits[i].b - at);
         r = (char *)realloc(r, len + k + m + n + 1);
         memcpy(r + len, at, k); len += k;

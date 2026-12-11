@@ -77,7 +77,7 @@ bar = "|" *( "\\" any | ~( "|" | "\\" ) ) [ "|" ]
 sym = echar | 1*symch
 ; Emacs Lisp reads `?(` and `?\C-a` as one character (LINT_DIALECT says which dialect the file is)
 echar = "?" ( "\\" any *symch | any ) !symch %where { return lint_elisp(); }
-symch = ~( 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D | "(" | ")" | "[" | "]" | '"' | ";" )
+symch = ~( 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D | "(" | ")" | "[" | "]" | '"' | ";" | "," )
 any = 0x01..0x10FFFF
 
 ; `#| ... |#` nests

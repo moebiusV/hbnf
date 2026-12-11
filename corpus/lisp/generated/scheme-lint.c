@@ -342,7 +342,7 @@ typedef hbnf_str not_x0_21_23_5B_5D_10FFFF_t;
 
 typedef hbnf_str not_x0_5B_5D_7B_7D_10FFFF_t;
 
-typedef hbnf_str not_x0_8_E_1F_21_23_27_2A_3A_3C_5A_5C_5E_10FFFF_t;
+typedef hbnf_str not_x0_8_E_1F_21_23_27_2A_2B_2D_3A_3C_5A_5C_5E_10FFFF_t;
 
 typedef hbnf_str word_t;
 
@@ -4222,7 +4222,7 @@ alt_fail_14:
     p->pos = save; free_datum_fields(&r); memset(&r.bar, 0, sizeof r.bar); hbnf_arena_back(am_);
 alt_entry_15: ;
 alt_skip_15: ;
-    if (p->quiet && p->pos < p->len) { static const unsigned char gb15_[256] = {1,1,1,1,1,1,1,1,1,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,1,1,1,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,}; if (!gb15_[(unsigned char)p->text[p->pos]]) goto alt_fail_15; }
+    if (p->quiet && p->pos < p->len) { static const unsigned char gb15_[256] = {1,1,1,1,1,1,1,1,1,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,1,1,1,1,0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,}; if (!gb15_[(unsigned char)p->text[p->pos]]) goto alt_fail_15; }
     { __typeof__(*r.sym) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_sym(p, &t_)) { goto alt_fail_15; } r.sym = hbnf_alloc(sizeof t_); *r.sym = t_; }
     r._alt = 15;
     goto ok;
@@ -9312,7 +9312,10 @@ static size_t scan_chr(const char *s, size_t pos, size_t len) {
               if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 35 && c <= 39)) ok = 0; else o += n; }
               if (ok && o > br) br = o; }
             { size_t o = 0; int ok = 1;
-              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 58)) ok = 0; else o += n; }
+              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 43)) ok = 0; else o += n; }
+              if (ok && o > br) br = o; }
+            { size_t o = 0; int ok = 1;
+              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 45 && c <= 58)) ok = 0; else o += n; }
               if (ok && o > br) br = o; }
             { size_t o = 0; int ok = 1;
               if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 60 && c <= 90)) ok = 0; else o += n; }
@@ -9454,7 +9457,15 @@ static size_t scan_symch(const char *s, size_t pos, size_t len) {
         size_t off = 0;
         if (pos + off >= len) break;
         { unsigned char b = (unsigned char)s[pos + off];
-          if (!(b >= 42 && b <= 58)) break; }
+          if (!(b >= 42 && b <= 43)) break; }
+        off++;
+        if (off > best) best = off;
+    } while (0);
+    do {
+        size_t off = 0;
+        if (pos + off >= len) break;
+        { unsigned char b = (unsigned char)s[pos + off];
+          if (!(b >= 45 && b <= 58)) break; }
         off++;
         if (off > best) best = off;
     } while (0);
@@ -9530,7 +9541,10 @@ static size_t scan_sym_1(const char *s, size_t pos, size_t len) {
               if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 35 && c <= 39)) ok = 0; else o += n; }
               if (ok && o > br) br = o; }
             { size_t o = 0; int ok = 1;
-              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 58)) ok = 0; else o += n; }
+              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 43)) ok = 0; else o += n; }
+              if (ok && o > br) br = o; }
+            { size_t o = 0; int ok = 1;
+              if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 45 && c <= 58)) ok = 0; else o += n; }
               if (ok && o > br) br = o; }
             { size_t o = 0; int ok = 1;
               if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 60 && c <= 90)) ok = 0; else o += n; }
@@ -9574,7 +9588,10 @@ static size_t scan_echar_1(const char *s, size_t pos, size_t len) {
                   if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 35 && c <= 39)) ok = 0; else o += n; }
                   if (ok && o > br) br = o; }
                 { size_t o = 0; int ok = 1;
-                  if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 58)) ok = 0; else o += n; }
+                  if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 42 && c <= 43)) ok = 0; else o += n; }
+                  if (ok && o > br) br = o; }
+                { size_t o = 0; int ok = 1;
+                  if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 45 && c <= 58)) ok = 0; else o += n; }
                   if (ok && o > br) br = o; }
                 { size_t o = 0; int ok = 1;
                   if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !(c >= 60 && c <= 90)) ok = 0; else o += n; }
@@ -10314,6 +10331,9 @@ static int lint_not_same(const char *s, size_t n) {
 }
 static const char *lint_last;
 extern const char *rewrite_text;   /* the text as read (the driver sets it) */
+extern int lint_fix_wanted(const char *rule) __attribute__((weak));
+/* whether the fix of a rule is made: the one rule asked for (SC_ONLY), else the checkers selected (lispfmt.c) */
+static int sc_wanted(const char *rule) { const char *o = getenv("SC_ONLY"); return o ? !strcmp(o, rule) : lint_fix_wanted ? lint_fix_wanted(rule) : 1; }
 void lint_emit(size_t line, size_t col, const char *rule, const char *msg);   /* where a finding goes: the driver says (lintemit.inc prints it, lispfmt collects it) */
 static int lint_say(const char *code, const char *msg, const char *at) {
     const char *f = NULL;
@@ -10325,7 +10345,8 @@ static int lint_say(const char *code, const char *msg, const char *at) {
     for (size_t i = o; i > 0 && rewrite_text[i - 1] != '\n'; i--) if (((unsigned char)rewrite_text[i - 1] & 0xC0) != 0x80) col++;
     if (at != lint_last) { lint_last = at; lint_emit(line, col, code, msg); }
     snprintf(t, sizeof t, "%zu:%zu", line, col);       /* SC_ONLY and SC_AT: only the fix of the one finding a quickfix asks for */
-    return (!only || !strcmp(only, code)) && (!w || !strcmp(w, t));
+    (void)only;
+    return sc_wanted(code) && (!w || !strcmp(w, t));
 }
 /* the finding at the keyword after the opening parenthesis, where sift reports a form's head */
 static int lint_say_head(const char *code, const char *msg, const char *at) {

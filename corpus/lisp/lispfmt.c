@@ -323,7 +323,7 @@ static const struct { const char *name; int dialects; const char *severity, *cod
 #include "rules.inc"
 };
 static const char *const dialect_names[4] = { "scheme", "racket", "elisp", "cl" };
-typedef struct { size_t line, col; int file; const char *rule; char *msg; size_t seq; } finding;      /* seq: the order they were found in, which keeps the findings of one place as sift gives them */
+typedef struct { size_t line, col; int file; const char *rule; char *msg; size_t seq, coff, clen, blen; } finding;      /* clen, blen: the range the finding names, in characters and in bytes (0: none), from character coff */      /* seq: the order they were found in, which keeps the findings of one place as sift gives them */
 static finding *found;
 static size_t nfound, capfound;
 static int cur_file, cur_dialect;
@@ -355,17 +355,19 @@ static void select_checkers(void) {
     }
 }
 static int selected(const char *rule) {
-    int only = sel_only[0] == NULL;
-    for (char **n = sel_only; *n; n++) if (strcmp(*n, rule) == 0) only = 1;
-    for (char **n = sel_not; *n; n++) if (strcmp(*n, rule) == 0) return 0;
+    int only = !sel_only || sel_only[0] == NULL;      /* the lists are not made in the language server */
+    for (char **n = sel_only; n && *n; n++) if (strcmp(*n, rule) == 0) only = 1;
+    for (char **n = sel_not; n && *n; n++) if (strcmp(*n, rule) == 0) return 0;
     return only;
 }
+/* the fix of a rule is made when its checker is selected (`fix' honours checkers and exclude-checkers) */
+int lint_fix_wanted(const char *rule) { return selected(rule); }
 void lint_emit(size_t line, size_t col, const char *rule, const char *msg) {
     for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++)
         if (strcmp(rules[i].name, rule) == 0 && !(rules[i].dialects >> cur_dialect & 1)) return;   /* a rule of other dialects */
     if (sel_only && !selected(rule)) return;
     if (nfound == capfound) found = (finding *)realloc(found, (capfound = capfound ? capfound * 2 : 64) * sizeof *found);
-    found[nfound] = (finding){ line, col, cur_file, rule, copy(msg, strlen(msg)), nfound };
+    found[nfound] = (finding){ line, col, cur_file, rule, copy(msg, strlen(msg)), nfound, 0, 0, 0 };
     nfound++;
 }
 static int by_place(const void *a, const void *b) {
@@ -512,6 +514,7 @@ static void emit_sarif(const size_t *sel, size_t ns, const char *const *names) {
         bs(&b, ",\"locations\":[{\"physicalLocation\":{\"artifactLocation\":{\"uri\":"); artifact_uri(&b, names[f->file]);
         bs(&b, ",\"index\":"); bu(&b, ai);
         bs(&b, "},\"region\":{\"startLine\":"); bu(&b, f->line); bs(&b, ",\"startColumn\":"); bu(&b, f->col);
+        if (f->clen) { bs(&b, ",\"charOffset\":"); bu(&b, f->coff); bs(&b, ",\"charLength\":"); bu(&b, f->clen); }
         bs(&b, "}}}],\"partialFingerprints\":{\"siftFingerprint/v1\":"); fingerprint(&b, r.id, names[f->file], f->msg); bs(&b, "}}");
         free(m.s);
     }
@@ -616,13 +619,36 @@ static int report(const char *const *names, int nsrc, int linting) {
     return (int)shown;
 }
 /* every linter on the text; findings are collected (cur_file, cur_dialect say whose) */
+#include "ranges.inc"
+/* the ranges of the findings made since `from': a finding of a rule that names one gets its offset and length in characters, and its length in bytes */
+static void add_ranges(const char *text, size_t n, size_t from) {
+    size_t *ls = NULL, nl = 0, capl = 0, cb = 0, cc = 0;      /* the byte offset of each line; the character count up to the byte cb */
+    for (size_t i = from; i < nfound; i++) {
+        finding *f = &found[i];
+        size_t off, b, e;
+        if (!f->line) continue;
+        if (!nl) { for (size_t k = 0; k <= n; k++) if (k == 0 || text[k - 1] == '\n') { if (nl == capl) ls = (size_t *)realloc(ls, (capl = capl ? capl * 2 : 256) * sizeof *ls); ls[nl++] = k; } }
+        if (f->line > nl) continue;
+        off = ls[f->line - 1];
+        for (size_t c = 1; c < f->col && off < n && text[off] != '\n'; c++) off += ((unsigned char)text[off] >= 0xF0) ? 4 : ((unsigned char)text[off] >= 0xE0) ? 3 : ((unsigned char)text[off] >= 0xC0) ? 2 : 1;
+        if (!rg_of(f->rule, text, n, off, &b, &e) || e <= b) continue;
+        if (b < cb) { cb = 0; cc = 0; }
+        for (; cb < b; cb++) if (((unsigned char)text[cb] & 0xC0) != 0x80) cc++;
+        f->coff = cc;
+        f->blen = e - b;
+        for (size_t k = b; k < e; k++) if (((unsigned char)text[k] & 0xC0) != 0x80) f->clen++;
+    }
+    free(ls);
+}
 static int lint_text(const char *text, size_t n, const char *name, char *err, size_t errlen) {
     static const lint_fn engines[3] = { lint_scope, lint_pat, lint_lint };
     char *fixed;
     export_lint_options();
     setenv("LINT_DIALECT", dialect_names[cur_dialect], 1);
     if (strcmp(name, "<stdin>") != 0) setenv("LINT_FILE", name, 1); else unsetenv("LINT_FILE");
+    size_t from = nfound;
     for (int e = 0; e < 3; e++) if (engines[e](text, n, 0, &fixed, err, errlen)) { char m[512]; snprintf(m, sizeof m, "%s: %s", name, err); snprintf(err, errlen, "%s", m); return 1; }
+    add_ranges(text, n, from);
     return 0;
 }
 /* the text with every fix made: each linter takes what the one before left, and the round is made again until nothing changes (at most five) */
@@ -1197,7 +1223,7 @@ int lsp_svc_lint(int d, const char *name, const char *text, size_t n, lsp_findin
     for (size_t i = 0; i < nfound; i++) {
         const finding *f = &found[i];
         if (i && by_place(f, f - 1) == 0) { free(f->msg); continue; }
-        r[k++] = (lsp_finding){ f->line, f->col, f->rule, code_of(f->rule), find_sev(f), f->msg };
+        r[k++] = (lsp_finding){ f->line, f->col, f->rule, code_of(f->rule), find_sev(f), f->msg, f->blen };
     }
     nfound = 0;
     *out = r; *count = k;

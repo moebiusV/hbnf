@@ -1,1 +1,1 @@
-(unless (ready?) (wait) (go))
+(if (not (ready?)) (wait) (go))

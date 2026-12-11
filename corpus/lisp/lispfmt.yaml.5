@@ -64,7 +64,7 @@ Names: one name, a comma list \fBa,b\fR, a list in square brackets on the line \
 (above) is read by the linters too.
 .TP
 .BR checkers ", " exclude-checkers
-Names of checkers (see \fBlispfmt list-checkers\fR) in the same forms: only these run, or all but these.  A name that is not a checker is an error, \fBunknown checker `NAME'\fR, exit status 2.  The flags are \fB\-\-checker=NAME\fR and \fB\-\-exclude\-checker=NAME\fR (repeated, or a list with commas or blanks); given on the command line, they replace the file's list.  The selection holds for \fBlint\fR and \fBci\fR; \fBfix\fR makes every fix.
+Names of checkers (see \fBlispfmt list-checkers\fR) in the same forms: only these run, or all but these.  A name that is not a checker is an error, \fBunknown checker `NAME'\fR, exit status 2.  The flags are \fB\-\-checker=NAME\fR and \fB\-\-exclude\-checker=NAME\fR (repeated, or a list with commas or blanks); given on the command line, they replace the file's list.  The selection holds for \fBlint\fR and \fBci\fR; \fBfix\fR makes the fixes of the checkers selected.
 .TP
 .B severity
 error, warning or info: the least severity shown (\fB\-\-severity=\fR on the command line wins).
@@ -83,9 +83,11 @@ Read by \fBlispfmt lsp\fR only:
 \fBhover\fR and \fBcompletion\fR (true or false, default true) turn the server's answers off;
 \fBinlay\-hints\fR is \fBfalse\fR, or \fBparameters\fR and \fBtypes\fR in a list (\fB[parameters, types]\fR, or one to a line), default \fBparameters\fR.
 \fBstdlib\fR is \fBtrue\fR (the default: the standard library the machine has), \fBfalse\fR (none), or a list of directories of Lisp source to read in place of those found (\fB[/usr/src/guile/module, ~/src/emacs/lisp]\fR, or one to a line); the implementation is still asked what it knows of itself.  Nothing is downloaded, and \fBdownload\-sources\fR is ignored.
+.SH OUTPUT KEYS
+\fBquiet\fR (true or false), \fBcolor\fR (\fBauto\fR, \fBalways\fR, \fBnever\fR), \fBfile\-filter\fR (a list of globs, as \fB\-\-file\-filter\fR) and \fBformat\fR (\fBhuman\fR, \fBjson\fR or \fBnull\fR) are read; the command line wins.  \fBlispfmt config show\fR lists all the keys of sift's configuration, in its order, with the value that holds and, with \fB\-\-verbose\fR, where it comes from.
 .SH IGNORED KEYS
 These belong to the language server and the output of sift and are accepted so that a project's file is not refused; their values are not read:
-hover, completion, inlay-hints, download-sources, compiler-diagnostics, file-filter, format, color, quiet, verbose.
+download-sources, compiler-diagnostics, verbose.
 .PP
 Any other key is an error: \fBFILE:LINE:COL: unknown configuration key `KEY'\fR.
 .SH SEE ALSO

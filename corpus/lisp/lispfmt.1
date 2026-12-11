@@ -22,7 +22,7 @@ Options are \fB\-\-name=value\fR or \fB\-\-name value\fR; \fB\-\-\fR ends the op
 The findings of the rules of sift's linter that apply to the dialect of the file, as \fIFILE:LINE:COL: SEVERITY: [RULE] message\fR, in the order of the file.
 .TP
 .B check
-Whether the files are formatted: a finding \fB[format]\fR of error severity for each that is not.
+Whether the files are formatted: for each that is not, the difference as sift prints it (a unified diff, one hunk, three lines of context, never coloured); with \fB\-\-format=json\fR, \fBgithub\fR or \fBsarif\fR a \fB[format]\fR finding of error severity instead.
 .TP
 .B fix
 The text with the fixes of the rules made (until nothing changes, five rounds at most) on standard output, or with \fB\-\-write\fR in the file.
@@ -59,7 +59,8 @@ A language server on standard input and output (JSON-RPC 2.0, each message frame
 It speaks the part of the protocol that sift's server speaks for what \fBlispfmt\fR does:
 \fBinitialize\fR, \fBinitialized\fR, \fBshutdown\fR, \fBexit\fR (status 0 after a shutdown, else 1);
 \fBtextDocument/didOpen\fR, \fBdidChange\fR (the whole text, or a range), \fBdidClose\fR and \fBdidSave\fR (the text of the buffer is kept whole; the findings are published again);
-\fBtextDocument/publishDiagnostics\fR with the findings of the linter (the rule's code, \fBSIFT\fINNN\fR, as the code, severity error, warning or information, and a link to sift's table of rules);
+\fBtextDocument/publishDiagnostics\fR with the findings of the linter (the rule's code, \fBSIFT\fINNN\fR, as the code, severity error, warning or information, a link to sift's table of rules, and the range the rule names: the whole form of a negated \fBif\fR or an \fBeq?\fR of the empty list, the run of tabs or of trailing blanks, a comment, the rest one character);
+\fBwindow/logMessage\fR after \fBinitialize\fR (\fBlispfmt 0.1: serving ROOT\fR) and after \fBinitialized\fR (whether the client watches files), and the notification \fBlispfmt/indexStatus\fR (\fBstate\fR, \fBdone\fR and \fBtotal\fR files) that \fBcapabilities.experimental.lispfmt\fR announces; the index is made before a request is answered, so the state is \fBready\fR;
 \fBtextDocument/formatting\fR (one edit for the whole buffer; a buffer whose parentheses do not match is left alone and a \fBwindow/showMessage\fR says why);
 \fBtextDocument/codeAction\fR, in sift's order and filtered by \fBcontext.only\fR as the protocol says (a kind, or the beginning of one up to a dot): a \fBquickfix\fR for each finding under the range (or, for a range with no finding, on its line) that has a fix, with the finding as its diagnostic and its one edit;
 \fBrefactor.extract\fR (the expression at the end of the range to a \fBlet\fR around the form that holds it, or to a procedure written after the top-level form, taking as arguments the parameters and \fBlet\fR names it uses; a \fBlambda\fR to a procedure before the form, or a \fB(define f (lambda ...))\fR as \fB(define (f ...) ...)\fR; the name is the operator of the call, or \fBvalue\fR, \fBextracted\fR or \fBprocedure\fR, and \fBname\-2\fR, \fBname\-3\fR when a symbol of the file is called so);
@@ -109,6 +110,15 @@ The rules are those of sift, with its names, codes and severities (the table is 
 .B \-\-stdin
 Read one text from standard input; the file named, if any, is its name in the findings.
 .TP
+.BR \-q ", " \-\-quiet
+Print nothing but the findings of \fBlint\fR and \fBci\fR: no difference, no count line, no \fBformatting and lint are clean\fR.  Also the key \fBquiet\fR.
+.TP
+.BR \-\-color ", " \-\-no\-color
+Colour the output (\fB\-\-color\fR), or not.  The default is by the terminal and \fBNO_COLOR\fR; the key \fBcolor\fR is \fBauto\fR, \fBalways\fR or \fBnever\fR.  A difference is never coloured.
+.TP
+.BR \-p ", " \-\-file\-filter= PATTERN
+Read only the files that match (repeat it, or give a list with commas or blanks).  \fB*\fR is anything but a slash, \fB**\fR anything, \fB?\fR one character but a slash; a pattern with no slash is matched against the name of the file; a leading \fB!\fR leaves out what matches; the last pattern that matches decides.  A name that starts with a dot is still skipped.  Also the key \fBfile\-filter\fR.
+.TP
 .BI \-\-severity= LEVEL
 \fBinfo\fR, \fBwarning\fR or \fBerror\fR: show the findings of at least that level.
 .TP
@@ -122,7 +132,7 @@ Skip this checker (the same forms).  An unknown name is an error, exit status 2.
 The limit of the \fBline-length\fR checker (see \fBlispfmt.yaml\fR(5) for the other options of the linters).
 .TP
 .BI \-\-format= FORMAT
-\fBtext\fR (the default; also \fBhuman\fR), \fBjson\fR (one array for the run), \fBgithub\fR (workflow commands) or \fBsarif\fR (one SARIF 2.1.0 document, as sift writes it: the tool
+\fBtext\fR (the default; also \fBhuman\fR), \fBnull\fR (nothing is printed; the exit status says it), \fBjson\fR (one array for the run, listed by file name), \fBgithub\fR (workflow commands) or \fBsarif\fR (one SARIF 2.1.0 document, as sift writes it: the tool
 \fBsift\fR with the rules that fired and their help, the files, the results with a fingerprint of the rule, the file and the message; the help of a rule carries its example).
 For \fBconfig show\fR: \fByaml\fR (the default) or \fBscheme\fR.
 .TP

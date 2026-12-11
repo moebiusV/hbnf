@@ -25,6 +25,7 @@
      ix_set (path, text, n, dialect, uri)     an open buffer (dialect as lsp.h: 0 scheme, 1 racket, 2 elisp, 3 cl); uri as the editor spelt it
      ix_close (path) / ix_touch (path)  the buffer is closed (the file on disk counts again) / the file on disk changed, appeared or went away
      ix_get (path)                      the file, analysed, or NULL
+     ix_count ()                        how many files the project has (no file is read for it)
      ix_files (&n)                      every file, open ones first (in the order they were opened), then the others by path; analysed
      ix_symbol_at (f, off, &at, &name)  the symbol under the cursor: its span and its name (free it); 0 if there is none
      ix_definitions_at (f, off, &sites) where it is defined (the binding, the definition of the file, else those of the other files of the
@@ -79,6 +80,7 @@ void ix_close(const char *path);
 void ix_touch(const char *path);
 const ix_file *ix_get(const char *path);
 const ix_file *const *ix_files(size_t *n);
+size_t ix_count(void);
 int ix_symbol_at(const ix_file *f, size_t off, ix_span *at, char **name);
 size_t ix_definitions_at(const ix_file *f, size_t off, ix_site **out);
 size_t ix_references(const ix_file *f, size_t off, int decl, ix_hit **out);
