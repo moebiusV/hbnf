@@ -59,6 +59,72 @@ static void put(setting *a, int *n, const char *key, const char *val, size_t vle
     (*n)++;
 }
 
+/* the options of the linters (sift's keys of the same names) and the selection of checkers: layers, the command line over the files; the value of a list is "(a b)" as the linters read it */
+static struct { char *name, *value; int layer; } lopt[256];
+static int nlopt, cli_sev = -1, cfg_sev = -1;
+static char **sel_only, **sel_not;                  /* the checkers asked for, and those left out (NULL-ended lists) */
+static const char *const lint_keys[] = { "line-length", "max-depth", "max-elements", "max-definition-depth", "max-cognitive-complexity", "max-cyclomatic-complexity",
+    "max-positional", "inputs-simplification", "loop-keywords", "single-letter-names", "field-macros", "checkers", "exclude-checkers", "brackets", NULL };
+static int is_lint_key(const char *k) { for (int i = 0; lint_keys[i]; i++) if (strcmp(k, lint_keys[i]) == 0) return 1; return 0; }
+static int is_names_key(const char *k) { return strcmp(k, "single-letter-names") == 0 || strcmp(k, "field-macros") == 0 || strcmp(k, "checkers") == 0 || strcmp(k, "exclude-checkers") == 0; }
+/* the names of a value (a name, `a,b`, `[a, b]`, or the `- a` lines of a block) as "(a b)"; quotes are taken off, a comment after a blank is not read */
+static char *names_of(const char *v, size_t n) {
+    char *r = (char *)malloc(n + 3);
+    size_t k = 0, i = 0;
+    int bol = 1, first = 1;
+    r[k++] = '(';
+    while (i < n) {
+        char c = v[i];
+        if (c == '\n' || c == '\r') { bol = 1; i++; continue; }
+        if (c == ' ' || c == ',' || c == '[' || c == ']') { i++; continue; }
+        if (c == '#' && (bol || i == 0 || v[i - 1] == ' ')) { while (i < n && v[i] != '\n' && v[i] != '\r') i++; continue; }
+        if (c == '-' && bol && i + 1 < n && v[i + 1] == ' ') { bol = 0; i++; continue; }
+        bol = 0;
+        if (!first) r[k++] = ' ';
+        first = 0;
+        if (c == '"' || c == '\'') { i++; while (i < n && v[i] != c) r[k++] = v[i++]; i++; }
+        else while (i < n && !strchr(" ,[]\n\r", v[i])) r[k++] = v[i++];
+    }
+    r[k++] = ')'; r[k] = 0;
+    return r;
+}
+/* a linter option, from a file (layer 0) or from the command line (1); a repeated --checker adds to the names already given */
+static void put_lint(int layer, const char *key, const char *val, size_t vlen) {
+    char *v;
+    if (nlopt == 256) die(2, "too many options%s%s", "", "");
+    v = is_names_key(key) ? names_of(val, vlen) : value_of(key, val, vlen);
+    for (int i = 0; layer && i < nlopt; i++) if (lopt[i].layer && strcmp(lopt[i].name, key) == 0 && is_names_key(key)) {
+        size_t a = strlen(lopt[i].value), b = strlen(v);
+        char *m = (char *)malloc(a + b + 2);
+        memcpy(m, lopt[i].value, a - 1); m[a - 1] = 0;
+        if (b > 2) { if (a > 2) strcat(m, " "); strcat(m, v + 1); } else strcat(m, ")");
+        free(lopt[i].value); free(v); lopt[i].value = m;
+        return;
+    }
+    lopt[nlopt].name = copy(key, strlen(key)); lopt[nlopt].value = v; lopt[nlopt].layer = layer;
+    nlopt++;
+}
+/* the value a linter option has in the end: the command line's, else the last file's */
+static const char *lint_value(const char *key) {
+    const char *r = NULL;
+    for (int l = 0; l < 2; l++) for (int i = 0; i < nlopt; i++) if (lopt[i].layer == l && strcmp(lopt[i].name, key) == 0) r = lopt[i].value;
+    return r;
+}
+/* LINT_OPTIONS="name=value ..." for the linters (the selection of checkers is the program's own) */
+static void export_lint_options(void) {
+    size_t cap = 64;
+    char *b;
+    for (int i = 0; i < nlopt; i++) cap += strlen(lopt[i].name) + strlen(lopt[i].value) + 3;
+    b = (char *)malloc(cap); b[0] = 0;
+    for (int i = 0; lint_keys[i]; i++) {
+        const char *v = lint_value(lint_keys[i]);
+        if (!v || strcmp(lint_keys[i], "checkers") == 0 || strcmp(lint_keys[i], "exclude-checkers") == 0) continue;
+        sprintf(b + strlen(b), "%s%s=%s", b[0] ? " " : "", lint_keys[i], v);
+    }
+    if (b[0]) setenv("LINT_OPTIONS", b, 1); else unsetenv("LINT_OPTIONS");
+    free(b);
+}
+
 /* ---- what the command line says (called by the grammar of the command line, as it reads) ---- */
 void lispfmt_cli_command(const char *t, size_t n) { command = copy(t, n); }
 void lispfmt_cli_flag(const char *t, size_t n) {
@@ -78,9 +144,12 @@ void lispfmt_cli_valued(const char *t, size_t n) {
     while (k < n && t[k] != '=' && t[k] != 0) k++;
     key = copy(t, k);
     if (strcmp(key, "config") == 0) config_file = copy(t + k + 1, n - k - 1);
-    else if (strcmp(key, "severity") == 0) min_sev = t[k + 1] == 'i' ? 0 : t[k + 1] == 'w' ? 1 : 2;
+    else if (strcmp(key, "severity") == 0) cli_sev = t[k + 1] == 'i' ? 0 : t[k + 1] == 'w' ? 1 : 2;
+    else if (strcmp(key, "line-length") == 0) put_lint(1, key, t + k + 1, n - k - 1);
+    else if (strcmp(key, "checker") == 0) put_lint(1, "checkers", t + k + 1, n - k - 1);
+    else if (strcmp(key, "exclude-checker") == 0) put_lint(1, "exclude-checkers", t + k + 1, n - k - 1);
     else if (strcmp(key, "format") == 0) { config_fmt = copy(t + k + 1, n - k - 1); out_json = t[k + 1] == 'j'; out_github = t[k + 1] == 'g'; out_sarif = strcmp(config_fmt, "sarif") == 0; }
-    else put(cli, &ncli, key, t + k + 1, n - k - 1);
+    else { put(cli, &ncli, key, t + k + 1, n - k - 1); if (strcmp(key, "brackets") == 0) put_lint(1, key, t + k + 1, n - k - 1); }
     free(key);
 }
 void lispfmt_cli_operand(const char *t, size_t n) { if (nfiles == 256) die(2, "too many files%s%s", "", ""); files[nfiles++] = copy(t, n); }
@@ -109,7 +178,9 @@ void lispfmt_cfg_entry(const char *key, size_t klen, const char *val, size_t vle
     char *k = copy(key, klen);
     (void)line; (void)col;
     if (strcmp(k, "indent-rules") == 0) { if (!is(val, vlen, "[]")) rules_of(val, vlen); }
-    else if (strcmp(k, "force") != 0) put(cfg, &ncfg, k, val, vlen);        /* force: a text with a fault is formatted anyway, here */
+    else if (strcmp(k, "severity") == 0) { char *v = lower(val[0] == '"' || val[0] == '\'' ? val + 1 : val, 1); cfg_sev = v[0] == 'i' ? 0 : v[0] == 'w' ? 1 : 2; free(v); }
+    else if (is_lint_key(k) && strcmp(k, "brackets") != 0) put_lint(0, k, val, vlen);
+    else if (strcmp(k, "force") != 0) { put(cfg, &ncfg, k, val, vlen); if (strcmp(k, "brackets") == 0) put_lint(0, k, val, vlen); }        /* force: a text with a fault is formatted anyway, here */
     free(k);
 }
 void lispfmt_cfg_ignored(const char *key, size_t klen, size_t line, size_t col) { (void)key; (void)klen; (void)line; (void)col; }
@@ -218,9 +289,33 @@ static int sev_of(const char *rule) {
     for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++) if (strcmp(rules[i].name, rule) == 0) return rules[i].severity[0] == 'i' ? 0 : rules[i].severity[0] == 'w' ? 1 : 2;
     return strcmp(rule, "format") == 0 ? 2 : 1;
 }
+/* the checkers named by `checkers' and `exclude-checkers': each must be one of the rules (sift: unknown checker `x'), the lists kept for lint_emit */
+static char **names_list(const char *v) {
+    char **r = (char **)calloc(64, sizeof *r), *c, *p;
+    int k = 0;
+    if (!v) v = "()";
+    c = copy(v, strlen(v));
+    for (p = strtok(c, "() "); p && k < 63; p = strtok(NULL, "() ")) r[k++] = p;
+    return r;
+}
+static void select_checkers(void) {
+    sel_only = names_list(lint_value("checkers")); sel_not = names_list(lint_value("exclude-checkers"));
+    for (int w = 0; w < 2; w++) for (char **n = w ? sel_not : sel_only; *n; n++) {
+        int ok = strcmp(*n, "format") == 0;
+        for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++) if (strcmp(rules[i].name, *n) == 0) ok = 1;
+        if (!ok) die(2, "unknown checker `%s'; run `lispfmt list-checkers' to see them all%s", *n, "");
+    }
+}
+static int selected(const char *rule) {
+    int only = sel_only[0] == NULL;
+    for (char **n = sel_only; *n; n++) if (strcmp(*n, rule) == 0) only = 1;
+    for (char **n = sel_not; *n; n++) if (strcmp(*n, rule) == 0) return 0;
+    return only;
+}
 void lint_emit(size_t line, size_t col, const char *rule, const char *msg) {
     for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++)
         if (strcmp(rules[i].name, rule) == 0 && !(rules[i].dialects >> cur_dialect & 1)) return;   /* a rule of other dialects */
+    if (sel_only && !selected(rule)) return;
     if (nfound == capfound) found = (finding *)realloc(found, (capfound = capfound ? capfound * 2 : 64) * sizeof *found);
     found[nfound++] = (finding){ line, col, cur_file, rule, copy(msg, strlen(msg)) };
 }
@@ -393,6 +488,7 @@ static int report(const char *const *names) {
 static int lint_text(const char *text, size_t n, const char *name, char *err, size_t errlen) {
     static const lint_fn engines[4] = { lint_scope, lint_pat, lint_shadow, lint_lint };
     char *fixed;
+    export_lint_options();
     setenv("LINT_DIALECT", dialect_names[cur_dialect], 1);
     if (strcmp(name, "<stdin>") != 0) setenv("LINT_FILE", name, 1); else unsetenv("LINT_FILE");
     for (int e = 0; e < 4; e++) if (engines[e](text, n, 0, &fixed, err, errlen)) { char m[512]; snprintf(m, sizeof m, "%s: %s", name, err); snprintf(err, errlen, "%s", m); return 1; }
@@ -402,6 +498,7 @@ static int lint_text(const char *text, size_t n, const char *name, char *err, si
 static char *fix_text(const char *text, size_t *n, char *err, size_t errlen) {
     static const lint_fn engines[4] = { lint_scope, lint_pat, lint_shadow, lint_lint };
     char *cur = copy(text, *n);
+    export_lint_options();
     setenv("LINT_DIALECT", dialect_names[cur_dialect], 1);
     for (int round = 0; round < 5; round++) {
         int changed = 0;
@@ -701,6 +798,8 @@ static int run_command(void) {
     for (int i = 0; i < nlayers; i++) free(layers[i].path);
     ncfg = 0; nlayers = 0;
     if (config_file) load(config_file); else discover();
+    min_sev = cli_sev >= 0 ? cli_sev : cfg_sev >= 0 ? cfg_sev : 0;
+    select_checkers();
     for (int i = 0; i < ncfg; i++) if (strcmp(cfg[i].name, "dialect") == 0) dialect = cfg[i].value;
     for (int i = 0; i < ncli; i++) if (strcmp(cli[i].name, "dialect") == 0) dialect = cli[i].value;
     clear_list();

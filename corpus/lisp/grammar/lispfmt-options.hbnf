@@ -12,6 +12,8 @@ include "../../../grammars/common.hbnf"
 v-dialect     = i"scheme" | i"racket" | i"rkt" | i"elisp" | i"emacs-lisp" | i"emacs" | i"common-lisp" | i"cl" | i"lisp"
 v-style       = i"community" | i"dangling"
 v-indent      = 0x31..0x39 *DIGIT
+; a limit of the linter: a whole number, at least 1
+v-count       = 0x31..0x39 *DIGIT
 v-indent-char = "spaces" | "space" | "tabs" | "tab"
 v-brackets    = i"square" | i"parens" | i"preserve"
 v-blank-lines = i"preserve" | i"one"

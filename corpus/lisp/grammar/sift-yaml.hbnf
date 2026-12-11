@@ -10,11 +10,14 @@
 ;   # a comment, and ; at the start of a line
 ;   style: dangling                  a scalar: plain, "double-quoted" or 'single-quoted'
 ;   indent-char: tab                 (the values are those of the command line: lispfmt-options.hbnf)
-;   checkers: [a, b]                 a list on one line: the keys of the linter and the language server are accepted, and ignored
+;   checkers: [a, b]                 a list on one line (or `a,b`, or one item to a line, as `-` items)
+;   line-length: 100                 the keys of the linter: line-length max-depth max-elements max-definition-depth max-cognitive-complexity
+;                                    max-cyclomatic-complexity max-positional (a number), inputs-simplification, loop-keywords, severity,
+;                                    single-letter-names field-macros checkers exclude-checkers (names)
 ;   indent-rules:                    a list, one item to a line, at the key's column or further in
 ;     - [with-my-thing, 2]           a project's own macro: a column count, `body` or `align`
 ;
-; A key sift knows and this program does not use is read and ignored; a key nobody knows is an error, `unknown configuration key`;
+; A key of the language server or of the output that this program does not use is read and ignored; a key nobody knows is an error, `unknown configuration key`;
 ; a value that does not fit its key is an error that says what was expected, with the line and the column.  What this grammar
 ; refuses that sift reads (and gets wrong): anchors, tags, `{a: b}`, `|` blocks, a list over several lines in square brackets.
 prefix none
@@ -54,6 +57,20 @@ typed   = "dialect:" 1*SP q(v-dialect) stmt-end
         | "comment-align:" 1*SP q(v-bool) stmt-end
         | "force:" 1*SP q(v-bool) stmt-end
         | "indent-rules:" ( 1*SP "[]" stmt-end | stmt-end 1*( *skip rule-item ) )
+        | count-key ":" 1*SP q(v-count) stmt-end
+        | "inputs-simplification:" 1*SP q(v-inputs) stmt-end
+        | "loop-keywords:" 1*SP q(v-loop) stmt-end
+        | "severity:" 1*SP q(v-severity) stmt-end
+        | names-key ":" ( 1*SP names-val stmt-end | stmt-end 1*( *skip *SP "-" 1*SP name stmt-end ) )
+; the keys the linters read (they reach them as LINT_OPTIONS), and sift's selection of checkers and its least severity
+count-key = "line-length" | "max-depth" | "max-elements" | "max-definition-depth" | "max-cognitive-complexity" | "max-cyclomatic-complexity" | "max-positional"
+names-key = "single-letter-names" | "field-macros" | "checkers" | "exclude-checkers"
+v-inputs  = i"silent" | i"safe" | i"always"
+v-loop    = i"either" | i"literal" | i"symbolic"
+v-severity = i"error" | i"warning" | i"info"
+; a name, a comma list of them, or a list in square brackets on the line
+names-val = "[" *SP [ name *( *SP "," *SP name ) *SP ] "]" | name *( *SP "," *SP name )
+name      = DQUOTE 1*~( DQUOTE | LF | CR ) DQUOTE | "'" 1*~( "'" | LF | CR ) "'" | 1*~( 0x2C | 0x5B | 0x5D | 0x20 | 0x0A | 0x0D | 0x22 | 0x27 )
 v-bool  = i"true" | i"yes" | i"on" | i"false" | i"no" | i"off"
 rule-item = *SP "-" 1*SP "[" *SP rule-name *SP "," *SP ( "body" | "align" | 1*DIGIT ) *SP "]" stmt-end
 rule-name = 1*~( 0x2C | 0x5D | 0x20 | 0x0A | 0x0D )
@@ -61,16 +78,14 @@ rule-name = 1*~( 0x2C | 0x5D | 0x20 | 0x0A | 0x0D )
 ; a scalar, with or without its quotes
 q(X)    := X | DQUOTE X DQUOTE | "'" X "'"
 
-; the keys of the linter, the language server and the output: a scalar, a list on a line, or a list one item to a line
+; the keys of the language server and the output, which this program does not use: a scalar, a list on a line, or a list one item to a line
 ignored = ignored-key ":" ( 1*SP *~( LF | CR ) stmt-end | stmt-end *( *skip *SP "-" 1*SP *~( LF | CR ) stmt-end ) )
-ignored-key = "line-length" | "inputs-simplification" | "max-depth" | "max-elements" | "max-definition-depth" | "max-cognitive-complexity"
-            | "max-cyclomatic-complexity" | "max-positional" | "single-letter-names" | "field-macros" | "hover" | "completion" | "inlay-hints"
-            | "stdlib" | "download-sources" | "compiler-diagnostics" | "optimize-imports" | "sort-imports" | "file-filter" | "checkers"
-            | "exclude-checkers" | "severity" | "format" | "color" | "quiet" | "verbose" | "loop-keywords"
+ignored-key = "hover" | "completion" | "inlay-hints" | "stdlib" | "download-sources" | "compiler-diagnostics" | "optimize-imports" | "sort-imports"
+            | "file-filter" | "format" | "color" | "quiet" | "verbose"
 
 ; any other key is an error (a known key with a value that does not fit is refused above, not here)
 unknown = !known-key 1*~( 0x3A | 0x20 | 0x0A | 0x0D ) ":" *~( LF | CR ) stmt-end
-known-key = ( "dialect" | "style" | "indent-char" | "indent-rules" | "indent" | "brackets" | "blank-lines" | "encoding" | "comment-align" | "force" | ignored-key ) ":"
+known-key = ( "dialect" | "style" | "indent-char" | "indent-rules" | "indent" | "brackets" | "blank-lines" | "encoding" | "comment-align" | "force" | count-key | names-key | "inputs-simplification" | "loop-keywords" | "severity" | ignored-key ) ":"
 {
 #include <stdlib.h>
 #include <string.h>
