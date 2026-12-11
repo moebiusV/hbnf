@@ -1,3 +1,12 @@
+2026-12-11  David Walther
+	* scheme-pat.hbnf: unused-binding and unused-argument by hbnf's counting facts and `%exit` (a use is `=> N.uses += 1`, a binder ends with
+	  `%exit(bound as N where N.uses == 0)`); the use array and su_close are gone.  A let and a let* bind each name after its initializer, a letrec
+	  binds its names first (a lookahead); the shadowing rule is a lookahead on every bound name, lambda and named let are binders, and
+	  scheme-shadow.hbnf with its engine and generated parser is removed.  Tried and left: duplicate-binding by a count (one consequence only per
+	  alternative, so a name cannot be added and counted at once), unused-definition and the let/letrec reference counts of lint-*.inc (the
+	  grammar form is as long as the C), the index of the language server.
+	* generated/*.c: made again by the hbnf with counting facts (its context entry has a count and a kind).
+
 2026-12-10  David Walther
 	* lsindex.c, lsindex.h, scheme-index.hbnf: the index of the project; lsp.c: definition, references, documentHighlight, documentSymbol, workspace/symbol,
 	  prepareRename, rename, willRenameFiles, didRenameFiles, didChangeWatchedFiles; tests/lsp/nav.jsonl with the fixture tests/lsp/proj.
