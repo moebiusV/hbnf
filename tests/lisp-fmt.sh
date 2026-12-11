@@ -200,6 +200,7 @@ n=$((n + 1))
 sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/noshutdown.jsonl corpus/lisp/tests/lsp/noshutdown.expected 1 || fail=1
 # the standard library against the REAL guile, emacs, sbcl and racket (the sessions above use fixtures for the exact shapes; this one asks the installed programs)
 sh corpus/lisp/tests/lsp/real.sh "$W/lispfmt" || fail=1
+sh corpus/lisp/tests/lsp/scale.sh "$W/lispfmt" || fail=1
 for g in scope; do
 	sh corpus/lisp/build.sh corpus/lisp/scheme-$g.hbnf "$W/$g" lint.c 2> "$W/err" || { echo "lisp-fmt: FAIL ($g grammar: $(head -c 300 "$W/err"))"; exit 1; }
 done

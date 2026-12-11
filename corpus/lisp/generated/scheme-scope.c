@@ -4398,11 +4398,16 @@ static long sc_last_line, sc_last_col;
 static sc_edit sc_edits[256];
 static int sc_ne;
 void lint_emit(size_t line, size_t col, const char *rule, const char *msg);   /* where a finding goes: the driver says (lintemit.inc prints it, lispfmt collects it) */
+static const char *sc_pb, *sc_pa;                      /* where the last finding was: the next one counts from there when it is further on */
+static long sc_pl, sc_pc;
 static void sc_warn(const char *base, const char *at, const char *rule, const char *msg) {
     long line = 1, col = 1;
+    const char *p = base;
     sc_last_rule = rule;
-    for (const char *p = base; p < at; p++) { if (*p == '\n') { line++; col = 1; } else if (((unsigned char)*p & 0xC0) != 0x80) col++; }
+    if (sc_pb == base && at >= sc_pa) { p = sc_pa; line = sc_pl; col = sc_pc; }
+    for (; p < at; p++) { if (*p == '\n') { line++; col = 1; } else if (((unsigned char)*p & 0xC0) != 0x80) col++; }
     sc_last_line = line; sc_last_col = col;
+    sc_pb = base; sc_pa = at; sc_pl = line; sc_pc = col;
     lint_emit((size_t)line, (size_t)col, rule, msg);
 }
 static void sc_fix(const char *b, const char *e, char *rep) { if (sc_ne < 256) { sc_edits[sc_ne].b = b; sc_edits[sc_ne].e = e; sc_edits[sc_ne].rep = rep; sc_edits[sc_ne].rule = sc_last_rule; sc_edits[sc_ne].line = sc_last_line; sc_edits[sc_ne].col = sc_last_col; sc_ne++; } else free(rep); }

@@ -1,4 +1,11 @@
 2026-12-11  David Walther
+	* lsindex.c, lsp.c, scheme-scope.hbnf: what the index and the answers did in time that grew with the square of the file is mended.  settle(): the scope of a
+	  definition by a stack of the forms around it (it read every earlier definition), the form a definition binds in by a search among the top-level forms and
+	  the definition around it, the binder of a mention by a search by place and the inner definitions by name (each mention read every definition); ix_sig reads
+	  only the events just before its list; put_outline reads only the definitions inside the form.  lsp.c: a byte offset becomes line and column from an index of
+	  the line starts of its text (made once for each text a message asks about, forgotten at each message and when a text is replaced), not by reading from the
+	  beginning; line_start is the same index.  sc_warn counts the line and column from the last finding.  4000 functions (16000 definitions): 17.6 s, now 1.4 s;
+	  30000 one-line definitions: more than 2 minutes, now 1.8 s.  tests/lsp/scale.sh (in the gate): 4000 functions must be answered in 10 s.
 	* tests/lsp/real.sh, stdidx.c: the standard library is checked against the REAL guile, emacs, sbcl and racket (a dialect whose program is not installed is
 	  said to be skipped): hover, signatureHelp and completion on names every installation has, from an empty cache and again from the cache (no program asked).
 	  It found, and these are mended: the SBCL script stopped at the first dotted lambda list (a generic function's) and wrote nothing; Emacs printed the argument

@@ -30,7 +30,7 @@ $(BUILD)/%-fmt.o: generated/%-fmt.c lispfmt.h
 LINT_scope = scheme-scope
 LINT_pat = scheme-pat
 LINT_lint = scheme-lint
-RESET_scope = sc_ne = 0; sc_last_rule = 0
+RESET_scope = sc_ne = 0; sc_last_rule = 0; sc_pb = 0
 RESET_pat = lint_n = 0
 RESET_lint = lint_last = 0
 FIXED_scope = sc_apply(text)

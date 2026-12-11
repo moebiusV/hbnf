@@ -193,11 +193,27 @@ static void log_message(const char *message) {
 
 /* ---- positions: the protocol counts UTF-16 code units, the text is UTF-8 ---- */
 static size_t u8len(unsigned char c) { return c < 0x80 ? 1 : c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1; }
-static size_t line_start(const char *t, size_t n, size_t line) {
-    size_t i = 0;
-    while (line-- > 0) { const char *e = memchr(t + i, '\n', n - i); if (!e) return n; i = (size_t)(e - t) + 1; }
-    return i;
+/* a byte offset as line and column (UTF-16 units): from the index of the line starts of its text, made once for each text a message asks about (pos_reset forgets them:
+   at every message and when a text is replaced), so a request that writes thousands of ranges does not read the text from its beginning for each */
+typedef struct { const char *t; size_t n, nl, *ls; } lidx;
+static lidx lx[8];
+static unsigned lxn;
+static void pos_reset(void) { for (unsigned i = 0; i < 8; i++) { free(lx[i].ls); lx[i].ls = NULL; lx[i].t = NULL; } }
+static const lidx *line_index(const char *t) {
+    lidx *x = NULL;
+    for (unsigned i = 0; i < 8 && !x; i++) if (lx[i].t == t) x = &lx[i];
+    if (!x) {
+        x = &lx[lxn++ % 8];
+        free(x->ls);
+        x->t = t; x->n = strlen(t); x->nl = 1;
+        for (size_t i = 0; i < x->n; i++) x->nl += t[i] == '\n';
+        x->ls = (size_t *)malloc(x->nl * sizeof *x->ls);
+        x->ls[0] = 0;
+        for (size_t i = 0, k = 1; i < x->n; i++) if (t[i] == '\n') x->ls[k++] = i + 1;
+    }
+    return x;
 }
+static size_t line_start(const char *t, size_t n, size_t line) { const lidx *x = line_index(t); return line < x->nl ? x->ls[line] : n; }
 /* the offset of a position (line, UTF-16 column), clamped to the line */
 static size_t offset_of(const char *t, size_t n, size_t line, size_t col) {
     size_t i = line_start(t, n, line), u = 0;
@@ -205,12 +221,12 @@ static size_t offset_of(const char *t, size_t n, size_t line, size_t col) {
     return i > n ? n : i;
 }
 static void position_of(const char *t, size_t off, size_t *line, size_t *col) {
-    size_t i = 0;
-    *line = 0; *col = 0;
-    while (i < off) {
-        if (t[i] == '\n') { (*line)++; *col = 0; i++; }
-        else { size_t l = u8len((unsigned char)t[i]); *col += l == 4 ? 2 : 1; i += l; }
-    }
+    const lidx *x = line_index(t);
+    size_t lo = 0, hi = x->nl, i;
+    if (off > x->n) off = x->n;
+    while (hi - lo > 1) { size_t m = lo + (hi - lo) / 2; if (x->ls[m] <= off) lo = m; else hi = m; }
+    *line = lo; *col = 0;
+    for (i = x->ls[lo]; i < off; ) { size_t l = u8len((unsigned char)t[i]); *col += l == 4 ? 2 : 1; i += l; }
 }
 static void put_pos(sb *b, size_t line, size_t col) { putf(b, "{\"line\":%ld", (long)line); putf(b, ",\"character\":%ld}", (long)col); }
 static void put_range(sb *b, size_t l0, size_t c0, size_t l1, size_t c1) { puts_(b, "{\"start\":"); put_pos(b, l0, c0); puts_(b, ",\"end\":"); put_pos(b, l1, c1); put(b, "}", 1); }
@@ -238,6 +254,7 @@ static char *path_of_uri(const char *uri) {
 
 /* the text of the buffer as the editor has it: no NUL (the linters read C strings) */
 static void set_text(doc *d, const char *t, size_t n) {
+    pos_reset();
     free(d->text);
     d->text = dup_n(t, n); d->n = strlen(d->text);
 }
@@ -343,7 +360,7 @@ static int dialect_for(const char *language, const char *uri, const char *text, 
     return d < 0 ? 0 : d;           /* sift's last answer: a buffer it cannot place is Scheme */
 }
 
-static void index_doc(const doc *d) { char *pa = path_of_uri(d->uri); ix_set(pa, d->text, d->n, d->dialect, d->uri); free(pa); }
+static void index_doc(const doc *d) { pos_reset(); char *pa = path_of_uri(d->uri); ix_set(pa, d->text, d->n, d->dialect, d->uri); free(pa); }
 static void on_open(void) {
     const char *uri = R.uri, *text = R.text, *lang = R.lang;
     doc *d;
@@ -379,7 +396,7 @@ static void on_change(void) {
             if (a > z) { size_t t = a; a = z; z = t; }
             r = (char *)malloc(d->n - (z - a) + tl + 1);
             memcpy(r, d->text, a); memcpy(r + a, text, tl); memcpy(r + a + tl, d->text + z, d->n - z); r[d->n - (z - a) + tl] = 0;
-            free(d->text); d->text = r; d->n = strlen(r);
+            pos_reset(); free(d->text); d->text = r; d->n = strlen(r);
         }
     }
     d->has_version = R.version_set; d->version = R.version;
@@ -608,7 +625,7 @@ static void put_outline(sb *b, const ix_file *f, size_t i) {          /* one ent
     pf(b, ",\"kind\":%d,\"range\":", symbol_kind(d->kind)); put_span(b, f, d->form);
     puts_(b, ",\"selectionRange\":"); put_span(b, f, d->name_at);
     puts_(b, ",\"children\":[");
-    for (size_t j = 0, c = 0; j < f->ndefs; j++) if (f->defs[j].outline && f->defs[j].scope == (int)i) { if (c++) put(b, ",", 1); put_outline(b, f, j); }
+    for (size_t j = i + 1, c = 0; j < f->ndefs && f->defs[j].name_at.b < d->form.e; j++) if (f->defs[j].outline && f->defs[j].scope == (int)i) { if (c++) put(b, ",", 1); put_outline(b, f, j); }
     put(b, "]}", 2);
 }
 static void on_symbols(const char *id) {
@@ -846,6 +863,7 @@ static void on_watched(void) {
 /* one message (in R): 1 to stop (an `exit'), else 0 */
 static int handle(void) {
     const char *id = R.id;
+    pos_reset();
     int request = id != NULL;
     char msg[300];
     if (!R.m) return 0;                                      /* an answer to a request of ours (there are none): nothing to do */

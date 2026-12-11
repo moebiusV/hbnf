@@ -235,7 +235,10 @@ static void ix_sig(const char *s, size_t n) {
     sigrec *g = (sigrec *)push((void **)&sigs, &nsigs, sizeof *g);
     size_t m = 0, np = 0;
     int state = 0, after = 0;                                 /* 0 required 1 optional 2 key 3 aux; after: the next item is the rest parameter */
-    fev *e = (fev *)malloc((nfevs + 1) * sizeof *e);
+    fev *e;
+    for (size_t i = nfevs; i-- > 0 && fevs[i].at.e > in.b; ) m += inside(fevs[i].at, in);
+    e = (fev *)malloc((m + 1) * sizeof *e);
+    m = 0;
     for (size_t i = nfevs; i-- > 0 && fevs[i].at.e > in.b; ) if (inside(fevs[i].at, in)) e[m++] = fevs[i];       /* the items of a list were told just before it */
     qsort(e, m, sizeof *e, by_fev);
     g->at = in; g->ok = 1; g->p = (ix_param *)calloc(m + 1, sizeof *g->p);
@@ -365,6 +368,9 @@ static const char *package_at(size_t off) {
     return w ? w->name : NULL;
 }
 static void drop_ref(ix_ref *r) { free(r->name); free(r->package); }
+static int by_span_b(const void *a, const void *b) { const ix_span *x = (const ix_span *)a, *y = (const ix_span *)b; return x->b != y->b ? (x->b > y->b ? 1 : -1) : (x->e < y->e) - (x->e > y->e); }
+static const ix_def *defs_by;
+static int by_def_name(const void *a, const void *b) { int c = strcmp(defs_by[*(const size_t *)a].name, defs_by[*(const size_t *)b].name); return c ? c : (*(const size_t *)a > *(const size_t *)b) - (*(const size_t *)a < *(const size_t *)b); }
 static void settle(ix_file *f) {
     if (getenv("IXDEBUG")) for (size_t i = 0; i < ntops; i++) fprintf(stderr, "top %zu-%zu\n", tops[i].b, tops[i].e);
     size_t k = 0;
@@ -387,36 +393,55 @@ static void settle(ix_file *f) {
         d[k++] = d[i];
     }
     f->ndefs = k;
-    for (size_t i = 0; i < f->ndefs; i++) {              /* the scope: the definition a definition is written inside, or -1; and what a package says */
-        int top = -1;
-        d[i].scope = -1;
-        for (size_t j = i; j-- > 0 && top < 0; ) if (d[j].outline && d[j].form.b <= d[i].form.b && d[i].form.e <= d[j].form.e && d[j].form.b != d[i].form.b) top = (int)j;
-        if (d[i].outline) { d[i].scope = top; d[i].package = dups(package_at(d[i].form.b)); }
-    }
-    for (size_t i = 0; i < f->ndefs; i++) {              /* a definition written inside a form binds its name there (sift's internal-bindings) */
-        int is_top = 0, have = 0;
-        ix_span enc = { 0, 0 }, c;
-        if (!d[i].outline) continue;
-        for (size_t j = 0; j < ntops; j++) if (tops[j].b == d[i].form.b) is_top = 1;
-        if (is_top) continue;
-        for (size_t j = 0; j < ntops + f->ndefs; j++) {
-            c = j < ntops ? tops[j] : d[j - ntops].form;
-            if (j >= ntops && (j - ntops == i || !d[j - ntops].outline || c.b == d[i].form.b)) continue;
-            if (c.b <= d[i].form.b && d[i].form.e <= c.e && (!have || c.e - c.b < enc.e - enc.b)) { enc = c; have = 1; }
+    {   /* the scope: the definition a definition is written inside, or -1 (the outline definitions that enclose the one at hand are on a stack); and what a package says */
+        size_t *st = (size_t *)malloc((f->ndefs + 1) * sizeof *st), sp = 0;
+        for (size_t i = 0; i < f->ndefs; i++) {
+            int top = -1;
+            d[i].scope = -1;
+            while (sp && !(d[st[sp - 1]].form.b <= d[i].form.b && d[i].form.e <= d[st[sp - 1]].form.e)) sp--;
+            for (size_t k = sp; k-- > 0 && top < 0; ) if (d[st[k]].form.b != d[i].form.b) top = (int)st[k];
+            if (d[i].outline) { d[i].scope = top; d[i].package = dups(package_at(d[i].form.b)); st[sp++] = i; }
         }
+        free(st);
+    }
+    qsort(tops, ntops, sizeof *tops, by_span_b);
+    for (size_t i = 0; i < f->ndefs; i++) {              /* a definition written inside a form binds its name there (sift's internal-bindings): up to the smaller of the top-level form and the definition around it */
+        ix_span enc = { 0, 0 };
+        size_t lo = 0, hi = ntops;
+        int have = 0;
+        if (!d[i].outline) continue;
+        while (lo < hi) { size_t m = (lo + hi) / 2; if (tops[m].b < d[i].form.b) lo = m + 1; else hi = m; }       /* the first top-level form that begins at or after this one */
+        if (lo < ntops && tops[lo].b == d[i].form.b) continue;                                                    /* it is one */
+        if (lo && tops[lo - 1].e >= d[i].form.e) { enc = tops[lo - 1]; have = 1; }
+        if (d[i].scope >= 0 && (!have || d[d[i].scope].form.e - d[d[i].scope].form.b < enc.e - enc.b)) { enc = d[d[i].scope].form; have = 1; }
         d[i].binding = 1; d[i].bound = (ix_span){ d[i].form.b, have ? enc.e : d[i].form.e };
     }
-    for (size_t i = 0; i < f->nrefs; i++) {              /* a ref's package, and the definition its binder offset names */
-        ix_ref *x = &r[i];
-        long b = x->bind, best = -1;
-        if (!x->package) x->package = dups(package_at(x->at.b));
-        x->bind = -1;
-        for (size_t j = 0; j < f->ndefs && b >= 0 && x->bind < 0; j++) if (d[j].binding && d[j].name_at.b == (size_t)b) x->bind = (long)j;
-        for (size_t j = 0; j < f->ndefs && x->bind < 0 && !x->quoted; j++)
-            if (d[j].outline && d[j].binding && d[j].name[0] == x->name[0] && !strcmp(d[j].name, x->name) && d[j].bound.b <= x->at.b && x->at.b < d[j].bound.e
-                && (best < 0 || d[j].bound.e - d[j].bound.b < d[best].bound.e - d[best].bound.b)) best = (long)j;
-        if (x->bind < 0) x->bind = best;
-        if (!x->quoted) { size_t p = x->at.b; while (p && strchr(" \t\r\n", B[p - 1])) p--; x->op = p && (B[p - 1] == '(' || B[p - 1] == '['); } else x->op = 0;
+    {   /* a ref's package, and the definition its binder offset names: the inner definitions (few) by name, the binders by place */
+        size_t nb = 0, *bd = (size_t *)malloc((f->ndefs + 1) * sizeof *bd);
+        for (size_t j = 0; j < f->ndefs; j++) if (d[j].outline && d[j].binding) bd[nb++] = j;
+        defs_by = d; qsort(bd, nb, sizeof *bd, by_def_name);
+        for (size_t i = 0; i < f->nrefs; i++) {
+            ix_ref *x = &r[i];
+            long b = x->bind, best = -1;
+            size_t lo = 0, hi = f->ndefs;
+            if (!x->package) x->package = dups(package_at(x->at.b));
+            x->bind = -1;
+            if (b >= 0) {
+                while (lo < hi) { size_t m = (lo + hi) / 2; if (d[m].name_at.b < (size_t)b) lo = m + 1; else hi = m; }
+                if (lo < f->ndefs && d[lo].binding && d[lo].name_at.b == (size_t)b) x->bind = (long)lo;
+            }
+            if (x->bind < 0 && !x->quoted) {
+                lo = 0; hi = nb;
+                while (lo < hi) { size_t m = (lo + hi) / 2; if (strcmp(d[bd[m]].name, x->name) < 0) lo = m + 1; else hi = m; }
+                for (size_t k = lo; k < nb && !strcmp(d[bd[k]].name, x->name); k++) {
+                    size_t j = bd[k];
+                    if (d[j].bound.b <= x->at.b && x->at.b < d[j].bound.e && (best < 0 || d[j].bound.e - d[j].bound.b < d[best].bound.e - d[best].bound.b)) best = (long)j;
+                }
+            }
+            if (x->bind < 0) x->bind = best;
+            if (!x->quoted) { size_t p = x->at.b; while (p && strchr(" \t\r\n", B[p - 1])) p--; x->op = p && (B[p - 1] == '(' || B[p - 1] == '['); } else x->op = 0;
+        }
+        free(bd);
     }
 }
 static int by_node(const void *a, const void *b) { const ix_node *x = (const ix_node *)a, *y = (const ix_node *)b; return x->at.b != y->at.b ? (x->at.b > y->at.b ? 1 : -1) : (x->at.e < y->at.e) - (x->at.e > y->at.e); }
