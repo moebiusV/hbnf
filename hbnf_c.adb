@@ -974,26 +974,44 @@ package body HBNF_C is
       procedure Walk (Owner : Natural; V : Element_Vectors.Vector) is
       begin
          for E of V loop
-            if E.Kind = Block and then E.Op in B_Where | B_Bind_Code then
+            if E.Kind = Block and then (E.Op in B_Where | B_Bind_Code or else (E.Op = B_Exit and then E.Id in 0 | 1)) then
                Id := Id + 1;
-               E.Id := Id;
                declare
-                  T : constant String :=
+                  T    : constant String :=
                     C_Type_Name (To_String (Rules (Owner).Name));
-                  N : constant String := Ctx_Img (Id);
+                  N    : constant String := Ctx_Img (Id);
+                  Mode : constant Natural := (if E.Op = B_Exit then E.Id mod 4 else 0);
                begin
-                  if E.Op = B_Where then
-                     Append (R, "static bool where_" & N & " (parser_t *p, "
-                       & "const char *text, size_t len, " & T & " *n) {"
-                       & ASCII.LF
-                       & "    (void)p; (void)text; (void)len; (void)n;"
-                       & ASCII.LF);
+                  if E.Op = B_Exit then
+                     E.Id := Mode + 4 * Id;
+                     if Mode = 1 then
+                        Append (R, "static bool exitw_" & N & " (parser_t *p, "
+                          & "const char *text, size_t len, " & T & " *n) {"
+                          & ASCII.LF
+                          & "    (void)p; (void)text; (void)len; (void)n;"
+                          & ASCII.LF);
+                     else
+                        Append (R, "static __attribute__((unused)) void exitc_" & N & " (parser_t *p, "
+                          & "const char *text, size_t len, " & T & " *n) {"
+                          & ASCII.LF
+                          & "    (void)p; (void)text; (void)len; (void)n;"
+                          & ASCII.LF);
+                     end if;
                   else
-                     Append (R, "static void bindc_" & N & " (parser_t *p, "
-                       & "const char *text, size_t len, " & T & " *n) {"
-                       & ASCII.LF
-                       & "    (void)p; (void)text; (void)len; (void)n;"
-                       & ASCII.LF);
+                     E.Id := Id;
+                     if E.Op = B_Where then
+                        Append (R, "static bool where_" & N & " (parser_t *p, "
+                          & "const char *text, size_t len, " & T & " *n) {"
+                          & ASCII.LF
+                          & "    (void)p; (void)text; (void)len; (void)n;"
+                          & ASCII.LF);
+                     else
+                        Append (R, "static void bindc_" & N & " (parser_t *p, "
+                          & "const char *text, size_t len, " & T & " *n) {"
+                          & ASCII.LF
+                          & "    (void)p; (void)text; (void)len; (void)n;"
+                          & ASCII.LF);
+                     end if;
                   end if;
                   Append (R, To_String (E.Code) & ASCII.LF & "}" & ASCII.LF);
                end;
@@ -5443,7 +5461,7 @@ package body HBNF_C is
       function Pat_Binds (V : Element_Vectors.Vector) return Boolean is
       begin
          for E of V loop
-            if E.Kind = Block and then E.Op in B_Bind | B_Bind_Code | B_Scope | B_Add | B_Remove | B_Fact then
+            if E.Kind = Block and then E.Op in B_Bind | B_Bind_Code | B_Scope | B_Add | B_Remove | B_Fact | B_Fact_Inc | B_Exit then
                return True;
             elsif E.Kind = Name then
                declare
@@ -6333,7 +6351,8 @@ package body HBNF_C is
         (Owner : Natural;
          Els : Element_Vectors.Vector; First, Last : Natural; Acc : String;
          Buf  : in out U; Fail : String; Ind : String := "    ";
-         Ws   : Boolean := False; Lead_Ws : Boolean := True; Seg_Var : String := ""; Alt_Tape : String := "") is
+         Ws   : Boolean := False; Lead_Ws : Boolean := True; Seg_Var : String := ""; Alt_Tape : String := "";
+         Active_Scope : String := "") is
          --  Alt_Tape names where the tape stood when the alternation this sequence is in began (the valued path saves it
          --  for every alternation, to put it back when a part is given up): a `->` rolls back to it.
          --  Seg_Var names where the sequence the caller is writing began, for a `%where { }` or `%bind { }`
@@ -6546,7 +6565,8 @@ package body HBNF_C is
                              & "` has `choose ... with replacement`, whose members must be rules that have a structure here (a member that is only text cannot be counted)";
                         end if;
                         Emit_Seq (Owner, Element_Vectors.To_Vector (M, 1), 1, 1, Acc, Buf, Fail, Ind & "  ", Ws,
-                                  Seg_Var => Seg_Var, Alt_Tape => Alt_Tape);
+                                  Seg_Var => Seg_Var, Alt_Tape => Alt_Tape,
+                                  Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
                         Append (Buf, Ind & "  { struct " & C_Name (NM) & "_s *q_; for (q_ = " & Acc & C_Field (NM)
                           & ".head; q_; q_ = q_->_link) cn" & Gid & "++; }" & LF);
                      end;
@@ -6597,7 +6617,8 @@ package body HBNF_C is
                                   "{ p->pos = sv" & Sj & ";"
                                   & (if Snap then " memcpy (" & Node_Ptr & ", rb" & Sj & ", sizeof rb" & Sj & ");" else "")
                                   & " goto no" & Sj & "; }",
-                                  Ind & "      ", Ws, Seg_Var => Seg_Var, Alt_Tape => Alt_Tape);
+                                  Ind & "      ", Ws, Seg_Var => Seg_Var, Alt_Tape => Alt_Tape,
+                                  Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
                         --  a member that matched nothing (one that may be empty) is not taken: it would shut out a later one
                         Append (Buf, Ind & "      if (p->pos > sv" & Sj & ") { ao" & Gid & "[" & Img (J - 1) & "] = 1; an" & Gid & "++;"
                           & (if Cmb then "" else "  continue;") & " } }" & LF
@@ -6777,7 +6798,8 @@ package body HBNF_C is
                                 & " = hbnf_fork_used;");
                               Append (Buf, LF);
                               Emit_Seq (Owner, Els, K + 1, Last, Acc, Buf,
-                                        "goto fkf" & Fid & ";", Ind & "  ", Ws);
+                                        "goto fkf" & Fid & ";", Ind & "  ", Ws,
+                                        Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
                               Append (Buf, Ind & "  goto fkd" & Fid & ";");
                               Append (Buf, LF);
                               Append (Buf, "fkf" & Fid & ":" & LF);
@@ -6824,7 +6846,8 @@ package body HBNF_C is
                      end if;
                   when Group =>
                      Emit_Seq (Owner, E.Items, 1, Natural (E.Items.Length),
-                               Acc, Buf, Fail, Ind & "    ", Ws);
+                               Acc, Buf, Fail, Ind & "    ", Ws,
+                               Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
                   when Alt =>
                      null;
                   when Char_Range =>
@@ -6853,6 +6876,89 @@ package body HBNF_C is
                            begin
                               Append (Buf, Ind & "hbnf_fact_put (CTX_" & C_Ident_Lower (To_String (E.Path))
                                 & ", p->text + cp_" & T1 & ", cl_" & T1 & ", p->text + cp_" & T2 & ", cl_" & T2 & ");");
+                              Append (Buf, LF);
+                           end;
+                        when B_Fact_Inc =>
+                           declare
+                              T1 : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
+                           begin
+                              Append (Buf, Ind & "hbnf_fact_inc (CTX_" & C_Ident_Lower (To_String (E.Path))
+                                & ", p->text + cp_" & T1 & ", cl_" & T1 & ", " & To_String (E.Code) & "LL);");
+                              Append (Buf, LF);
+                           end;
+                        when B_Fact_Test =>
+                           declare
+                              T1  : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
+                              OpS : constant String :=
+                                (case E.Id is
+                                    when 0 => "==",
+                                    when 1 => "!=",
+                                    when 2 => "<",
+                                    when 3 => "<=",
+                                    when 4 => ">",
+                                    when others => ">=");
+                           begin
+                              Append (Buf, Ind & "if (!(hbnf_fact_count (CTX_" & C_Ident_Lower (To_String (E.Path))
+                                & ", p->text + cp_" & T1 & ", cl_" & T1 & ") " & OpS & " " & To_String (E.Code)
+                                & "LL)) { fail(p, ""a valid " & To_String (Rules (Owner).Name)
+                                & """, 0, p->text + p->pos, 0); " & Fail & " }");
+                              Append (Buf, LF);
+                           end;
+                        when B_Exit =>
+                           declare
+                              Mode   : constant Natural := E.Id mod 4;
+                              H_Id   : constant Natural := E.Id / 4;
+                              Sc_Use : constant String :=
+                                (if not Scopes.Is_Empty then To_String (Scopes.Last_Element)
+                                 elsif Active_Scope /= "" then Active_Scope
+                                 else "");
+                              NLk    : constant Natural := Natural (E.Look.Length);
+                              Has_Fl : constant Boolean := (Mode /= 2 and then NLk >= 1) or else (Mode = 2 and then NLk >= 2);
+                              function Cmp_C (Id : Natural) return String is
+                                (case Id is when 0 => "==", when 1 => "!=", when 2 => "<",
+                                            when 3 => "<=", when 4 => ">", when others => ">=");
+                           begin
+                              Append (Buf, Ind & "{ ");
+                              if Sc_Use = "" then
+                                 Append (Buf, "hbnf_mark_t ex_m_ = {0}; ");
+                              end if;
+                              Append (Buf, "hbnf_name_t *ex_ns_ = 0; size_t ex_n_ = hbnf_scope_names (CTX_"
+                                & C_Ident_Lower (To_String (E.Ctx)) & ", &"
+                                & (if Sc_Use /= "" then Sc_Use else "ex_m_") & ", &ex_ns_); size_t ex_i_;");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "  for (ex_i_ = 0; ex_i_ < ex_n_; ex_i_++) {");
+                              Append (Buf, LF);
+                              if Has_Fl then
+                                 declare
+                                    Fl : constant Element_Access := E.Look (1);
+                                 begin
+                                    Append (Buf, Ind & "    if (!(hbnf_fact_count (CTX_" & C_Ident_Lower (To_String (Fl.Path))
+                                      & ", ex_ns_[ex_i_].s, ex_ns_[ex_i_].n) " & Cmp_C (Fl.Id) & " " & To_String (Fl.Code)
+                                      & "LL)) continue;");
+                                    Append (Buf, LF);
+                                 end;
+                              end if;
+                              if Mode = 0 then
+                                 Append (Buf, Ind & "    if (p->quiet) exitc_" & Ctx_Img (H_Id)
+                                   & " (p, ex_ns_[ex_i_].s, ex_ns_[ex_i_].n, " & Node_Ptr & ");");
+                              elsif Mode = 1 then
+                                 Append (Buf, Ind & "    if (!exitw_" & Ctx_Img (H_Id)
+                                   & " (p, ex_ns_[ex_i_].s, ex_ns_[ex_i_].n, " & Node_Ptr
+                                   & ")) { free (ex_ns_); fail(p, ""a valid " & To_String (Rules (Owner).Name)
+                                   & """, 0, p->text + p->pos, 0); " & Fail & " }");
+                              else
+                                 declare
+                                    Pr : constant Element_Access := E.Look (NLk);
+                                 begin
+                                    Append (Buf, Ind & "    if (!(hbnf_fact_count (CTX_" & C_Ident_Lower (To_String (Pr.Path))
+                                      & ", ex_ns_[ex_i_].s, ex_ns_[ex_i_].n) " & Cmp_C (Pr.Id) & " " & To_String (Pr.Code)
+                                      & "LL)) { free (ex_ns_); fail(p, ""a valid " & To_String (Rules (Owner).Name)
+                                      & """, 0, p->text + p->pos, 0); " & Fail & " }");
+                                 end;
+                              end if;
+                              Append (Buf, LF & Ind & "  }");
+                              Append (Buf, LF & Ind & "  free (ex_ns_);");
+                              Append (Buf, LF & Ind & "}");
                               Append (Buf, LF);
                            end;
                         when B_Reread =>
@@ -7428,9 +7534,9 @@ package body HBNF_C is
             end;
             end if;
          end loop;
-         --  What a `%scope` bound ends with the segment.
+         --  What a `%scope` bound ends with the segment (preserving facts/counts on outer names).
          for I in reverse 1 .. Natural (Scopes.Length) loop
-            Append (Buf, Ind & "hbnf_reset (&" & To_String (Scopes (I)) & ");");
+            Append (Buf, Ind & "hbnf_scope_end (&" & To_String (Scopes (I)) & ");");
             Append (Buf, LF);
          end loop;
       end Emit_Seq;
@@ -8429,6 +8535,7 @@ package body HBNF_C is
          --  need not skip them again (after a dispatch, which skipped before choosing).
          Skip_Done : Boolean := False;
          Cur_Seg : U;       --  where the sequence being written began, when it holds `%where { }` or `%bind { }`
+         Cur_Scope : U;     --  the innermost `%scope` mark in this Seq_Range
          Cur_Alt_Tape : U;  --  where the tape stood when the alternation being written began (the rollback of the tape)
          Seen : String_Vectors.Vector;
          Look : constant HBNF_Lookahead.Analysis := HBNF_Lookahead.Analyze (Rules);
@@ -8539,7 +8646,7 @@ package body HBNF_C is
          begin
             Emit_Seq (Idx, Element_Vectors.To_Vector (E, 1), 1, 1, "", Buf, Fail, Ind, Ws,
                       Lead_Ws => not Skip_Done, Seg_Var => To_String (Cur_Seg),
-                      Alt_Tape => To_String (Cur_Alt_Tape));
+                      Alt_Tape => To_String (Cur_Alt_Tape), Active_Scope => To_String (Cur_Scope));
             Skip_Done := False;
          end Element_Seq;
 
@@ -8730,6 +8837,7 @@ package body HBNF_C is
             Own : constant Boolean := Tag_Sid = Null_Unbounded_String
               and then (for some X in St .. En => V (X).Kind = Block and then V (X).Op = B_As);
             Saved_Seg : U;
+            Saved_Scope : U;
          begin
             --  `qname as tag` and a later `"</" $tag` are taken by different segments
             --  of this sequence: they must name the capture alike
@@ -8737,6 +8845,7 @@ package body HBNF_C is
                Tag_Sid := To_Unbounded_String ("t" & Fresh);
             end if;
             Saved_Seg := Cur_Seg;
+            Saved_Scope := Cur_Scope;
             if (for some X in St .. En => V (X).Kind = Block and then V (X).Op in B_Where | B_Bind_Code) then
                Cur_Seg := To_Unbounded_String ("vg" & Fresh & "_");
                Append (Buf, Ind & "size_t " & To_String (Cur_Seg) & " = p->pos;" & LF);
@@ -8750,8 +8859,9 @@ package body HBNF_C is
                      Sc : constant String := "sc" & Fresh & "_";
                   begin
                      Append (Buf, Ind & "hbnf_mark_t " & Sc & " = hbnf_mark();" & LF);
+                     Cur_Scope := To_Unbounded_String (Sc);
                      Seq_Range (V, K + 1, En, Fail, Ind);
-                     Append (Buf, Ind & "hbnf_reset (&" & Sc & ");" & LF);
+                     Append (Buf, Ind & "hbnf_scope_end (&" & Sc & ");" & LF);
                   end;
                   K := En + 1;
                elsif V (K).Kind = Block and then V (K).Op = B_Any_Order and then HBNF_Grammar.Pick_Kind (V (K)) = 'S' then
@@ -8819,7 +8929,8 @@ package body HBNF_C is
                   if V (K).Min /= 1 or else V (K).Max /= 1 then
                      Unsupported ("a repeated element that a context test or number follows");
                   end if;
-                  Emit_Seq (Idx, V, K, K + 1, "", Buf, Fail, Ind, Ws, Lead_Ws => not Skip_Done);
+                  Emit_Seq (Idx, V, K, K + 1, "", Buf, Fail, Ind, Ws, Lead_Ws => not Skip_Done,
+                            Active_Scope => To_String (Cur_Scope));
                   Skip_Done := False;
                   --  a name read with its test is still the element `$@` stands for
                   if V (K).Kind = Name and then not Is_Core (To_String (V (K).Name)) then
@@ -8831,6 +8942,7 @@ package body HBNF_C is
                   K := K + 1;
                end if;
             end loop;
+            Cur_Scope := Saved_Scope;
             Cur_Seg := Saved_Seg;
             if Own then
                Tag_Sid := Null_Unbounded_String;

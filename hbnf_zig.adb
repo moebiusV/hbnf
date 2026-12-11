@@ -3131,7 +3131,8 @@ package body HBNF_Zig is
       procedure Emit_Seq
         (Owner : Natural;
          Els : Element_Vectors.Vector; First, Last : Natural;
-         Dst  : String; Buf : in out U; Fail : String := ""; Ind : String := "    ") is
+         Dst  : String; Buf : in out U; Fail : String := ""; Ind : String := "    ";
+         Active_Scope : String := "") is
          --  Whether this rule's file skips whitespace between elements
          --  (`whitespace none` says it does not).
          Skips : constant Boolean :=
@@ -3315,7 +3316,8 @@ package body HBNF_Zig is
                         Rs0 := Length (Buf);
                         Append (Buf, Ind & "      m" & Sj & ": {");
                         Append (Buf, LF);
-                        Emit_Seq (Owner, Element_Vectors.To_Vector (Mem, 1), 1, 1, Dst, Buf, "break :m" & Sj, Ind & "        ");
+                        Emit_Seq (Owner, Element_Vectors.To_Vector (Mem, 1), 1, 1, Dst, Buf, "break :m" & Sj, Ind & "        ",
+                                  Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
                         Append (Buf, Ind & "        ok" & Sj & " = true;");
                         Append (Buf, LF);
                         Append (Buf, Ind & "      }");
@@ -3460,7 +3462,8 @@ package body HBNF_Zig is
                      end if;
                   when Group =>
                      Emit_Seq (Owner, E.Items, 1, Natural (E.Items.Length), Dst, Buf,
-                               Fail, Ind & "    ");
+                               Fail, Ind & "    ",
+                               Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
                   when Alt =>
                      null;
                   when Char_Range =>
@@ -3781,6 +3784,80 @@ package body HBNF_Zig is
                         Append (Buf, Ind & Pref & "p.cx_fact_put(" & Ctx_Const (To_String (E.Path)) & ", "
                           & Tag_Slice (To_String (E.Ctx)) & ", " & Tag_Slice (To_String (E.Code)) & ")" & Cat & ";");
                         Append (Buf, LF);
+                     elsif E.Op = B_Fact_Inc then
+                        Append (Buf, Ind & Pref & "p.cx_fact_inc(" & Ctx_Const (To_String (E.Path)) & ", "
+                          & Tag_Slice (To_String (E.Ctx)) & ", " & To_String (E.Code) & ")" & Cat & ";");
+                        Append (Buf, LF);
+                     elsif E.Op = B_Fact_Test then
+                        declare
+                           OpS : constant String :=
+                             (case E.Id is
+                                 when 0 => "==",
+                                 when 1 => "!=",
+                                 when 2 => "<",
+                                 when 3 => "<=",
+                                 when 4 => ">",
+                                 when others => ">=");
+                        begin
+                           Append (Buf, Ind & "if (!(p.cx_fact_count(" & Ctx_Const (To_String (E.Path)) & ", "
+                             & Tag_Slice (To_String (E.Ctx)) & ") " & OpS & " " & To_String (E.Code)
+                             & ")) { " & Pref & "p.fail(""a valid " & To_String (Rules (Owner).Name) & """)" & Cat & "; }");
+                           Append (Buf, LF);
+                        end;
+                     elsif E.Op = B_Exit then
+                        declare
+                           Mode   : constant Natural := E.Id mod 4;
+                           Sc_Use : constant String :=
+                             (if not Scopes.Is_Empty then To_String (Scopes.Last_Element)
+                              elsif Active_Scope /= "" then Active_Scope
+                              else "");
+                           NLk    : constant Natural := Natural (E.Look.Length);
+                           Has_Fl : constant Boolean := (Mode /= 2 and then NLk >= 1) or else (Mode = 2 and then NLk >= 2);
+                           Nd     : constant String := (if Dst = "n." then "&n" else "{}");
+                           function Cmp_Z (Id : Natural) return String is
+                             (case Id is when 0 => "==", when 1 => "!=", when 2 => "<",
+                                         when 3 => "<=", when 4 => ">", when others => ">=");
+                        begin
+                           Append (Buf, Ind & "{ ");
+                           if Sc_Use = "" then
+                              Append (Buf, "const ex_m_: usize = 0; ");
+                           end if;
+                           Append (Buf, "var ex_ns_ = " & Pref & "p.cx_scope_names(" & Ctx_Const (To_String (E.Ctx))
+                             & ", &" & (if Sc_Use /= "" then Sc_Use else "ex_m_") & ")" & Cat
+                             & "; defer ex_ns_.deinit(p.alloc);");
+                           Append (Buf, LF);
+                           Append (Buf, Ind & "  for (ex_ns_.items) |nm_| {");
+                           Append (Buf, LF);
+                           if Has_Fl then
+                              declare
+                                 Fl : constant Element_Access := E.Look (1);
+                              begin
+                                 Append (Buf, Ind & "    if (!(p.cx_fact_count(" & Ctx_Const (To_String (Fl.Path))
+                                   & ", nm_) " & Cmp_Z (Fl.Id) & " " & To_String (Fl.Code) & ")) continue;");
+                                 Append (Buf, LF);
+                              end;
+                           end if;
+                           if Mode = 0 then
+                              Append (Buf, Ind & "    const tx_: []const u8 = nm_; const ln_ = tx_.len; _ = .{ p, tx_, ln_ };" & LF);
+                              Append (Buf, Ind & "    (struct { fn f(parser: anytype, text: []const u8, len: usize, node: anytype) void { _ = .{ parser, text, len, node };"
+                                & To_String (E.Code) & " } }).f(p, tx_, ln_, " & Nd & ");");
+                           elsif Mode = 1 then
+                              Append (Buf, Ind & "    const tx_: []const u8 = nm_; const ln_ = tx_.len; _ = .{ p, tx_, ln_ };" & LF);
+                              Append (Buf, Ind & "    const ok_: bool = (struct { fn f(parser: anytype, text: []const u8, len: usize, node: anytype) bool { _ = .{ parser, text, len, node };"
+                                & To_String (E.Code) & " } }).f(p, tx_, ln_, " & Nd & ");" & LF);
+                              Append (Buf, Ind & "    if (!ok_) { " & Pref & "p.fail(""a valid " & To_String (Rules (Owner).Name) & """)" & Cat & "; }");
+                           else
+                              declare
+                                 Pr : constant Element_Access := E.Look (NLk);
+                              begin
+                                 Append (Buf, Ind & "    if (!(p.cx_fact_count(" & Ctx_Const (To_String (Pr.Path))
+                                   & ", nm_) " & Cmp_Z (Pr.Id) & " " & To_String (Pr.Code) & ")) { "
+                                   & Pref & "p.fail(""a valid " & To_String (Rules (Owner).Name) & """)" & Cat & "; }");
+                              end;
+                           end if;
+                           Append (Buf, LF & Ind & "  } }");
+                           Append (Buf, LF);
+                        end;
                      elsif E.Op = B_Reread then
                         --  `=> template [with tag.attr = tag2]`: the match is replaced by the template, and the parse starts again
                         declare
@@ -3973,7 +4050,7 @@ package body HBNF_Zig is
          end loop;
          --  what a `%scope` bound ends with the segment
          for Q in reverse 1 .. Natural (Scopes.Length) loop
-            Append (Buf, Ind & "p.cx_reset(&" & To_String (Scopes (Q)) & ");");
+            Append (Buf, Ind & Pref & "p.cx_scope_end(&" & To_String (Scopes (Q)) & ")" & Cat & ";");
             Append (Buf, LF);
          end loop;
       end Emit_Seq;
@@ -5186,12 +5263,12 @@ package body HBNF_Zig is
                  & ": usize = " & Img (Q - 1) & ";" & LF);
             end loop;
             Append (Res,
-              "// fact: 0 an add or removal, 1 a fact that replaced one (pv), 2 a fact that was the first of its name" & LF
-              & "const CxEntry = struct { name: []const u8, was: u32, fact: u8 = 0, pv: []const u8 = """" };" & LF
+              "// kind: 0 add, 1 del, 2 fact_str, 3 fact_inc" & LF
+              & "const CxEntry = struct { c: usize, kind: u8, name: []const u8, was: u32, has_pv: bool = false, pv: []const u8 = """", has_nv: bool = false, nv: []const u8 = """", delta: i64 = 0, shadow: bool = false };" & LF
               & "const Cx = struct {" & LF
               & "    map: std.StringHashMapUnmanaged(u32) = .empty," & LF
               & "    vals: std.StringHashMapUnmanaged([]const u8) = .empty," & LF
-              & "    log: std.ArrayList(CxEntry) = .empty," & LF
+              & "    counts: std.StringHashMapUnmanaged(i64) = .empty," & LF
               & "};" & LF & LF);
          end;
       end if;
@@ -5288,6 +5365,8 @@ package body HBNF_Zig is
       if Ctx_On then
          Append (Res, "    cx: [NCTX]Cx = [_]Cx{.{}} ** NCTX,   // the contexts");
          Append (Res, LF);
+         Append (Res, "    cx_log: std.ArrayList(CxEntry) = .empty,   // unified undo log");
+         Append (Res, LF);
       end if;
       if HBNF_Grammar.Uses_Reread then
          Append (Res, "    rr: bool = false,   // a rewrite asked for: replace text[rr_s..rr_e] by rr_t and read again" & LF
@@ -5341,20 +5420,21 @@ package body HBNF_Zig is
          end Put;
       begin
          if Ctx_On then
-            Put ("    fn cx_mark(self: *P) [NCTX]usize {");
-            Put ("        var m: [NCTX]usize = undefined;");
-            Put ("        for (0..NCTX) |c| m[c] = self.cx[c].log.items.len;");
-            Put ("        return m;");
+            Put ("    fn cx_mark(self: *P) usize {");
+            Put ("        return self.cx_log.items.len;");
             Put ("    }");
             Put ("");
             Put ("    // put every context back to the mark: a branch or rule that gave up leaves nothing bound");
-            Put ("    fn cx_reset(self: *P, m: *const [NCTX]usize) void {");
-            Put ("        for (0..NCTX) |c| {");
-            Put ("            while (self.cx[c].log.items.len > m[c]) {");
-            Put ("                const e = self.cx[c].log.pop().?;");
-            Put ("                if (e.fact == 1) { self.cx[c].vals.putAssumeCapacity(e.name, e.pv); }");
-            Put ("                if (e.fact == 2) { _ = self.cx[c].vals.remove(e.name); }");
-            Put ("                if (self.cx[c].map.getPtr(e.name)) |n| n.* = e.was;");
+            Put ("    fn cx_reset(self: *P, m: *const usize) void {");
+            Put ("        while (self.cx_log.items.len > m.*) {");
+            Put ("            const e = self.cx_log.pop().?;");
+            Put ("            if (e.kind == 2) {");
+            Put ("                if (e.has_pv) { self.cx[e.c].vals.putAssumeCapacity(e.name, e.pv); } else { _ = self.cx[e.c].vals.remove(e.name); }");
+            Put ("                if (self.cx[e.c].map.getPtr(e.name)) |n| n.* = e.was;");
+            Put ("            } else if (e.kind == 3) {");
+            Put ("                if (self.cx[e.c].counts.getPtr(e.name)) |cp| cp.* -= e.delta;");
+            Put ("            } else {");
+            Put ("                if (self.cx[e.c].map.getPtr(e.name)) |n| n.* = e.was;");
             Put ("            }");
             Put ("        }");
             Put ("    }");
@@ -5362,15 +5442,31 @@ package body HBNF_Zig is
             Put ("    fn cx_add(self: *P, c: usize, name: []const u8) ParseError!void {");
             Put ("        const g = try self.cx[c].map.getOrPut(self.alloc, name);");
             Put ("        const was: u32 = if (g.found_existing) g.value_ptr.* else 0;");
-            Put ("        try self.cx[c].log.append(self.alloc, .{ .name = name, .was = was });");
+            Put ("        const sh = was > 0;");
+            Put ("        try self.cx_log.append(self.alloc, .{ .c = c, .kind = 0, .name = name, .was = was, .shadow = sh });");
             Put ("        g.value_ptr.* = was + 1;");
+            Put ("        if (sh) {");
+            Put ("            for (0..NCTX) |fc| {");
+            Put ("                if (fc == c) continue;");
+            Put ("                if (self.cx_fact_get(fc, name)) |ov| {");
+            Put ("                    const fg = try self.cx[fc].map.getOrPut(self.alloc, name);");
+            Put ("                    const fwas: u32 = if (fg.found_existing) fg.value_ptr.* else 0;");
+            Put ("                    try self.cx[fc].vals.ensureUnusedCapacity(self.alloc, 1);");
+            Put ("                    try self.cx_log.append(self.alloc, .{ .c = fc, .kind = 2, .name = name, .was = fwas, .has_pv = true, .pv = ov });");
+            Put ("                    fg.value_ptr.* = 0;");
+            Put ("                    _ = self.cx[fc].vals.remove(name);");
+            Put ("                }");
+            Put ("                const cur = self.cx_fact_count(fc, name);");
+            Put ("                if (cur != 0) try self.cx_fact_inc(fc, name, -cur);");
+            Put ("            }");
+            Put ("        }");
             Put ("    }");
             Put ("");
             Put ("    // taking a name out is an entry that says so, so a mark still undoes it (the newest entry of a name wins)");
             Put ("    fn cx_del(self: *P, c: usize, name: []const u8) ParseError!void {");
             Put ("        const g = try self.cx[c].map.getOrPut(self.alloc, name);");
             Put ("        const was: u32 = if (g.found_existing) g.value_ptr.* else 0;");
-            Put ("        try self.cx[c].log.append(self.alloc, .{ .name = name, .was = was });");
+            Put ("        try self.cx_log.append(self.alloc, .{ .c = c, .kind = 1, .name = name, .was = was });");
             Put ("        g.value_ptr.* = 0;");
             Put ("    }");
             Put ("");
@@ -5380,7 +5476,7 @@ package body HBNF_Zig is
             Put ("        const was: u32 = if (g.found_existing) g.value_ptr.* else 0;");
             Put ("        const pv = self.cx[c].vals.get(name);");
             Put ("        try self.cx[c].vals.ensureUnusedCapacity(self.alloc, 1);");
-            Put ("        try self.cx[c].log.append(self.alloc, .{ .name = name, .was = was, .fact = if (pv != null) 1 else 2, .pv = pv orelse """" });");
+            Put ("        try self.cx_log.append(self.alloc, .{ .c = c, .kind = 2, .name = name, .was = was, .has_pv = (pv != null), .pv = pv orelse """", .has_nv = true, .nv = v });");
             Put ("        g.value_ptr.* = was + 1;");
             Put ("        self.cx[c].vals.putAssumeCapacity(name, v);");
             Put ("    }");
@@ -5389,8 +5485,66 @@ package body HBNF_Zig is
             Put ("        return if (self.cx_has(c, name)) self.cx[c].vals.get(name) else null;");
             Put ("    }");
             Put ("");
+            Put ("    fn cx_fact_inc(self: *P, c: usize, name: []const u8, d: i64) ParseError!void {");
+            Put ("        const g = try self.cx[c].counts.getOrPut(self.alloc, name);");
+            Put ("        if (!g.found_existing) g.value_ptr.* = 0;");
+            Put ("        try self.cx_log.append(self.alloc, .{ .c = c, .kind = 3, .name = name, .was = 0, .delta = d });");
+            Put ("        g.value_ptr.* += d;");
+            Put ("    }");
+            Put ("");
+            Put ("    fn cx_fact_count(self: *P, c: usize, name: []const u8) i64 {");
+            Put ("        return self.cx[c].counts.get(name) orelse 0;");
+            Put ("    }");
+            Put ("");
             Put ("    fn cx_has(self: *P, c: usize, name: []const u8) bool {");
             Put ("        return if (self.cx[c].map.get(name)) |n| n > 0 else false;");
+            Put ("    }");
+            Put ("");
+            Put ("    fn cx_has_any(self: *P, name: []const u8) bool {");
+            Put ("        for (0..NCTX) |fc| {");
+            Put ("            if (self.cx_has(fc, name)) return true;");
+            Put ("        }");
+            Put ("        return false;");
+            Put ("    }");
+            Put ("");
+            Put ("    fn cx_scope_end(self: *P, m: *const usize) ParseError!void {");
+            Put ("        if (self.cx_log.items.len <= m.*) return;");
+            Put ("        var tmp: std.ArrayList(CxEntry) = .empty;");
+            Put ("        defer tmp.deinit(self.alloc);");
+            Put ("        try tmp.appendSlice(self.alloc, self.cx_log.items[m.*..]);");
+            Put ("        self.cx_reset(m);");
+            Put ("        for (tmp.items, 0..) |e, k| {");
+            Put ("            if (e.kind != 2 and e.kind != 3) continue;");
+            Put ("            var local = false;");
+            Put ("            for (tmp.items[0..k]) |p_| {");
+            Put ("                if (p_.kind == 0 and std.mem.eql(u8, p_.name, e.name) and (p_.shadow or !self.cx_has_any(e.name))) {");
+            Put ("                    local = true;");
+            Put ("                    break;");
+            Put ("                }");
+            Put ("            }");
+            Put ("            if (!local) {");
+            Put ("                if (e.kind == 2) {");
+            Put ("                    if (e.has_nv) try self.cx_fact_put(e.c, e.name, e.nv);");
+            Put ("                } else {");
+            Put ("                    try self.cx_fact_inc(e.c, e.name, e.delta);");
+            Put ("                }");
+            Put ("            }");
+            Put ("        }");
+            Put ("    }");
+            Put ("");
+            Put ("    fn cx_scope_names(self: *P, c: usize, m: *const usize) ParseError!std.ArrayList([]const u8) {");
+            Put ("        var out: std.ArrayList([]const u8) = .empty;");
+            Put ("        errdefer out.deinit(self.alloc);");
+            Put ("        for (self.cx_log.items[m.*..]) |e| {");
+            Put ("            if (e.c == c and e.kind == 0 and self.cx_has(c, e.name)) {");
+            Put ("                var dup = false;");
+            Put ("                for (out.items) |x| {");
+            Put ("                    if (std.mem.eql(u8, x, e.name)) { dup = true; break; }");
+            Put ("                }");
+            Put ("                if (!dup) try out.append(self.alloc, e.name);");
+            Put ("            }");
+            Put ("        }");
+            Put ("        return out;");
             Put ("    }");
             Put ("");
          end if;

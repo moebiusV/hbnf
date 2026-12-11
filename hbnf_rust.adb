@@ -2902,7 +2902,8 @@ package body HBNF_Rust is
       procedure Emit_Seq
         (Owner : Natural;
          Els : Element_Vectors.Vector; First, Last : Natural;
-         Dst  : String; Buf : in out U; Ind : String := "    ") is
+         Dst  : String; Buf : in out U; Ind : String := "    ";
+         Active_Scope : String := "") is
          Scopes : String_Vectors.Vector;
          --  Whether this rule's file skips whitespace between elements
          --  (`whitespace none` says it does not).
@@ -3076,7 +3077,8 @@ package body HBNF_Rust is
                         Append (Buf, LF);
                         Append (Buf, Ind & "      let ok" & Sj & " = (|| -> Result<(), ParseError> {");
                         Append (Buf, LF);
-                        Emit_Seq (Owner, Element_Vectors.To_Vector (Mem, 1), 1, 1, Dst, Buf, Ind & "        ");
+                        Emit_Seq (Owner, Element_Vectors.To_Vector (Mem, 1), 1, 1, Dst, Buf, Ind & "        ",
+                                  Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
                         Append (Buf, Ind & "        Ok(())");
                         Append (Buf, LF);
                         Append (Buf, Ind & "      })().is_ok();");
@@ -3213,7 +3215,8 @@ package body HBNF_Rust is
                      end if;
                   when Group =>
                      Emit_Seq (Owner, E.Items, 1, Natural (E.Items.Length), Dst, Buf,
-                               Ind & "    ");
+                               Ind & "    ",
+                               Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
                   when Alt =>
                      null;
                   when Char_Range =>
@@ -3345,6 +3348,77 @@ package body HBNF_Rust is
                         Append (Buf, Ind & "{ let full_ = p.text; p.cx_fact_put(" & Ctx_Const (To_String (E.Path)) & ", "
                           & Tag_Slice (To_String (E.Ctx)) & ", " & Tag_Slice (To_String (E.Code)) & "); }");
                         Append (Buf, LF);
+                     elsif E.Op = B_Fact_Inc then
+                        Append (Buf, Ind & "{ let full_ = p.text; p.cx_fact_inc(" & Ctx_Const (To_String (E.Path)) & ", "
+                          & Tag_Slice (To_String (E.Ctx)) & ", " & To_String (E.Code) & "i64); }");
+                        Append (Buf, LF);
+                     elsif E.Op = B_Fact_Test then
+                        declare
+                           OpS : constant String :=
+                             (case E.Id is
+                                 when 0 => "==",
+                                 when 1 => "!=",
+                                 when 2 => "<",
+                                 when 3 => "<=",
+                                 when 4 => ">",
+                                 when others => ">=");
+                        begin
+                           Append (Buf, Ind & "{ let full_ = p.text; if !(p.cx_fact_count("
+                             & Ctx_Const (To_String (E.Path)) & ", " & Tag_Slice (To_String (E.Ctx))
+                             & ") " & OpS & " " & To_String (E.Code)
+                             & "i64) { return Err(p.fail(""a valid " & To_String (Rules (Owner).Name) & """)); } }");
+                           Append (Buf, LF);
+                        end;
+                     elsif E.Op = B_Exit then
+                        declare
+                           Mode   : constant Natural := E.Id mod 4;
+                           Sc_Use : constant String :=
+                             (if not Scopes.Is_Empty then To_String (Scopes.Last_Element)
+                              elsif Active_Scope /= "" then Active_Scope
+                              else "");
+                           NLk    : constant Natural := Natural (E.Look.Length);
+                           Has_Fl : constant Boolean := (Mode /= 2 and then NLk >= 1) or else (Mode = 2 and then NLk >= 2);
+                           function Cmp_R (Id : Natural) return String is
+                             (case Id is when 0 => "==", when 1 => "!=", when 2 => "<",
+                                         when 3 => "<=", when 4 => ">", when others => ">=");
+                        begin
+                           Append (Buf, Ind & "{ ");
+                           if Sc_Use = "" then
+                              Append (Buf, "let ex_m_ = 0usize; ");
+                           end if;
+                           Append (Buf, "let ex_ns_ = p.cx_scope_names(" & Ctx_Const (To_String (E.Ctx)) & ", &"
+                             & (if Sc_Use /= "" then Sc_Use else "ex_m_") & ");");
+                           Append (Buf, LF);
+                           Append (Buf, Ind & "  for nm_ in ex_ns_ {");
+                           Append (Buf, LF);
+                           if Has_Fl then
+                              declare
+                                 Fl : constant Element_Access := E.Look (1);
+                              begin
+                                 Append (Buf, Ind & "    if !(p.cx_fact_count(" & Ctx_Const (To_String (Fl.Path))
+                                   & ", &nm_) " & Cmp_R (Fl.Id) & " " & To_String (Fl.Code) & "i64) { continue; }");
+                                 Append (Buf, LF);
+                              end;
+                           end if;
+                           if Mode = 0 then
+                              Append (Buf, Ind & "    let text: &str = nm_.as_str(); let len = text.len(); let _ = (text, len);" & LF);
+                              Append (Buf, Ind & "    (|| { " & To_String (E.Code) & " })();");
+                           elsif Mode = 1 then
+                              Append (Buf, Ind & "    let text: &str = nm_.as_str(); let len = text.len(); let _ = (text, len);" & LF);
+                              Append (Buf, Ind & "    if !(|| -> bool { " & To_String (E.Code)
+                                & " })() { return Err(p.fail(""a valid " & To_String (Rules (Owner).Name) & """)); }");
+                           else
+                              declare
+                                 Pr : constant Element_Access := E.Look (NLk);
+                              begin
+                                 Append (Buf, Ind & "    if !(p.cx_fact_count(" & Ctx_Const (To_String (Pr.Path))
+                                   & ", &nm_) " & Cmp_R (Pr.Id) & " " & To_String (Pr.Code)
+                                   & "i64) { return Err(p.fail(""a valid " & To_String (Rules (Owner).Name) & """)); }");
+                              end;
+                           end if;
+                           Append (Buf, LF & Ind & "  } }");
+                           Append (Buf, LF);
+                        end;
                      elsif E.Op = B_Reread then
                         --  `=> template [with tag.attr = tag2]`: the match is replaced by the template, and the parse starts
                         --  again on the new text (the request is `p.rr`, and parse_text splices and goes round)
@@ -3700,7 +3774,7 @@ package body HBNF_Rust is
          end loop;
          --  what a `%scope` bound ends with the segment
          for Q in reverse 1 .. Natural (Scopes.Length) loop
-            Append (Buf, Ind & "p.cx_reset(&" & To_String (Scopes (Q)) & ");");
+            Append (Buf, Ind & "p.cx_scope_end(&" & To_String (Scopes (Q)) & ");");
             Append (Buf, LF);
          end loop;
       end Emit_Seq;
@@ -4800,7 +4874,7 @@ package body HBNF_Rust is
             HBNF_Template.Put (V, "bit_field",
               (if Is_Hosted then "bit: usize, " else ""));
             HBNF_Template.Put (V, "ctx_field",
-              (if Ctx_On then ", cx: [Cx; NCTX]" else "")
+              (if Ctx_On then ", cx: [Cx; NCTX], cx_log: Vec<CxEntry>" else "")
               & (if HBNF_Grammar.Uses_Reread then ", rr: Option<(usize, usize, String)>" else "")
               & (if HBNF_Grammar.Uses_Frames then ", fs: Vec<i64>, fb: usize" else "")
               & (if Any_Tree (Rules) then ", td: usize" else ""));
@@ -4823,36 +4897,51 @@ package body HBNF_Rust is
                     & ": usize = " & Img (Q - 1) & ";" & LF);
                end loop;
                Append (Res,
-                 "#[derive(Default)]" & LF
-                 & "struct Cx { map: std::collections::HashMap<String, u32>, vals: std::collections::HashMap<String, String>, log: Vec<(String, u32, Option<Option<String>>)> }" & LF
+                 "#[derive(Clone)]" & LF
+                 & "struct CxEntry { c: usize, kind: u8, name: String, was: u32, prev_val: Option<String>, new_val: Option<String>, delta: i64, shadow: bool }" & LF
+                 & "#[derive(Default)]" & LF
+                 & "struct Cx { map: std::collections::HashMap<String, u32>, vals: std::collections::HashMap<String, String>, counts: std::collections::HashMap<String, i64> }" & LF
                  & "impl<'a> P<'a> {" & LF
-                 & "    fn cx_mark(&self) -> [usize; NCTX] {" & LF
-                 & "        let mut m = [0usize; NCTX];" & LF
-                 & "        for c in 0..NCTX { m[c] = self.cx[c].log.len(); }" & LF
-                 & "        m" & LF
-                 & "    }" & LF
+                 & "    fn cx_mark(&self) -> usize { self.cx_log.len() }" & LF
                  & "    // put every context back to the mark: a branch or rule that gave up leaves nothing bound" & LF
-                 & "    fn cx_reset(&mut self, m: &[usize; NCTX]) {" & LF
-                 & "        for c in 0..NCTX {" & LF
-                 & "            while self.cx[c].log.len() > m[c] {" & LF
-                 & "                let (s, was, f) = self.cx[c].log.pop().unwrap();" & LF
-                 & "                if let Some(prev) = f {" & LF
-                 & "                    match prev { Some(v) => { self.cx[c].vals.insert(s.clone(), v); } None => { self.cx[c].vals.remove(&s); } }" & LF
-                 & "                }" & LF
-                 & "                self.cx[c].map.insert(s, was);" & LF
+                 & "    fn cx_reset(&mut self, m: &usize) {" & LF
+                 & "        while self.cx_log.len() > *m {" & LF
+                 & "            let e = self.cx_log.pop().unwrap();" & LF
+                 & "            if e.kind == 2 {" & LF
+                 & "                match e.prev_val { Some(v) => { self.cx[e.c].vals.insert(e.name.clone(), v); } None => { self.cx[e.c].vals.remove(&e.name); } }" & LF
+                 & "                self.cx[e.c].map.insert(e.name, e.was);" & LF
+                 & "            } else if e.kind == 3 {" & LF
+                 & "                let prev = self.cx[e.c].counts.get(&e.name).copied().unwrap_or(0) - e.delta;" & LF
+                 & "                if prev == 0 { self.cx[e.c].counts.remove(&e.name); } else { self.cx[e.c].counts.insert(e.name, prev); }" & LF
+                 & "            } else {" & LF
+                 & "                self.cx[e.c].map.insert(e.name, e.was);" & LF
                  & "            }" & LF
                  & "        }" & LF
                  & "    }" & LF
                  & "    fn cx_add(&mut self, c: usize, s: &str) {" & LF
                  & "        let was = self.cx[c].map.get(s).copied().unwrap_or(0);" & LF
-                 & "        self.cx[c].log.push((s.to_string(), was, None));" & LF
+                 & "        let sh = was > 0;" & LF
+                 & "        self.cx_log.push(CxEntry { c, kind: 0, name: s.to_string(), was, prev_val: None, new_val: None, delta: 0, shadow: sh });" & LF
                  & "        self.cx[c].map.insert(s.to_string(), was + 1);" & LF
+                 & "        if sh {" & LF
+                 & "            for fc in 0..NCTX {" & LF
+                 & "                if fc == c { continue; }" & LF
+                 & "                if let Some(ov) = self.cx_fact_get(fc, s) {" & LF
+                 & "                    let fwas = self.cx[fc].map.get(s).copied().unwrap_or(0);" & LF
+                 & "                    self.cx_log.push(CxEntry { c: fc, kind: 2, name: s.to_string(), was: fwas, prev_val: Some(ov), new_val: None, delta: 0, shadow: false });" & LF
+                 & "                    self.cx[fc].map.insert(s.to_string(), 0);" & LF
+                 & "                    self.cx[fc].vals.remove(s);" & LF
+                 & "                }" & LF
+                 & "                let cur = self.cx_fact_count(fc, s);" & LF
+                 & "                if cur != 0 { self.cx_fact_inc(fc, s, -cur); }" & LF
+                 & "            }" & LF
+                 & "        }" & LF
                  & "    }" & LF
                  & "    // taking a name out is an entry that says so, so a mark still undoes it (the newest entry of a name wins)" & LF
                  & "    #[allow(dead_code)]" & LF
                  & "    fn cx_del(&mut self, c: usize, s: &str) {" & LF
                  & "        let was = self.cx[c].map.get(s).copied().unwrap_or(0);" & LF
-                 & "        self.cx[c].log.push((s.to_string(), was, None));" & LF
+                 & "        self.cx_log.push(CxEntry { c, kind: 1, name: s.to_string(), was, prev_val: None, new_val: None, delta: 0, shadow: false });" & LF
                  & "        self.cx[c].map.insert(s.to_string(), 0);" & LF
                  & "    }" & LF
                  & "    // a fact is an entry of its own context with a value: undone with the match, like an add; the newest entry of a name wins" & LF
@@ -4860,7 +4949,7 @@ package body HBNF_Rust is
                  & "    fn cx_fact_put(&mut self, c: usize, s: &str, v: &str) {" & LF
                  & "        let was = self.cx[c].map.get(s).copied().unwrap_or(0);" & LF
                  & "        let prev = self.cx[c].vals.get(s).cloned();" & LF
-                 & "        self.cx[c].log.push((s.to_string(), was, Some(prev)));" & LF
+                 & "        self.cx_log.push(CxEntry { c, kind: 2, name: s.to_string(), was, prev_val: prev, new_val: Some(v.to_string()), delta: 0, shadow: false });" & LF
                  & "        self.cx[c].map.insert(s.to_string(), was + 1);" & LF
                  & "        self.cx[c].vals.insert(s.to_string(), v.to_string());" & LF
                  & "    }" & LF
@@ -4868,8 +4957,52 @@ package body HBNF_Rust is
                  & "    fn cx_fact_get(&self, c: usize, s: &str) -> Option<String> {" & LF
                  & "        if self.cx_has(c, s) { self.cx[c].vals.get(s).cloned() } else { None }" & LF
                  & "    }" & LF
+                 & "    #[allow(dead_code)]" & LF
+                 & "    fn cx_fact_inc(&mut self, c: usize, s: &str, d: i64) {" & LF
+                 & "        let nv = self.cx_fact_count(c, s) + d;" & LF
+                 & "        self.cx_log.push(CxEntry { c, kind: 3, name: s.to_string(), was: 0, prev_val: None, new_val: None, delta: d, shadow: false });" & LF
+                 & "        if nv == 0 { self.cx[c].counts.remove(s); } else { self.cx[c].counts.insert(s.to_string(), nv); }" & LF
+                 & "    }" & LF
+                 & "    #[allow(dead_code)]" & LF
+                 & "    fn cx_fact_count(&self, c: usize, s: &str) -> i64 {" & LF
+                 & "        self.cx[c].counts.get(s).copied().unwrap_or(0)" & LF
+                 & "    }" & LF
+                 & "    #[allow(dead_code)]" & LF
                  & "    fn cx_has(&self, c: usize, s: &str) -> bool {" & LF
                  & "        self.cx[c].map.get(s).map_or(false, |n| *n > 0)" & LF
+                 & "    }" & LF
+                 & "    #[allow(dead_code)]" & LF
+                 & "    fn cx_has_any(&self, s: &str) -> bool {" & LF
+                 & "        (0..NCTX).any(|fc| self.cx_has(fc, s))" & LF
+                 & "    }" & LF
+                 & "    #[allow(dead_code)]" & LF
+                 & "    fn cx_scope_end(&mut self, m: &usize) {" & LF
+                 & "        if self.cx_log.len() <= *m { return; }" & LF
+                 & "        let tmp: Vec<CxEntry> = self.cx_log[*m..].to_vec();" & LF
+                 & "        self.cx_reset(m);" & LF
+                 & "        for k in 0..tmp.len() {" & LF
+                 & "            if tmp[k].kind != 2 && tmp[k].kind != 3 { continue; }" & LF
+                 & "            let local = (0..k).any(|j| tmp[j].kind == 0 && tmp[j].name == tmp[k].name" & LF
+                 & "                && (tmp[j].shadow || !self.cx_has_any(&tmp[k].name)));" & LF
+                 & "            if !local {" & LF
+                 & "                if tmp[k].kind == 2 {" & LF
+                 & "                    if let Some(ref nv) = tmp[k].new_val { self.cx_fact_put(tmp[k].c, &tmp[k].name, nv); }" & LF
+                 & "                } else {" & LF
+                 & "                    self.cx_fact_inc(tmp[k].c, &tmp[k].name, tmp[k].delta);" & LF
+                 & "                }" & LF
+                 & "            }" & LF
+                 & "        }" & LF
+                 & "    }" & LF
+                 & "    #[allow(dead_code)]" & LF
+                 & "    fn cx_scope_names(&self, c: usize, m: &usize) -> Vec<String> {" & LF
+                 & "        let mut out = Vec::new();" & LF
+                 & "        for i in *m..self.cx_log.len() {" & LF
+                 & "            let e = &self.cx_log[i];" & LF
+                 & "            if e.c == c && e.kind == 0 && self.cx_has(c, &e.name) && !out.iter().any(|x| x == &e.name) {" & LF
+                 & "                out.push(e.name.clone());" & LF
+                 & "            }" & LF
+                 & "        }" & LF
+                 & "        out" & LF
                  & "    }" & LF
                  & "}" & LF
                  & "" & LF & LF);
@@ -5398,7 +5531,7 @@ Append (Res, "fn scan_" & Rust_Snake (NM)
          HBNF_Template.Put (V, "text_param", (if Is_Hosted then "&[u8]" else "&str"));
          HBNF_Template.Put (V, "text_init", (if Is_Hosted then ": Txt(text)" else ""));
          HBNF_Template.Put (V, "bit_init", (if Is_Hosted then "bit: 0, " else ""));
-         HBNF_Template.Put (V, "ctx_init", (if Ctx_On then ", cx: Default::default()" else "")
+         HBNF_Template.Put (V, "ctx_init", (if Ctx_On then ", cx: Default::default(), cx_log: Vec::new()" else "")
                        & (if HBNF_Grammar.Uses_Reread then ", rr: None" else "")
                        & (if HBNF_Grammar.Uses_Frames
                           then (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0

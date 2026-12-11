@@ -49,7 +49,7 @@ HyperBNF is not yacc with prettier syntax. It combines EBNF/ABNF/RFC-readable pr
 1. First-class source locations (start..end spans, including multi-line spans and rewrite origin chains).
 2. Typed, named semantic values visible to `%action{}` and `%emit{}`.
 3. Reentrant parser/scanner state (no hidden globals breaking multi-threaded callers).
-4. First-class scanner modes (per-grammar whitespace, tokens, and switches).
+4. First-class scanner modes (per-grammar whitespace, code pages, tokens, and switches).
 5. Abstracted input sources (buffer, length-bounded slice, file stream, include stack).
 6. Explicit, opt-in error recovery (fail-fast default; Common Lisp-style restarts opt-in).
 7. Wire values as first-class typed semantic values (width, signedness, endianness, exact bit offsets).
@@ -190,14 +190,14 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 
 ### Phase 1 — Islands, Switches, Scanner Fixes & Core Notation
 
-1. [ ] **Island own-`ws` & Bounded Islands (`guest.rule in $R`):** Per-guest whitespace scanner and bounded slice parsing with host position mapping.
-2. [ ] **Switch Phase 2 & Phase 3 (`CONTEXTS` §22, `§26/31`):** Token/scalar overrides, explicit return to host grammar, and phrase variants in `ast`/`tape`.
+1. [ ] **Island own-`ws`, own-`charset` & Bounded Islands (`guest.rule in $R`):** Per-guest whitespace scanner, per-island character encoding (`charset`), and bounded slice parsing with host position mapping, so a guest island (`include "guest.hbnf" as x`) can decode in one code page (e.g., `Shift_JIS`, `EBCDIC`, `Windows-1252`) while the host grammar uses another (`UTF-8`, raw ASCII).
+2. [ ] **Switch Phase 2 & Phase 3 (`CONTEXTS` §22, `§26/31`):** Token/scalar overrides, explicit return to host grammar, backtrack-safe code-page switching (`=> charset(name)` / `=> charset(tag)` alongside `=> grammar(x)`, restoring the outer code page on speculative backtrack, `%scope` exit, or host return), and phrase variants in `ast`/`tape`.
 3. [ ] **Scanner & Factoring Fixes (`§26/46`–`49`, `§26/35`–`40`, `§26/44`–`45`, `§26/53`, `§26/60`).**
 4. [ ] **Multi-line start..end error spans (`R381`)** and **rewrite hygiene** (fresh/gensym names).
 5. [ ] **Core notation & wire completions:**
    - `unique` / `distinct` synonyms (`R642`, `R650`) and `( a b c ) intersect ( b )` semantics (`R651`).
    - Value refinements `where (v <= 65535)` over typed scalars (`CHARLAYER` I2).
-   - `charset` directive (EBCDIC CP037/CP1140, UTF-16 surrogate pairs, optional `iconv`, round-trip writing; `R28`, `R351`).
+   - `charset` directive & full code-page decoding beyond raw bytes and UTF-8 (`R28`, `R351`): single-byte code pages (`ISO-8859-*`, `Windows-125x`, `CP437`/`CP850`, `EBCDIC CP037`/`CP1140`), multi-byte/stateful Asian & legacy code pages (`Shift_JIS`/`CP932`, `EUC-JP`, `GBK`/`GB18030`, `Big5` — proper lead/trail byte decoding so literals, escapes, and character ranges never misfire on trail bytes such as Shift_JIS `0x5C` `\` or `0x22` `"`), `UTF-16`/`UTF-32` (with surrogate pairs), optional `iconv`, and round-trip writing. Integrates directly with islands and switching: file/island-level `charset <encoding>` plus dynamic `=> charset(x)` for embedded islands (MIME parts, XML/HTML encoding declarations, EBCDIC-in-ASCII frames) with zero overhead when unused.
    - String slice `@Off:Len` and unit suffixes (`b`/`B`/`c`/`W`, `R350`, pending Q19).
    - Enum-typed bit fields (`sub:4 of sub-LDU-B28-1`, `§26/70`).
    - `--idref` per-type `*_find()` and `merge_*` helpers (pending §5 Q15).
@@ -207,8 +207,8 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 1. [ ] **GLR / Generalized Ambiguity Resolution (`R343`, pay-only-for-what-is-used)** with SPPF merging or selective memoization on ambiguous nonterminals.
 2. [ ] **Indirect left recursion (`R168`).**
 3. [ ] **Scoped symbol-table & namespace facts:** Extend flat LIFO `context`/`facts` to named scopes, scope re-entry (`A::B::f()`), inheritance/import (`using namespace`), and typed entity categories (type, template, concept, namespace, mode, operator priority, value).
-   - [ ] **Scope exit enumeration (found 2026-12-10, `corpus/lisp`):** there is no built-in "for every name bound in this scope" at the end of a `%scope`; a hook has to keep its own stack of the names, pushed by `%bind`, to see them before the scope's entries are popped.  Wanted: a hook or action at scope exit that is given the names (and facts) added since the scope began.  Evidence: a use-site fact (`use = name in bound as N => N.used = N`) is set, undone with the scope, and readable by `hbnf_fact_get` in a `%where` at the end of the binder form, so "bound and never used" is possible but needs that hand-kept stack (and as `3d25aa0` found, `N.used = N` set inside a nested binder is undone when that inner `%scope` exits unless the fact binds to `N`'s declaring scope). *(Guardrails: fire exit hooks only on committed scope exit, never on failed speculative branches; bind facts/counters on an outer handle `N` to `N`'s declaring-scope lifetime on commit while still undoing on backtrack; zero overhead when unused.)*
-   - [ ] **Counting facts:** a fact holds text, not a counter; a used flag works, a use count does not.  Wanted: a numeric fact that a use site can increment (or a count of the entries a name has in a context), so a rule such as sift's "the name is written fewer than twice under the form that binds it" is a grammar rule and not a C scan. *(Backtrack safety: record increments/decrements on the same undo trail as `fact_put` and `ctx_add`; zero overhead when unused.)*
+   - [x] **Scope exit enumeration (`%exit`, all 4 backends, `tests/scope-facts.sh`):** `%exit(ctx as N [where N.attr <op> K]) { ... } | %action { ... } | %where { ... } | %where (N.attr <op> K)` iterates unique active names added to `ctx` since the innermost `%scope` opened, firing only on committed `%scope` exit (never on failed speculative branches). Committed `%scope` closes use `scope_end(mark)` to unwind local bindings while preserving `fact_put` and `fact_inc` updates on enclosing outer-scope names (`3d25aa0`, with shadowing isolation and full outer-branch backtrack safety).
+   - [x] **Counting facts (all 4 backends, `tests/scope-facts.sh`):** `=> tag.attr += K` / `=> tag.attr -= K`, declarative predicates `%where (tag.attr <op> K)`, and target accessors (`HBNF_COUNT`/`HBNF_INC` in C, `cx_fact_count`/`cx_fact_inc` in Rust/Zig, `Cx_Fact_Count`/`Cx_Fact_Inc` in Ada), recorded on the same undo trail as `fact_put` and `ctx_add` with zero overhead when unused (`#ifdef HBNF_FACTS` in C).
 4. [ ] **Annex A surface notation (`R594`):** `opt`, `X-seq`, `X-list`.
 
 ### Phase 3 — 3-Stage + Builder Rewrite Pipeline (`R708`–`R724`) & Post-Stage-3 `Facet-0` Insertion

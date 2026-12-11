@@ -200,6 +200,9 @@ package HBNF_Grammar is
       B_Add,         --  `=> set += tag`: the text kept as `tag` (Ctx) is added to the context `set` (Path)
       B_Remove,      --  `=> set -= tag`: the same text is taken out of it
       B_Fact,        --  `=> tag.attr = tag2`: the text kept as tag2 (Code) is the `attr` (Path) of the name kept as tag (Ctx)
+      B_Fact_Inc,    --  `=> tag.attr += K` / `-= K`: add signed integer delta (Code) to numeric `attr` (Path) of tag (Ctx)
+      B_Fact_Test,   --  `%where (tag.attr <op> K)`: numeric comparison Id (0:== 1:!= 2:< 3:<= 4:> 5:>=) against integer K (Code)
+      B_Exit,        --  `%exit(ctx as N [where ...]) { ... } | %action { ... } | %where ...`: run at committed %scope exit per active name added to ctx (Ctx) bound as N (Path); Id=0 action, 1 where-code, 2 where-fact; Look holds header filter and/or Id=2 test
       B_Reread,      --  `=> template [with tag.attr = tag2]`: the text of the template (Code; the with clause in Path) replaces the match and is read again
       B_Tree,        --  `-> template`: the tree of the rule is as if the template (Code) had matched; the input is not touched
       B_Switch);     --  `=> grammar(x)`: when the alternative has matched, x is the current grammar
