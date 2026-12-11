@@ -31,7 +31,7 @@ static int lr_scheme_depth(sc_tok t, const char *end) {
 /* the rules that look at every list, quoted or not (qq: a quasiquote encloses it, with no comma between) */
 static void lr_scheme_any(const char *base, sc_tok t, const char *end, sc_tok *k, int n, int qq, int hs) {
     if (hs && (sc_is(k[0], "lambda") || (sc_is(k[0], "define") && n > 1 && sc_is_list(k[1])))) {
-        int i = sc_is(k[0], "lambda") ? 1 : 2, seen = 0;
+        int i = 2, seen = 0;
         if (i < n && *k[i].b == '"') i++;
         for (; i < n; i++)
             if (!lr_scheme_head(k[i], end, "define")) seen = 1;
@@ -102,7 +102,7 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
         }
     }
     if (lr_scheme_has(k[0], "define define* define-public lambda let let* letrec letrec* let-values let*-values parameterize defun defmacro defsubst cl-defun cl-defmacro defmethod defgeneric")) {
-        int skip = sc_is(k[0], "lambda") ? 1 : lr_scheme_has(k[0], "defun defmacro defsubst cl-defun cl-defmacro defmethod defgeneric") ? 3 : 2;
+        int skip = lr_scheme_has(k[0], "defun defmacro defsubst cl-defun cl-defmacro defmethod defgeneric") ? 3 : 2;
         for (i = skip; i < nk; i++) {
             int depth, elements;
             if (!sc_is_list(k[i])) continue;   /* a docstring is not a list either */

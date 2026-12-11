@@ -15,14 +15,17 @@ static size_t hbnf_orig_offset(const char *s);
 static int lint_litsym(const char *s, size_t n);
 static int lint_say(const char *code, const char *msg, const char *at);
 static int lint_note(const char *code, const char *msg, const char *at);
+static void su_use(const char *s, size_t n);
+static int su_close(const char *rule, const char *text, size_t len);
+static int su_dups(const char *text, size_t len);
 static int lint_say_head(const char *code, const char *msg, const char *at);
 extern const char *rewrite_text;
 }
 include "scheme.hbnf"
-context pat
+context bound
 %start lisp
 
-datum = ifnoelse | condform | matchform | matchlam | syncase | caseform | qconst | qconst2 | eqnil | eqnil2 | applylist | applyempty | negif | nobody | nobody2 | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | sym
+datum = letform | defform | defunform | usesym | ifnoelse | condform | matchform | matchlam | syncase | caseform | qconst | qconst2 | eqnil | eqnil2 | applylist | applyempty | negif | nobody | nobody2 | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | sym
 
 bl  = *blank
 bl1 = 1*blank
@@ -102,13 +105,33 @@ condform  = "(" bl "cond" !symch *( gap | badelse | datum ) ")"
 morecl    = *gap ( "(" | "[" )
 badelse   = ( "(" bl ( "else" | "t" ) !symch *( gap | datum ) ")" | "[" bl ( "else" | "t" ) !symch *( gap | datum ) "]" ) &morecl
               %where { return lint_note("cond-else-not-last", "a clause that always matches makes every clause after it unreachable", text); }
-gap       = nl | sp | semi | bcomment
+gap       = nl | sp | semi | bcomment | dcomment
 pat    = pesc | plist-p | pblist | chr | strlit | bar | ppre | sym
 pesc   = "(" bl ( "?" | "app" ) !symch bl1 datum *( !")" ( pitem | "]" ) ) [ ")" ]
 pitem  = gap | pat
 plist-p = ( "(" | "#(" ) *( !")" ( pitem | "]" ) ) [ ")" ]
 pblist = "[" *( !"]" ( pitem | ")" ) ) [ "]" ]
 ppre   = ptok [ pat ]
+
+; Names bound and used, in the scope the binder makes.  A binder adds its names to `bound` (undone with the scope), a use of a bound name in code is noted by a hook,
+; and the hook at the end of the binder asks, of each name it bound, whether a use was noted under it.  (A fact `N.used = N` is undone with the inner scope that
+; set it, so a use deep in nested binders would be lost to the outer one: see ROADMAP, scoped facts.)  Only code counts as a use (a quoted name is data).
+usesym  = sym in bound %bind { su_use(text, len); }
+bname   = sym %bind bound += sym
+marker  = ( "#" | "&" | ":" ) *symch | "." !symch
+formal  = marker | ( "(" | "[" ) bg bname *( bg !")" !"]" datum ) bg ( ")" | "]" ) | bname
+binding = ( "(" | "[" ) bg bname *( bg !")" !"]" datum ) bg ( ")" | "]" ) | bname
+bg      = *gap
+bg1     = 1*gap
+body    = *( !")" ( gap | datum | "]" ) )
+bindlist = bindraw %where { return su_dups(text, len); }
+bindraw  = "(" bg *( binding bg ) ")"
+kw-let   = ( "letrec*" | "letrec" | "let*" | "let" ) !symch
+kw-def2  = ( "define*" | "define-public" | "define-inlinable" | "define-macro" | "define" ) !symch
+kw-def3  = ( "cl-defun" | "cl-defmacro" | "cl-defsubst" | "defun" | "defmacro" | "defsubst" ) !symch
+letform    = "(" bg kw-let bg1 %scope bindlist body ")" %where { return su_close("unused-binding", text, len); }
+defform    = "(" bg kw-def2 bg1 "(" bg sym bg %scope *( formal bg ) ")" body ")" %where { return su_close("unused-argument", text, len); }
+defunform  = "(" bg kw-def3 bg1 sym bg1 %scope "(" bg *( formal bg ) ")" body ")" %where { return su_close("unused-argument", text, len); }
 
 ; quoted data: no rule of the patterns reads inside it (a quasiquote reads its unquotes as code again)
 quoted = ( "'" | "#'" ) data | "(" bl "quote" !symch bl1 data bl ")"
@@ -135,6 +158,42 @@ static int lint_litsym(const char *s, size_t n) {
     if (n >= 2 && s[0] == '#' && (s[1] == ':' || s[1] == 't' || s[1] == 'f')) return n == 2 || s[1] == ':' || !strncmp(s, "#true", n) || !strncmp(s, "#false", n);
     if (i < n && (s[i] == '+' || s[i] == '-')) i++;
     { size_t d = 0, dot = 0; for (; i < n; i++) { if (s[i] >= '0' && s[i] <= '9') d++; else if (s[i] == '.' && !dot) dot = 1; else return 0; } return d > 0; }
+}
+/* the names the binder bound (entries of `bound` that point into its text), and whether a use was noted after each */
+static int su_ignored(const char *s, size_t n) { return s[0] == '_' || (n == 1 && s[0] == '-') || (n == 7 && !memcmp(s, "ignored", 7)); }
+static struct { const char *s; size_t n; } *su_uses;
+static size_t su_nuses, su_cap;
+static void su_use(const char *s, size_t n) {
+    if (su_nuses == su_cap) { su_cap = su_cap ? su_cap * 2 : 256; su_uses = realloc(su_uses, su_cap * sizeof *su_uses); }
+    su_uses[su_nuses].s = s; su_uses[su_nuses++].n = n;
+}
+static int su_close(const char *rule, const char *text, size_t len) {
+    for (unsigned i = hbnf_cx.n; i-- > 0; ) {
+        const hbnf_ce_t *e = &hbnf_cx.e[i];
+        int used = 0;
+        if (e->c != CTX_bound || e->neg || e->s < text || e->s >= text + len || su_ignored(e->s, e->n)) continue;
+        for (size_t j = 0; j < su_nuses && !used; j++)
+            used = su_uses[j].s > e->s && su_uses[j].s < text + len && su_uses[j].n == e->n && !memcmp(su_uses[j].s, e->s, e->n);
+        if (!used) { char m[300]; snprintf(m, sizeof m, "`%.*s` %s", (int)e->n, e->s, rule[7] == 'b' ? "is bound here and never used" : "is an argument that is never used"); lint_note(rule, m, e->s); }
+    }
+    return 1;
+}
+/* a name bound twice in one binding list */
+static int su_dups(const char *text, size_t len) {
+    for (unsigned i = 0; i < hbnf_cx.n; i++) {
+        const hbnf_ce_t *e = &hbnf_cx.e[i];
+        if (e->c != CTX_bound || e->neg || e->s < text || e->s >= text + len) continue;
+        for (unsigned j = i + 1; j < hbnf_cx.n; j++) {
+            const hbnf_ce_t *d = &hbnf_cx.e[j];
+            if (d->c == CTX_bound && !d->neg && d->s < text + len && d->n == e->n && !memcmp(d->s, e->s, e->n)) {
+                char m[300]; const char *at = d->s;
+                while (at > text && at[-1] != '(' && at[-1] != '[') at--;
+                snprintf(m, sizeof m, "`%.*s` is bound twice in one binding list", (int)d->n, d->s);
+                lint_note("duplicate-binding", m, at > text ? at - 1 : d->s);
+            }
+        }
+    }
+    return 1;
 }
 /* each place is said once, whatever the number of times the text is read */
 static const char *lint_seen[256];

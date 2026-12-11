@@ -147,7 +147,7 @@ done
 # the scope rules: sift's own cases (rule: NAME, then LINE COLUMN of each warning of that rule), and the shadowing cases
 for i in corpus/lisp/tests/scope/*.scm; do
 	e=${i%.scm}.expect; rule=$(sed -n 's/^rule: //p' "$e"); n=$((n + 1))
-	"$W/scope" "$i" 2>&1 > /dev/null | awk -F'[: ]+' -v r="$rule" '$3 == r { print $1, $2 }' | sort -n > "$W/got"
+	"$W/pat" "$i" 2>&1 > /dev/null | awk -F'[: ]+' -v r="$rule" '$3 == r { print $1, $2 }' | sort -n > "$W/got"
 	tail -n +2 "$e" | sort -n > "$W/want"
 	cmp -s "$W/got" "$W/want" || { echo "lisp-fmt: FAIL (scope case $(basename "$i" .scm), $rule)"; diff "$W/got" "$W/want" | head -4; fail=1; }
 done
@@ -172,7 +172,7 @@ if [ -n "${SIFT:-}" ] && [ -d "$SIFT/src" ]; then
 	# sift lints itself with warnings failing its build: none of its own files has an unused binding
 	ub=0
 	for f in "$SIFT"/src/sift/*.scm "$SIFT"/src/sift/*/*.scm "$SIFT"/tests/*.scm "$SIFT"/tests/*/*.scm; do
-		[ -f "$f" ] && ub=$((ub + $("$W/scope" "$f" 2>&1 > /dev/null | grep -c ': unused-binding:')))
+		[ -f "$f" ] && ub=$((ub + $("$W/pat" "$f" 2>&1 > /dev/null | grep -c ': unused-binding:')))
 	done
 	n=$((n + 1)); [ "$ub" -eq 0 ] || { echo "lisp-fmt: FAIL ($ub unused-binding findings in sift's own files)"; fail=1; }
 	echo "lisp-fmt: $all sift files: $same unchanged, $back restored"

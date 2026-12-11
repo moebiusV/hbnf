@@ -122,7 +122,6 @@ static int sc_symbol(sc_tok t) {
 }
 static int sc_is(sc_tok t, const char *w) { return (size_t)(t.e - t.b) == strlen(w) && strncmp(t.b, w, strlen(w)) == 0; }
 static int sc_in(sc_tok t, const char *const *list) { for (; *list; list++) if (sc_is(t, *list)) return 1; return 0; }
-static int sc_ignored(sc_tok t) { return t.b[0] == '_' || sc_is(t, "-") || sc_is(t, "ignored"); }
 
 /* how often the symbol is written in [s, e) (sift's symbol-uses: every atom under the form, quoted or not) */
 static int sc_count(const char *s, const char *e, sc_tok name) {
@@ -142,11 +141,6 @@ static int sc_count(const char *s, const char *e, sc_tok name) {
                { const char *b = s; while (s < e && !sc_delim((unsigned char)*s)) s++; if (s == b) s++; else if ((size_t)(s - b) == nl && memcmp(b, name.b, nl) == 0) c++; } }
     }
     return c;
-}
-static void sc_say(const char *base, const char *at, const char *rule, const char *what, sc_tok name) {
-    long line = 1, col = 1;
-    for (const char *p = base; p < at; p++) { if (*p == '\n') { line++; col = 1; } else if (((unsigned char)*p & 0xC0) != 0x80) col++; }
-    fprintf(stderr, "%ld:%ld: %s: `%.*s` %s\n", line, col, rule, (int)(name.e - name.b), name.b, what);
 }
 /* the names a binding binds: a symbol; the head of (name value); the symbols of ((a b) value) of a let-values */
 static int sc_binding_names(sc_tok binding, const char *end, sc_tok *names, int max);
@@ -169,14 +163,10 @@ static int sc_binding_names(sc_tok binding, const char *end, sc_tok *names, int 
 }
 
 static const char *const sc_let_heads[] = { "let", "let*", "letrec", "letrec*", "let-values", "let*-values", 0 };
-static const char *const sc_dup_heads[] = { "let", "let*", "letrec", "letrec*", "flet", "labels", "macrolet", "symbol-macrolet", "let-values", "let*-values", 0 };
 static const char *const sc_def_heads[] = { "define", "define*", "define-public", "define-inlinable", "define-values", "define-syntax", "define-syntax-rule",
     "define-record-type", "define-class", "define-macro", "defun", "defmacro", "defsubst", "defalias", "defvar", "defconst", "defcustom", "defgroup",
     "defface", "defstruct", "defclass", "defparameter", "defconstant", "cl-defun", "cl-defmacro", "cl-defsubst", "cl-defmethod", "cl-defgeneric",
     "defmethod", "defgeneric", 0 };
-static const char *const sc_arglist_only[] = { "defgeneric", "cl-defgeneric", "defmethod", "cl-defmethod", 0 };
-static const char *const sc_pos2[] = { "define", "define*", "define-public", "define-inlinable", "define-values", "define-macro", 0 };
-static const char *const sc_pos3[] = { "defun", "defmacro", "defsubst", "cl-defun", "cl-defmacro", "cl-defsubst", "cl-defmethod", "defmethod", "defgeneric", 0 };
 
 /* ---- the practice rules (sift's checkers/practices.scm): a warning at a place, and where there is one a fix, an edit of the text ---- */
 typedef struct { const char *b, *e; char *rep; const char *rule; } sc_edit;
@@ -380,51 +370,6 @@ static void sc_list(const char *base, const char *form, size_t n) {
     lr_scheme_list(base, form, end, kids, nk);
     lr_guix_list(base, form, end, kids, nk);
     lr_infer_list(base, form, end, kids, nk);
-    /* unused-binding and duplicate-binding: a binding form and its binding list */
-    if ((sc_in(kids[0], sc_let_heads) || sc_in(kids[0], sc_dup_heads)) && nk >= 2 && sc_is_list(kids[1])) {
-        sc_tok bs[SC_MAX], names[64];
-        int nb = sc_kids(kids[1].b, end, bs, SC_MAX);
-        if (sc_in(kids[0], sc_let_heads)) {
-            for (int i = 0; i < nb; i++) {
-                int nn = sc_binding_names(bs[i], end, names, 64);
-                for (int j = 0; j < nn; j++)
-                    if (!sc_ignored(names[j]) && sc_count(form, end, names[j]) < 2) sc_say(base, names[j].b, "unused-binding", "is bound here and never used", names[j]);
-            }
-        }
-        if (sc_in(kids[0], sc_dup_heads)) {
-            sc_tok seen[SC_MAX];
-            int ns = 0;
-            for (int i = 0; i < nb; i++) {
-                sc_tok nm;
-                int have = 0;
-                if (!sc_is_list(bs[i])) { if (sc_symbol(bs[i])) { nm = bs[i]; have = 1; } }
-                else { sc_tok h[1]; if (sc_kids(bs[i].b, end, h, 1) == 1 && !sc_is_list(h[0]) && h[0].b[0] != '"' && h[0].b[0] != '#') { nm = h[0]; have = 1; } }
-                if (!have) continue;
-                { int dup = 0; for (int j = 0; j < ns; j++) if ((seen[j].e - seen[j].b) == (nm.e - nm.b) && memcmp(seen[j].b, nm.b, (size_t)(nm.e - nm.b)) == 0) dup = 1;
-                  if (dup) sc_say(base, bs[i].b, "duplicate-binding", "is bound twice in one binding list", nm);
-                  else if (ns < SC_MAX) seen[ns++] = nm; }
-            }
-        }
-    }
-    /* unused-argument: a definition and its parameters */
-    if (sc_in(kids[0], sc_def_heads) && !sc_in(kids[0], sc_arglist_only)) {
-        int pos = sc_in(kids[0], sc_pos2) ? 2 : sc_in(kids[0], sc_pos3) ? 3 : 0;
-        if (pos && nk >= pos && sc_is_list(kids[pos - 1])) {
-            sc_tok el[SC_MAX], names[128];
-            int ne = sc_kids(kids[pos - 1].b, end, el, SC_MAX), first = sc_is(kids[0], "define-values") || pos == 3 ? 0 : 1, c = 0;
-            for (int i = first; i < ne && c < 128; i++) {
-                sc_tok t = el[i];
-                if (sc_is_list(t)) {
-                    sc_tok h[SC_MAX];
-                    int nh = sc_kids(t.b, end, h, SC_MAX);
-                    if (nh >= 1 && !sc_is_list(h[0]) && sc_symbol(h[0])) names[c++] = h[0];
-                    else c += sc_formal_syms(t.b, end, names + c, 128 - c);
-                }
-                else if (sc_symbol(t) && t.b[0] != '&' && !sc_is(t, ".") && !sc_is(t, "...")) names[c++] = t;
-            }
-            for (int j = 0; j < c; j++)
-                if (!sc_ignored(names[j]) && sc_count(form, end, names[j]) < 2) sc_say(base, names[j].b, "unused-argument", "is an argument that is never used", names[j]);
-        }
-    }
+
 }
 }
