@@ -253,7 +253,8 @@ typedef enum {
     COMMAND_CI,   /* ci */
     COMMAND_LIST_CHECKERS,   /* list-checkers */
     COMMAND_EXPLAIN,   /* explain */
-    COMMAND_VERSION   /* version */
+    COMMAND_VERSION,   /* version */
+    COMMAND_LSP   /* lsp */
 } command_t;
 
 typedef hbnf_str long_valued_t;
@@ -1665,7 +1666,9 @@ static inline bool parse_body_command(parser_t *p, command_t *out) {
         p->pos += 7; *out = COMMAND_EXPLAIN; return true; }
     else if (p->pos + 7 <= p->len && strncmp(p->text + p->pos, "version", 7) == 0) {
         p->pos += 7; *out = COMMAND_VERSION; return true; }
-    else { fail(p, "`format` or `lint` or `check` or `fix` or `ci` or `list-checkers` or `explain` or `version`", 0, p->text + p->pos, 0); return false; }
+    else if (p->pos + 3 <= p->len && strncmp(p->text + p->pos, "lsp", 3) == 0) {
+        p->pos += 3; *out = COMMAND_LSP; return true; }
+    else { fail(p, "`format` or `lint` or `check` or `fix` or `ci` or `list-checkers` or `explain` or `version` or `lsp`", 0, p->text + p->pos, 0); return false; }
 }
 #undef r
 

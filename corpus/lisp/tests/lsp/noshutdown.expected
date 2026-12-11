@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"documentFormattingProvider":true,"codeActionProvider":{"codeActionKinds":["source.fixAll","source.fixAll.lispfmt"],"resolveProvider":false},"positionEncoding":"utf-16"},"serverInfo":{"name":"lispfmt","version":"0.1"}}}

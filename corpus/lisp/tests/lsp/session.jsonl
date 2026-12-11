@@ -1,0 +1,20 @@
+{"jsonrpc":"2.0","id":0,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///w/a.scm"}}}
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/a%20b.scm","languageId":"scheme","version":1,"text":"(define (f x y)\n(if (null? x)\n(let ((z 1)) 2)\n5))\n(define (g a) (let ((b 1)) a))\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///w/a%20b.scm"},"options":{"tabSize":2,"insertSpaces":true}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///w/a%20b.scm"},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"context":{"diagnostics":[],"only":["source"]}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///w/a%20b.scm"},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"context":{"diagnostics":[],"only":["quickfix"]}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/simplify.scm","languageId":"scheme","version":7,"text":"(define (g xs) (map (lambda (x) (f x)) xs))\n(define (h xs) (map (lambda (x) (x x)) xs))\n(define (i xs) (map (lambda (x) (if x 1 2)) xs))\n(display ((lambda (n) (* n n) (+ n 1)) (read)))\n(define y (let ((a (compute 1))) a))\n(define z (let ((a 1) (b 2)) a))\n(define w (map (lambda (q)\n                 (lambda (r) (g r)))\n               zs))\n"}}}
+{"jsonrpc":"2.0","id":10,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///w/simplify.scm"},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"context":{"diagnostics":[],"only":["source.fixAll"]}}}
+{"jsonrpc":"2.0","id":11,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"file:///w/simplify.scm"},"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"context":{"diagnostics":[],"only":["refactor"]}}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///w/a%20b.scm","version":2},"contentChanges":[{"text":"(define (show \u00e9 \ud83d\ude00) \"\\u00e9\" (let ((unused 1)) \u00e9))\n"}]}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///w/a%20b.scm","version":3},"contentChanges":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"text":"( "}]}}
+{"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":"file:///w/a%20b.scm"}}}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///w/a%20b.scm","version":4},"contentChanges":[{"text":"(define (f\n  (a b"}]}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///w/a%20b.scm"}}}
+{"jsonrpc":"2.0","method":"$/setTrace","params":{"value":"off"}}
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file:///w/a%20b.scm"}}}
+{"jsonrpc":"2.0","id":"bye","method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}
