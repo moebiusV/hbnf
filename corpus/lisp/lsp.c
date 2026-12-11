@@ -323,7 +323,7 @@ static void on_initialize(const jn *id, const jn *p) {
         "\"codeActionProvider\":{\"codeActionKinds\":[\"source.fixAll\",\"source.fixAll.lispfmt\"],\"resolveProvider\":false},"
         "\"definitionProvider\":true,\"referencesProvider\":true,\"documentHighlightProvider\":true,\"documentSymbolProvider\":true,\"workspaceSymbolProvider\":true,"
         "\"renameProvider\":{\"prepareProvider\":true},\"positionEncoding\":\"utf-16\","
-        "\"hoverProvider\":true,"
+        "\"hoverProvider\":true,\"completionProvider\":{\"resolveProvider\":false,\"triggerCharacters\":[\"#\",\":\"]},"
         "\"workspace\":{\"fileOperations\":{\"willRename\":{\"filters\":");
     put_filters(&b);
     puts_(&b, "},\"didRename\":{\"filters\":"); put_filters(&b);
@@ -655,6 +655,21 @@ static void on_hover(const jn *id, const jn *p) {
     puts_(&b, "{\"contents\":{\"kind\":\"markdown\",\"value\":"); put_cstr(&b, md.p); puts_(&b, "}}");
     reply(id, b.p); free(b.p); free(md.p); free(s);
 }
+static void on_completion(const jn *id, const jn *p) {
+    size_t off, n = 0;
+    const ix_file *f = enabled("completion") ? file_of(p, &off) : NULL;
+    ix_item *it = NULL;
+    sb b = { 0 };
+    if (f) n = ix_complete(f, off, &it);
+    put(&b, "[", 1);
+    for (size_t i = 0; i < n; i++) {
+        if (i) put(&b, ",", 1);
+        puts_(&b, "{\"label\":"); put_cstr(&b, it[i].name); pf(&b, ",\"kind\":%d,\"sortText\":", it[i].kind); put_cstr(&b, it[i].sort); put(&b, "}", 1);
+        free(it[i].name); free(it[i].sort);
+    }
+    put(&b, "]", 1);
+    reply(id, b.p); free(b.p); free(it);
+}
 /* ---- file renames: the module a file names (Scheme) or the feature it provides (Emacs Lisp) is kept in step with its name ---- */
 static char *base_of(const char *path, int hyphens) {          /* the file name without the directory, the extension and .gz; with hyphens for underscores */
     const char *s = strrchr(path, '/'), *d;
@@ -748,6 +763,7 @@ static int handle(const jn *m) {
     else if (strcmp(method, "textDocument/prepareRename") == 0) on_prepare_rename(idn, p);
     else if (strcmp(method, "textDocument/rename") == 0) on_rename(idn, p);
     else if (strcmp(method, "textDocument/hover") == 0) on_hover(idn, p);
+    else if (strcmp(method, "textDocument/completion") == 0) on_completion(idn, p);
     else if (strcmp(method, "workspace/willRenameFiles") == 0) on_will_rename(idn, p);
     else if (strcmp(method, "workspace/didRenameFiles") == 0) on_did_rename(p);
     else if (strcmp(method, "workspace/didChangeWatchedFiles") == 0) on_watched(p);
