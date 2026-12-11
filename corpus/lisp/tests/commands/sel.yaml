@@ -1,0 +1,5 @@
+# which checkers run, and the least severity shown
+checkers: [eq-nil, unused-binding, single-letter-name]
+exclude-checkers:
+  - single-letter-name
+severity: warning

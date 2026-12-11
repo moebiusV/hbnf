@@ -53,10 +53,25 @@ g "1:1 entry indent-rules   - [with-my-thing, 2] ..." 'indent-rules:\n  - [with-
 g "1:1 entry indent-rules []
 2:1 entry force false" 'indent-rules: []\nforce: false'
 g "1:1 unknown line-lenght" 'line-lenght: 90\n'
-g "1:1 ignored severity
+g "1:1 entry severity warning
 2:1 ignored inlay-hints
-3:1 ignored checkers
+3:1 entry checkers   - a
 5:1 entry style 'dangling'" "severity: warning\ninlay-hints: [parameters, types]\ncheckers:\n  - a\nstyle: 'dangling'\n"
+g "1:1 entry line-length 100
+2:1 entry max-positional \"3\"
+3:1 entry single-letter-names [i, j, k]
+4:1 entry field-macros []
+5:1 entry exclude-checkers a, b
+6:1 entry inputs-simplification SAFE
+7:1 entry loop-keywords literal
+8:1 entry max-cyclomatic-complexity 4" 'line-length: 100  # c\nmax-positional: "3"\nsingle-letter-names: [i, j, k]\nfield-macros: []\nexclude-checkers: a, b\ninputs-simplification: SAFE\nloop-keywords: literal\nmax-cyclomatic-complexity: 4\n'
+g "1:1 entry field-macros   - a ...
+4:1 entry brackets square" 'field-macros:\n  - a\n  - "b c"\nbrackets: square\n'
+g "error 1:14:" 'line-length: 0\n'
+g "error 1:12:" 'max-depth: x\n'
+g "error 1:22:" 'single-letter-names: [i, j\n'
+g "error 1:11:" 'severity: fatal\n'
+g "error 1:24:" 'inputs-simplification: never\n'
 g "1:1 entry style dangling
 2:1 entry indent 2" 'style: dangling\r\nindent: 2\r\n'
 g "error 1:8:" 'style: other\n'
@@ -95,6 +110,11 @@ valued indent-rule my-macro=2" --indent-rule=with-my-thing=body --indent-rule my
 c "valued dialect Emacs-Lisp
 valued encoding euc-jp
 valued config /a/b c" --dialect=Emacs-Lisp --encoding=euc-jp --config "/a/b c"
+c "valued line-length 90
+valued checker eq-nil,unused-binding
+valued exclude-checker a b
+flag check
+operand [f]" --line-length=90 --checker eq-nil,unused-binding --exclude-checker="a b" --check f
 c "operand [--sort]
 operand [-x]" -- --sort -x
 c "flag alphabetical-sort
@@ -105,6 +125,7 @@ ce 2 f.scm --bogus
 ce 3 --sort f --indent=x
 ce 1 --indent-char=TAB f
 ce 1 --indent-rule=nobody
+ce 1 --line-length=0
 for g in scope shadow; do
 	sh corpus/lisp/build.sh corpus/lisp/scheme-$g.hbnf "$W/$g" lint.c 2> "$W/err" || { echo "lisp-fmt: FAIL ($g grammar: $(head -c 300 "$W/err"))"; exit 1; }
 done
@@ -165,13 +186,14 @@ for i in corpus/lisp/tests/shadow/*.scm; do
 done
 # the commands: lint, fix, check, the formats, list-checkers, explain (the files in tests/commands are what they printed and were read by eye; the exit status is 1 for findings, 0 for none)
 C=corpus/lisp/tests/commands
-for t in "lint sample.scm sample.el:lint.txt" "lint --format=json --severity=warning sample.scm:lint.json" "lint --format=github sample.el:lint.github" "fix sample.scm:fix.scm" "check sample.scm:check.txt" "explain eq-nil:explain.txt"; do
+for t in "lint sample.scm sample.el:lint.txt" "lint --format=json --severity=warning sample.scm:lint.json" "lint --format=github sample.el:lint.github" "fix sample.scm:fix.scm" "check sample.scm:check.txt" "explain eq-nil:explain.txt" "lint --config=sel.yaml sample.scm:sel.txt" "lint --config=lintopts.yaml sample.scm:lintopts.txt" "lint --config=sel.yaml --checker=quote-of-constant --severity=info sample.scm:selcli.txt" "lint --line-length=10 --exclude-checker=single-letter-name,unused-binding sample.scm:cliopts.txt"; do
 	n=$((n + 1))
 	(cd $C && "$W/lispfmt" ${t%%:*} > "$W/cmd.out" 2> /dev/null; cmp -s "$W/cmd.out" ${t##*:}) || { echo "lisp-fmt: FAIL (lispfmt ${t%%:*})"; fail=1; }
 done
 n=$((n + 3))
 [ "$(cd $C && "$W/lispfmt" list-checkers --dialect=cl | wc -l)" = "$(cat $C/list-cl.count)" ] || { echo "lisp-fmt: FAIL (list-checkers)"; fail=1; }
 (cd $C && "$W/lispfmt" lint sample.scm > /dev/null 2>&1; [ $? -eq 1 ]) || { echo "lisp-fmt: FAIL (lint with findings does not exit 1)"; fail=1; }
+n=$((n + 1)); (cd $C && "$W/lispfmt" lint --checker=nope sample.scm > /dev/null 2>&1; [ $? -eq 2 ]) || { echo "lisp-fmt: FAIL (an unknown checker does not exit 2)"; fail=1; }
 printf '(define (f) 1)\n' | "$W/lispfmt" lint --dialect=scheme > /dev/null 2>&1 || { echo "lisp-fmt: FAIL (lint of a clean text does not exit 0)"; fail=1; }
 if [ -n "${SIFT:-}" ] && [ -d "$SIFT/src" ]; then
 	same=0; back=0; all=0

@@ -43,11 +43,41 @@ indent-rules:
   \- [define\-widget, body]
 .fi
 .RE
+.SH KEYS OF THE LINTERS
+These are read by \fBlispfmt lint\fR, \fBci\fR and \fBfix\fR, and are those of sift (the same names, the same defaults); a command-line option of the same name, where there is one, wins over the file.
+.TP
+.BR line-length ", " max-depth ", " max-elements ", " max-definition-depth ", " max-cognitive-complexity ", " max-cyclomatic-complexity ", " max-positional
+A whole number, at least 1 (the default of each is the one of sift: 96 columns, 80 for Emacs Lisp, 6, 20, 6, 15, 10, 5).  \fB\-\-line\-length=N\fR is the flag of the first.
+.TP
+.B inputs-simplification
+silent, safe or always.
+.TP
+.B loop-keywords
+either, literal or symbolic.
+.TP
+.BR single-letter-names ", " field-macros
+Names: one name, a comma list \fBa,b\fR, a list in square brackets on the line \fB[a, b]\fR (\fB[]\fR is none), or one item to a line, each \fB\- NAME\fR.  A name may be quoted.
+.B brackets
+(above) is read by the linters too.
+.TP
+.BR checkers ", " exclude-checkers
+Names of checkers (see \fBlispfmt list-checkers\fR) in the same forms: only these run, or all but these.  A name that is not a checker is an error, \fBunknown checker `NAME'\fR, exit status 2.  The flags are \fB\-\-checker=NAME\fR and \fB\-\-exclude\-checker=NAME\fR (repeated, or a list with commas or blanks); given on the command line, they replace the file's list.  The selection holds for \fBlint\fR and \fBci\fR; \fBfix\fR makes every fix.
+.TP
+.B severity
+error, warning or info: the least severity shown (\fB\-\-severity=\fR on the command line wins).
+.PP
+.RS
+.nf
+line\-length: 100
+single\-letter\-names: [i, j, k]
+exclude\-checkers:
+  \- let\-simplification
+severity: warning
+.fi
+.RE
 .SH IGNORED KEYS
-These belong to the linter and the language server of sift and are accepted so that a project's file is not refused; their values are not read:
-line-length, inputs-simplification, max-depth, max-elements, max-definition-depth, max-cognitive-complexity, max-cyclomatic-complexity,
-max-positional, single-letter-names, field-macros, hover, completion, inlay-hints, stdlib, download-sources, compiler-diagnostics,
-optimize-imports, sort-imports, file-filter, checkers, exclude-checkers, severity, format, color, quiet, verbose, loop-keywords.
+These belong to the language server and the output of sift and are accepted so that a project's file is not refused; their values are not read:
+hover, completion, inlay-hints, stdlib, download-sources, compiler-diagnostics, optimize-imports, sort-imports, file-filter, format, color, quiet, verbose.
 .PP
 Any other key is an error: \fBFILE:LINE:COL: unknown configuration key `KEY'\fR.
 .SH SEE ALSO

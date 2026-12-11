@@ -1,0 +1,1 @@
+sample.scm:4:7: info: [quote-of-constant] a self-evaluating datum does not need a quote

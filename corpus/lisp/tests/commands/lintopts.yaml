@@ -1,0 +1,6 @@
+# the options of the linters
+single-letter-names: [x, y, z]
+line-length: 14
+max-cyclomatic-complexity: 1
+inputs-simplification: safe
+field-macros: [my-record]

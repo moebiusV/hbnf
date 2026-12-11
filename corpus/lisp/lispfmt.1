@@ -55,6 +55,15 @@ Read one text from standard input; the file named, if any, is its name in the fi
 .BI \-\-severity= LEVEL
 \fBinfo\fR, \fBwarning\fR or \fBerror\fR: show the findings of at least that level.
 .TP
+.BI \-\-checker= NAME
+Run only this checker (repeat it, or give a list with commas or blanks); it replaces \fBchecker\fRs of the file.
+.TP
+.BI \-\-exclude\-checker= NAME
+Skip this checker (the same forms).  An unknown name is an error, exit status 2.
+.TP
+.BI \-\-line\-length= N
+The limit of the \fBline-length\fR checker (see \fBlispfmt.yaml\fR(5) for the other options of the linters).
+.TP
 .BI \-\-format= FORMAT
 \fBtext\fR (the default; also \fBhuman\fR), \fBjson\fR (one array for the run) or \fBgithub\fR (workflow commands).
 .TP
