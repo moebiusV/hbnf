@@ -56,6 +56,7 @@ typed   = "dialect:" 1*SP q(v-dialect) stmt-end
         | "encoding:" 1*SP q(v-encoding) stmt-end
         | "comment-align:" 1*SP q(v-bool) stmt-end
         | "force:" 1*SP q(v-bool) stmt-end
+        | ( "optimize-imports" | "sort-imports" ) ":" 1*SP q(v-bool) stmt-end
         | "indent-rules:" ( 1*SP "[]" stmt-end | stmt-end 1*( *skip rule-item ) )
         | count-key ":" 1*SP q(v-count) stmt-end
         | "inputs-simplification:" 1*SP q(v-inputs) stmt-end
@@ -80,12 +81,12 @@ q(X)    := X | DQUOTE X DQUOTE | "'" X "'"
 
 ; the keys of the language server and the output, which this program does not use: a scalar, a list on a line, or a list one item to a line
 ignored = ignored-key ":" ( 1*SP *~( LF | CR ) stmt-end | stmt-end *( *skip *SP "-" 1*SP *~( LF | CR ) stmt-end ) )
-ignored-key = "hover" | "completion" | "inlay-hints" | "stdlib" | "download-sources" | "compiler-diagnostics" | "optimize-imports" | "sort-imports"
+ignored-key = "hover" | "completion" | "inlay-hints" | "stdlib" | "download-sources" | "compiler-diagnostics"
             | "file-filter" | "format" | "color" | "quiet" | "verbose"
 
 ; any other key is an error (a known key with a value that does not fit is refused above, not here)
 unknown = !known-key 1*~( 0x3A | 0x20 | 0x0A | 0x0D ) ":" *~( LF | CR ) stmt-end
-known-key = ( "dialect" | "style" | "indent-char" | "indent-rules" | "indent" | "brackets" | "blank-lines" | "encoding" | "comment-align" | "force" | count-key | names-key | "inputs-simplification" | "loop-keywords" | "severity" | ignored-key ) ":"
+known-key = ( "dialect" | "style" | "indent-char" | "indent-rules" | "indent" | "brackets" | "blank-lines" | "encoding" | "comment-align" | "force" | "optimize-imports" | "sort-imports" | count-key | names-key | "inputs-simplification" | "loop-keywords" | "severity" | ignored-key ) ":"
 {
 #include <stdlib.h>
 #include <string.h>
