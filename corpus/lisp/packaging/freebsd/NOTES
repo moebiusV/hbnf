@@ -1,0 +1,3 @@
+Install into /usr/ports/devel/lispfmt, then: make makesum && make stage && make check-plist && make package.
+The Makefile lists PLIST_FILES; pkg-plist is the same list for a port that prefers a plist file
+(then drop PLIST_FILES).  distinfo is made by make makesum.  Not yet run on FreeBSD.

@@ -1,0 +1,3 @@
+bin/lispfmt
+share/man/man1/lispfmt.1.gz
+share/man/man5/lispfmt.yaml.5.gz

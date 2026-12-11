@@ -1,0 +1,3 @@
+lispfmt formats and lints Scheme, Racket, Emacs Lisp and Common Lisp
+source in the manner of sift, with the same indentation tables and
+options.  It needs nothing at run time.

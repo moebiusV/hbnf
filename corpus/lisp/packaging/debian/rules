@@ -1,0 +1,16 @@
+#!/usr/bin/make -f
+# The upstream configure is not autoconf: it takes --prefix, CC and CFLAGS only.
+%:
+	dh $@
+
+override_dh_auto_configure:
+	./configure --prefix=/usr CC="$(CC)" CFLAGS="$(CFLAGS) $(CPPFLAGS)"
+
+override_dh_auto_build:
+	$(MAKE) LDFLAGS="$(LDFLAGS)"
+
+override_dh_auto_test:
+	$(MAKE) check
+
+override_dh_auto_install:
+	$(MAKE) DESTDIR=$(CURDIR)/debian/lispfmt install

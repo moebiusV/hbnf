@@ -1,0 +1,4 @@
+@comment $NetBSD$
+bin/lispfmt
+man/man1/lispfmt.1
+man/man5/lispfmt.yaml.5
