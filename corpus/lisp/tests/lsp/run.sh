@@ -4,18 +4,19 @@
 # line, with EXPECTED.  A reply is read by eye against sift's server (src/sift/lsp.scm) when EXPECTED is made; WRITE=1 writes it again.
 # Exit status: 0 unless a fourth argument says otherwise (1: an exit without a shutdown before it).
 set -u
-status=${4:-0}; lf=$(realpath "$1"); in=$(realpath "$2"); want=$(realpath -m "$3"); here=$(dirname "$(realpath "$0")")
+status=${4:-0}; lf=$(realpath "$1"); in=$(realpath "$2"); want=$(realpath -m "$3"); here=$(dirname "$(realpath "$0")"); proj=$here/proj
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 export HOME="$W" XDG_CONFIG_HOME="$W/xdg"
 while IFS= read -r line; do
 	case $line in
 	"RAW "*) printf '%b' "${line#RAW }" ;;
-	*) printf 'Content-Length: %s\r\n\r\n%s' "$(printf %s "$line" | wc -c)" "$line" ;;
+	*) line=$(printf %s "$line" | sed "s|@PROJ@|$proj|g"); printf 'Content-Length: %s\r\n\r\n%s' "$(printf %s "$line" | wc -c)" "$line" ;;
 	esac
 done < "$in" > "$W/in"
 (cd "$W" && "$lf" lsp < "$W/in" > "$W/out" 2> "$W/err"); st=$?
 cc -O1 -o "$W/unframe" "$here/unframe.c" || exit 1
-"$W/unframe" < "$W/out" > "$W/got2" || { echo "lsp: FAIL (a frame the server wrote is not one)"; cat "$W/got2"; exit 1; }
+"$W/unframe" < "$W/out" > "$W/got1" || { echo "lsp: FAIL (a frame the server wrote is not one)"; cat "$W/got1"; exit 1; }
+sed "s|$proj|@PROJ@|g" "$W/got1" > "$W/got2"
 [ "$st" = "$status" ] || { echo "lsp: FAIL (exit status $st, want $status)"; cat "$W/err"; exit 1; }
 [ -s "$W/err" ] && { echo "lsp: FAIL (the server wrote to standard error)"; cat "$W/err"; exit 1; }
 if [ "${WRITE:-}" = 1 ]; then cp "$W/got2" "$want"; echo "lsp: wrote $want"; exit 0; fi

@@ -12,11 +12,11 @@ HBNF ?= ../../hbnf
 VERSION = 0.1
 PARSERS = scheme racket elisp cl
 LINTERS = scope pat shadow lint
-OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) $(addsuffix -lint.o,$(LINTERS)) cli.o cfg.o lsp-json.o lsp.o lispfmt.o)
+OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) $(addsuffix -lint.o,$(LINTERS)) cli.o cfg.o lsp-json.o lsindex.o lsp.o lispfmt.o)
 # each generated parser is a translation unit of its own, with the names that would clash made different
 CC_GEN = $(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -w -I. -I$(RUNTIME)
-DISTFILES = configure Makefile README COPYING AUTHORS NEWS ChangeLog INSTALL README.distributions lispfmt.1 lispfmt.yaml.5 lispfmt.c lispfmt.h lsp.c lsp.h \
-$(addsuffix -indent.inc,$(PARSERS)) lintwrap.c rules.inc rules-examples.inc configkeys.inc extract-rules.py extract-examples.py extract-config-keys.py lint-*.inc $(addprefix generated/,$(addsuffix -fmt.c,$(PARSERS)) lispfmt-cli.c sift-yaml.c lsp-json.c scheme-scope.c scheme-pat.c scheme-shadow.c scheme-lint.c)
+DISTFILES = configure Makefile README COPYING AUTHORS NEWS ChangeLog INSTALL README.distributions lispfmt.1 lispfmt.yaml.5 lispfmt.c lispfmt.h lsp.c lsp.h lsindex.c lsindex.h \
+$(addsuffix -indent.inc,$(PARSERS)) lintwrap.c rules.inc rules-examples.inc configkeys.inc extract-rules.py extract-examples.py extract-config-keys.py lint-*.inc $(addprefix generated/,$(addsuffix -fmt.c,$(PARSERS)) lispfmt-cli.c sift-yaml.c lsp-json.c scheme-index.c scheme-scope.c scheme-pat.c scheme-shadow.c scheme-lint.c)
 
 .SECONDEXPANSION:
 .PHONY: all check install uninstall clean distclean dist regen-parsers
@@ -48,7 +48,9 @@ $(BUILD)/cfg.o: generated/sift-yaml.c
 	$(CC_GEN) -Dparse_text=parse_text_cfg -Dparse_text_n=parse_text_n_cfg -c $< -o $@
 $(BUILD)/lsp-json.o: generated/lsp-json.c
 	$(CC_GEN) -Dparse_text=parse_text_lsp -Dparse_text_n=parse_text_n_lsp -c $< -o $@
-$(BUILD)/lsp.o: lsp.c lsp.h
+$(BUILD)/lsindex.o: lsindex.c lsindex.h lsp.h generated/scheme-index.c
+	$(CC_GEN) -Dparse_text=parse_text_index -Dparse_text_n=parse_text_n_index -D"OUT_T=$$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$$/\1/p' generated/scheme-index.c)" -c lsindex.c -o $@
+$(BUILD)/lsp.o: lsp.c lsp.h lsindex.h
 	$(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -Wall -I. -I$(RUNTIME) -c $< -o $@
 $(BUILD)/lispfmt.o: lispfmt.c lispfmt.h lsp.h rules.inc rules-examples.inc configkeys.inc $(addsuffix -indent.inc,$(PARSERS))
 	$(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -Wall -I. -I$(RUNTIME) -c $< -o $@

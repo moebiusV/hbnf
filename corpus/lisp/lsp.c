@@ -2,12 +2,15 @@
    speaks for what lispfmt does: the findings of the linters as diagnostics, the formatter as textDocument/formatting, and fix-all as a code action.
    The framing (`Content-Length: N', a blank line, the JSON) is read here; the JSON of each message is READ by the parser generated from
    grammar/lsp-json.hbnf, which calls lsp_json_event as it reads (the tree of the message is built from those calls); the JSON that is written is plain C.
+   The navigation (definition, references, highlights, symbols, rename and the file renames) is answered from the index of the project (lsindex.c).
    Documents are kept whole and replaced whole (sift's `change: 1'), though an incremental change is understood too; positions are UTF-16, as the protocol says. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <stdarg.h>
 #include "lsp.h"
+#include "lsindex.h"
 
 int lsp_json_parse(const char *text, size_t len, char *err, size_t errlen);   /* generated/lsp-json.c (compiled as lsp-json.o, with its own parse_text names) */
 
@@ -143,6 +146,14 @@ static void put_str(sb *b, const char *s, size_t n) {
     put(b, "\"", 1);
 }
 static void put_cstr(sb *b, const char *s) { put_str(b, s, strlen(s)); }
+static void pf(sb *b, const char *fmt, ...) {            /* printf into the buffer */
+    va_list a;
+    char tmp[512], *big = NULL;
+    int n;
+    va_start(a, fmt); n = vsnprintf(tmp, sizeof tmp, fmt, a); va_end(a);
+    if (n >= (int)sizeof tmp) { big = (char *)malloc((size_t)n + 1); va_start(a, fmt); vsnprintf(big, (size_t)n + 1, fmt, a); va_end(a); }
+    put(b, big ? big : tmp, (size_t)n); free(big);
+}
 static void put_node(sb *b, const jn *j) {          /* a value written again (the id of a request is answered as it came) */
     char t[64];
     if (!j) { puts_(b, "null"); return; }
@@ -287,15 +298,43 @@ static void publish_doc(doc *d, int force) {
 /* ---- the server ---- */
 static int started, initialized_, shut;
 
-static void on_initialize(const jn *id) {
+static int watchers;       /* the client registers file watchers when asked */
+/* the extensions of the four languages, as the file operations and the watchers name the files */
+static const char *const extensions[] = { ".scm", ".ss", ".sld", ".sls", ".sps", ".rkt", ".rktd", ".rktl", ".el", ".lisp", ".cl", ".asd", ".lsp", ".system" };
+static void put_filters(sb *b) {
+    put(b, "[", 1);
+    for (size_t i = 0; i < 2 * sizeof extensions / sizeof *extensions; i++)
+        pf(b, "%s{\"scheme\":\"file\",\"pattern\":{\"glob\":\"**/*%s%s\"}}", i ? "," : "", extensions[i % (sizeof extensions / sizeof *extensions)], i >= sizeof extensions / sizeof *extensions ? ".gz" : "");
+    put(b, "]", 1);
+}
+static void on_initialize(const jn *id, const jn *p) {
+    const jn *folders = ref(p, "workspaceFolders"), *first = folders && folders->type == 'a' && folders->n ? folders->kid[0] : NULL;
+    const char *uri = str_of(ref(first, "uri")), *path = str_of(ref(p, "rootPath"));
+    sb b = { 0 };
     lsp_svc_init();
-    reply(id,
-        "{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":false}},"
+    if (!uri) uri = str_of(ref(p, "rootUri"));
+    if (uri && strncmp(uri, "file://", 7) == 0) { char *r = path_of_uri(uri); ix_root(r); free(r); } else ix_root(path);
+    watchers = ref(ref(ref(ref(p, "capabilities"), "workspace"), "didChangeWatchedFiles"), "dynamicRegistration") && ref(ref(ref(ref(p, "capabilities"), "workspace"), "didChangeWatchedFiles"), "dynamicRegistration")->type == 't';
+    pf(&b, "{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":false}},"
         "\"documentFormattingProvider\":true,"
         "\"codeActionProvider\":{\"codeActionKinds\":[\"source.fixAll\",\"source.fixAll.lispfmt\"],\"resolveProvider\":false},"
-        "\"positionEncoding\":\"utf-16\"},"
-        "\"serverInfo\":{\"name\":\"lispfmt\",\"version\":\"0.1\"}}");
+        "\"definitionProvider\":true,\"referencesProvider\":true,\"documentHighlightProvider\":true,\"documentSymbolProvider\":true,\"workspaceSymbolProvider\":true,"
+        "\"renameProvider\":{\"prepareProvider\":true},\"positionEncoding\":\"utf-16\","
+        "\"workspace\":{\"fileOperations\":{\"willRename\":{\"filters\":");
+    put_filters(&b);
+    puts_(&b, "},\"didRename\":{\"filters\":"); put_filters(&b);
+    puts_(&b, "}}}},\"serverInfo\":{\"name\":\"lispfmt\",\"version\":\"0.1\"}}");
+    reply(id, b.p); free(b.p);
     started = 1;
+}
+/* once the client says it is ready: the Lisp files are watched, so that the index hears of a file that changes on disk */
+static void register_watchers(void) {
+    sb b = { 0 };
+    if (!watchers) return;
+    puts_(&b, "{\"jsonrpc\":\"2.0\",\"id\":\"lispfmt-register-watchers\",\"method\":\"client/registerCapability\",\"params\":{\"registrations\":[{\"id\":\"lispfmt-watch-lisp-files\",\"method\":\"workspace/didChangeWatchedFiles\",\"registerOptions\":{\"watchers\":[");
+    for (size_t i = 0; i < sizeof extensions / sizeof *extensions; i++) pf(&b, "%s{\"globPattern\":\"**/*%s\"}", i ? "," : "", extensions[i]);
+    puts_(&b, "]}}]}}");
+    send_body(&b); free(b.p);
 }
 
 static int dialect_for(const char *language, const char *uri, const char *text, size_t n) {
@@ -305,6 +344,7 @@ static int dialect_for(const char *language, const char *uri, const char *text, 
     return d < 0 ? 0 : d;           /* sift's last answer: a buffer it cannot place is Scheme */
 }
 
+static void index_doc(const doc *d) { char *pa = path_of_uri(d->uri); ix_set(pa, d->text, d->n, d->dialect, d->uri); free(pa); }
 static void on_open(const jn *p) {
     const jn *item = ref(p, "textDocument");
     const char *uri = str_of(ref(item, "uri")), *text = str_of(ref(item, "text")), *lang = str_of(ref(item, "languageId"));
@@ -322,6 +362,7 @@ static void on_open(const jn *p) {
     set_text(d, text, strlen(text));
     d->has_version = is_number(ver); d->version = d->has_version ? (long)ver->num : 0;
     d->dialect = dialect_for(lang, uri, d->text, d->n);
+    index_doc(d);
     free(d->published); d->published = NULL;
     { static const char *const names[4] = { "scheme", "racket", "elisp", "cl" }; snprintf(msg, sizeof msg, "lispfmt: opened %s as %s", uri, names[d->dialect]); log_message(msg); }
     publish_doc(d, 1);
@@ -348,13 +389,14 @@ static void on_change(const jn *p) {
         }
     }
     d->has_version = is_number(ver); d->version = d->has_version ? (long)ver->num : 0;
+    index_doc(d);
     publish_doc(d, 0);
 }
 static void on_close(const jn *p) {
     const char *uri = str_of(ref(ref(p, "textDocument"), "uri"));
     doc *d = uri ? find_doc(uri) : NULL;
     if (!uri) return;
-    if (d) { free(d->uri); free(d->text); free(d->published); *d = docs[--ndocs]; }
+    if (d) { char *pa = path_of_uri(uri); ix_close(pa); free(pa); free(d->uri); free(d->text); free(d->published); *d = docs[--ndocs]; }
     publish(uri, 0, 0, "[]");        /* an editor keeps the findings it was last given until it is told they are gone */
 }
 static void on_save(const jn *p) {
@@ -420,6 +462,222 @@ static void on_code_action(const jn *id, const jn *p) {
     free(b.p); free(fixed);
 }
 
+/* ---- navigation: answered from the index of the project (lsindex.c) ---- */
+static void put_spant(sb *b, const char *text, ix_span s) { size_t l0, c0, l1, c1; position_of(text, s.b, &l0, &c0); position_of(text, s.e, &l1, &c1); put_range(b, l0, c0, l1, c1); }
+static void put_span(sb *b, const ix_file *f, ix_span s) { put_spant(b, f->text, s); }
+static void put_loc(sb *b, const ix_file *f, ix_span s) { puts_(b, "{\"uri\":"); put_cstr(b, f->uri); puts_(b, ",\"range\":"); put_span(b, f, s); put(b, "}", 1); }
+/* the file of the buffer a request names, and the offset of the position it gives */
+static const ix_file *file_of(const jn *p, size_t *off) {
+    const char *uri = str_of(ref(ref(p, "textDocument"), "uri"));
+    const jn *pos = ref(p, "position");
+    const ix_file *f;
+    char *path;
+    if (!uri) return NULL;
+    path = path_of_uri(uri); f = ix_get(path); free(path);
+    if (!f || !f->text) return NULL;
+    *off = offset_of(f->text, f->n, is_number(ref(pos, "line")) ? (size_t)ref(pos, "line")->num : 0, is_number(ref(pos, "character")) ? (size_t)ref(pos, "character")->num : 0);
+    return f;
+}
+static void on_definition(const jn *id, const jn *p) {
+    size_t off, n;
+    const ix_file *f = file_of(p, &off);
+    ix_site *s;
+    sb b = { 0 };
+    n = f ? ix_definitions_at(f, off, &s) : 0;
+    put(&b, "[", 1);
+    for (size_t i = 0; i < n; i++) { if (i) put(&b, ",", 1); put_loc(&b, s[i].file, s[i].file->defs[s[i].def].name_at); }
+    put(&b, "]", 1);
+    reply(id, b.p); free(b.p); if (n) free(s);
+}
+static void put_hits(sb *b, const ix_hit *h, size_t n, int highlight) {
+    put(b, "[", 1);
+    for (size_t i = 0; i < n; i++) {
+        if (i) put(b, ",", 1);
+        if (highlight) { puts_(b, "{\"range\":"); put_span(b, h[i].file, h[i].at); pf(b, ",\"kind\":%d}", h[i].decl ? 3 : 2); }
+        else put_loc(b, h[i].file, h[i].at);
+    }
+    put(b, "]", 1);
+}
+static void on_references(const jn *id, const jn *p) {
+    size_t off, n = 0;
+    const ix_file *f = file_of(p, &off);
+    const jn *inc = ref(ref(p, "context"), "includeDeclaration");
+    ix_hit *h = NULL;
+    sb b = { 0 };
+    if (f) n = ix_references(f, off, !inc || inc->type != 'f', &h);
+    put_hits(&b, h, n, 0);
+    reply(id, b.p); free(b.p); free(h);
+}
+static void on_highlight(const jn *id, const jn *p) {
+    size_t off, n = 0;
+    const ix_file *f = file_of(p, &off);
+    ix_hit *h = NULL;
+    sb b = { 0 };
+    if (f) n = ix_highlights(f, off, &h);
+    put_hits(&b, h, n, 1);
+    reply(id, b.p); free(b.p); free(h);
+}
+static int symbol_kind(int kind) {          /* LSP's SymbolKind */
+    static const int k[] = { 12, 12, 6, 13, 14, 5, 23, 26, 4, 2, 12, 13 };    /* function macro method variable constant class struct type package module alias parameter */
+    return k[kind];
+}
+static void put_outline(sb *b, const ix_file *f, size_t i) {          /* one entry, with the definitions written inside it */
+    const ix_def *d = &f->defs[i];
+    size_t s = d->form.b, t = s, chars = 0, q;
+    while (t < d->form.e && f->text[t] != '\n') t++;
+    while (s < t && (f->text[s] == ' ' || f->text[s] == '\t')) s++;
+    while (t > s && strchr(" \t\r", f->text[t - 1])) t--;
+    puts_(b, "{\"name\":"); put_cstr(b, d->name);
+    puts_(b, ",\"detail\":");
+    for (q = s; q < t; q++) if (((unsigned char)f->text[q] & 0xC0) != 0x80 && ++chars > 120) break;       /* the first line, trimmed, at most 120 characters */
+    if (q < t) {
+        sb cut = { 0 };
+        for (q = s, chars = 0; q < t && (((unsigned char)f->text[q] & 0xC0) == 0x80 || ++chars <= 119); q++) ;
+        put(&cut, f->text + s, q - s); puts_(&cut, "\xe2\x80\xa6"); put_cstr(b, cut.p); free(cut.p);
+    } else put_str(b, f->text + s, t - s);
+    pf(b, ",\"kind\":%d,\"range\":", symbol_kind(d->kind)); put_span(b, f, d->form);
+    puts_(b, ",\"selectionRange\":"); put_span(b, f, d->name_at);
+    puts_(b, ",\"children\":[");
+    for (size_t j = 0, c = 0; j < f->ndefs; j++) if (f->defs[j].outline && f->defs[j].scope == (int)i) { if (c++) put(b, ",", 1); put_outline(b, f, j); }
+    put(b, "]}", 2);
+}
+static void on_symbols(const jn *id, const jn *p) {
+    size_t off;
+    const ix_file *f = file_of(p, &off);
+    sb b = { 0 };
+    put(&b, "[", 1);
+    for (size_t i = 0, c = 0; f && i < f->ndefs; i++) if (f->defs[i].outline && f->defs[i].scope == -1) { if (c++) put(&b, ",", 1); put_outline(&b, f, i); }
+    put(&b, "]", 1);
+    reply(id, b.p); free(b.p);
+}
+static void on_workspace_symbol(const jn *id, const jn *p) {
+    const char *q = str_of(ref(p, "query"));
+    ix_site *s;
+    size_t n = ix_symbols(q ? q : "", 0, &s);
+    sb b = { 0 };
+    put(&b, "[", 1);
+    for (size_t i = 0; i < n; i++) {
+        const ix_def *d = &s[i].file->defs[s[i].def];
+        if (i) put(&b, ",", 1);
+        puts_(&b, "{\"name\":"); put_cstr(&b, d->name); pf(&b, ",\"kind\":%d,\"location\":", symbol_kind(d->kind)); put_loc(&b, s[i].file, d->name_at); put(&b, "}", 1);
+    }
+    put(&b, "]", 1);
+    reply(id, b.p); free(b.p); if (n) free(s);
+}
+static void on_prepare_rename(const jn *id, const jn *p) {
+    size_t off;
+    const ix_file *f = file_of(p, &off);
+    ix_span at;
+    char *name;
+    sb b = { 0 };
+    if (!f || !ix_symbol_at(f, off, &at, &name)) { reply(id, "null"); return; }
+    puts_(&b, "{\"range\":"); put_span(&b, f, at); puts_(&b, ",\"placeholder\":"); put_cstr(&b, name); put(&b, "}", 1);
+    reply(id, b.p); free(b.p); free(name);
+}
+/* a WorkspaceEdit from the hits (or, for a file rename, the edits), the edits of one file together; `own' is the buffer whose version the edit names */
+typedef struct { const char *uri, *src; ix_span at; const char *text; } edit;      /* the file (its uri and the text the span is in), the span, what replaces it */
+static void put_workspace_edit(sb *b, const edit *e, size_t n, const doc *own) {
+    puts_(b, "{\"documentChanges\":[");
+    for (size_t i = 0, c = 0; i < n; i++) {
+        int seen = 0;
+        for (size_t j = 0; j < i; j++) seen |= !strcmp(e[j].uri, e[i].uri);
+        if (seen) continue;
+        if (c++) put(b, ",", 1);
+        puts_(b, "{\"textDocument\":{\"uri\":"); put_cstr(b, e[i].uri);
+        if (own && own->has_version && strcmp(own->uri, e[i].uri) == 0) pf(b, ",\"version\":%ld", own->version);
+        puts_(b, "},\"edits\":[");
+        for (size_t j = i, k = 0; j < n; j++) if (!strcmp(e[j].uri, e[i].uri)) { if (k++) put(b, ",", 1); puts_(b, "{\"range\":"); put_spant(b, e[j].src, e[j].at); puts_(b, ",\"newText\":"); put_cstr(b, e[j].text); put(b, "}", 1); }
+        puts_(b, "]}");
+    }
+    puts_(b, "]}");
+}
+static int valid_symbol_name(const char *s) { if (!*s) return 0; for (; *s; s++) if (strchr(" \t\r\n()[]{}\"'`,;|#", *s)) return 0; return 1; }
+static void on_rename(const jn *id, const jn *p) {
+    size_t off, n;
+    const ix_file *f = file_of(p, &off);
+    const char *new_name = str_of(ref(p, "newName"));
+    const char *uri = str_of(ref(ref(p, "textDocument"), "uri"));
+    ix_span at;
+    char *name, msg[400];
+    ix_hit *h;
+    edit *e;
+    sb b = { 0 };
+    if (!f || !ix_symbol_at(f, off, &at, &name)) { reply(id, "null"); return; }
+    free(name);
+    if (!new_name || !valid_symbol_name(new_name)) { snprintf(msg, sizeof msg, "lispfmt: `%.200s' is not a name a symbol can have", new_name ? new_name : ""); reply_error(id, -32602, msg); return; }
+    n = ix_references(f, off, 1, &h);
+    e = (edit *)malloc((n + 1) * sizeof *e);
+    for (size_t i = 0; i < n; i++) e[i] = (edit){ h[i].file->uri, h[i].file->text, h[i].at, new_name };
+    put_workspace_edit(&b, e, n, uri ? find_doc(uri) : NULL);
+    reply(id, b.p); free(b.p); free(e); free(h);
+}
+
+/* ---- file renames: the module a file names (Scheme) or the feature it provides (Emacs Lisp) is kept in step with its name ---- */
+static char *base_of(const char *path, int hyphens) {          /* the file name without the directory, the extension and .gz; with hyphens for underscores */
+    const char *s = strrchr(path, '/'), *d;
+    char *r;
+    size_t n;
+    s = s ? s + 1 : path; n = strlen(s);
+    if (n > 3 && !strcmp(s + n - 3, ".gz")) n -= 3;
+    d = memchr(s, '.', n) ? s + n : s + n;
+    for (size_t i = n; i > 0; i--) if (s[i - 1] == '.') { d = s + i - 1; break; }
+    if (d < s + n && d > s) n = (size_t)(d - s);
+    r = (char *)malloc(n + 1); memcpy(r, s, n); r[n] = 0;
+    if (hyphens) for (char *q = r; *q; q++) if (*q == '_') *q = '-';
+    return r;
+}
+static void on_will_rename(const jn *id, const jn *p) {
+    const jn *files = ref(p, "files");
+    edit *e = NULL;
+    char **keep = NULL;
+    size_t n = 0, nall, nkeep = 0;
+    sb b = { 0 };
+    for (size_t k = 0; files && files->type == 'a' && k < files->n; k++) {
+        const char *ou = str_of(ref(files->kid[k], "oldUri")), *nu = str_of(ref(files->kid[k], "newUri"));
+        char *op, *np, *ob, *nb;
+        const ix_file *f;
+        const char *old_name = NULL;
+        if (!ou || !nu) continue;
+        op = path_of_uri(ou); np = path_of_uri(nu);
+        f = ix_get(op);
+        ob = base_of(op, 0);
+        nb = base_of(np, f && f->dialect == 0);
+        if (f && f->text && f->dialect == 0 && f->lib && strcmp(nb, ob) && f->lib_last.e - f->lib_last.b == strlen(ob) && !memcmp(f->text + f->lib_last.b, ob, strlen(ob))) old_name = f->lib;      /* (define-module (a b)) in b.scm */
+        if (f && f->text && f->dialect == 2 && strcmp(f->provide ? f->provide : ob, nb)) old_name = f->provide ? f->provide : ob;                                                                /* (provide 'b) in b.el */
+        if (old_name) {
+            const ix_file *const *all = ix_files(&nall);
+            e = (edit *)realloc(e, (n + 1) * sizeof *e);
+            if (f->dialect == 0) e[n++] = (edit){ nu, f->text, f->lib_last, nb };       /* the file's own edit is written against the name it is moving to */
+            else if (f->provide) e[n++] = (edit){ nu, f->text, f->provide_at, nb };
+            for (size_t i = 0; i < nall; i++)
+                for (size_t j = 0; all[i] != f && all[i]->dialect == f->dialect && all[i]->text && strcmp(all[i]->path, np) && j < all[i]->nimports; j++)
+                    if (!strcmp(all[i]->imports[j].library, old_name)) { e = (edit *)realloc(e, (n + 1) * sizeof *e); e[n++] = (edit){ all[i]->uri, all[i]->text, all[i]->imports[j].last, nb }; }
+        }
+        free(op); free(np); free(ob);
+        keep = (char **)realloc(keep, (nkeep + 1) * sizeof *keep); keep[nkeep++] = nb;           /* nb is the new text of the edits: kept until the reply is written */
+    }
+    if (n) { put_workspace_edit(&b, e, n, NULL); reply(id, b.p); free(b.p); } else reply(id, "null");
+    for (size_t i = 0; i < nkeep; i++) free(keep[i]);
+    free(keep); free(e);
+}
+static void on_did_rename(const jn *p) {
+    const jn *files = ref(p, "files");
+    for (size_t k = 0; files && files->type == 'a' && k < files->n; k++) {
+        const char *ou = str_of(ref(files->kid[k], "oldUri")), *nu = str_of(ref(files->kid[k], "newUri"));
+        char *a = ou ? path_of_uri(ou) : NULL, *c = nu ? path_of_uri(nu) : NULL;
+        if (a) ix_touch(a);
+        if (c) ix_touch(c);
+        free(a); free(c);
+    }
+}
+static void on_watched(const jn *p) {
+    const jn *ch = ref(p, "changes");
+    for (size_t k = 0; ch && ch->type == 'a' && k < ch->n; k++) {
+        const char *uri = str_of(ref(ch->kid[k], "uri"));
+        if (uri && strncmp(uri, "file://", 7) == 0) { char *a = path_of_uri(uri); ix_touch(a); free(a); }
+    }
+}
+
 /* one message: 1 to stop (an `exit'), else 0 */
 static int handle(const jn *m) {
     const jn *idn = ref(m, "id"), *p = ref(m, "params");
@@ -429,8 +687,8 @@ static int handle(const jn *m) {
     if (!method) return 0;                                   /* an answer to a request of ours (there are none): nothing to do */
     if (strcmp(method, "exit") == 0) return 1;
     if (!started && request && strcmp(method, "shutdown") != 0 && strcmp(method, "initialize") != 0) { reply_error(idn, -32002, "lispfmt: the server has not been initialized"); return 0; }
-    if (strcmp(method, "initialize") == 0) on_initialize(idn);
-    else if (strcmp(method, "initialized") == 0) initialized_ = 1;
+    if (strcmp(method, "initialize") == 0) on_initialize(idn, p);
+    else if (strcmp(method, "initialized") == 0) { initialized_ = 1; register_watchers(); }
     else if (strcmp(method, "shutdown") == 0) { shut = 1; reply(idn, "null"); }
     else if (strcmp(method, "textDocument/didOpen") == 0) on_open(p);
     else if (strcmp(method, "textDocument/didChange") == 0) on_change(p);
@@ -439,7 +697,17 @@ static int handle(const jn *m) {
     else if (strcmp(method, "textDocument/formatting") == 0) on_formatting(idn, p);
     else if (strcmp(method, "textDocument/codeAction") == 0) on_code_action(idn, p);
     else if (strncmp(method, "$/", 2) == 0) { if (request) reply_error(idn, -32601, "lispfmt does not answer $/ requests"); }      /* $/cancelRequest, $/setTrace */
-    else if (strcmp(method, "workspace/didChangeConfiguration") == 0 || strcmp(method, "workspace/didChangeWatchedFiles") == 0) { }  /* the configuration is read once */
+    else if (strcmp(method, "textDocument/definition") == 0) on_definition(idn, p);
+    else if (strcmp(method, "textDocument/references") == 0) on_references(idn, p);
+    else if (strcmp(method, "textDocument/documentHighlight") == 0) on_highlight(idn, p);
+    else if (strcmp(method, "textDocument/documentSymbol") == 0) on_symbols(idn, p);
+    else if (strcmp(method, "workspace/symbol") == 0) on_workspace_symbol(idn, p);
+    else if (strcmp(method, "textDocument/prepareRename") == 0) on_prepare_rename(idn, p);
+    else if (strcmp(method, "textDocument/rename") == 0) on_rename(idn, p);
+    else if (strcmp(method, "workspace/willRenameFiles") == 0) on_will_rename(idn, p);
+    else if (strcmp(method, "workspace/didRenameFiles") == 0) on_did_rename(p);
+    else if (strcmp(method, "workspace/didChangeWatchedFiles") == 0) on_watched(p);
+    else if (strcmp(method, "workspace/didChangeConfiguration") == 0) { }  /* the configuration is read once */
     else if (request) { snprintf(msg, sizeof msg, "lispfmt does not answer `%.200s'", method); reply_error(idn, -32601, msg); }
     return 0;
 }

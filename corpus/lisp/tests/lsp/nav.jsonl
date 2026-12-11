@@ -1,0 +1,28 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://@PROJ@","capabilities":{"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/app/util.scm","languageId":"scheme","version":1,"text":"(define-module (app util)\n  #:export (sum square cube))\n\n(define (sum xs) (fold + 0 xs))\n(define (square n) (* n n))\n(define (cube n) (* n (square n)))\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"},"position":{"line":5,"character":16}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"},"position":{"line":6,"character":26}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/definition","params":{"textDocument":{"uri":"file://@PROJ@/zoo.lisp"},"position":{"line":2,"character":34}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/references","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"},"position":{"line":8,"character":8},"context":{"includeDeclaration":true}}}
+{"jsonrpc":"2.0","id":6,"method":"textDocument/references","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"},"position":{"line":9,"character":30},"context":{"includeDeclaration":false}}}
+{"jsonrpc":"2.0","id":7,"method":"textDocument/references","params":{"textDocument":{"uri":"file://@PROJ@/app/util.scm"},"position":{"line":4,"character":10},"context":{"includeDeclaration":true}}}
+{"jsonrpc":"2.0","id":8,"method":"textDocument/documentHighlight","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"},"position":{"line":9,"character":30}}}
+{"jsonrpc":"2.0","id":9,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://@PROJ@/shapes.sld"}}}
+{"jsonrpc":"2.0","id":10,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"}}}
+{"jsonrpc":"2.0","id":11,"method":"workspace/symbol","params":{"query":"SQ"}}
+{"jsonrpc":"2.0","id":12,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"},"position":{"line":5,"character":16}}}
+{"jsonrpc":"2.0","id":13,"method":"textDocument/prepareRename","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"},"position":{"line":3,"character":0}}}
+{"jsonrpc":"2.0","id":14,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"},"position":{"line":5,"character":16},"newName":"total-of"}}
+{"jsonrpc":"2.0","id":15,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"},"position":{"line":5,"character":10},"newName":"sum-total"}}
+{"jsonrpc":"2.0","id":16,"method":"textDocument/rename","params":{"textDocument":{"uri":"file://@PROJ@/app/main.scm"},"position":{"line":5,"character":16},"newName":"two words"}}
+{"jsonrpc":"2.0","id":17,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://@PROJ@/app/util.scm","newUri":"file://@PROJ@/app/tools.scm"}]}}
+{"jsonrpc":"2.0","id":18,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://@PROJ@/feat.el","newUri":"file://@PROJ@/feature.el"}]}}
+{"jsonrpc":"2.0","id":19,"method":"workspace/willRenameFiles","params":{"files":[{"oldUri":"file://@PROJ@/zoo.lisp","newUri":"file://@PROJ@/zoology.lisp"}]}}
+{"jsonrpc":"2.0","method":"workspace/didRenameFiles","params":{"files":[{"oldUri":"file://@PROJ@/zoo.lisp","newUri":"file://@PROJ@/zoology.lisp"}]}}
+{"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"file://@PROJ@/feat.el","type":2}]}}
+{"jsonrpc":"2.0","id":20,"method":"workspace/symbol","params":{"query":"cube"}}
+{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"file://@PROJ@/app/util.scm"}}}
+{"jsonrpc":"2.0","id":21,"method":"workspace/symbol","params":{"query":"cube"}}
+{"jsonrpc":"2.0","id":22,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

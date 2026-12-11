@@ -1,0 +1,143 @@
+; Project index (the language server's, lsindex.c): what a Lisp text defines, binds, mentions, imports and exports, on the reader of scheme.hbnf.
+;
+; Each fact is a rule that calls one hook of lsindex.c as it is matched (the hooks may be called more than once for a place, for a guess the parser gave up
+; or a text it reads again; lsindex.c keeps the last word of each place):
+;
+;   hk_def (KIND, form)      a definition form: KIND 0 function 1 macro 2 method 3 variable 4 constant 5 class 6 struct 7 type 8 package 9 module 10 alias;
+;                            its name is the first `ix_part` inside it
+;   ix_part (name)           a name written where a form puts one: the name of a definition, a part of a library name, a feature, a package
+;   ix_binder (name)         a name bound (a parameter, a let variable), added to the context `bound` for the form that binds it (%scope ends it)
+;   ix_use (name)            a symbol in code; the hook asks the context `bound` which binder it is under (none: the project's)
+;   ix_quoted (name)         'name, where the name of a class is written
+;   hk_import (spec) ix_lib (form) ix_export (name) ix_feature (form) ix_package (form) ix_top (form)    imports, the library declared, exports, (require|provide 'feature), in-package, a top-level form
+;
+; What is quoted is data (read by `sdata`, which calls nothing); `let` reads its initializers before it binds the names (the first read, `&( )`, only to say
+; what they mention), `let*` binds each name after its initializer.  Not read: the pattern variables of syntax-rules, let-values, let-syntax.
+;
+;   sh corpus/lisp/regen-parsers.sh      writes corpus/lisp/generated/scheme-index.c
+prefix none
+whitespace none
+{
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static void hk_def(int kind, const char *form, size_t n);
+static void ix_part(const char *s, size_t n);
+static void ix_binder(const char *s, size_t n);
+static void ix_use(const char *s, size_t n);
+static void ix_quoted(const char *s, size_t n);
+static void hk_import(const char *s, size_t n);
+static void ix_lib(const char *s, size_t n);
+static void ix_export(const char *s, size_t n);
+static void ix_feature(const char *s, size_t n);
+static void ix_package(const char *s, size_t n);
+static void ix_top(const char *s, size_t n);
+static void ix_libname(const char *s, size_t n);
+}
+include "scheme.hbnf"
+context bound
+%start lisp
+
+top   = topform | item | stray
+topform = datum %bind { ix_top(text, len); }
+datum = dfun | dfun0 | dmacro | dmacro0 | dmacrol | dmethod | dmethod0 | ddefl | ddefv | dsyntax | dalias | dconst | dvar | dclass | dstruct | dtype | dpackage | dmodule | deflib | letform | letstarform | letrecform | namedlet | doform | lambdaform | dolistform | mvbform
+      | importform | usemod | exportform | featform | pkgform | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | usesym
+dcomment = "#;" *( sp | nl | semi | bcomment ) [ sdata ]
+
+; blanks, and a datum no rule reads (data)
+gap  = nl | sp | semi | bcomment | dcomment
+bg   = *gap
+bg1  = 1*gap
+sdata  = slist | sblist | chr | strlit | bar | spre | sym
+spre   = ptok [ sdata ]
+slist  = ( "(" | "#(" | "#u8(" | "#vu8(" ) *( !")" ( sitem | "]" ) ) [ ")" ]
+sblist = "[" *( !"]" ( sitem | ")" ) ) [ "]" ]
+sitem  = nl | sp | semi | bcomment | dcomment | sdata
+body   = *( !")" ( gap | datum | "]" ) )
+bsym   = 1*symch
+
+; a mention, a name bound, a name written by a form
+usesym = sym %bind { ix_use(text, len); }
+bname  = bsym %bind bound += bsym
+binder = bname %bind { ix_binder(text, len); }
+part   = bsym %bind { ix_part(text, len); }
+marker = ( "#" | "&" | ":" ) *symch | "." !symch
+formal = marker | ( "(" | "[" ) bg binder *( bg !")" !"]" datum ) bg ( ")" | "]" ) | binder
+formals = "(" bg *( formal bg ) ")" | binder
+dname  = "'" part | "#'" part | part
+
+; definitions: the kind says what the form defines.  One rule for each shape (hbnf takes what the alternatives of a rule begin with out of its %bind text).
+kw-fun    = ( "defun" | "defsubst" | "define-minor-mode" | "define-derived-mode" | "define-generic-mode" | "cl-defun" | "cl-defsubst" | "defgeneric" | "cl-defgeneric" ) !symch
+kw-macro  = ( "defmacro" | "cl-defmacro" ) !symch
+kw-method = ( "defmethod" | "cl-defmethod" ) !symch
+kw-def    = ( "define*" | "define-public" | "define-inlinable" | "define" ) !symch
+kw-const  = ( "defconst" | "defconstant" ) !symch
+kw-var    = ( "defvar-local" | "defvar" | "defcustom" | "defparameter" | "defface" ) !symch
+kw-class  = ( "defclass" | "define-class" ) !symch
+kw-struct = ( "define-record-type" | "cl-defstruct" | "defstruct" | "struct" ) !symch
+kw-type   = ( "deftype" | "define-condition" ) !symch
+kw-pkg    = ( "defpackage" | "define-package" ) !symch
+; (defun name (formals) body), (define (name formals) body), and the forms of the same kinds that have no formals: (define name value), (defmacro name args body)
+dfun    = "(" bg kw-fun bg1 dname bg1 %scope "(" bg *( formal bg ) ")" body ")" %bind { hk_def(0, text, len); }
+dfun0   = "(" bg kw-fun bg1 dname body ")" %bind { hk_def(0, text, len); }
+dmacro  = "(" bg kw-macro bg1 dname bg1 %scope "(" bg *( formal bg ) ")" body ")" %bind { hk_def(1, text, len); }
+dmacro0 = "(" bg kw-macro bg1 dname body ")" %bind { hk_def(1, text, len); }
+dmacrol = "(" bg "define-macro" !symch bg1 "(" bg dname bg %scope *( formal bg ) ")" body ")" %bind { hk_def(1, text, len); }
+dmethod = "(" bg kw-method bg1 dname bg1 %scope "(" bg *( formal bg ) ")" body ")" %bind { hk_def(2, text, len); }
+dmethod0 = "(" bg kw-method bg1 dname body ")" %bind { hk_def(2, text, len); }
+ddefl   = "(" bg kw-def bg1 "(" bg dname bg %scope *( formal bg ) ")" body ")" %bind { hk_def(0, text, len); }
+ddefv   = "(" bg kw-def bg1 dname body ")" %bind { hk_def(3, text, len); }
+dsyntax = "(" bg "define-syntax" !symch bg1 dname body ")" %bind { hk_def(1, text, len); }
+dalias  = "(" bg "defalias" !symch bg1 dname body ")" %bind { hk_def(10, text, len); }
+dconst  = "(" bg kw-const bg1 dname body ")" %bind { hk_def(4, text, len); }
+dvar    = "(" bg kw-var bg1 dname body ")" %bind { hk_def(3, text, len); }
+dclass  = "(" bg kw-class bg1 dname body ")" %bind { hk_def(5, text, len); }
+dstruct = "(" bg kw-struct bg1 dname body ")" %bind { hk_def(6, text, len); }
+dtype   = "(" bg kw-type bg1 dname body ")" %bind { hk_def(7, text, len); }
+dpackage = "(" bg kw-pkg bg1 dname body ")" %bind { hk_def(8, text, len); }
+dmodule = "(" bg "define-module" !symch bg1 libname body ")" %bind { hk_def(9, text, len); ix_lib(text, len); }
+
+; libraries, imports, exports
+lpart    = bsym %bind { ix_part(text, len); }
+libname  = "(" bg *( lpart bg ) ")" %bind { ix_libname(text, len); }
+deflib   = "(" bg ( "define-library" | "library" ) !symch bg1 libname body ")" %bind { ix_lib(text, len); }
+ispec    = ispec1 | ispec2
+ispec1   = "(" bg ( "only" | "except" | "prefix" | "rename" ) !symch bg1 libname *( bg !")" datum ) bg ")" %bind { hk_import(text, len); }
+ispec2   = libname %bind { hk_import(text, len); }
+importform = "(" bg "import" !symch bg *( ispec bg ) ")"
+usemod   = ( "#:use-module" | "#:autoload" | "#:use-syntax" ) !symch bg1 ispec
+ename    = "(" bg "rename" !symch bg1 usesym bg1 ex bg ")" | ex
+ex       = bsym %bind { ix_export(text, len); }
+exportform = "(" bg ( "export" | "re-export" ) !symch bg *( ename bg ) ")" | ( "#:export" | "#:re-export" ) !symch bg1 "(" bg *( ename bg ) ")"
+feat     = ( "'" | "(" bg "quote" !symch bg1 ) fpart
+fpart    = bsym %bind { ix_part(text, len); }
+featform = "(" bg ( "require" | "provide" ) !symch bg1 feat *( bg !")" datum ) bg ")" %bind { ix_feature(text, len); }
+pkgname  = ( strlit | bsym ) %bind { ix_part(text, len); }
+pkgform  = "(" bg "in-package" !symch bg1 pkgname bg ")" %bind { ix_package(text, len); }
+
+; binders: the names are bound for the rest of the form
+bsimple  = "(" bg binder *( bg !")" datum ) bg ")" | binder
+; `let` reads the initializers first (a first read only for what they mention), then binds the names; `let*` binds each name after its initializer
+inits    = "(" bg *( ( "(" bg bsym *( bg !")" datum ) bg ")" | bsym ) bg ) ")"
+names    = "(" bg *( ( "(" bg binder *( bg !")" sdata ) bg ")" | binder ) bg ) ")"
+sbinit   = "(" bg bsym *( bg !")" datum ) bg ")"
+sbname   = "(" bg binder *( bg !")" sdata ) bg ")"
+sbinding = &sbinit sbname | binder
+letform  = "(" bg "let" !symch bg1 &inits %scope names body ")"
+namedlet = "(" bg "let" !symch bg1 bsym bg1 &inits %scope names body ")"
+letstarform = "(" bg "let*" !symch bg1 %scope "(" bg *( sbinding bg ) ")" body ")"
+letrecform  = "(" bg ( "letrec*" | "letrec" ) !symch bg1 %scope "(" bg *( bsimple bg ) ")" body ")"
+doform   = "(" bg "do" !symch bg1 &inits %scope names body ")"
+lambdaform = "(" bg ( "lambda*" | "lambda" | "cl-lambda" ) !symch bg1 %scope formals body ")"
+dolistform = "(" bg ( "dolist" | "dotimes" ) !symch bg1 %scope "(" bg binder *( bg !")" datum ) bg ")" body ")"
+mvbform  = "(" bg "multiple-value-bind" !symch bg1 %scope "(" bg *( binder bg ) ")" body ")"
+
+; data: 'x and `x are data (an unquote is code again), and 'name says where the name of a class is written
+quoted = "'" sym %bind { ix_quoted(text, len); } | "'" sdata
+quasi  = "`" qdata
+qdata  = unq | qlist | qblist | chr | strlit | bar | qpre | sym
+unq    = ( "#,@" | "#," | ",@" | "," ) datum
+qpre   = ptok [ qdata ]
+qlist  = ( "(" | "#(" ) *( !")" ( qitem | "]" ) ) [ ")" ]
+qblist = "[" *( !"]" ( qitem | ")" ) ) [ "]" ]
+qitem  = nl | sp | semi | bcomment | qdata
