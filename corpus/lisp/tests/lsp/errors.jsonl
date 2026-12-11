@@ -1,0 +1,9 @@
+RAW Content-Length: 7\r\n\r\n{"a":1,
+RAW X-Other: 1\r\n\r\n
+RAW content-length: 8\r\n\r\n[1,2,3,]
+RAW Content-Length: 45\r\n\r\n{"jsonrpc":"2.0","id":1.5,"method":"nothing"}
+{"jsonrpc":"2.0","id":"aA\n","method":"shutdown"}
+{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"x":[true,false,null,-1.5e3,{}]}}
+{"jsonrpc":"2.0","method":"unknown/notification","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"unknown/request"}
+{"jsonrpc":"2.0","method":"exit"}

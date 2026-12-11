@@ -1,0 +1,75 @@
+; lsp-json.hbnf -- the messages of the language server (`lispfmt lsp`, see lispfmt.1): JSON (RFC 8259), read, as it is read, by
+; calls of the program.  The framing (`Content-Length: N`, a blank line) is plain C; the body of each message is read with this grammar.
+;
+; Regenerate the parser (corpus/lisp/Makefile, `make regen-parsers`) with
+;
+;   sh corpus/lisp/regen-parsers.sh            writes corpus/lisp/generated/lsp-json.c
+;
+; The text is one JSON value with blanks (space, tab, CR, LF) around it and between its tokens.  The functions the grammar calls
+; (lsp.c defines lsp_json_event; it builds the tree of the message from the calls):
+;
+;   lsp_json_event ('{', "{", 1)       an object begins           lsp_json_event ('}', ...)    it ends
+;   lsp_json_event ('[', ...)          an array begins            lsp_json_event (']', ...)    it ends
+;   lsp_json_event ('k', "\"id\"", 4)  the name of a member (as written, quotes and escapes in: the program decodes it)
+;   lsp_json_event ('s', ...)          a string value             lsp_json_event ('n', ...)    a number
+;   lsp_json_event ('t', ...)          true      'f' false        'z' null
+;
+; What the grammar refuses, and the message says where: a control character in a string, a number with a leading zero, a trailing comma,
+; anything after the value.
+prefix none
+whitespace none
+{
+#include <stddef.h>
+/* the program defines it; the grammar calls it as it reads (the text is where the token is in the message, len long) */
+void lsp_json_event(int kind, const char *text, size_t len);
+}
+include "../../../grammars/common.hbnf"
+context lspjson
+%start doc
+
+doc    = ws value ws !any
+any    = 0x00..0x10FFFF
+ws     = *( SP | HTAB | LF | CR )
+
+value  = object | array | str-value | num-value | lit-true | lit-false | lit-null
+object = obj-open ws [ member *( ws "," ws member ) ] ws obj-close
+member = key ws ":" ws value
+array  = arr-open ws [ value *( ws "," ws value ) ] ws arr-close
+
+obj-open  = "{" %bind { lsp_json_event('{', text, len); }
+obj-close = "}" %bind { lsp_json_event('}', text, len); }
+arr-open  = "[" %bind { lsp_json_event('[', text, len); }
+arr-close = "]" %bind { lsp_json_event(']', text, len); }
+key       = string %bind { lsp_json_event('k', text, len); }
+str-value = string %bind { lsp_json_event('s', text, len); }
+num-value = number %bind { lsp_json_event('n', text, len); }
+lit-true  = "true" %bind { lsp_json_event('t', text, len); }
+lit-false = "false" %bind { lsp_json_event('f', text, len); }
+lit-null  = "null" %bind { lsp_json_event('z', text, len); }
+
+; the tokens (RFC 8259 sections 6 and 7); a letter in an escape is written by code, as in the RFC
+string    = DQUOTE *char DQUOTE
+char      = unescaped | 0x5C escape
+unescaped = 0x20..0x21 | 0x23..0x5B | 0x5D..0x10FFFF
+escape    = 0x22 | 0x5C | 0x2F | 0x62 | 0x66 | 0x6E | 0x72 | 0x74 | 0x75 4HEXDIG
+number    = [ "-" ] integer [ frac ] [ exp ]
+integer   = "0" | 0x31..0x39 *DIGIT
+frac      = "." 1*DIGIT
+exp       = ( 0x65 | 0x45 ) [ "+" | "-" ] 1*DIGIT
+{
+#include <stdlib.h>
+#include <string.h>
+
+/* the text of one message: 0 if it is read; else 1, with the reason (the position taken off) in err */
+int lsp_json_parse(const char *text, size_t len, char *err, size_t errlen) {
+    doc_t tree;
+    size_t l, c;
+    char *m = err;
+    int k;
+    if (parse_text_n(text, len, &tree, err, errlen, &l, &c)) return 0;
+    for (k = 0; k < 3 && (m = strchr(m, ':')); k++) m++;          /* "LINE:COL:OFFSET: message" */
+    if (m) { if (*m == ' ') m++; memmove(err, m, strlen(m) + 1); }
+    { char *nl = strchr(err, '\n'); if (nl) *nl = 0; }
+    return 1;
+}
+}

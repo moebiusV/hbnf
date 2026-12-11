@@ -13,6 +13,7 @@
 #include <fcntl.h>
 #include "hbnf_argv.h"
 #include "lispfmt.h"
+#include "lsp.h"
 
 const fmt_api_t *fmt_api_scheme(void);
 const fmt_api_t *fmt_api_racket(void);
@@ -469,7 +470,7 @@ static void emit_sarif(const size_t *sel, size_t ns, const char *const *names) {
 /* the report of the whole run: text (file:line:col: severity: [rule] message), json (one array), github (workflow commands) or sarif; the number of findings shown */
 static int report(const char *const *names) {
     size_t shown = 0, first = 1, *sel = (size_t *)malloc((nfound + 1) * sizeof *sel);
-    qsort(found, nfound, sizeof *found, by_place);
+    if (nfound) qsort(found, nfound, sizeof *found, by_place);
     for (size_t i = 0; i < nfound; i++) if (sev_of(found[i].rule) >= min_sev && !(i && by_place(&found[i], &found[i - 1]) == 0)) sel[shown++] = i;
     if (out_sarif) { emit_sarif(sel, shown, names); free(sel); return (int)shown; }
     if (out_json) putchar('[');
@@ -755,6 +756,7 @@ static int cmd_doctor(void) {
     int none = 1;
     doctor_mode = 1;
     if (config_file) load(config_file); else discover();
+    min_sev = cli_sev >= 0 ? cli_sev : cfg_sev >= 0 ? cfg_sev : 0;
     printf("lispfmt 0.1\n  rules       %zu\n  dialects    scheme, racket, elisp, cl\n\nCompilers\n  none: lispfmt calls no compiler\n\nConfiguration\n", sizeof rules / sizeof rules[0]);
     for (int i = 0; i < nlayers; i++) {
         printf("  %-8s %s%s\n", layers[i].kind, layers[i].path, layers[i].read ? "" : "  (not read: lispfmt does not read Scheme configuration; use sift.yaml)");
@@ -937,6 +939,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (want_version || strcmp(command, "version") == 0) { puts("lispfmt 0.1"); return 0; }
+    if (strcmp(command, "lsp") == 0) return lispfmt_lsp();
     if (config_fmt && !out_json && !out_github && !out_sarif && strcmp(config_fmt, "text") != 0 && strcmp(config_fmt, "human") != 0 && strcmp(command, "config") != 0)
         die(2, "--format=%s is for `config show'", config_fmt, "");
     if (want_watch && strcmp(command, "format") && strcmp(command, "lint") && strcmp(command, "check") && strcmp(command, "fix") && strcmp(command, "ci"))
@@ -973,3 +976,48 @@ int main(int argc, char **argv) {
     watch_loop();
     return 0;
 }
+/* ---- what the language server (lsp.c) asks of the program: the same configuration, dialects, formatters and linters as the commands above ---- */
+static int svc_ready;
+void lsp_svc_init(void) {
+    if (svc_ready) return;
+    svc_ready = 1;
+    if (config_file) load(config_file); else discover();
+}
+int lsp_svc_dialect(const char *language, const char *path, const char *text, size_t n) {
+    const char *dialect = NULL;
+    int d;
+    for (int i = 0; i < ncfg; i++) if (strcmp(cfg[i].name, "dialect") == 0) dialect = cfg[i].value;
+    for (int i = 0; i < ncli; i++) if (strcmp(cli[i].name, "dialect") == 0) dialect = cli[i].value;
+    if (dialect && (d = dialect_named(dialect)) >= 0) return d;
+    if (language && (d = dialect_named(language)) >= 0) return d;
+    return detect(path, text, n);
+}
+static const fmt_api_t *svc_api(int d) {
+    static const fmt_api_t *(*const apis[4])(void) = { fmt_api_scheme, fmt_api_racket, fmt_api_elisp, fmt_api_cl };
+    const fmt_api_t *api = apis[d]();
+    cur_dialect = d;
+    for (int i = 0; i < ncfg; i++) if (strcmp(cfg[i].name, "dialect") != 0) api->option(cfg[i].name, cfg[i].value);
+    for (int i = 0; i < ncli; i++) if (strcmp(cli[i].name, "dialect") != 0) api->option(cli[i].name, cli[i].value);
+    return api;
+}
+char *lsp_svc_format(int d, const char *text, size_t n, char *err, size_t errlen) { return svc_api(d)->run(text, n, err, errlen); }
+char *lsp_svc_fix(int d, const char *text, size_t n, char *err, size_t errlen) { svc_api(d); return fix_text(text, &n, err, errlen); }
+int lsp_svc_lint(int d, const char *name, const char *text, size_t n, lsp_finding **out, size_t *count, char *err, size_t errlen) {
+    size_t k = 0;
+    lsp_finding *r;
+    svc_api(d);
+    nfound = 0; cur_file = 0;
+    *out = NULL; *count = 0;
+    if (lint_text(text, n, name, err, errlen)) return 1;
+    if (nfound) qsort(found, nfound, sizeof *found, by_place);
+    r = (lsp_finding *)malloc((nfound + 1) * sizeof *r);
+    for (size_t i = 0; i < nfound; i++) {
+        const finding *f = &found[i];
+        if (i && by_place(f, f - 1) == 0) { free(f->msg); continue; }
+        r[k++] = (lsp_finding){ f->line, f->col, f->rule, code_of(f->rule), sev_of(f->rule), f->msg };
+    }
+    nfound = 0;
+    *out = r; *count = k;
+    return 0;
+}
+void lsp_svc_free(lsp_finding *f, size_t count) { for (size_t i = 0; i < count; i++) free(f[i].msg); free(f); }

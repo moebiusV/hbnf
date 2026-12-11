@@ -243,6 +243,7 @@ typedef enum {
     COMMAND_LIST_CHECKERS,   /* list-checkers */
     COMMAND_EXPLAIN,   /* explain */
     COMMAND_VERSION,   /* version */
+    COMMAND_LSP,   /* lsp */
     COMMAND_DOCTOR,   /* doctor */
     COMMAND_INSTALL_HOOKS,   /* install-hooks */
     COMMAND_INDENT_RULES,   /* indent-rules */
@@ -1808,6 +1809,8 @@ static inline bool parse_body_command(parser_t *p, command_t *out) {
         p->pos += 7; *out = COMMAND_EXPLAIN; return true; }
     else if (p->pos + 7 <= p->len && strncmp(p->text + p->pos, "version", 7) == 0) {
         p->pos += 7; *out = COMMAND_VERSION; return true; }
+    else if (p->pos + 3 <= p->len && strncmp(p->text + p->pos, "lsp", 3) == 0) {
+        p->pos += 3; *out = COMMAND_LSP; return true; }
     else if (p->pos + 6 <= p->len && strncmp(p->text + p->pos, "doctor", 6) == 0) {
         p->pos += 6; *out = COMMAND_DOCTOR; return true; }
     else if (p->pos + 13 <= p->len && strncmp(p->text + p->pos, "install-hooks", 13) == 0) {
@@ -1816,7 +1819,7 @@ static inline bool parse_body_command(parser_t *p, command_t *out) {
         p->pos += 12; *out = COMMAND_INDENT_RULES; return true; }
     else if (p->pos + 6 <= p->len && strncmp(p->text + p->pos, "config", 6) == 0) {
         p->pos += 6; *out = COMMAND_CONFIG; return true; }
-    else { fail(p, "`format` or `lint` or `check` or `fix` or `ci` or `list-checkers` or `explain` or `version` or `doctor` or `install-hooks` or `indent-rules` or `config`", 0, p->text + p->pos, 0); return false; }
+    else { fail(p, "`format` or `lint` or `check` or `fix` or `ci` or `list-checkers` or `explain` or `version` or `lsp` or `doctor` or `install-hooks` or `indent-rules` or `config`", 0, p->text + p->pos, 0); return false; }
 }
 #undef r
 

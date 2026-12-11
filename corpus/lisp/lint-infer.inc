@@ -302,6 +302,7 @@ static void lr_infer_declared(const char *text, const char *end, int here) {
 static void lr_infer_project(void) {
     static const char *const skip[] = { "node_modules", "build", "dist", "target", "vendor", 0 }, *const ext[] = { ".scm", ".ss", ".sld", ".sls", ".sps", 0 };
     const char *f = getenv("LINT_FILE");
+    if (f && !*f) f = NULL;   /* an empty name is no name */
     char *queue[512], *slash;
     int files = 0, depth[512], nq = 1;
     if (!f) return;

@@ -10,7 +10,7 @@ include "../../../grammars/optarg.hbnf"
 include "lispfmt-options.hbnf"
 
 command      = "format" | "lint" | "check" | "fix" | "ci" | "list-checkers" | "explain" | "version"
-             | "doctor" | "install-hooks" | "indent-rules" | "config"
+             | "lsp" | "doctor" | "install-hooks" | "indent-rules" | "config"
 long-flag    = "comment-align" | "alphabetical-sort" | "sort" | "force" | "help" | "version" | "write" | "stdin" | "check" !"er"
              | "watch" | "emacs" | "verbose"
 long-valued  = "dialect" EQ v-dialect | "style" EQ v-style | "indent-char" EQ v-indent-char | "indent-rule" EQ v-rule

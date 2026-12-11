@@ -1,0 +1,7 @@
+{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"the message is not JSON: expected string, found end of input"}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"a message without a Content-Length"}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"the message is not JSON: expected one of `{`, `[`, string, number, `true`, `false`, `null`, found ]"}}
+{"jsonrpc":"2.0","id":1.5,"error":{"code":-32002,"message":"lispfmt: the server has not been initialized"}}
+{"jsonrpc":"2.0","id":"aA\n","result":null}
+{"jsonrpc":"2.0","id":2,"result":{"capabilities":{"textDocumentSync":{"openClose":true,"change":1,"save":{"includeText":false}},"documentFormattingProvider":true,"codeActionProvider":{"codeActionKinds":["source.fixAll","source.fixAll.lispfmt"],"resolveProvider":false},"positionEncoding":"utf-16"},"serverInfo":{"name":"lispfmt","version":"0.1"}}}
+{"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"lispfmt does not answer `unknown/request'"}}
