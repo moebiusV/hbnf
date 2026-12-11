@@ -150,8 +150,7 @@ static void lr_scheme_form(const char *base, sc_tok t, const char *end, sc_tok *
         static const char *const special = "if when unless cond case case-lambda and or not let let* letrec letrec* let-values let*-values let-syntax letrec-syntax lambda define define* define-public define-syntax define-values begin do delay delay-force force make-promise parameterize guard quote quasiquote unquote unquote-splicing set! syntax-rules syntax-case named-lambda lambda* λ match match* match-lambda match-lambda* match-let match-let* syntax syntax-parse quasisyntax unsyntax unsyntax-splicing syntax-quote quote-syntax for for/list for*/list for/vector for*/vector for/hash for/and for/or for/first for/last for/sum for/product for/set for/fold for*/fold with-handlers with-handlers* struct define/contract define/match module module* module+ let/cc let/ec defun defmacro defsubst defvar defconst defcustom defparameter defclass defmethod defgeneric defstruct declare function let-over-lambda the the-future future";
         if (lr_scheme_call(a[1], end, o, 3) == 2 && lr_scheme_call(o[1], end, in, 3) == 2 && !lr_scheme_has(o[0], special) && !lr_scheme_has(in[0], special) && sc_tok_eq(in[1], b[0])) {
             snprintf(m, sizeof m, "`(lambda (%.*s) (%.*s (%.*s %.*s)))` is `(compose %.*s %.*s)`", (int)(b[0].e - b[0].b), b[0].b, (int)(o[0].e - o[0].b), o[0].b, (int)(in[0].e - in[0].b), in[0].b, (int)(b[0].e - b[0].b), b[0].b, (int)(o[0].e - o[0].b), o[0].b, (int)(in[0].e - in[0].b), in[0].b);
-            sc_warn(base, t.b, "composition", m);
-            sc_fix(t.b, t.e, sc_make("(compose", o, 1, in, 1, ")"));
+            if (lint_is("scheme") || lint_is("racket")) { sc_warn(base, t.b, "composition", m); sc_fix(t.b, t.e, sc_make("(compose", o, 1, in, 1, ")")); }
         }
     }
 }

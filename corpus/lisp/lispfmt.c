@@ -234,6 +234,7 @@ static int lint_text(const char *text, size_t n, const char *name, char *err, si
     static const lint_fn engines[4] = { lint_scope, lint_pat, lint_shadow, lint_lint };
     char *fixed;
     setenv("LINT_DIALECT", dialect_names[cur_dialect], 1);
+    if (strcmp(name, "<stdin>") != 0) setenv("LINT_FILE", name, 1); else unsetenv("LINT_FILE");
     for (int e = 0; e < 4; e++) if (engines[e](text, n, 0, &fixed, err, errlen)) { char m[512]; snprintf(m, sizeof m, "%s: %s", name, err); snprintf(err, errlen, "%s", m); return 1; }
     return 0;
 }

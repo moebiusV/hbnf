@@ -1,2 +1,10 @@
+::error file=sample.el,line=1,col=1,title=SIFT099 [commentary-missing]::the file has no `;;; Commentary:' section, which is the description package.el shows a reader
+::warning file=sample.el,line=1,col=1,title=SIFT017 [docstring-missing]::`defun` form has no docstring
+::warning file=sample.el,line=1,col=1,title=SIFT020 [lexical-binding-missing]::the file does not declare `lexical-binding: t'
+::warning file=sample.el,line=1,col=1,title=SIFT103 [package-keywords]::the file has no `;; Keywords:` header, so `finder` has no category to put the package in
+::warning file=sample.el,line=1,col=1,title=SIFT100 [package-summary]::the file has no `;;; NAME.el --- SUMMARY` line, which is where package.el reads the name and the summary
+::error file=sample.el,line=1,col=1,title=SIFT101 [package-url]::the package has no `;; URL:` or `;; Homepage:` header, so the list of packages has nowhere to send a reader
+::warning file=sample.el,line=1,col=1,title=SIFT102 [package-version]::the file has no `;; Version:` header; MELPA writes one, and the other archives read the one in the file
+::warning file=sample.el,line=1,col=1,title=SIFT023 [provide-missing]::the file defines a package but never calls `provide`
 ::notice file=sample.el,line=1,col=13,title=SIFT053 [single-letter-name]::`x` is a single-letter name; give it a word, or list it in `single-letter-names`
 ::notice file=sample.el,line=1,col=13,title=SIFT043 [unused-argument]::`x` is an argument that is never used

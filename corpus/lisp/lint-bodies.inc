@@ -57,7 +57,7 @@ static void lr_bodies_form(const char *base, sc_tok t, const char *end, sc_tok *
         for (int i = 0; i < na; i++) if (lr_bodies_l(a[i])) { any = 1; if (sc_kids(a[i].b, end, q, 2) < 2) sc_warn(base, a[i].b, "empty-body", "`cond` clause has no body"); }
         if (!any) sc_warn(base, t.b, "empty-body", "`cond` form has no clauses");
     }
-    if (nk < 3 && sc_in(k[0], lr_bodies_nobody)) { snprintf(m, sizeof m, "`%.*s` form has no body", (int)(k[0].e - k[0].b), k[0].b); sc_warn(base, t.b, "empty-body", m); }
+    if (nk < 3 && (sc_in(k[0], lr_bodies_nobody) || (lint_elisp() && (sc_is(k[0], "when") || sc_is(k[0], "unless"))))) { snprintf(m, sizeof m, "`%.*s` form has no body", (int)(k[0].e - k[0].b), k[0].b); sc_warn(base, t.b, "empty-body", m); }
     start = skip >= 0 ? lr_bodies_start(k, nk, skip) : nk;
     if (skip >= 0 && nk - start == 1 && lr_bodies_l(k[start]) && sc_kids(k[start].b, end, q, SC_MAX) >= 1 && sc_is(q[0], "progn")) {
         int nq = sc_kids(k[start].b, end, q, SC_MAX);
@@ -112,7 +112,7 @@ static void lr_bodies_walk(const char *base, sc_tok t, const char *end, int code
     nk = sc_kids(t.b, end, k, SC_MAX);
     if (nk < 1) return;
     for (int i = 0; i < nk; i++)
-        if (lr_bodies_keyword(k[i]) && !sc_is(k[0], "cond") && !sc_is(k[0], "case"))
+        if (lr_bodies_keyword(k[i]) && !sc_is(k[0], "cond") && !sc_is(k[0], "case") && !(sc_is(k[0], "loop") && lint_oldlisp()))
             for (int j = 0; j < i; j++) if (sc_tok_eq(k[i], k[j])) { char m[256]; snprintf(m, sizeof m, "`%.*s` is given twice in this call; the second one wins", (int)(k[i].e - k[i].b), k[i].b); sc_warn(base, k[i].b, "duplicate-keyword", m); break; }
     if (sc_symbol(k[0]) && code) {
         lr_bodies_form(base, t, end, k, nk);

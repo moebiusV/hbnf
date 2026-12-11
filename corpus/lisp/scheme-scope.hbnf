@@ -296,7 +296,7 @@ static void sc_practices(const char *base, const char *form, const char *end, sc
     int na = nk - 1;
     if (sc_in(k[0], sc_eq_heads))
         for (int i = 0; i < na; i++) {
-            const char *adv = !sc_literal(arg[i]) ? 0 : arg[i].b[0] == '"' ? "equal?" : arg[i].b[0] == '#' && arg[i].b[1] != '\\' ? 0 : "eqv?";
+            const char *adv = !sc_literal(arg[i]) ? 0 : arg[i].b[0] == '"' ? (lint_oldlisp() ? "equal" : "equal?") : arg[i].b[0] == '#' && arg[i].b[1] != '\\' ? 0 : lint_oldlisp() ? "eql" : "eqv?";
             if (adv) { sc_warn(base, arg[i].b, "eq-on-literal", "`eq?` compares identity; a literal wants a value comparison"); sc_fix(k[0].b, k[0].e, sc_str(adv, adv + strlen(adv))); }
         }
     if (sc_in(k[0], sc_case_heads)) {

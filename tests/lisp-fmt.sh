@@ -154,6 +154,10 @@ done
 # the practice rules: sift's cases for the Scheme dialect of the rules in tests/practices.rules (LINE COLUMN of each warning, or the text after the fixes)
 PAT="$W/pat" sh corpus/lisp/tests/practices.sh "$W/scope" > "$W/prac" 2>&1 || { echo "lisp-fmt: FAIL (practice rules)"; head -8 "$W/prac"; fail=1; }
 n=$((n + $(sed -n 's/^practices: \([0-9]*\) cases.*/\1/p' "$W/prac")))
+for d in elisp cl racket; do
+	DIALECT=$d PAT="$W/pat" sh corpus/lisp/tests/practices.sh "$W/scope" > "$W/prac" 2>&1 || { echo "lisp-fmt: FAIL (practice rules, $d)"; head -8 "$W/prac"; fail=1; }
+	n=$((n + $(sed -n 's/^practices: \([0-9]*\) cases.*/\1/p' "$W/prac")))
+done
 for i in corpus/lisp/tests/shadow/*.scm; do
 	n=$((n + 1))
 	"$W/shadow" "$i" 2>&1 > /dev/null | awk -F'[: ]+' '{ print $1, $2 }' > "$W/got"

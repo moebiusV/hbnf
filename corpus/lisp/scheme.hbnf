@@ -38,6 +38,9 @@ static int lint_option_has(const char *name, const char *dflt, const char *b, si
     return 0;
 }
 static const char *lint_dialect(void) { const char *d = getenv("LINT_DIALECT"); return d && *d ? d : "scheme"; }
+static int lint_is(const char *name) { const char *d = getenv("LINT_DIALECT"); return d && !strcmp(d, name); }
+/* Emacs Lisp and Common Lisp spell null, eql and equal where the Schemes have null?, eqv? and equal? */
+static int lint_oldlisp(void) { return lint_is("elisp") || lint_is("cl"); }
 static int lint_elisp(void) { return !strcmp(lint_dialect(), "elisp"); }
 }
 include "../../grammars/common.hbnf"

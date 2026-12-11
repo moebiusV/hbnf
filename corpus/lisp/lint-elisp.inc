@@ -112,15 +112,6 @@ static void lr_elisp_list(const char *base, const char *form, const char *end, s
                     sc_fix(k[i - 1].e, k[i].b, r);
                 }
     }
-    if (sc_is(k[0], "require") && nk > 1) {
-        const char *b = k[1].b;
-        int p = sc_prefix(b);
-        sc_tok lib = { b + p, k[1].e };
-        if ((p || sc_symbol(k[1])) && sc_symbol(lib) && sc_in(lib, (const char *const[]){ "cl", "cl-macs", "cl-seq", "cl-extra", "cl-19", 0 })) {
-            snprintf(m, sizeof m, "`%.*s` is the deprecated Common Lisp compatibility library; `cl-lib` is the one Emacs still ships", (int)(lib.e - lib.b), lib.b);
-            sc_warn(base, form, "require-cl", m);
-        }
-    }
     if (sc_is(k[0], "save-excursion"))
         for (int i = 1; i < nk; i++) {
             const char *f = sc_is_list(k[i]) ? lr_elisp_find(k[i], end, "set-buffer") : 0;
@@ -150,37 +141,4 @@ static void lr_elisp_file(const char *base, const char *text, size_t n) {
         }
     }
     if (!lexical) { const char *l = ";;; -*- lexical-binding: t; -*-\n"; sc_warn(base, text, "lexical-binding-missing", "the file does not declare `lexical-binding: t'"); sc_fix(text, text, sc_str(l, l + strlen(l))); }
-    /* commentary-missing: the header is read to the first line that is not blank or a comment */
-    for (p = text; p < end; p = q + 1) {
-        const char *b, *e;
-        q = (const char *)memchr(p, '\n', (size_t)(end - p));
-        if (!q) q = end;
-        if (!lr_elisp_comment(p, q)) break;
-        b = lr_elisp_body(p, q); e = q;
-        while (e > b && strchr(" \t\r", e[-1])) e--;
-        if (heading) {
-            const char *s = p;
-            while (s < q && (*s == ' ' || *s == '\t' || *s == '\r')) s++;
-            if (q - s >= 3 && s[0] == ';' && s[1] == ';' && s[2] == ';') break;
-            if (e > b) { empty = 0; break; }
-        } else if (e - b == 11 && strncasecmp(b, "commentary:", 11) == 0) { heading = 1; last = p; }
-    }
-    if (!heading) sc_warn(base, text, "commentary-missing", "the file has no `;;; Commentary:' section, which is the description package.el shows a reader");
-    else if (empty) sc_warn(base, last, "commentary-missing", "the `;;; Commentary:' section says nothing, so there is nothing to show");
-    /* provide-missing: a file that defines something and never provides */
-    for (p = sc_trivia(text, end); p < end; p = sc_trivia(q, end)) {
-        sc_tok h[1];
-        q = sc_datum(p, end);
-        if (*p == '(' && sc_kids(p, q, h, 1) == 1) {
-            defines |= sc_in(h[0], (const char *const[]){ "defun", "defmacro", "defsubst", "defvar", "defcustom", "defface", "define-minor-mode", 0 });
-            provides |= sc_is(h[0], "provide");
-        }
-        top = q;
-        if (q == p) break;
-    }
-    if (defines && !provides && top > text) {
-        const char *s = top;
-        while (s > text && s[-1] != '\n') s--;
-        sc_warn(base, s, "provide-missing", "the file defines a package but never calls `provide`");
-    }
 }

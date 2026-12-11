@@ -25,7 +25,7 @@ include "scheme.hbnf"
 context bound
 %start lisp
 
-datum = letform | defform | defunform | usesym | ifnoelse | condform | matchform | matchlam | syncase | caseform | qconst | qconst2 | eqnil | eqnil2 | applylist | applyempty | negif | nobody | nobody2 | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | sym
+datum = letform | defform | defunform | usesym | ifnoelse | condform | matchform | matchlam | syncase | caseform | qconst | qconst2 | eqnil | eqnil2 | eqnil3 | eqnil4 | applylist | applyempty | negif | nobody | nobody2 | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | sym
 
 bl  = *blank
 bl1 = 1*blank
@@ -46,11 +46,17 @@ qconst2 = "(" bl "quote" !symch bl1 lit as L bl ")"
 ; (eq? x '()) asks whether x is empty
 cmp   = ( "eq?" | "equal?" | "eq" | "equal" ) !symch
 eqnil  = "(" bl cmp bl1 !nilv datum as X bl1 nilv bl ")"
-           %where { return lint_say("eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); }
+           %where { return !lint_oldlisp() && lint_say("eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); }
            => "(null? " X ")"
 eqnil2 = "(" bl cmp bl1 nilv bl1 !nilv datum as X bl ")"
-           %where { return lint_say("eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); }
+           %where { return !lint_oldlisp() && lint_say("eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); }
            => "(null? " X ")"
+eqnil3 = "(" bl cmp bl1 !nilv datum as X bl1 nilv bl ")"
+           %where { return lint_oldlisp() && lint_say("eq-nil", "a comparison with nil asks whether the value is empty; `null` says so", text); }
+           => "(null " X ")"
+eqnil4 = "(" bl cmp bl1 nilv bl1 !nilv datum as X bl ")"
+           %where { return lint_oldlisp() && lint_say("eq-nil", "a comparison with nil asks whether the value is empty; `null` says so", text); }
+           => "(null " X ")"
 
 ; (apply f a (list b c)) is (f a b c); (apply f a '()) is (f a)
 applylist  = "(" bl "apply" !symch bl1 datum as F aplist as P bl1 listcall-open arest as L bl ")" bl ")"
