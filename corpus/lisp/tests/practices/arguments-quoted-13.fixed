@@ -1,0 +1,1 @@
+(package (arguments (list #:make-flags #~'("V=1"))))

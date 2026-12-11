@@ -1,0 +1,1 @@
+(funcall #'foo 1)

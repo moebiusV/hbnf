@@ -1,1 +1,2 @@
-(let loop ((i 0) (j 1)) (loop 0 1))
+(define* (make-window parent #:key height #:allow-other-keys) 0)
+(make-window root #:width 3)

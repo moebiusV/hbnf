@@ -1,0 +1,1 @@
+(lambda (_ value) value)

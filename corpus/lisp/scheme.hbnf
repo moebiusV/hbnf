@@ -9,6 +9,23 @@
 ;   hbnf corpus/lisp/scheme.hbnf --backend=c > scheme.c        (see tests/lisp.sh)
 prefix none
 whitespace none
+{
+#include <stdlib.h>
+#include <string.h>
+/* the dialect of the text being linted, from the environment (the driver of the linter sets it) */
+/* an option of the linter (sift's configuration keys), from LINT_OPTIONS="name=value name=value": the value, or NULL; lint_option_long gives it as a number */
+static const char *lint_option(const char *name) {
+    static char buf[256]; const char *o = getenv("LINT_OPTIONS"); size_t n = strlen(name);
+    while (o && *o) {
+        while (*o == ' ') o++;
+        if (!strncmp(o, name, n) && o[n] == '=') { size_t k = 0; o += n + 1; while (o[k] && o[k] != ' ' && k < sizeof buf - 1) { buf[k] = o[k]; k++; } buf[k] = 0; return buf; }
+        while (*o && *o != ' ') o++;
+    }
+    return NULL;
+}
+static long lint_option_long(const char *name, long dflt) { const char *v = lint_option(name); return v ? strtol(v, NULL, 10) : dflt; }
+static int lint_elisp(void) { const char *d = getenv("LINT_DIALECT"); return d && !strcmp(d, "elisp"); }
+}
 include "../../grammars/common.hbnf"
 
 lisp  = *top
@@ -40,7 +57,9 @@ strlit = '"' *( "\\" any | ~( '"' | "\\" ) ) [ '"' ]
 bar = "|" *( "\\" any | ~( "|" | "\\" ) ) [ "|" ]
 
 ; an sym: a run of characters that are none of the delimiters; a `#` alone or a `'` in it is part of it
-sym = 1*symch
+sym = echar | 1*symch
+; Emacs Lisp reads `?(` and `?\C-a` as one character (LINT_DIALECT says which dialect the file is)
+echar = "?" ( "\\" any *symch | any ) !symch %where { return lint_elisp(); }
 symch = ~( 0x20 | 0x09 | 0x0A | 0x0B | 0x0C | 0x0D | "(" | ")" | "[" | "]" | '"' | ";" )
 any = 0x01..0x10FFFF
 

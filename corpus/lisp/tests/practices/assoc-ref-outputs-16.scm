@@ -1,1 +1,1 @@
-#~(mkdir #$output)
+#~(mkdir (assoc-ref %outputs "out"))

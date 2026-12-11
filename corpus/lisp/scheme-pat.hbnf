@@ -117,7 +117,8 @@ ppre   = ptok [ pat ]
 ; and the hook at the end of the binder asks, of each name it bound, whether a use was noted under it.  (A fact `N.used = N` is undone with the inner scope that
 ; set it, so a use deep in nested binders would be lost to the outer one: see ROADMAP, scoped facts.)  Only code counts as a use (a quoted name is data).
 usesym  = sym in bound %bind { su_use(text, len); }
-bname   = sym %bind bound += sym
+bsym    = 1*symch
+bname   = bsym %bind bound += bsym
 marker  = ( "#" | "&" | ":" ) *symch | "." !symch
 formal  = marker | ( "(" | "[" ) bg bname *( bg !")" !"]" datum ) bg ( ")" | "]" ) | bname
 binding = ( "(" | "[" ) bg bname *( bg !")" !"]" datum ) bg ( ")" | "]" ) | bname

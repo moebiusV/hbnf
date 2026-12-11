@@ -1,2 +1,2 @@
-(define (area width height) 0)
-'(area 2)
+(define (area width . rest) 0)
+(area 1 2 3)

@@ -7,9 +7,14 @@ writes practices/RULE-NNN.scm (the source) and either RULE-NNN.expect (`LINE COL
 (the text after the rule's fixes).  Cases with a dialect other than scheme, or with options, are left out.  The cases are checked in."""
 import os, re, sys
 root = sys.argv[1]
-out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "practices")
-os.makedirs(out, exist_ok=True)
-for f in os.listdir(out): os.remove(os.path.join(out, f))
+here = os.path.dirname(os.path.abspath(__file__))
+outs = {}
+def outdir(d):
+    if d not in outs:
+        outs[d] = os.path.join(here, "practices" if d == "scheme" else "practices-" + d)
+        os.makedirs(outs[d], exist_ok=True)
+        for f in os.listdir(outs[d]): os.remove(os.path.join(outs[d], f))
+    return outs[d]
 RULES = sys.argv[2:] or None
 OLD = ['quote-of-constant', 'eq-on-literal', 'cond-else-not-last', 'duplicate-case-datum', 'apply-of-list', 'let-sibling',
                          'needless-let-star', 'eq-nil', 'append-nothing', 'case-literal-datum', 'too-many-arguments']
@@ -45,15 +50,23 @@ for rule in RULES:
     checker = rule.replace('needless-let-star', 'needless-let*')
     for m in re.finditer(r'\((assert-warnings|assert-fix)\s', t):
         e = form_end(t, m.start()); body = t[m.start():e + 1]
-        if '#:dialect' in body and "#:dialect 'scheme" not in body: continue
-        if '#:options' in body: continue
+        dm = re.search(r"#:dialect '(\w+)", body)
+        dialect = dm.group(1) if dm else 'scheme'
         if "#:checker '" + checker + ")" not in body and "#:checker '" + checker + "\n" not in body and "#:checker '" + checker + " " not in body: continue
         sm = re.search(r'#:source\s+"', body)
         if not sm: continue
         src, _ = read_str(body, sm.end() - 1)
         n += 1
-        base = "%s/%s-%02d" % (out, rule, n)
+        opts = ''
+        om = re.search(r"#:options\s+'\(", body)
+        if om:
+            # '((name . value) ...): value is a number, a string, #t or #f, a symbol, or a quoted list (kept as written)
+            k = om.end() - 1; e2 = form_end(body, k)
+            for pm in re.finditer(r"\(([\w*-]+) \. ((?:\"(?:[^\"\\]|\\.)*\")|[^()\s]+|'?\([^()]*\))\)", body[k:e2 + 1]):
+                opts += "%s=%s\n" % (pm.group(1), pm.group(2).strip('"'))
+        base = "%s/%s-%02d" % (outdir(dialect), rule, n)
         open(base + ".scm", "w", encoding='utf-8', newline='').write(src)
+        if opts: open(base + ".opts", "w").write(opts)
         if m.group(1) == 'assert-warnings':
             ex = body[body.index('#:expect'):]
             open(base + ".expect", "w").write(''.join("%s %s\n" % q for q in re.findall(r'\((\d+) (\d+)\)', ex)))

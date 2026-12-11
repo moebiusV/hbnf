@@ -1,3 +1,4 @@
-(define a 1)
+(let ((a 1))
+  (first a)
 
-(define b 2)
+  (second a))

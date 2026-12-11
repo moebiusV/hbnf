@@ -1,4 +1,3 @@
-(let ((a 1))
-  (first a)
-
-  (second a))
+(define (f x)
+  (first x)
+  (second x))

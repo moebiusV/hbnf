@@ -79,6 +79,7 @@ static const char *sc_list_end(const char *s, const char *end, char close) {
 static const char *sc_datum(const char *s, const char *end) {
     int k;
     while ((k = sc_prefix(s)) != 0) { s += k; if (s >= end || sc_ws((unsigned char)*s) || *s == ')' || *s == ']' || *s == ';') return s; }
+    if (*s == '?' && lint_elisp()) { s++; if (s < end && *s == '\\') { s++; if (s < end) s++; while (s < end && !sc_delim((unsigned char)*s)) s++; } else if (s < end) s++; return s; }
     if (*s == '"') { s++; while (s < end && *s != '"') { if (*s == '\\' && s + 1 < end) s++; s++; } return s < end ? s + 1 : end; }
     if (*s == '|') { s++; while (s < end && *s != '|') { if (*s == '\\' && s + 1 < end) s++; s++; } return s < end ? s + 1 : end; }
     if (s[0] == '#' && s[1] == '\\') { s += 2; if (s < end) s++; while (s < end && !sc_delim((unsigned char)*s)) s++; return s; }
@@ -352,12 +353,18 @@ static void sc_practices(const char *base, const char *form, const char *end, sc
 #include "lint-scheme.inc"
 #include "lint-guix.inc"
 #include "lint-infer.inc"
+#include "lint-elisp.inc"
+#include "lint-package.inc"
+#include "lint-cl.inc"
 static void sc_file(const char *base, const char *text, size_t n) {
     lr_text_file(base, text, n);
     lr_bodies_file(base, text, n);
     lr_scheme_file(base, text, n);
     lr_guix_file(base, text, n);
     lr_infer_file(base, text, n);
+    lr_elisp_file(base, text, n);
+    lr_package_file(base, text, n);
+    lr_cl_file(base, text, n);
 }
 /* one list, as its closer is read: the rules of this file */
 static void sc_list(const char *base, const char *form, size_t n) {
@@ -370,6 +377,9 @@ static void sc_list(const char *base, const char *form, size_t n) {
     lr_scheme_list(base, form, end, kids, nk);
     lr_guix_list(base, form, end, kids, nk);
     lr_infer_list(base, form, end, kids, nk);
+    lr_elisp_list(base, form, end, kids, nk);
+    lr_package_list(base, form, end, kids, nk);
+    lr_cl_list(base, form, end, kids, nk);
 
 }
 }

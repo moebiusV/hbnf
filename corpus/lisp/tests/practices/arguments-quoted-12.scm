@@ -1,1 +1,1 @@
-(package (arguments '(#:make-flags '("V=1"))))
+(package (arguments '(#:phases %standard-phases)))

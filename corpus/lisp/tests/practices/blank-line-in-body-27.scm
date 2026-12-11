@@ -1,4 +1,4 @@
-(let ((a 1)
+(lambda (x)
+  (first x)
 
-      (b 2))
-  (+ a b))
+  (second x))

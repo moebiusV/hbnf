@@ -1,1 +1,1 @@
-(gexp->derivation "x" `(mkdir (assoc-ref %outputs "out")))
+(assoc-ref %outputs "out")

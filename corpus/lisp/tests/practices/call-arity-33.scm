@@ -1,3 +1,2 @@
-(define* (make-window parent #:optional (width 1)) 0)
-(make-window root)
-(make-window root 2)
+(define area (lambda (width height) 0))
+(area 1 2)

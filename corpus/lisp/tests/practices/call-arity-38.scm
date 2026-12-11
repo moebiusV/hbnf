@@ -1,2 +1,2 @@
-(define (area width height) 0)
-(let ((area (lambda (x) x))) (area 1))
+(define* (make-window parent #:key height) 0)
+(make-window root #:height 3)

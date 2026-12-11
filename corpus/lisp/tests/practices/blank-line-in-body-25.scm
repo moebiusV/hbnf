@@ -1,4 +1,5 @@
-(lambda (x)
-  (first x)
+(define (f x)
+  (define a 1)
 
-  (second x))
+  (define b 2)
+  (+ a b))

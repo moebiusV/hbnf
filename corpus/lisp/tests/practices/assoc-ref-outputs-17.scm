@@ -1,1 +1,1 @@
-#~(assoc-ref %build-inputs "coreutils")
+#~(mkdir #$output)

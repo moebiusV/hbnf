@@ -1,5 +1,4 @@
 (define (f x)
-  (define a 1)
+  (first x)
 
-  (define b 2)
-  (+ a b))
+  (second x))

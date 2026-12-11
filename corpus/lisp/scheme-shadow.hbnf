@@ -46,7 +46,8 @@ body    = *( !")" ( item | stray ) )
 ; the name is bound; one that is already bound says so
 bname   = bshadow | bnew
 bshadow = sym in bound %where { return sh_say(p->text, text, len); }
-bnew    = sym %bind bound += sym
+bsym    = 1*symch
+bnew    = bsym %bind bound += bsym
 
 {
 static const char *sh_last;

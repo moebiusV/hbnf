@@ -1,2 +1,3 @@
-(define* (area width #:rest rest) 0)
-(area 1 2 3 #:unit 4)
+(define* (make-window parent #:optional (width 1)) 0)
+(make-window root)
+(make-window root 2)

@@ -1,1 +1,1 @@
-(assoc-ref %outputs "out")
+#~(assoc-ref %build-inputs "coreutils")
