@@ -9,6 +9,9 @@ grammar/ of the hbnf repository; the formatters themselves are hbnf grammars too
 (COPYING).  The indentation tables and the options follow sift (MIT, https://github.com/jjba23/sift).
 The language server (`lsp') indexes the project (lsindex.h) and answers definition, references, symbols, rename, hover, completion, signature help and inlay hints; its index is read by scheme-index.hbnf
 (the definitions with their formals and docstrings, and every datum as a span: calls are found from the spans).
+The standard library (stdidx.c; sift's stdlib.scm) is indexed the same way, when a question first needs it: the source under the roots of the dialect and what guile,
+emacs and sbcl say of themselves (run once by a script in stdidx.c, cached in $XDG_CACHE_HOME/lispfmt/stdlib keyed on the binary; the header of the cache's files is read by
+grammar/stdlib-meta.hbnf).  `stdlib: false' turns it off and `stdlib: [dir ...]' names the source to read in place of what is found.  Nothing downloads anything.
 Its code actions (textDocument/codeAction) are sift's: quickfix, refactor.extract/inline/rewrite, the import actions and fix-all.  The tree the refactors and the
 import sorting look at is made by scheme-act.hbnf (every datum calls a hook, act.c builds the tree); a quickfix is the fix of ONE finding, made by running the
 linters with SC_AT=LINE:COL and SC_ONLY=RULE (the engines then fix only that finding) and cutting the common beginning and end of the text before and after.

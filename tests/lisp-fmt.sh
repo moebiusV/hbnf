@@ -30,7 +30,7 @@ make -s -C corpus/lisp BUILD="$W" CC=cc all > "$W/make.log" 2>&1 || { echo "lisp
 sh corpus/lisp/build.sh corpus/lisp/scheme-lint.hbnf "$W/lint" 2> "$W/err" || { echo "lisp-fmt: FAIL (linter: $(head -c 300 "$W/err"))"; exit 1; }
 # the parsers generated from the grammars of corpus/lisp/grammar are committed: they must be what the grammars make (make -C corpus/lisp regen-parsers)
 mkdir "$W/regen" && sh corpus/lisp/regen-parsers.sh "$W/regen" > /dev/null 2>&1 || { echo "lisp-fmt: FAIL (regen-parsers.sh)"; exit 1; }
-for g in lispfmt-cli sift-yaml lsp-json scheme-index scheme-act; do
+for g in lispfmt-cli sift-yaml lsp-json stdlib-meta scheme-index scheme-act; do
 	n=$((n + 1))
 	cmp -s "$W/regen/$g.c" "corpus/lisp/generated/$g.c" || { echo "lisp-fmt: FAIL (corpus/lisp/generated/$g.c is not what grammar/$g.hbnf makes: make -C corpus/lisp regen-parsers)"; fail=1; }
 done
@@ -84,6 +84,43 @@ g "error 1:8:" 'style: other\n'
 g "error 1:9:" 'indent: 0\n'
 g "error 1:8:" 'force: maybe\n'
 g "error 2:" 'style: dangling\n  indent: 2\n'
+g "1:1 entry stdlib [/a/b, \"c d\"]
+2:1 ignored download-sources
+3:1 entry stdlib false" 'stdlib: [/a/b, "c d"]\ndownload-sources: true\nstdlib: false\n'
+g "1:1 entry stdlib   - /x ...
+4:1 entry stdlib true" 'stdlib:\n  - /x\n  - ~/y  # c\nstdlib: true\n'
+g "error 1:9:" 'stdlib: [/a/b, /c\n'
+# the header of the files of the standard library cache: grammar/stdlib-meta.hbnf, with the program's functions printing what they are told
+cat "$W/regen/stdlib-meta.c" corpus/lisp/tests/meta-main.c > "$W/meta-all.c"
+cc -std=gnu11 -D_GNU_SOURCE -w -I runtime -I corpus/lisp "$W/meta-all.c" -o "$W/meta" 2> "$W/err" || { echo "lisp-fmt: FAIL (header grammar does not compile: $(head -c 300 "$W/err"))"; exit 1; }
+# m EXPECTED CONTENT: what the hooks are told by the header CONTENT (printf %b)
+m() {
+	want=$1; n=$((n + 1)); printf '%b' "$2" > "$W/meta.txt"
+	got=$("$W/meta" "$W/meta.txt" 2>&1)
+	[ "$got" = "$want" ] || { echo "lisp-fmt: FAIL (header $2)"; echo "  want: $(printf %s "$want" | tr '\n' '|')"; echo "  got:  $(printf %s "$got" | tr '\n' '|')"; fail=1; }
+}
+m "num 0 1
+str 0 /usr/bin/guile
+num 1 1700000000
+num 2 8431
+str 1 /usr/share/guile/3.0
+num 5 0
+num 6 0
+num 7 0
+str 2 /a b/c.scm
+num 5 100
+num 6 65536
+num 7 12
+str 2 /cache/scheme-builtins.scm
+str 3 car
+num 3 0
+num 4 1
+ok" ';; lispfmt: version 1\n;; lispfmt: program /usr/bin/guile\n;; lispfmt: stamp 1700000000 8431\n;; lispfmt: root /usr/share/guile/3.0\n;; lispfmt: file 0 0 0 /a b/c.scm\n;; lispfmt: file 100 65536 12 /cache/scheme-builtins.scm\n;; lispfmt: def car 0 1\n'
+m "num 0 1
+ok" ';; lispfmt: version 1\n;; lispfmt: implementation 3.0.9 (a stamp 1 2 is not read here)\n;; lispfmt: future key\n\n(define (car x) \377\n;; lispfmt: version 9\n'
+m "refused" ';; lispfmt: version 1\n;; this is not one\n'
+m "refused" ';; lispfmt: version\n'
+m "refused" ';; lispfmt: version 1 and more\n'
 # the command line of the formatter: grammar/lispfmt-cli.hbnf, with the program's functions printing what it reads
 "$CLI" corpus/lisp/grammar/lispfmt-cli.hbnf --backend=c > "$W/cli.c" 2> "$W/err" || { echo "lisp-fmt: FAIL (command-line grammar: $(head -c 300 "$W/err"))"; exit 1; }
 cat "$W/cli.c" corpus/lisp/tests/cli-main.c > "$W/cli-all.c"
@@ -146,10 +183,19 @@ ce 1 --indent-rule=nobody
 ce 1 --line-length=0
 c "command lsp" lsp
 # the language server (`lispfmt lsp'): recorded sessions (corpus/lisp/tests/lsp), the JSON of each message read by the grammar grammar/lsp-json.hbnf
-for s in session errors nav query query-config actions refactor typed; do
+for s in session errors nav query query-config actions refactor typed stdlib stdlib-roots stdlib-off; do
 	n=$((n + 1))
 	sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/$s.jsonl corpus/lisp/tests/lsp/$s.expected 0 || fail=1
 done
+# the standard library is asked once for each binary: the same session run three times with one cache asks guile, emacs and sbcl the first time, nothing the
+# second, and guile again (only) when its binary is another
+cp -r corpus/lisp/tests/lsp/stdlib "$W/std" && cp corpus/lisp/tests/lsp/stdlib.expected "$W/stdlib.expected" && : > "$W/asked"
+for r in 1 2 3; do
+	n=$((n + 1))
+	[ $r = 3 ] && printf '# another binary\n' >> "$W/std/bin/guile"
+	CACHE="$W/cc" LOG="$W/asked" STUBS="$W/std" sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/stdlib.jsonl "$W/stdlib.expected" 0 || fail=1
+done
+[ "$(tr '\n' ' ' < "$W/asked")" = "guile emacs sbcl guile " ] || { echo "lisp-fmt: FAIL (the implementations were asked: $(tr '\n' ' ' < "$W/asked"), want guile emacs sbcl guile)"; fail=1; }
 n=$((n + 1))
 sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/noshutdown.jsonl corpus/lisp/tests/lsp/noshutdown.expected 1 || fail=1
 for g in scope; do

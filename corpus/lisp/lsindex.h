@@ -40,7 +40,8 @@
      ix_docstring (f, d, comment)       the docstring without its quotes or, with comment, else the comment block directly above the form (free it; NULL if neither)
      ix_signature_at (f, off, &s)       the call the cursor is inside (as sift's call-at), the definition it names, and the parameter being written: 1, or 0
      ix_hints (f, a, b, kinds, &h)      a hint (the parameter's name, or the type a literal states) beside each argument that starts in a..b; kinds: bit 0 names, bit 1 types
-     ix_complete (f, off, &items)       the names of the buffer, the other buffers and the project's files of the dialect, ranked by sift's completion-rank */
+     ix_complete (f, off, &items)       the names of the buffer, the other buffers and the project's files of the dialect, ranked by sift's completion-rank
+   THE STANDARD LIBRARY (stdidx.h) is asked last: ix_definitions_at adds its places for a name the file does not define, ix_complete its names for what is typed. */
 #ifndef LSINDEX_H
 #define LSINDEX_H
 #include <stddef.h>
@@ -92,5 +93,7 @@ char *ix_docstring(const ix_file *f, const ix_def *d, int comment);
 int ix_signature_at(const ix_file *f, size_t off, ix_sighelp *out);
 size_t ix_hints(const ix_file *f, size_t from, size_t to, int kinds, ix_hint **out);
 size_t ix_complete(const ix_file *f, size_t off, ix_item **out);
+ix_file *ix_read(const char *path, char *text, size_t n, int dialect);   /* a file outside the project (the standard library's): its text (the file takes it), analysed; not in ix_files */
+void ix_release(ix_file *f);
 int ix_dialect_of_path(const char *path);     /* -1 if the extension is none of the languages' */
 #endif

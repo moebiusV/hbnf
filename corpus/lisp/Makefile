@@ -12,11 +12,11 @@ HBNF ?= ../../hbnf
 VERSION = 0.1
 PARSERS = scheme racket elisp cl
 LINTERS = scope pat lint
-OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) $(addsuffix -lint.o,$(LINTERS)) cli.o cfg.o lsp-json.o lsindex.o act.o lsp.o lispfmt.o)
+OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) $(addsuffix -lint.o,$(LINTERS)) cli.o cfg.o lsp-json.o stdmeta.o stdidx.o lsindex.o act.o lsp.o lispfmt.o)
 # each generated parser is a translation unit of its own, with the names that would clash made different
 CC_GEN = $(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -w -I. -I$(RUNTIME)
-DISTFILES = configure Makefile README COPYING AUTHORS NEWS ChangeLog INSTALL README.distributions lispfmt.1 lispfmt.yaml.5 lispfmt.c lispfmt.h lsp.c lsp.h lspmsg.h lsindex.c lsindex.h act.c act.h \
-$(addsuffix -indent.inc,$(PARSERS)) lintwrap.c rules.inc rules-examples.inc configkeys.inc extract-rules.py extract-examples.py extract-config-keys.py lint-*.inc $(addprefix generated/,$(addsuffix -fmt.c,$(PARSERS)) lispfmt-cli.c sift-yaml.c lsp-json.c scheme-index.c scheme-act.c scheme-scope.c scheme-pat.c scheme-lint.c)
+DISTFILES = configure Makefile README COPYING AUTHORS NEWS ChangeLog INSTALL README.distributions lispfmt.1 lispfmt.yaml.5 lispfmt.c lispfmt.h lsp.c lsp.h lspmsg.h lsindex.c lsindex.h stdidx.c stdidx.h act.c act.h \
+$(addsuffix -indent.inc,$(PARSERS)) lintwrap.c rules.inc rules-examples.inc configkeys.inc extract-rules.py extract-examples.py extract-config-keys.py lint-*.inc $(addprefix generated/,$(addsuffix -fmt.c,$(PARSERS)) lispfmt-cli.c sift-yaml.c lsp-json.c stdlib-meta.c scheme-index.c scheme-act.c scheme-scope.c scheme-pat.c scheme-lint.c)
 
 .SECONDEXPANSION:
 .PHONY: all check install uninstall clean distclean dist regen-parsers
@@ -45,7 +45,11 @@ $(BUILD)/cfg.o: generated/sift-yaml.c
 	$(CC_GEN) -Dparse_text=parse_text_cfg -Dparse_text_n=parse_text_n_cfg -c $< -o $@
 $(BUILD)/lsp-json.o: generated/lsp-json.c lspmsg.h
 	$(CC_GEN) -Dparse_text=parse_text_lsp -Dparse_text_n=parse_text_n_lsp -c $< -o $@
-$(BUILD)/lsindex.o: lsindex.c lsindex.h lsp.h generated/scheme-index.c
+$(BUILD)/stdmeta.o: generated/stdlib-meta.c stdidx.h
+	$(CC_GEN) -Dparse_text=parse_text_meta -Dparse_text_n=parse_text_n_meta -c $< -o $@
+$(BUILD)/stdidx.o: stdidx.c stdidx.h lsindex.h
+	$(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -Wall -I. -I$(RUNTIME) -c $< -o $@
+$(BUILD)/lsindex.o: lsindex.c lsindex.h lsp.h stdidx.h generated/scheme-index.c
 	$(CC_GEN) -Dparse_text=parse_text_index -Dparse_text_n=parse_text_n_index -D"OUT_T=$$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$$/\1/p' generated/scheme-index.c)" -c lsindex.c -o $@
 $(BUILD)/act.o: act.c act.h generated/scheme-act.c
 	$(CC_GEN) -Dparse_text=parse_text_act -Dparse_text_n=parse_text_n_act -D"OUT_T=$$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$$/\1/p' generated/scheme-act.c)" -c act.c -o $@

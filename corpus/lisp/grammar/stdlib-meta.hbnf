@@ -1,0 +1,61 @@
+; stdlib-meta.hbnf -- the header of the files lispfmt keeps for the standard library (see lispfmt.1, FILES): the lines `;; lispfmt: KEY VALUE` at the
+; top of a generated file, one to a line, from the first line, with nothing between them.  Two files carry them, under $XDG_CACHE_HOME/lispfmt/stdlib:
+;
+;   DIALECT-builtins.EXT   what the implementation said of itself, as source in the dialect; the header is what lispfmt wrote and the script printed:
+;   DIALECT.index          the names of the library and where they are defined, all of it header:
+;
+;   ;; lispfmt: version 1                 the format (a file of another version is made again)
+;   ;; lispfmt: program /usr/bin/guile    the implementation the file is about
+;   ;; lispfmt: stamp 1700000000 8431     the modification time and the size of that binary: a different binary is a different library
+;   ;; lispfmt: root /usr/share/guile/3.0 a directory of source (the implementation's own load path, or the directories of `stdlib:')
+;   ;; lispfmt: file 0 0 0 /usr/share/guile/3.0/ice-9/format.scm   a file, numbered from 0 in the order they are written; the numbers are 0 for a file
+;                                         read whole, else the byte it begins at, its length and the line it begins on (a big file is read in parts)
+;   ;; lispfmt: def format 0 17           a name, its kind (lsindex.h, IX_*), the number of the file that defines it
+;
+; A line `;; lispfmt: ...` of any other key is read and dropped.  The header is the whole text given: the program cuts a file at its first blank line (the rest is source,
+; and is never read by this grammar).  Regenerate the parser (corpus/lisp/Makefile, `make regen-parsers`) with
+;
+;   sh corpus/lisp/regen-parsers.sh            writes corpus/lisp/generated/stdlib-meta.c
+prefix none
+whitespace none
+{
+#include <stddef.h>
+#include "stdidx.h"
+}
+include "../../../grammars/common.hbnf"
+context stdmeta
+%start meta
+
+meta    = *entry
+entry   = ";; lispfmt: " ( version | program | stamp | root | file | def | other ) ( LF | !any )
+any     = 0x01..0x10FFFF
+version = "version " v-version
+v-version = 1*DIGIT %bind { std_num(NT_VERSION, text, len); }
+program = "program " v-program
+v-program = 1*~( LF | CR ) %bind { std_str(ST_PROGRAM, text, len); }
+stamp   = "stamp " v-mtime SP v-size
+v-mtime = 1*DIGIT %bind { std_num(NT_MTIME, text, len); }
+v-size  = 1*DIGIT %bind { std_num(NT_SIZE, text, len); }
+root    = "root " v-root
+v-root  = 1*~( LF | CR ) %bind { std_str(ST_ROOT, text, len); }
+file    = "file " v-offset SP v-length SP v-line SP v-file
+v-offset = 1*DIGIT %bind { std_num(NT_OFFSET, text, len); }
+v-length = 1*DIGIT %bind { std_num(NT_LENGTH, text, len); }
+v-line  = 1*DIGIT %bind { std_num(NT_LINE, text, len); }
+v-file  = 1*~( LF | CR ) %bind { std_str(ST_FILE, text, len); }
+def     = "def " v-name SP v-kind SP v-number
+v-name  = 1*~( SP | LF | CR ) %bind { std_str(ST_NAME, text, len); }
+v-kind  = 1*DIGIT %bind { std_num(NT_KIND, text, len); }
+v-number = 1*DIGIT %bind { std_num(NT_FILE, text, len); }
+; any other key is read and dropped; a line of a key above that does not fit it is refused, not dropped
+other   = !known *~( LF | CR )
+known   = ( "version" | "program" | "stamp" | "root" | "file" | "def" ) !ALNUM
+{
+/* the text (n bytes) read: 1, or 0 if it is not a header */
+int stdlib_meta_parse(const char *text, size_t n) {
+    struct meta_list tree;
+    char err[256];
+    size_t line, col;
+    return parse_text_n(text, n, &tree, err, sizeof err, &line, &col) ? 1 : 0;
+}
+}
