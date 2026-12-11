@@ -309,7 +309,7 @@ static void lr_infer_project(void) {
     queue[0] = strdup(f); depth[0] = 0;
     if ((slash = strrchr(queue[0], '/'))) { if (slash == queue[0]) slash[1] = 0; else *slash = 0; } else strcpy(queue[0], ".");
     for (int q = 0; q < nq && files < 400 && depth[q] <= 5; q++) {
-        struct dirent **names;
+        struct dirent **names = NULL;   /* scandir leaves it alone when the directory is not there */
         int nn = scandir(queue[q], &names, 0, alphasort);
         for (int i = 0; i < nn; i++) {
             const char *nm = names[i]->d_name;

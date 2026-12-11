@@ -4392,8 +4392,9 @@ static const char *const sc_def_heads[] = { "define", "define*", "define-public"
     "defmethod", "defgeneric", 0 };
 
 /* ---- the practice rules (sift's checkers/practices.scm): a warning at a place, and where there is one a fix, an edit of the text ---- */
-typedef struct { const char *b, *e; char *rep; const char *rule; } sc_edit;
+typedef struct { const char *b, *e; char *rep; const char *rule; long line, col; } sc_edit;
 static const char *sc_last_rule;
+static long sc_last_line, sc_last_col;
 static sc_edit sc_edits[256];
 static int sc_ne;
 void lint_emit(size_t line, size_t col, const char *rule, const char *msg);   /* where a finding goes: the driver says (lintemit.inc prints it, lispfmt collects it) */
@@ -4401,9 +4402,10 @@ static void sc_warn(const char *base, const char *at, const char *rule, const ch
     long line = 1, col = 1;
     sc_last_rule = rule;
     for (const char *p = base; p < at; p++) { if (*p == '\n') { line++; col = 1; } else if (((unsigned char)*p & 0xC0) != 0x80) col++; }
+    sc_last_line = line; sc_last_col = col;
     lint_emit((size_t)line, (size_t)col, rule, msg);
 }
-static void sc_fix(const char *b, const char *e, char *rep) { if (sc_ne < 256) { sc_edits[sc_ne].b = b; sc_edits[sc_ne].e = e; sc_edits[sc_ne].rep = rep; sc_edits[sc_ne].rule = sc_last_rule; sc_ne++; } else free(rep); }
+static void sc_fix(const char *b, const char *e, char *rep) { if (sc_ne < 256) { sc_edits[sc_ne].b = b; sc_edits[sc_ne].e = e; sc_edits[sc_ne].rep = rep; sc_edits[sc_ne].rule = sc_last_rule; sc_edits[sc_ne].line = sc_last_line; sc_edits[sc_ne].col = sc_last_col; sc_ne++; } else free(rep); }
 static char *sc_str(const char *b, const char *e) { char *r = (char *)malloc((size_t)(e - b) + 1); memcpy(r, b, (size_t)(e - b)); r[e - b] = 0; return r; }
 /* pre, then the texts of the tokens a and b each after a space (none after a `(`), then post */
 static char *sc_make(const char *pre, const sc_tok *a, int na, const sc_tok *b, int nb, const char *post) {
@@ -4421,6 +4423,8 @@ static char *sc_make(const char *pre, const sc_tok *a, int na, const sc_tok *b, 
     strcpy(r + len, post);
     return r;
 }
+/* with SC_AT="LINE:COL", only the fix of the finding there (what a quickfix of the language server asks) */
+static int sc_at(long l, long c) { const char *a = getenv("SC_AT"); char t[64]; if (!a) return 1; snprintf(t, sizeof t, "%ld:%ld", l, c); return strcmp(a, t) == 0; }
 static int sc_edit_cmp(const void *x, const void *y) { const sc_edit *a = (const sc_edit *)x, *b = (const sc_edit *)y; return a->b < b->b ? -1 : a->b > b->b; }
 /* the text with the edits made (the first of those that overlap), in a new string */
 char *sc_apply(const char *text) {
@@ -4430,7 +4434,7 @@ char *sc_apply(const char *text) {
     qsort(sc_edits, (size_t)sc_ne, sizeof sc_edits[0], sc_edit_cmp);
     for (int i = 0; i < sc_ne; i++) {
         size_t k, m = strlen(sc_edits[i].rep);
-        if (sc_edits[i].b < at || (getenv("SC_ONLY") && (!sc_edits[i].rule || strcmp(sc_edits[i].rule, getenv("SC_ONLY"))))) continue;
+        if (sc_edits[i].b < at || (getenv("SC_ONLY") && (!sc_edits[i].rule || strcmp(sc_edits[i].rule, getenv("SC_ONLY")))) || !sc_at(sc_edits[i].line, sc_edits[i].col)) continue;
         k = (size_t)(sc_edits[i].b - at);
         r = (char *)realloc(r, len + k + m + n + 1);
         memcpy(r + len, at, k); len += k;

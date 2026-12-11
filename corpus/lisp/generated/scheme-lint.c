@@ -10270,11 +10270,13 @@ void lint_emit(size_t line, size_t col, const char *rule, const char *msg);   /*
 static int lint_say(const char *code, const char *msg, const char *at) {
     const char *f = NULL;
     size_t line, col = 1, o = hbnf_orig_offset(at);
-    if (hbnf_rr_pending() || at == lint_last) return 1;
-    lint_last = at;
+    const char *only = getenv("SC_ONLY"), *w = getenv("SC_AT");
+    char t[64];
+    if (hbnf_rr_pending()) return 1;
     line = hbnf_orig_place(at, &f);
     for (size_t i = o; i > 0 && rewrite_text[i - 1] != '\n'; i--) if (((unsigned char)rewrite_text[i - 1] & 0xC0) != 0x80) col++;
-    lint_emit(line, col, code, msg);
-    return 1;
+    if (at != lint_last) { lint_last = at; lint_emit(line, col, code, msg); }
+    snprintf(t, sizeof t, "%zu:%zu", line, col);       /* SC_ONLY and SC_AT: only the fix of the one finding a quickfix asks for */
+    return (!only || !strcmp(only, code)) && (!w || !strcmp(w, t));
 }
 
