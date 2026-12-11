@@ -1,4 +1,12 @@
 2026-12-11  David Walther
+	* scheme-index.hbnf, lsindex.c, lsindex.h: a definition keeps its formals (required, optional, key, rest; sift's signature-of-formals), the arity, and its
+	  docstring; every datum read as code is a span (ix_datum), nested into the forms of the file: calls and their arguments.  ix_summary, ix_label,
+	  ix_docstring, ix_signature_at, ix_hints, ix_complete answer the editor's questions.
+	* lsp.c, lsp.h, lispfmt.c: textDocument/hover (definition, else the rule under the cursor), completion, signatureHelp, inlayHint and their capabilities;
+	  the settings hover, completion and inlay-hints (grammar/sift-yaml.hbnf reads them; they are kept apart from the formatter's options).
+	* tests/lsp/query, query-config: recorded sessions (the second with a configuration, tests/lsp/query-config.yaml, read as sift.yaml).
+
+2026-12-11  David Walther
 	* scheme-pat.hbnf: unused-binding and unused-argument by hbnf's counting facts and `%exit` (a use is `=> N.uses += 1`, a binder ends with
 	  `%exit(bound as N where N.uses == 0)`); the use array and su_close are gone.  A let and a let* bind each name after its initializer, a letrec
 	  binds its names first (a lookahead); the shadowing rule is a lookahead on every bound name, lambda and named let are binders, and

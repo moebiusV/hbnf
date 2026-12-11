@@ -323,7 +323,7 @@ static void on_initialize(const jn *id, const jn *p) {
         "\"codeActionProvider\":{\"codeActionKinds\":[\"source.fixAll\",\"source.fixAll.lispfmt\"],\"resolveProvider\":false},"
         "\"definitionProvider\":true,\"referencesProvider\":true,\"documentHighlightProvider\":true,\"documentSymbolProvider\":true,\"workspaceSymbolProvider\":true,"
         "\"renameProvider\":{\"prepareProvider\":true},\"positionEncoding\":\"utf-16\","
-        "\"hoverProvider\":true,\"completionProvider\":{\"resolveProvider\":false,\"triggerCharacters\":[\"#\",\":\"]},"
+        "\"hoverProvider\":true,\"inlayHintProvider\":{\"resolveProvider\":false},\"completionProvider\":{\"resolveProvider\":false,\"triggerCharacters\":[\"#\",\":\"]},"
         "\"signatureHelpProvider\":{\"triggerCharacters\":[\" \",\"(\"],\"retriggerCharacters\":[\" \"]},"
         "\"workspace\":{\"fileOperations\":{\"willRename\":{\"filters\":");
     put_filters(&b);
@@ -693,6 +693,32 @@ static void on_signature(const jn *id, const jn *p) {
     pf(&b, "}}],\"activeSignature\":0,\"activeParameter\":%ld}", (long)h.active);
     reply(id, b.p); free(b.p); free(label.p); free(params.p); free(sum); free(doc);
 }
+static void on_inlay(const jn *id, const jn *p) {
+    size_t off, n = 0, a = 0, z = 0;
+    const char *opt = lsp_svc_option("inlay-hints");
+    int kinds = !opt ? 1 : (strstr(opt, "parameters") != NULL) | (strstr(opt, "types") != NULL) << 1;
+    const ix_file *f = kinds ? file_of(p, &off) : NULL;
+    const jn *r = ref(p, "range");
+    ix_hint *h = NULL;
+    sb b = { 0 };
+    if (f) {
+        a = offset_of(f->text, f->n, is_number(ref(ref(r, "start"), "line")) ? (size_t)ref(ref(r, "start"), "line")->num : 0, is_number(ref(ref(r, "start"), "character")) ? (size_t)ref(ref(r, "start"), "character")->num : 0);
+        z = offset_of(f->text, f->n, is_number(ref(ref(r, "end"), "line")) ? (size_t)ref(ref(r, "end"), "line")->num : 0, is_number(ref(ref(r, "end"), "character")) ? (size_t)ref(ref(r, "end"), "character")->num : 0);
+        n = ix_hints(f, a, z, kinds, &h);
+    }
+    put(&b, "[", 1);
+    for (size_t i = 0; i < n; i++) {
+        size_t l, c;
+        position_of(f->text, h[i].at, &l, &c);
+        if (i) put(&b, ",", 1);
+        puts_(&b, "{\"position\":"); put_pos(&b, l, c); puts_(&b, ",\"label\":"); { sb t = { 0 }; pf(&t, " %s ", h[i].label); put_cstr(&b, t.p); free(t.p); }
+        pf(&b, ",\"kind\":%d,\"paddingLeft\":false,\"paddingRight\":false}", h[i].kind);
+        free(h[i].label);
+    }
+    put(&b, "]", 1);
+    reply(id, b.p); free(b.p); free(h);
+}
+
 /* ---- file renames: the module a file names (Scheme) or the feature it provides (Emacs Lisp) is kept in step with its name ---- */
 static char *base_of(const char *path, int hyphens) {          /* the file name without the directory, the extension and .gz; with hyphens for underscores */
     const char *s = strrchr(path, '/'), *d;
@@ -788,6 +814,7 @@ static int handle(const jn *m) {
     else if (strcmp(method, "textDocument/hover") == 0) on_hover(idn, p);
     else if (strcmp(method, "textDocument/completion") == 0) on_completion(idn, p);
     else if (strcmp(method, "textDocument/signatureHelp") == 0) on_signature(idn, p);
+    else if (strcmp(method, "textDocument/inlayHint") == 0) on_inlay(idn, p);
     else if (strcmp(method, "workspace/willRenameFiles") == 0) on_will_rename(idn, p);
     else if (strcmp(method, "workspace/didRenameFiles") == 0) on_did_rename(p);
     else if (strcmp(method, "workspace/didChangeWatchedFiles") == 0) on_watched(p);

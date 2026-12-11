@@ -7,6 +7,7 @@ set -u
 status=${4:-0}; lf=$(realpath "$1"); in=$(realpath "$2"); want=$(realpath -m "$3"); here=$(dirname "$(realpath "$0")"); proj=$here/proj
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 export HOME="$W" XDG_CONFIG_HOME="$W/xdg"
+[ -f "${in%.jsonl}.yaml" ] && cp "${in%.jsonl}.yaml" "$W/sift.yaml"      # SESSION.yaml, if there is one, is the configuration of the run (the server runs in $W)
 while IFS= read -r line; do
 	case $line in
 	"RAW "*) printf '%b' "${line#RAW }" ;;

@@ -1,0 +1,11 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file://@PROJ@","capabilities":{}}}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/q/lib.scm","languageId":"scheme","version":1,"text":";; Open a window.\n;; Keeps the ratio.\n(define* (make-window parent width #:optional (height 480) #:key title (flags 0))\n  \"Make a window under PARENT.\"\n  (list parent width height title flags))\n\n; single semicolon\n(define (area w h) (* w h))\n(define (total . xs) (apply + xs))\n(define limit 10)\n(define (use ui)\n  (make-window ui 640 #:title \"x\")\n  (area 3 \"four\")\n  (total 1 2)\n  (area ))\n"}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/q/scale.lisp","languageId":"lisp","version":1,"text":"(defun scale (shape factor &optional (origin 0) &key (round nil) &allow-other-keys)\n  \"Scale SHAPE by FACTOR.\"\n  (list shape factor origin round))\n(defvar *depth* 3 \"How deep to go.\")\n(defun go (x) (scale x 2 :round t))\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://@PROJ@/q/lib.scm"},"position":{"line":11,"character":5}}}
+{"jsonrpc":"2.0","id":20,"method":"textDocument/completion","params":{"textDocument":{"uri":"file://@PROJ@/q/lib.scm"},"position":{"line":14,"character":3}}}
+{"jsonrpc":"2.0","id":23,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file://@PROJ@/q/lib.scm"},"range":{"start":{"line":0,"character":0},"end":{"line":15,"character":0}}}}
+{"jsonrpc":"2.0","id":24,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file://@PROJ@/q/lib.scm"},"range":{"start":{"line":11,"character":0},"end":{"line":11,"character":40}}}}
+{"jsonrpc":"2.0","id":25,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file://@PROJ@/q/scale.lisp"},"range":{"start":{"line":0,"character":0},"end":{"line":5,"character":0}}}}
+{"jsonrpc":"2.0","id":26,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}
