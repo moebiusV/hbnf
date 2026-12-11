@@ -50,7 +50,7 @@ enum { IX_FUNCTION, IX_MACRO, IX_METHOD, IX_VARIABLE, IX_CONSTANT, IX_CLASS, IX_
 
 enum { IX_REQUIRED, IX_OPTIONAL, IX_KEY, IX_REST };
 typedef struct { int kind; ix_span at, name; } ix_param;
-typedef struct { char *name, *package; int kind, outline, binding, scope, sig, req, opt, rest, anykey; ix_span name_at, form, bound, doc; ix_param *params; size_t nparams; } ix_def;
+typedef struct { char *name, *package; int kind, outline, binding, scope, sig, lam, req, opt, rest, anykey; ix_span name_at, form, bound, doc; ix_param *params; size_t nparams; } ix_def;
 typedef struct { ix_span at; long parent; } ix_node;
 typedef struct { char *name, *package; ix_span at; int op, quoted, qual; long bind; } ix_ref;
 typedef struct { char *library; ix_span at, last; } ix_import;

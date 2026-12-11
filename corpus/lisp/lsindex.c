@@ -235,7 +235,7 @@ static void ix_sig(const char *s, size_t n) {
     size_t m = 0, np = 0;
     int state = 0, after = 0;                                 /* 0 required 1 optional 2 key 3 aux; after: the next item is the rest parameter */
     fev *e = (fev *)malloc((nfevs + 1) * sizeof *e);
-    for (size_t i = 0; i < nfevs; i++) if (inside(fevs[i].at, in)) e[m++] = fevs[i];
+    for (size_t i = nfevs; i-- > 0 && fevs[i].at.e > in.b; ) if (inside(fevs[i].at, in)) e[m++] = fevs[i];       /* the items of a list were told just before it */
     qsort(e, m, sizeof *e, by_fev);
     g->at = in; g->ok = 1; g->p = (ix_param *)calloc(m + 1, sizeof *g->p);
     for (size_t i = 0; i < m && g->ok; i++) {
@@ -257,7 +257,6 @@ static void ix_sig(const char *s, size_t n) {
             else if (!((l == 5 && !strncasecmp(t, "whole", 5)) || (l == 11 && !strncasecmp(t, "environment", 11)))) g->ok = 0;
             continue;
         }
-        if (state == 3 && !after) continue;
         if (after) { kind = IX_REST; g->rest = 1; g->anykey = 1; }
         else if (state == 0) g->req++;
         else if (state == 1) g->opt++;
@@ -269,10 +268,21 @@ static void ix_sig(const char *s, size_t n) {
     free(e);
 }
 static size_t skipws(size_t p) { while (p < cur->n && strchr(" \t\r\n", B[p])) p++; return p; }
+static const sigrec *lambda_sig(ix_span v) {          /* the formals of a value that is (lambda formals ...): the list that follows the word */
+    size_t p = skipws(v.b + 1), l = 0;
+    if (B[v.b] != '(') return NULL;
+    if (!strncmp(B + p, "cl-lambda", 9)) l = 9; else if (!strncmp(B + p, "lambda", 6)) l = 6;
+    if (!l) return NULL;
+    if (B[p + l] == '*') l++;
+    p = skipws(p + l);
+    for (size_t i = nsigs; i-- > 0 && sigs[i].at.e > v.b; ) if (sigs[i].at.b == p && inside(sigs[i].at, v)) return &sigs[i];
+    return NULL;
+}
 static void attach(ix_def *d) {                  /* what the formals and the docstring that follow the name say about the definition */
     const sigrec *g = NULL;
     size_t a = skipws(d->name_at.e), at = (size_t)-1;
-    for (size_t i = nsigs; i-- > 0 && !g; ) if (sigs[i].at.b == a && inside(sigs[i].at, d->form)) g = &sigs[i];
+    for (size_t i = nsigs; i-- > 0 && !g && sigs[i].at.e > d->form.b; ) if (sigs[i].at.b == a && inside(sigs[i].at, d->form)) g = &sigs[i];
+    for (size_t i = nvals; i-- > 0 && !g && vals[i].e > d->form.b; ) if (vals[i].b == a && inside(vals[i], d->form)) { g = lambda_sig(vals[i]); d->lam = g != NULL; }       /* (define f (lambda (a) ...)): a signature, but sift gives no hints for it */
     if (g) {
         d->sig = g->ok; d->req = g->req; d->opt = g->opt; d->rest = g->rest; d->anykey = g->anykey;
         if (g->ok && g->n) { d->params = (ix_param *)malloc(g->n * sizeof *d->params); memcpy(d->params, g->p, g->n * sizeof *d->params); d->nparams = g->n; }
@@ -751,7 +761,7 @@ size_t ix_hints(const ix_file *f, size_t from, size_t to, int kinds, ix_hint **o
         if (!is_call(f, (long)i, &h)) continue;
         na = arguments(f, (long)i, &a);
         for (size_t k = 0; k < na; k++) any |= f->nodes[a[k]].at.b >= from && f->nodes[a[k]].at.b <= to;
-        if (any && (kinds & 1) && ix_definitions_at(f, f->nodes[h].at.b, &s)) d = &s[0].file->defs[s[0].def];
+        if (any && (kinds & 1) && ix_definitions_at(f, f->nodes[h].at.b, &s) && !s[0].file->defs[s[0].def].lam) d = &s[0].file->defs[s[0].def];
         for (size_t k = 0; any && k < na; k++) {
             long arg = a[k];
             int kw = is_keyword(f, arg), here = f->nodes[arg].at.b >= from && f->nodes[arg].at.b <= to;

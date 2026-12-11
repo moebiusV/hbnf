@@ -1,4 +1,9 @@
 2026-12-11  David Walther
+	* scheme-index.hbnf, lsindex.c, lsindex.h: `&aux` variables are in the signature (sift's signature-of-formals shows them; they take no argument); a
+	  definition whose value is `(lambda formals ...)` (define, defvar ..., defalias) has the signature of the lambda, and no inlay hints (sift's call-formals
+	  reads the parameter list beside the name only); the formals' events are read from the end, so a file of many lambdas stays linear.  tests/lsp/sigs.
+	  Not done: `case-lambda` (its clauses' arities are a union that the definition does not keep), calls inside quoted data (sift's, which is a guess).
+
 	* grammar/lsp-json.hbnf, lspmsg.h, lsp.c: the messages are read as the protocol's, each value the server uses typed by where it stands (the method by
 	  name, params.textDocument, position, range, contentChanges, context, files, changes, workspaceFolders, capabilities) and handed to a typed hook
 	  (lsp_str, lsp_num, lsp_flag, lsp_at, lsp_new, lsp_method, lsp_id); what the grammar does not name is read and dropped.  The tree of the message (jn),

@@ -1,0 +1,9 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://@PROJ@"}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/g.lisp","languageId":"commonlisp","version":1,"text":"(defun f (a &optional b &aux (c 1) d) a)\n(f 1 2 3)\n"}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/g.scm","languageId":"scheme","version":1,"text":"(define g (lambda (x y #:optional z) x))\n(g 1 2)\n(define (h p q) p)\n(h 1 2)\n"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file://@PROJ@/g.lisp"},"position":{"line":1,"character":4}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/signatureHelp","params":{"textDocument":{"uri":"file://@PROJ@/g.scm"},"position":{"line":1,"character":4}}}
+{"jsonrpc":"2.0","id":4,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":"file://@PROJ@/g.scm"},"range":{"start":{"line":0,"character":0},"end":{"line":9,"character":0}}}}
+{"jsonrpc":"2.0","id":5,"method":"textDocument/hover","params":{"textDocument":{"uri":"file://@PROJ@/g.scm"},"position":{"line":1,"character":1}}}
+{"jsonrpc":"2.0","id":6,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}
