@@ -1,18 +1,21 @@
-; lsp-json.hbnf -- the messages of the language server (`lispfmt lsp`, see lispfmt.1): JSON (RFC 8259), read, as it is read, by
-; calls of the program.  The framing (`Content-Length: N`, a blank line) is plain C; the body of each message is read with this grammar.
+; lsp-json.hbnf -- the messages of the language server (`lispfmt lsp`, see lispfmt.1): JSON (RFC 8259) read as the protocol's messages, each member
+; the server uses TYPED by where it stands: the grammar knows the method names, the shapes of `params' (textDocument, position, range, contentChanges,
+; context, files, changes, workspaceFolders, capabilities ...) and calls one hook of lsp.c for each value it wants, the hook saying which value it is
+; (lspmsg.h: S_ a string, N_ a number, F_ a flag, M_ the method, I_ a list item, P_ which position).  What the grammar does not name is read as JSON and
+; dropped.  The framing (`Content-Length: N`, a blank line) is plain C; the body of each message is read with this grammar.
 ;
 ; Regenerate the parser (corpus/lisp/Makefile, `make regen-parsers`) with
 ;
 ;   sh corpus/lisp/regen-parsers.sh            writes corpus/lisp/generated/lsp-json.c
 ;
-; The text is one JSON value with blanks (space, tab, CR, LF) around it and between its tokens.  The functions the grammar calls
-; (lsp.c defines lsp_json_event; it builds the tree of the message from the calls):
+; The hooks (lsp.c defines them; a hook may be called for a member of a message that the reader then refuses, and the message is dropped whole):
 ;
-;   lsp_json_event ('{', "{", 1)       an object begins           lsp_json_event ('}', ...)    it ends
-;   lsp_json_event ('[', ...)          an array begins            lsp_json_event (']', ...)    it ends
-;   lsp_json_event ('k', "\"id\"", 4)  the name of a member (as written, quotes and escapes in: the program decodes it)
-;   lsp_json_event ('s', ...)          a string value             lsp_json_event ('n', ...)    a number
-;   lsp_json_event ('t', ...)          true      'f' false        'z' null
+;   lsp_id (text, len)                   the id, as written (a request is answered with it as it came)
+;   lsp_method (M_x)                     the method, by name; M_OTHER and the name by lsp_str (S_METHOD) for one the server does not know
+;   lsp_str (S_x, text, len)             a string value, quotes and escapes in (the program decodes them); S_ONLY adds to a list
+;   lsp_num (N_x, text, len)             a number          lsp_flag (F_x, value)   true or false
+;   lsp_at (P_x)                         the position that the next line and character belong to (the position, the range, its start or its end)
+;   lsp_new (I_x)                        an item of a list begins: a content change (I_CHANGE, ended by I_CHANGE_END), a file, a changed file, a folder
 ;
 ; What the grammar refuses, and the message says where: a control character in a string, a number with a leading zero, a trailing comma,
 ; anything after the value.
@@ -20,32 +23,129 @@ prefix none
 whitespace none
 {
 #include <stddef.h>
-/* the program defines it; the grammar calls it as it reads (the text is where the token is in the message, len long) */
-void lsp_json_event(int kind, const char *text, size_t len);
+#include "lspmsg.h"
 }
 include "../../../grammars/common.hbnf"
 context lspjson
 %start doc
 
-doc    = ws value ws !any
+doc    = ws ( msg | value ) ws !any
 any    = 0x00..0x10FFFF
 ws     = *( SP | HTAB | LF | CR )
+sep    = ws "," ws
 
-value  = object | array | str-value | num-value | lit-true | lit-false | lit-null
-object = obj-open ws [ member *( ws "," ws member ) ] ws obj-close
-member = key ws ":" ws value
-array  = arr-open ws [ value *( ws "," ws value ) ] ws arr-close
+; the message: an id, a method, params; any other member is read and dropped
+msg      = "{" ws [ top *( sep top ) ] ws "}"
+top      = id-m | method-m | params-m | other
+other    = string ws ":" ws value
+id-m     = "\"id\"" ws ":" ws id-v
+id-v     = value %bind { lsp_id(text, len); }
+method-m = "\"method\"" ws ":" ws ( method | method-v )
+method-v = string %bind { lsp_method(M_OTHER); lsp_str(S_METHOD, text, len); }
+method   = "\"initialize\"" %bind { lsp_method(M_INITIALIZE); }
+         | "\"initialized\"" %bind { lsp_method(M_INITIALIZED); }
+         | "\"shutdown\"" %bind { lsp_method(M_SHUTDOWN); }
+         | "\"exit\"" %bind { lsp_method(M_EXIT); }
+         | "\"textDocument/didOpen\"" %bind { lsp_method(M_OPEN); }
+         | "\"textDocument/didChange\"" %bind { lsp_method(M_CHANGE); }
+         | "\"textDocument/didClose\"" %bind { lsp_method(M_CLOSE); }
+         | "\"textDocument/didSave\"" %bind { lsp_method(M_SAVE); }
+         | "\"textDocument/formatting\"" %bind { lsp_method(M_FORMATTING); }
+         | "\"textDocument/codeAction\"" %bind { lsp_method(M_CODE_ACTION); }
+         | "\"textDocument/definition\"" %bind { lsp_method(M_DEFINITION); }
+         | "\"textDocument/references\"" %bind { lsp_method(M_REFERENCES); }
+         | "\"textDocument/documentHighlight\"" %bind { lsp_method(M_HIGHLIGHT); }
+         | "\"textDocument/documentSymbol\"" %bind { lsp_method(M_SYMBOLS); }
+         | "\"workspace/symbol\"" %bind { lsp_method(M_WORKSPACE_SYMBOL); }
+         | "\"textDocument/prepareRename\"" %bind { lsp_method(M_PREPARE_RENAME); }
+         | "\"textDocument/rename\"" %bind { lsp_method(M_RENAME); }
+         | "\"textDocument/hover\"" %bind { lsp_method(M_HOVER); }
+         | "\"textDocument/completion\"" %bind { lsp_method(M_COMPLETION); }
+         | "\"textDocument/signatureHelp\"" %bind { lsp_method(M_SIGNATURE); }
+         | "\"textDocument/inlayHint\"" %bind { lsp_method(M_INLAY); }
+         | "\"workspace/willRenameFiles\"" %bind { lsp_method(M_WILL_RENAME); }
+         | "\"workspace/didRenameFiles\"" %bind { lsp_method(M_DID_RENAME); }
+         | "\"workspace/didChangeWatchedFiles\"" %bind { lsp_method(M_WATCHED); }
+         | "\"workspace/didChangeConfiguration\"" %bind { lsp_method(M_CONFIGURATION); }
+         | "\"$/" *~( 0x22 ) "\"" %bind { lsp_method(M_DOLLAR); }
 
-obj-open  = "{" %bind { lsp_json_event('{', text, len); }
-obj-close = "}" %bind { lsp_json_event('}', text, len); }
-arr-open  = "[" %bind { lsp_json_event('[', text, len); }
-arr-close = "]" %bind { lsp_json_event(']', text, len); }
-key       = string %bind { lsp_json_event('k', text, len); }
-str-value = string %bind { lsp_json_event('s', text, len); }
-num-value = number %bind { lsp_json_event('n', text, len); }
-lit-true  = "true" %bind { lsp_json_event('t', text, len); }
-lit-false = "false" %bind { lsp_json_event('f', text, len); }
-lit-null  = "null" %bind { lsp_json_event('z', text, len); }
+; params: the members of every method's params that the server reads
+params-m = "\"params\"" ws ":" ws params | other
+params   = "{" ws [ param *( sep param ) ] ws "}"
+param    = td-m | pos-m | range-m | chg-m | ctx-m | files-m | wch-m | fold-m | caps-m
+         | "\"query\"" ws ":" ws v-query | "\"newName\"" ws ":" ws v-name | "\"rootUri\"" ws ":" ws v-rooturi | "\"rootPath\"" ws ":" ws v-rootpath | other
+v-query    = string %bind { lsp_str(S_QUERY, text, len); }
+v-name     = string %bind { lsp_str(S_NEWNAME, text, len); }
+v-rooturi  = string %bind { lsp_str(S_ROOTURI, text, len); }
+v-rootpath = string %bind { lsp_str(S_ROOTPATH, text, len); }
+
+; textDocument: { uri, version, text, languageId }
+td-m     = "\"textDocument\"" ws ":" ws td-obj
+td-obj   = "{" ws [ td *( sep td ) ] ws "}"
+td       = "\"uri\"" ws ":" ws v-uri | "\"text\"" ws ":" ws v-text | "\"languageId\"" ws ":" ws v-lang | "\"version\"" ws ":" ws v-ver | other
+v-uri    = string %bind { lsp_str(S_URI, text, len); }
+v-text   = string %bind { lsp_str(S_TEXT, text, len); }
+v-lang   = string %bind { lsp_str(S_LANG, text, len); }
+v-ver    = number %bind { lsp_num(N_VERSION, text, len); }
+
+; position { line, character }, range { start, end }: lsp_at says which one the numbers are for
+pos-m    = k-pos ws ":" ws pos-obj
+k-pos    = "\"position\"" %bind { lsp_at(P_POS); }
+pos-obj  = "{" ws [ pn *( sep pn ) ] ws "}"
+pn       = "\"line\"" ws ":" ws v-line | "\"character\"" ws ":" ws v-char | other
+v-line   = number %bind { lsp_num(N_LINE, text, len); }
+v-char   = number %bind { lsp_num(N_CHAR, text, len); }
+range-m  = k-range ws ":" ws range-obj
+k-range  = "\"range\"" %bind { lsp_at(P_RANGE); }
+range-obj = "{" ws [ rm *( sep rm ) ] ws "}"
+rm       = k-start ws ":" ws pos-obj | k-end ws ":" ws pos-obj | other
+k-start  = "\"start\"" %bind { lsp_at(P_START); }
+k-end    = "\"end\"" %bind { lsp_at(P_END); }
+
+; contentChanges: [ { range, text } ]
+chg-m    = "\"contentChanges\"" ws ":" ws "[" ws [ chg *( sep chg ) ] ws "]"
+chg      = chg-open ws [ chm *( sep chm ) ] ws chg-close
+chg-open = "{" %bind { lsp_new(I_CHANGE); }
+chg-close = "}" %bind { lsp_new(I_CHANGE_END); }
+chm      = range-m | "\"text\"" ws ":" ws v-chtext | other
+v-chtext = string %bind { lsp_str(S_CHTEXT, text, len); }
+
+; context { only: [kind], includeDeclaration }
+ctx-m    = "\"context\"" ws ":" ws "{" ws [ ctx *( sep ctx ) ] ws "}"
+ctx      = "\"only\"" ws ":" ws "[" ws [ v-only *( sep v-only ) ] ws "]" | "\"includeDeclaration\"" ws ":" ws v-incl | other
+v-only   = string %bind { lsp_str(S_ONLY, text, len); }
+v-incl   = ( "true" | "false" ) %bind { lsp_flag(F_INCLUDE, text[0] == 't'); }
+
+; files [ { oldUri, newUri } ], changes [ { uri } ], workspaceFolders [ { uri } ]
+files-m  = "\"files\"" ws ":" ws "[" ws [ file *( sep file ) ] ws "]"
+file     = file-open ws [ fm *( sep fm ) ] ws "}"
+file-open = "{" %bind { lsp_new(I_FILE); }
+fm       = "\"oldUri\"" ws ":" ws v-old | "\"newUri\"" ws ":" ws v-new | other
+v-old    = string %bind { lsp_str(S_OLD, text, len); }
+v-new    = string %bind { lsp_str(S_NEW, text, len); }
+wch-m    = "\"changes\"" ws ":" ws "[" ws [ wch *( sep wch ) ] ws "]"
+wch      = wch-open ws [ wm *( sep wm ) ] ws "}"
+wch-open = "{" %bind { lsp_new(I_WATCHED); }
+wm       = "\"uri\"" ws ":" ws v-wuri | other
+v-wuri   = string %bind { lsp_str(S_WATCHED, text, len); }
+fold-m   = "\"workspaceFolders\"" ws ":" ws "[" ws [ fold *( sep fold ) ] ws "]"
+fold     = fold-open ws [ fo *( sep fo ) ] ws "}"
+fold-open = "{" %bind { lsp_new(I_FOLDER); }
+fo       = "\"uri\"" ws ":" ws v-folder | other
+v-folder = string %bind { lsp_str(S_FOLDER, text, len); }
+
+; capabilities.workspace.didChangeWatchedFiles.dynamicRegistration
+caps-m   = "\"capabilities\"" ws ":" ws "{" ws [ cap *( sep cap ) ] ws "}"
+cap      = "\"workspace\"" ws ":" ws "{" ws [ capw *( sep capw ) ] ws "}" | other
+capw     = "\"didChangeWatchedFiles\"" ws ":" ws "{" ws [ capd *( sep capd ) ] ws "}" | other
+capd     = "\"dynamicRegistration\"" ws ":" ws v-watch | other
+v-watch  = ( "true" | "false" ) %bind { lsp_flag(F_WATCH, text[0] == 't'); }
+
+; any other value, read and dropped
+value  = object | array | string | number | "true" | "false" | "null"
+object = "{" ws [ member *( sep member ) ] ws "}"
+member = string ws ":" ws value
+array  = "[" ws [ value *( sep value ) ] ws "]"
 
 ; the tokens (RFC 8259 sections 6 and 7); a letter in an escape is written by code, as in the RFC
 string    = DQUOTE *char DQUOTE

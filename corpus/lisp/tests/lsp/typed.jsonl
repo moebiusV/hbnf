@@ -1,0 +1,10 @@
+{"params":{"capabilities":{"textDocument":{"hover":{}},"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":false,"x":1},"y":[]}},"workspaceFolders":[{"name":"p","uri":"file://@PROJ@"},{"uri":"file:///nowhere"}],"rootUri":"file:///elsewhere","processId":null},"method":"initialize","id":"aé","jsonrpc":"2.0"}
+{"jsonrpc":"2.0","method":"initialized","params":{}}
+{"params":{"textDocument":{"text":"(define (f x) x)\n(f 1)\n","version":1,"uri":"file://@PROJ@/t.scm","languageId":"scheme"}},"method":"textDocument/didOpen","jsonrpc":"2.0"}
+{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"contentChanges":[{"rangeLength":1,"text":"y","range":{"end":{"character":13,"line":0},"start":{"line":0,"character":12}}}],"textDocument":{"version":2,"uri":"file://@PROJ@/t.scm"}}}
+{"jsonrpc":"2.0","id":1e0,"method":"textDocument/definition","params":{"workDoneToken":{"a":[1,{"b":null}]},"position":{"character":1,"line":1},"textDocument":{"uri":"file://@PROJ@/t.scm"}}}
+{"jsonrpc":"2.0","id":2,"method":"textDocument/references","params":{"context":{"includeDeclaration":false},"position":{"character":9,"line":0},"textDocument":{"uri":"file://@PROJ@/t.scm"}}}
+{"jsonrpc":"2.0","id":3,"method":"textDocument/references","params":{"context":{"includeDeclaration":true},"position":{"character":9,"line":0},"textDocument":{"uri":"file://@PROJ@/t.scm"}}}
+[1,2,"not a message"]
+{"jsonrpc":"2.0","id":null,"method":"shutdown"}
+{"jsonrpc":"2.0","method":"exit"}

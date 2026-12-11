@@ -1,4 +1,4 @@
-{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"the message is not JSON: expected string, found end of input"}}
+{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"the message is not JSON: expected one of `\"id\"`, `\"method\"`, `\"params\"`, string, found end of input"}}
 {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"a message without a Content-Length"}}
 {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"the message is not JSON: expected one of `{`, `[`, string, number, `true`, `false`, `null`, found ]"}}
 {"jsonrpc":"2.0","id":1.5,"error":{"code":-32002,"message":"lispfmt: the server has not been initialized"}}

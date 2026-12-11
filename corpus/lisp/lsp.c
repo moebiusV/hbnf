@@ -1,7 +1,7 @@
 /* lsp.c -- `lispfmt lsp': a language server on standard input and output, the subset of the Language Server Protocol that sift's server (src/sift/lsp.scm)
    speaks for what lispfmt does: the findings of the linters as diagnostics, the formatter as textDocument/formatting, and fix-all as a code action.
    The framing (`Content-Length: N', a blank line, the JSON) is read here; the JSON of each message is READ by the parser generated from
-   grammar/lsp-json.hbnf, which calls lsp_json_event as it reads (the tree of the message is built from those calls); the JSON that is written is plain C.
+   grammar/lsp-json.hbnf, which calls a typed hook of this file for each value the server uses (lspmsg.h: the method, the uri, the position ...); the JSON that is written is plain C.
    The navigation (definition, references, highlights, symbols, rename and the file renames) is answered from the index of the project (lsindex.c).
    Documents are kept whole and replaced whole (sift's `change: 1'), though an incremental change is understood too; positions are UTF-16, as the protocol says. */
 #include <stdio.h>
@@ -12,25 +12,27 @@
 #include "lsp.h"
 #include "lsindex.h"
 #include "act.h"
+#include "lspmsg.h"
 
 int lsp_json_parse(const char *text, size_t len, char *err, size_t errlen);   /* generated/lsp-json.c (compiled as lsp-json.o, with its own parse_text names) */
 
-/* ---- the tree of a message ---- */
-typedef struct jn {
-    char type;                        /* o object, a array, s string, n number, t true, f false, z null */
-    char *s;                          /* a string, decoded (NUL-terminated; the length is in slen) */
-    size_t slen;
-    double num;
-    struct jn **kid;                  /* the members of an object (with key) or the elements of an array */
-    char **key;
-    size_t n, cap;
-} jn;
-
-static void jn_free(jn *j) {
-    if (!j) return;
-    for (size_t i = 0; i < j->n; i++) { jn_free(j->kid[i]); if (j->key) free(j->key[i]); }
-    free(j->kid); free(j->key); free(j->s); free(j);
-}
+/* ---- the request: the values of one message, put where the typed hooks of the grammar say ---- */
+typedef struct { long line, ch; } lpos;
+typedef struct { int has; lpos s, e; } lrange;
+typedef struct { lrange range; char *text; } lchange;
+typedef struct { char *old, *new_; } lfile;
+typedef struct {
+    char *id, *method, *uri, *text, *lang, *query, *new_name, *root_uri, *root_path, *folder, **only, **watched;
+    int m, version_set, no_decl, watch, in_change, nfolders;
+    long version;
+    lpos pos;
+    lrange range;
+    lchange *chg;
+    lfile *files;
+    size_t nonly, nchg, nfiles, nwatched;
+} lreq;
+static lreq R;
+static lpos *cur;
 
 /* the string of a token as written (quotes in, escapes not decoded) as UTF-8 */
 static char *unquote(const char *t, size_t len, size_t *outlen) {
@@ -70,60 +72,66 @@ static char *unquote(const char *t, size_t len, size_t *outlen) {
     return r;
 }
 
-/* the builder: the grammar calls lsp_json_event, which makes the nodes */
-static jn *b_root, *b_stack[512];
-static int b_depth;
-static char *b_key;
-static int b_overflow;
-
-static jn *node(char type) { jn *j = (jn *)calloc(1, sizeof *j); j->type = type; return j; }
-static void attach(jn *v) {
-    jn *top;
-    if (!b_depth) { if (!b_root) b_root = v; else jn_free(v); return; }
-    top = b_stack[b_depth - 1];
-    if (top->n == top->cap) {
-        top->cap = top->cap ? top->cap * 2 : 4;
-        top->kid = (jn **)realloc(top->kid, top->cap * sizeof *top->kid);
-        top->key = (char **)realloc(top->key, top->cap * sizeof *top->key);
+static char *own(const char *t, size_t n) { size_t l; return unquote(t, n, &l); }
+static void *grow(void *p, size_t n, size_t sz) { return realloc(p, (n + 1) * sz); }
+void lsp_id(const char *t, size_t n) { free(R.id); R.id = (char *)memcpy(malloc(n + 1), t, n); R.id[n] = 0; }
+void lsp_method(int m) { R.m = m; }
+void lsp_str(int slot, const char *t, size_t n) {
+    char *v = own(t, n), **to = NULL;
+    switch (slot) {
+    case S_METHOD: to = &R.method; break;
+    case S_URI: to = &R.uri; break;
+    case S_TEXT: to = &R.text; break;
+    case S_LANG: to = &R.lang; break;
+    case S_QUERY: to = &R.query; break;
+    case S_NEWNAME: to = &R.new_name; break;
+    case S_ROOTURI: to = &R.root_uri; break;
+    case S_ROOTPATH: to = &R.root_path; break;
+    case S_FOLDER: if (R.nfolders == 1) to = &R.folder; break;               /* the first folder is the root */
+    case S_CHTEXT: if (R.nchg) to = &R.chg[R.nchg - 1].text; break;
+    case S_OLD: if (R.nfiles) to = &R.files[R.nfiles - 1].old; break;
+    case S_NEW: if (R.nfiles) to = &R.files[R.nfiles - 1].new_; break;
+    case S_ONLY: R.only = (char **)grow(R.only, R.nonly, sizeof *R.only); R.only[R.nonly++] = v; return;
+    case S_WATCHED: R.watched = (char **)grow(R.watched, R.nwatched, sizeof *R.watched); R.watched[R.nwatched++] = v; return;
     }
-    top->kid[top->n] = v;
-    top->key[top->n++] = top->type == 'o' ? b_key : NULL;
-    b_key = NULL;
+    if (!to) { free(v); return; }
+    free(*to); *to = v;
 }
-void lsp_json_event(int kind, const char *t, size_t len) {
-    jn *v;
-    switch (kind) {
-    case '{': case '[':
-        v = node(kind == '{' ? 'o' : 'a');
-        attach(v);
-        if (b_depth == 512) { b_overflow = 1; return; }
-        b_stack[b_depth++] = v;
-        break;
-    case '}': case ']': if (b_depth) b_depth--; break;
-    case 'k': free(b_key); { size_t l; b_key = unquote(t, len, &l); } break;
-    case 's': v = node('s'); v->s = unquote(t, len, &v->slen); attach(v); break;
-    case 'n': { char tmp[64]; size_t l = len < 63 ? len : 63; memcpy(tmp, t, l); tmp[l] = 0; v = node('n'); v->num = strtod(tmp, NULL); attach(v); break; }
-    case 't': case 'f': case 'z': attach(node((char)kind)); break;
+void lsp_num(int what, const char *t, size_t n) {
+    char tmp[64];
+    double v;
+    memcpy(tmp, t, n < 63 ? n : 63); tmp[n < 63 ? n : 63] = 0; v = strtod(tmp, NULL);
+    if (what == N_VERSION) { R.version = (long)v; R.version_set = 1; }
+    else if (cur) { if (what == N_LINE) cur->line = (long)v; else cur->ch = (long)v; }
+}
+void lsp_flag(int which, int v) { if (which == F_WATCH) R.watch = v; else R.no_decl = !v; }
+void lsp_at(int which) {                                    /* where the next line and character go */
+    lrange *r = R.in_change && R.nchg ? &R.chg[R.nchg - 1].range : &R.range;
+    if (which == P_POS) cur = &R.pos; else if (which == P_START) cur = &r->s; else if (which == P_END) cur = &r->e; else r->has = 1;
+}
+void lsp_new(int what) {
+    switch (what) {
+    case I_CHANGE: R.chg = (lchange *)grow(R.chg, R.nchg, sizeof *R.chg); memset(&R.chg[R.nchg++], 0, sizeof *R.chg); R.in_change = 1; break;
+    case I_CHANGE_END: R.in_change = 0; break;
+    case I_FILE: R.files = (lfile *)grow(R.files, R.nfiles, sizeof *R.files); memset(&R.files[R.nfiles++], 0, sizeof *R.files); break;
+    case I_FOLDER: R.nfolders++; break;
     }
 }
-
-/* the tree of one message (free it with jn_free), or NULL with the reason in err */
-static jn *read_json(const char *text, size_t len, char *err, size_t errlen) {
-    jn *r;
-    b_root = NULL; b_depth = 0; b_key = NULL; b_overflow = 0;
-    if (lsp_json_parse(text, len, err, errlen)) { jn_free(b_root); free(b_key); b_root = NULL; return NULL; }
-    if (b_overflow) { snprintf(err, errlen, "the JSON is nested too deeply"); jn_free(b_root); free(b_key); b_root = NULL; return NULL; }
-    r = b_root; b_root = NULL; free(b_key); b_key = NULL;
-    return r;
+static void req_free(void) {
+    free(R.id); free(R.method); free(R.uri); free(R.text); free(R.lang); free(R.query); free(R.new_name); free(R.root_uri); free(R.root_path); free(R.folder);
+    for (size_t i = 0; i < R.nonly; i++) free(R.only[i]);
+    for (size_t i = 0; i < R.nwatched; i++) free(R.watched[i]);
+    for (size_t i = 0; i < R.nchg; i++) free(R.chg[i].text);
+    for (size_t i = 0; i < R.nfiles; i++) { free(R.files[i].old); free(R.files[i].new_); }
+    free(R.only); free(R.watched); free(R.chg); free(R.files);
+    memset(&R, 0, sizeof R); cur = NULL;
 }
-
-static jn *ref(const jn *o, const char *key) {
-    if (!o || o->type != 'o') return NULL;
-    for (size_t i = 0; i < o->n; i++) if (strcmp(o->key[i], key) == 0) return o->kid[i];
-    return NULL;
+/* read one message into R: 0, or 1 with the reason in err */
+static int read_json(const char *text, size_t len, char *err, size_t errlen) {
+    req_free();
+    if (lsp_json_parse(text, len, err, errlen)) { req_free(); return 1; }
+    return 0;
 }
-static const char *str_of(const jn *j) { return j && j->type == 's' ? j->s : NULL; }
-static int is_number(const jn *j) { return j && j->type == 'n'; }
 
 /* ---- writing JSON: plain C ---- */
 typedef struct { char *p; size_t n, cap; } sb;
@@ -155,36 +163,20 @@ static void pf(sb *b, const char *fmt, ...) {            /* printf into the buff
     if (n >= (int)sizeof tmp) { big = (char *)malloc((size_t)n + 1); va_start(a, fmt); vsnprintf(big, (size_t)n + 1, fmt, a); va_end(a); }
     put(b, big ? big : tmp, (size_t)n); free(big);
 }
-static void put_node(sb *b, const jn *j) {          /* a value written again (the id of a request is answered as it came) */
-    char t[64];
-    if (!j) { puts_(b, "null"); return; }
-    switch (j->type) {
-    case 's': put_str(b, j->s, j->slen); break;
-    case 'n': if (j->num == (double)(long)j->num) putf(b, "%ld", (long)j->num); else { snprintf(t, sizeof t, "%.17g", j->num); puts_(b, t); } break;
-    case 't': puts_(b, "true"); break;
-    case 'f': puts_(b, "false"); break;
-    case 'z': puts_(b, "null"); break;
-    default:
-        put(b, j->type == 'o' ? "{" : "[", 1);
-        for (size_t i = 0; i < j->n; i++) { if (i) put(b, ",", 1); if (j->type == 'o') { put_cstr(b, j->key[i]); put(b, ":", 1); } put_node(b, j->kid[i]); }
-        put(b, j->type == 'o' ? "}" : "]", 1);
-    }
-}
-
 static void send_body(const sb *b) {
     printf("Content-Length: %zu\r\n\r\n", b->n);
     fwrite(b->p, 1, b->n, stdout);
     fflush(stdout);
 }
 /* a response: id is the node of the request (NULL: null); body is the JSON of the result (or, with error set, of the error) */
-static void reply(const jn *id, const char *result) {
+static void reply(const char *id, const char *result) {
     sb b = { 0 };
-    puts_(&b, "{\"jsonrpc\":\"2.0\",\"id\":"); put_node(&b, id); puts_(&b, ",\"result\":"); puts_(&b, result); put(&b, "}", 1);
+    puts_(&b, "{\"jsonrpc\":\"2.0\",\"id\":"); puts_(&b, id ? id : "null"); puts_(&b, ",\"result\":"); puts_(&b, result); put(&b, "}", 1);
     send_body(&b); free(b.p);
 }
-static void reply_error(const jn *id, int code, const char *message) {
+static void reply_error(const char *id, int code, const char *message) {
     sb b = { 0 };
-    puts_(&b, "{\"jsonrpc\":\"2.0\",\"id\":"); put_node(&b, id); putf(&b, ",\"error\":{\"code\":%ld,\"message\":", code); put_cstr(&b, message); puts_(&b, "}}");
+    puts_(&b, "{\"jsonrpc\":\"2.0\",\"id\":"); puts_(&b, id ? id : "null"); putf(&b, ",\"error\":{\"code\":%ld,\"message\":", code); put_cstr(&b, message); puts_(&b, "}}");
     send_body(&b); free(b.p);
 }
 static void show_message(int type, const char *message) {
@@ -311,14 +303,13 @@ static void put_filters(sb *b) {
         pf(b, "%s{\"scheme\":\"file\",\"pattern\":{\"glob\":\"**/*%s%s\"}}", i ? "," : "", extensions[i % (sizeof extensions / sizeof *extensions)], i >= sizeof extensions / sizeof *extensions ? ".gz" : "");
     put(b, "]", 1);
 }
-static void on_initialize(const jn *id, const jn *p) {
-    const jn *folders = ref(p, "workspaceFolders"), *first = folders && folders->type == 'a' && folders->n ? folders->kid[0] : NULL;
-    const char *uri = str_of(ref(first, "uri")), *path = str_of(ref(p, "rootPath"));
+static void on_initialize(const char *id) {
+    const char *uri = R.folder, *path = R.root_path;
     sb b = { 0 };
     lsp_svc_init();
-    if (!uri) uri = str_of(ref(p, "rootUri"));
+    if (!uri) uri = R.root_uri;
     if (uri && strncmp(uri, "file://", 7) == 0) { char *r = path_of_uri(uri); ix_root(r); free(r); } else ix_root(path);
-    watchers = ref(ref(ref(ref(p, "capabilities"), "workspace"), "didChangeWatchedFiles"), "dynamicRegistration") && ref(ref(ref(ref(p, "capabilities"), "workspace"), "didChangeWatchedFiles"), "dynamicRegistration")->type == 't';
+    watchers = R.watch;
     pf(&b, "{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":false}},"
         "\"documentFormattingProvider\":true,"
         "\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\",\"refactor.extract\",\"refactor.inline\",\"refactor.rewrite\",\"source.fixAll\",\"source.fixAll.lispfmt\",\"source.organizeImports\",\"source.optimizeImports.lispfmt\",\"source.sortImports.lispfmt\"],\"resolveProvider\":false},"
@@ -351,10 +342,8 @@ static int dialect_for(const char *language, const char *uri, const char *text, 
 }
 
 static void index_doc(const doc *d) { char *pa = path_of_uri(d->uri); ix_set(pa, d->text, d->n, d->dialect, d->uri); free(pa); }
-static void on_open(const jn *p) {
-    const jn *item = ref(p, "textDocument");
-    const char *uri = str_of(ref(item, "uri")), *text = str_of(ref(item, "text")), *lang = str_of(ref(item, "languageId"));
-    const jn *ver = ref(item, "version");
+static void on_open(void) {
+    const char *uri = R.uri, *text = R.text, *lang = R.lang;
     doc *d;
     char msg[600];
     if (!uri) return;
@@ -366,27 +355,24 @@ static void on_open(const jn *p) {
         d->uri = dup_n(uri, strlen(uri));
     }
     set_text(d, text, strlen(text));
-    d->has_version = is_number(ver); d->version = d->has_version ? (long)ver->num : 0;
+    d->has_version = R.version_set; d->version = R.version;
     d->dialect = dialect_for(lang, uri, d->text, d->n);
     index_doc(d);
     free(d->published); d->published = NULL;
     { static const char *const names[4] = { "scheme", "racket", "elisp", "cl" }; snprintf(msg, sizeof msg, "lispfmt: opened %s as %s", uri, names[d->dialect]); log_message(msg); }
     publish_doc(d, 1);
 }
-static void on_change(const jn *p) {
-    const jn *td = ref(p, "textDocument"), *changes = ref(p, "contentChanges"), *ver = ref(td, "version");
-    const char *uri = str_of(ref(td, "uri"));
-    doc *d = uri ? find_doc(uri) : NULL;
-    if (!d || !changes || changes->type != 'a') return;
-    for (size_t i = 0; i < changes->n; i++) {
-        const jn *c = changes->kid[i], *range = ref(c, "range");
-        const char *text = str_of(ref(c, "text"));
+static void on_change(void) {
+    doc *d = R.uri ? find_doc(R.uri) : NULL;
+    if (!d || !R.nchg) return;
+    for (size_t i = 0; i < R.nchg; i++) {
+        const lchange *c = &R.chg[i];
+        const char *text = c->text;
         if (!text) continue;
-        if (!range) { set_text(d, text, strlen(text)); continue; }
+        if (!c->range.has) { set_text(d, text, strlen(text)); continue; }
         {   /* an incremental change: the range is replaced */
-            const jn *s = ref(range, "start"), *e = ref(range, "end");
-            size_t a = offset_of(d->text, d->n, is_number(ref(s, "line")) ? (size_t)ref(s, "line")->num : 0, is_number(ref(s, "character")) ? (size_t)ref(s, "character")->num : 0);
-            size_t z = offset_of(d->text, d->n, is_number(ref(e, "line")) ? (size_t)ref(e, "line")->num : 0, is_number(ref(e, "character")) ? (size_t)ref(e, "character")->num : 0), tl = strlen(text);
+            size_t a = offset_of(d->text, d->n, (size_t)c->range.s.line, (size_t)c->range.s.ch);
+            size_t z = offset_of(d->text, d->n, (size_t)c->range.e.line, (size_t)c->range.e.ch), tl = strlen(text);
             char *r;
             if (a > z) { size_t t = a; a = z; z = t; }
             r = (char *)malloc(d->n - (z - a) + tl + 1);
@@ -394,25 +380,25 @@ static void on_change(const jn *p) {
             free(d->text); d->text = r; d->n = strlen(r);
         }
     }
-    d->has_version = is_number(ver); d->version = d->has_version ? (long)ver->num : 0;
+    d->has_version = R.version_set; d->version = R.version;
     index_doc(d);
     publish_doc(d, 0);
 }
-static void on_close(const jn *p) {
-    const char *uri = str_of(ref(ref(p, "textDocument"), "uri"));
+static void on_close(void) {
+    const char *uri = R.uri;
     doc *d = uri ? find_doc(uri) : NULL;
     if (!uri) return;
     if (d) { char *pa = path_of_uri(uri); ix_close(pa); free(pa); free(d->uri); free(d->text); free(d->published); *d = docs[--ndocs]; }
     publish(uri, 0, 0, "[]");        /* an editor keeps the findings it was last given until it is told they are gone */
 }
-static void on_save(const jn *p) {
-    const char *uri = str_of(ref(ref(p, "textDocument"), "uri"));
+static void on_save(void) {
+    const char *uri = R.uri;
     doc *d = uri ? find_doc(uri) : NULL;
     if (d) publish_doc(d, 1);
 }
 
-static void on_formatting(const jn *id, const jn *p) {
-    const char *uri = str_of(ref(ref(p, "textDocument"), "uri"));
+static void on_formatting(const char *id) {
+    const char *uri = R.uri;
     doc *d = uri ? find_doc(uri) : NULL;
     char err[512], *out, *path;
     lsp_finding *f;
@@ -447,9 +433,9 @@ static int kind_matches(const char *requested, const char *kind) {
     size_t l = strlen(requested);
     return strcmp(requested, kind) == 0 || (strncmp(requested, kind, l) == 0 && kind[l] == '.');
 }
-static int only_accepts(const jn *only, const char *kind) {
-    if (!only || only->type != 'a' || !only->n) return 1;       /* no preference: everything */
-    for (size_t i = 0; i < only->n; i++) { const char *r = str_of(only->kid[i]); if (r && (kind_matches(r, kind) || kind_matches(kind, r))) return 1; }
+static int only_accepts(const char *kind) {
+    if (!R.nonly) return 1;       /* no preference: everything */
+    for (size_t i = 0; i < R.nonly; i++) if (kind_matches(R.only[i], kind) || kind_matches(kind, R.only[i])) return 1;
     return 0;
 }
 /* ---- code actions (sift's lsp.scm): the fixes of the findings under the range, then what act.c makes of the tree (extract, inline), the format of the definition
@@ -473,14 +459,13 @@ static void put_whole_action(sb *b, const doc *d, const char *title, const char 
     act_edit e = { 0, d->n, (char *)text };
     put_action(b, d, title, kind, NULL, &e, 1);
 }
-static size_t number_of(const jn *j) { return is_number(j) ? (size_t)j->num : 0; }
+static size_t at_of(const char *t, size_t n, lpos p) { return offset_of(t, n, (size_t)p.line, (size_t)p.ch); }
 static char *fix_only_unused_imports(const doc *d) {            /* the text with the unused imports gone (free it); NULL if the setting is off */
     char err[512];
     return lsp_svc_flag("optimize-imports") ? lsp_svc_fix_only(d->dialect, d->text, d->n, "unused-import", err, sizeof err) : NULL;
 }
-static void on_code_action(const jn *id, const jn *p) {
-    const char *uri = str_of(ref(ref(p, "textDocument"), "uri"));
-    const jn *only = ref(ref(p, "context"), "only"), *r = ref(p, "range");
+static void on_code_action(const char *id) {
+    const char *uri = R.uri;
     doc *d = uri ? find_doc(uri) : NULL;
     char err[512], *path, *pruned, *sorted;
     size_t start, end, fb, fe, nact, i;
@@ -489,10 +474,10 @@ static void on_code_action(const jn *id, const jn *p) {
     act_action *act;
     sb b = { 0 };
     if (!d) { reply(id, "[]"); return; }
-    start = offset_of(d->text, d->n, number_of(ref(ref(r, "start"), "line")), number_of(ref(ref(r, "start"), "character")));
-    end = offset_of(d->text, d->n, number_of(ref(ref(r, "end"), "line")), number_of(ref(ref(r, "end"), "character")));
+    start = at_of(d->text, d->n, R.range.s);
+    end = at_of(d->text, d->n, R.range.e);
     puts_(&b, "[");
-    if (only_accepts(only, "quickfix")) {       /* the findings the range touches, else those on the line of its start; each that has a fix */
+    if (only_accepts("quickfix")) {       /* the findings the range touches, else those on the line of its start; each that has a fix */
         size_t nf, line, touching = 0;
         path = path_of_uri(d->uri);
         if (!lsp_svc_lint(d->dialect, path, d->text, d->n, &f, &nf, err, sizeof err)) {
@@ -511,20 +496,20 @@ static void on_code_action(const jn *id, const jn *p) {
         free(path);
     }
     act_read(d->dialect, d->text, d->n);
-    if (only_accepts(only, "refactor.extract")) { nact = act_extract(end, &act); for (i = 0; i < nact; i++) put_action(&b, d, act[i].title, act[i].kind, NULL, act[i].edit, act[i].n); act_free(act, nact); }
-    if (only_accepts(only, "refactor.inline")) { nact = act_inline(end, &act); for (i = 0; i < nact; i++) put_action(&b, d, act[i].title, act[i].kind, NULL, act[i].edit, act[i].n); act_free(act, nact); }
-    if (only_accepts(only, "refactor.rewrite") && act_top_at(start, &fb, &fe)) {      /* the definition alone, formatted: only a top-level form, only if it reads and changes */
+    if (only_accepts("refactor.extract")) { nact = act_extract(end, &act); for (i = 0; i < nact; i++) put_action(&b, d, act[i].title, act[i].kind, NULL, act[i].edit, act[i].n); act_free(act, nact); }
+    if (only_accepts("refactor.inline")) { nact = act_inline(end, &act); for (i = 0; i < nact; i++) put_action(&b, d, act[i].title, act[i].kind, NULL, act[i].edit, act[i].n); act_free(act, nact); }
+    if (only_accepts("refactor.rewrite") && act_top_at(start, &fb, &fe)) {      /* the definition alone, formatted: only a top-level form, only if it reads and changes */
         char *frag = (char *)malloc(fe - fb + 1), *out;
         memcpy(frag, d->text + fb, fe - fb); frag[fe - fb] = 0;
         out = lsp_svc_format(d->dialect, frag, fe - fb, err, sizeof err);
         if (out && strcmp(out, frag)) { act_edit e = { fb, fe, out }; put_action(&b, d, "lispfmt: format this definition", "refactor.rewrite", NULL, &e, 1); }
         free(out); free(frag);
     }
-    organize = only && only->type == 'a' && only->n && only_accepts(only, "source.organizeImports");
-    pruned = organize || only_accepts(only, "source.optimizeImports.lispfmt") ? fix_only_unused_imports(d) : NULL;
-    if (pruned && only_accepts(only, "source.optimizeImports.lispfmt") && strcmp(pruned, d->text)) put_whole_action(&b, d, "lispfmt: optimize imports", "source.optimizeImports.lispfmt", pruned);
+    organize = R.nonly && only_accepts("source.organizeImports");
+    pruned = organize || only_accepts("source.optimizeImports.lispfmt") ? fix_only_unused_imports(d) : NULL;
+    if (pruned && only_accepts("source.optimizeImports.lispfmt") && strcmp(pruned, d->text)) put_whole_action(&b, d, "lispfmt: optimize imports", "source.optimizeImports.lispfmt", pruned);
     sorted = lsp_svc_flag("sort-imports") ? act_sort_imports() : NULL;
-    if (sorted && only_accepts(only, "source.sortImports.lispfmt")) put_whole_action(&b, d, "lispfmt: sort imports", "source.sortImports.lispfmt", sorted);
+    if (sorted && only_accepts("source.sortImports.lispfmt")) put_whole_action(&b, d, "lispfmt: sort imports", "source.sortImports.lispfmt", sorted);
     free(sorted);
     if (organize) {        /* the standard "organize imports": remove, then sort; asked for by name or by `source' */
         const char *text = pruned ? pruned : d->text;
@@ -534,7 +519,7 @@ static void on_code_action(const jn *id, const jn *p) {
         free(sorted);
     }
     free(pruned);
-    if (only_accepts(only, "source.fixAll.lispfmt")) {
+    if (only_accepts("source.fixAll.lispfmt")) {
         char *fixed = lsp_svc_fix(d->dialect, d->text, d->n, err, sizeof err);
         if (fixed && strcmp(fixed, d->text)) put_whole_action(&b, d, "lispfmt: fix every safe finding in this buffer", "source.fixAll.lispfmt", fixed);
         free(fixed);
@@ -549,20 +534,19 @@ static void put_spant(sb *b, const char *text, ix_span s) { size_t l0, c0, l1, c
 static void put_span(sb *b, const ix_file *f, ix_span s) { put_spant(b, f->text, s); }
 static void put_loc(sb *b, const ix_file *f, ix_span s) { puts_(b, "{\"uri\":"); put_cstr(b, f->uri); puts_(b, ",\"range\":"); put_span(b, f, s); put(b, "}", 1); }
 /* the file of the buffer a request names, and the offset of the position it gives */
-static const ix_file *file_of(const jn *p, size_t *off) {
-    const char *uri = str_of(ref(ref(p, "textDocument"), "uri"));
-    const jn *pos = ref(p, "position");
+static const ix_file *file_of(size_t *off) {
+    const char *uri = R.uri;
     const ix_file *f;
     char *path;
     if (!uri) return NULL;
     path = path_of_uri(uri); f = ix_get(path); free(path);
     if (!f || !f->text) return NULL;
-    *off = offset_of(f->text, f->n, is_number(ref(pos, "line")) ? (size_t)ref(pos, "line")->num : 0, is_number(ref(pos, "character")) ? (size_t)ref(pos, "character")->num : 0);
+    *off = at_of(f->text, f->n, R.pos);
     return f;
 }
-static void on_definition(const jn *id, const jn *p) {
+static void on_definition(const char *id) {
     size_t off, n;
-    const ix_file *f = file_of(p, &off);
+    const ix_file *f = file_of(&off);
     ix_site *s;
     sb b = { 0 };
     n = f ? ix_definitions_at(f, off, &s) : 0;
@@ -580,19 +564,18 @@ static void put_hits(sb *b, const ix_hit *h, size_t n, int highlight) {
     }
     put(b, "]", 1);
 }
-static void on_references(const jn *id, const jn *p) {
+static void on_references(const char *id) {
     size_t off, n = 0;
-    const ix_file *f = file_of(p, &off);
-    const jn *inc = ref(ref(p, "context"), "includeDeclaration");
+    const ix_file *f = file_of(&off);
     ix_hit *h = NULL;
     sb b = { 0 };
-    if (f) n = ix_references(f, off, !inc || inc->type != 'f', &h);
+    if (f) n = ix_references(f, off, !R.no_decl, &h);
     put_hits(&b, h, n, 0);
     reply(id, b.p); free(b.p); free(h);
 }
-static void on_highlight(const jn *id, const jn *p) {
+static void on_highlight(const char *id) {
     size_t off, n = 0;
-    const ix_file *f = file_of(p, &off);
+    const ix_file *f = file_of(&off);
     ix_hit *h = NULL;
     sb b = { 0 };
     if (f) n = ix_highlights(f, off, &h);
@@ -626,17 +609,17 @@ static void put_outline(sb *b, const ix_file *f, size_t i) {          /* one ent
     for (size_t j = 0, c = 0; j < f->ndefs; j++) if (f->defs[j].outline && f->defs[j].scope == (int)i) { if (c++) put(b, ",", 1); put_outline(b, f, j); }
     put(b, "]}", 2);
 }
-static void on_symbols(const jn *id, const jn *p) {
+static void on_symbols(const char *id) {
     size_t off;
-    const ix_file *f = file_of(p, &off);
+    const ix_file *f = file_of(&off);
     sb b = { 0 };
     put(&b, "[", 1);
     for (size_t i = 0, c = 0; f && i < f->ndefs; i++) if (f->defs[i].outline && f->defs[i].scope == -1) { if (c++) put(&b, ",", 1); put_outline(&b, f, i); }
     put(&b, "]", 1);
     reply(id, b.p); free(b.p);
 }
-static void on_workspace_symbol(const jn *id, const jn *p) {
-    const char *q = str_of(ref(p, "query"));
+static void on_workspace_symbol(const char *id) {
+    const char *q = R.query;
     ix_site *s;
     size_t n = ix_symbols(q ? q : "", 0, &s);
     sb b = { 0 };
@@ -649,9 +632,9 @@ static void on_workspace_symbol(const jn *id, const jn *p) {
     put(&b, "]", 1);
     reply(id, b.p); free(b.p); if (n) free(s);
 }
-static void on_prepare_rename(const jn *id, const jn *p) {
+static void on_prepare_rename(const char *id) {
     size_t off;
-    const ix_file *f = file_of(p, &off);
+    const ix_file *f = file_of(&off);
     ix_span at;
     char *name;
     sb b = { 0 };
@@ -677,11 +660,11 @@ static void put_workspace_edit(sb *b, const edit *e, size_t n, const doc *own) {
     puts_(b, "]}");
 }
 static int valid_symbol_name(const char *s) { if (!*s) return 0; for (; *s; s++) if (strchr(" \t\r\n()[]{}\"'`,;|#", *s)) return 0; return 1; }
-static void on_rename(const jn *id, const jn *p) {
+static void on_rename(const char *id) {
     size_t off, n;
-    const ix_file *f = file_of(p, &off);
-    const char *new_name = str_of(ref(p, "newName"));
-    const char *uri = str_of(ref(ref(p, "textDocument"), "uri"));
+    const ix_file *f = file_of(&off);
+    const char *new_name = R.new_name;
+    const char *uri = R.uri;
     ix_span at;
     char *name, msg[400];
     ix_hit *h;
@@ -699,11 +682,11 @@ static void on_rename(const jn *id, const jn *p) {
 
 /* ---- what an editor asks about a place: hover, completion, signature help, inlay hints (the index answers, lsindex.c; this writes the JSON) ---- */
 static int enabled(const char *key) { const char *v = lsp_svc_option(key); return !v || (strcmp(v, "false") && strcmp(v, "no") && strcmp(v, "off")); }
-static void on_hover(const jn *id, const jn *p) {
+static void on_hover(const char *id) {
     static const char *const kinds[] = { "function", "macro", "method", "variable", "constant", "class", "struct", "type", "package", "module", "alias", "parameter" };
     static const char *const dialects[] = { "scheme", "racket", "elisp", "cl" };
     size_t off, n = 0;
-    const ix_file *f = enabled("hover") ? file_of(p, &off) : NULL;
+    const ix_file *f = enabled("hover") ? file_of(&off) : NULL;
     ix_site *s = NULL;
     sb md = { 0 }, b = { 0 };
     if (f) n = ix_definitions_at(f, off, &s);
@@ -733,9 +716,9 @@ static void on_hover(const jn *id, const jn *p) {
     puts_(&b, "{\"contents\":{\"kind\":\"markdown\",\"value\":"); put_cstr(&b, md.p); puts_(&b, "}}");
     reply(id, b.p); free(b.p); free(md.p); free(s);
 }
-static void on_completion(const jn *id, const jn *p) {
+static void on_completion(const char *id) {
     size_t off, n = 0;
-    const ix_file *f = enabled("completion") ? file_of(p, &off) : NULL;
+    const ix_file *f = enabled("completion") ? file_of(&off) : NULL;
     ix_item *it = NULL;
     sb b = { 0 };
     if (f) n = ix_complete(f, off, &it);
@@ -748,9 +731,9 @@ static void on_completion(const jn *id, const jn *p) {
     put(&b, "]", 1);
     reply(id, b.p); free(b.p); free(it);
 }
-static void on_signature(const jn *id, const jn *p) {
+static void on_signature(const char *id) {
     size_t off;
-    const ix_file *f = file_of(p, &off);
+    const ix_file *f = file_of(&off);
     ix_sighelp h;
     sb label = { 0 }, params = { 0 }, b = { 0 };
     char *sum, *doc;
@@ -770,17 +753,16 @@ static void on_signature(const jn *id, const jn *p) {
     pf(&b, "}}],\"activeSignature\":0,\"activeParameter\":%ld}", (long)h.active);
     reply(id, b.p); free(b.p); free(label.p); free(params.p); free(sum); free(doc);
 }
-static void on_inlay(const jn *id, const jn *p) {
+static void on_inlay(const char *id) {
     size_t off, n = 0, a = 0, z = 0;
     const char *opt = lsp_svc_option("inlay-hints");
     int kinds = !opt ? 1 : (strstr(opt, "parameters") != NULL) | (strstr(opt, "types") != NULL) << 1;
-    const ix_file *f = kinds ? file_of(p, &off) : NULL;
-    const jn *r = ref(p, "range");
+    const ix_file *f = kinds ? file_of(&off) : NULL;
     ix_hint *h = NULL;
     sb b = { 0 };
     if (f) {
-        a = offset_of(f->text, f->n, is_number(ref(ref(r, "start"), "line")) ? (size_t)ref(ref(r, "start"), "line")->num : 0, is_number(ref(ref(r, "start"), "character")) ? (size_t)ref(ref(r, "start"), "character")->num : 0);
-        z = offset_of(f->text, f->n, is_number(ref(ref(r, "end"), "line")) ? (size_t)ref(ref(r, "end"), "line")->num : 0, is_number(ref(ref(r, "end"), "character")) ? (size_t)ref(ref(r, "end"), "character")->num : 0);
+        a = at_of(f->text, f->n, R.range.s);
+        z = at_of(f->text, f->n, R.range.e);
         n = ix_hints(f, a, z, kinds, &h);
     }
     put(&b, "[", 1);
@@ -810,14 +792,13 @@ static char *base_of(const char *path, int hyphens) {          /* the file name 
     if (hyphens) for (char *q = r; *q; q++) if (*q == '_') *q = '-';
     return r;
 }
-static void on_will_rename(const jn *id, const jn *p) {
-    const jn *files = ref(p, "files");
+static void on_will_rename(const char *id) {
     edit *e = NULL;
     char **keep = NULL;
     size_t n = 0, nall, nkeep = 0;
     sb b = { 0 };
-    for (size_t k = 0; files && files->type == 'a' && k < files->n; k++) {
-        const char *ou = str_of(ref(files->kid[k], "oldUri")), *nu = str_of(ref(files->kid[k], "newUri"));
+    for (size_t k = 0; k < R.nfiles; k++) {
+        const char *ou = R.files[k].old, *nu = R.files[k].new_;
         char *op, *np, *ob, *nb;
         const ix_file *f;
         const char *old_name = NULL;
@@ -844,59 +825,58 @@ static void on_will_rename(const jn *id, const jn *p) {
     for (size_t i = 0; i < nkeep; i++) free(keep[i]);
     free(keep); free(e);
 }
-static void on_did_rename(const jn *p) {
-    const jn *files = ref(p, "files");
-    for (size_t k = 0; files && files->type == 'a' && k < files->n; k++) {
-        const char *ou = str_of(ref(files->kid[k], "oldUri")), *nu = str_of(ref(files->kid[k], "newUri"));
+static void on_did_rename(void) {
+    for (size_t k = 0; k < R.nfiles; k++) {
+        const char *ou = R.files[k].old, *nu = R.files[k].new_;
         char *a = ou ? path_of_uri(ou) : NULL, *c = nu ? path_of_uri(nu) : NULL;
         if (a) ix_touch(a);
         if (c) ix_touch(c);
         free(a); free(c);
     }
 }
-static void on_watched(const jn *p) {
-    const jn *ch = ref(p, "changes");
-    for (size_t k = 0; ch && ch->type == 'a' && k < ch->n; k++) {
-        const char *uri = str_of(ref(ch->kid[k], "uri"));
+static void on_watched(void) {
+    for (size_t k = 0; k < R.nwatched; k++) {
+        const char *uri = R.watched[k];
         if (uri && strncmp(uri, "file://", 7) == 0) { char *a = path_of_uri(uri); ix_touch(a); free(a); }
     }
 }
 
-/* one message: 1 to stop (an `exit'), else 0 */
-static int handle(const jn *m) {
-    const jn *idn = ref(m, "id"), *p = ref(m, "params");
-    const char *method = str_of(ref(m, "method"));
-    int request = idn != NULL;
+/* one message (in R): 1 to stop (an `exit'), else 0 */
+static int handle(void) {
+    const char *id = R.id;
+    int request = id != NULL;
     char msg[300];
-    if (!method) return 0;                                   /* an answer to a request of ours (there are none): nothing to do */
-    if (strcmp(method, "exit") == 0) return 1;
-    if (!started && request && strcmp(method, "shutdown") != 0 && strcmp(method, "initialize") != 0) { reply_error(idn, -32002, "lispfmt: the server has not been initialized"); return 0; }
-    if (strcmp(method, "initialize") == 0) on_initialize(idn, p);
-    else if (strcmp(method, "initialized") == 0) { initialized_ = 1; register_watchers(); }
-    else if (strcmp(method, "shutdown") == 0) { shut = 1; reply(idn, "null"); }
-    else if (strcmp(method, "textDocument/didOpen") == 0) on_open(p);
-    else if (strcmp(method, "textDocument/didChange") == 0) on_change(p);
-    else if (strcmp(method, "textDocument/didClose") == 0) on_close(p);
-    else if (strcmp(method, "textDocument/didSave") == 0) on_save(p);
-    else if (strcmp(method, "textDocument/formatting") == 0) on_formatting(idn, p);
-    else if (strcmp(method, "textDocument/codeAction") == 0) on_code_action(idn, p);
-    else if (strncmp(method, "$/", 2) == 0) { if (request) reply_error(idn, -32601, "lispfmt does not answer $/ requests"); }      /* $/cancelRequest, $/setTrace */
-    else if (strcmp(method, "textDocument/definition") == 0) on_definition(idn, p);
-    else if (strcmp(method, "textDocument/references") == 0) on_references(idn, p);
-    else if (strcmp(method, "textDocument/documentHighlight") == 0) on_highlight(idn, p);
-    else if (strcmp(method, "textDocument/documentSymbol") == 0) on_symbols(idn, p);
-    else if (strcmp(method, "workspace/symbol") == 0) on_workspace_symbol(idn, p);
-    else if (strcmp(method, "textDocument/prepareRename") == 0) on_prepare_rename(idn, p);
-    else if (strcmp(method, "textDocument/rename") == 0) on_rename(idn, p);
-    else if (strcmp(method, "textDocument/hover") == 0) on_hover(idn, p);
-    else if (strcmp(method, "textDocument/completion") == 0) on_completion(idn, p);
-    else if (strcmp(method, "textDocument/signatureHelp") == 0) on_signature(idn, p);
-    else if (strcmp(method, "textDocument/inlayHint") == 0) on_inlay(idn, p);
-    else if (strcmp(method, "workspace/willRenameFiles") == 0) on_will_rename(idn, p);
-    else if (strcmp(method, "workspace/didRenameFiles") == 0) on_did_rename(p);
-    else if (strcmp(method, "workspace/didChangeWatchedFiles") == 0) on_watched(p);
-    else if (strcmp(method, "workspace/didChangeConfiguration") == 0) { }  /* the configuration is read once */
-    else if (request) { snprintf(msg, sizeof msg, "lispfmt does not answer `%.200s'", method); reply_error(idn, -32601, msg); }
+    if (!R.m) return 0;                                      /* an answer to a request of ours (there are none): nothing to do */
+    if (R.m == M_EXIT) return 1;
+    if (!started && request && R.m != M_SHUTDOWN && R.m != M_INITIALIZE) { reply_error(id, -32002, "lispfmt: the server has not been initialized"); return 0; }
+    switch (R.m) {
+    case M_INITIALIZE: on_initialize(id); break;
+    case M_INITIALIZED: initialized_ = 1; register_watchers(); break;
+    case M_SHUTDOWN: shut = 1; reply(id, "null"); break;
+    case M_OPEN: on_open(); break;
+    case M_CHANGE: on_change(); break;
+    case M_CLOSE: on_close(); break;
+    case M_SAVE: on_save(); break;
+    case M_FORMATTING: on_formatting(id); break;
+    case M_CODE_ACTION: on_code_action(id); break;
+    case M_DOLLAR: if (request) reply_error(id, -32601, "lispfmt does not answer $/ requests"); break;      /* $/cancelRequest, $/setTrace */
+    case M_DEFINITION: on_definition(id); break;
+    case M_REFERENCES: on_references(id); break;
+    case M_HIGHLIGHT: on_highlight(id); break;
+    case M_SYMBOLS: on_symbols(id); break;
+    case M_WORKSPACE_SYMBOL: on_workspace_symbol(id); break;
+    case M_PREPARE_RENAME: on_prepare_rename(id); break;
+    case M_RENAME: on_rename(id); break;
+    case M_HOVER: on_hover(id); break;
+    case M_COMPLETION: on_completion(id); break;
+    case M_SIGNATURE: on_signature(id); break;
+    case M_INLAY: on_inlay(id); break;
+    case M_WILL_RENAME: on_will_rename(id); break;
+    case M_DID_RENAME: on_did_rename(); break;
+    case M_WATCHED: on_watched(); break;
+    case M_CONFIGURATION: break;                             /* the configuration is read once */
+    default: if (request) { snprintf(msg, sizeof msg, "lispfmt does not answer `%.200s'", R.method ? R.method : ""); reply_error(id, -32601, msg); }
+    }
     return 0;
 }
 
@@ -937,7 +917,6 @@ int lispfmt_lsp(void) {
         size_t len;
         int bad;
         char *body = read_frame(&len, err, sizeof err, &bad);
-        jn *m;
         int stop;
         if (!body) {
             if (!bad) return 0;
@@ -945,11 +924,11 @@ int lispfmt_lsp(void) {
             reply_error(NULL, -32700, err);
             continue;
         }
-        m = read_json(body, len, err, sizeof err);
+        bad = read_json(body, len, err, sizeof err);
         free(body);
-        if (!m) { char msg[600]; snprintf(msg, sizeof msg, "the message is not JSON: %s", err); reply_error(NULL, -32700, msg); continue; }
-        stop = m->type == 'o' ? handle(m) : 0;
-        jn_free(m);
+        if (bad) { char msg[600]; snprintf(msg, sizeof msg, "the message is not JSON: %s", err); reply_error(NULL, -32700, msg); continue; }
+        stop = handle();
+        req_free();
         if (stop) return shut ? 0 : 1;
     }
 }

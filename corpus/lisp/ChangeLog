@@ -1,4 +1,10 @@
 2026-12-11  David Walther
+	* grammar/lsp-json.hbnf, lspmsg.h, lsp.c: the messages are read as the protocol's, each value the server uses typed by where it stands (the method by
+	  name, params.textDocument, position, range, contentChanges, context, files, changes, workspaceFolders, capabilities) and handed to a typed hook
+	  (lsp_str, lsp_num, lsp_flag, lsp_at, lsp_new, lsp_method, lsp_id); what the grammar does not name is read and dropped.  The tree of the message (jn),
+	  ref/str_of and the string compares of the dispatcher are gone: handle() is a switch on the method, the handlers read the request R.  The id is
+	  answered as it was written (1e0 is 1e0).  tests/lsp/typed: reversed member order, unknown members, workspaceFolders, an incremental change.
+
 	* scheme-index.hbnf, lsindex.c, lsindex.h: a definition keeps its formals (required, optional, key, rest; sift's signature-of-formals), the arity, and its
 	  docstring; every datum read as code is a span (ix_datum), nested into the forms of the file: calls and their arguments.  ix_summary, ix_label,
 	  ix_docstring, ix_signature_at, ix_hints, ix_complete answer the editor's questions.

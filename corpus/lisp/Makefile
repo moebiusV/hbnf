@@ -15,7 +15,7 @@ LINTERS = scope pat lint
 OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) $(addsuffix -lint.o,$(LINTERS)) cli.o cfg.o lsp-json.o lsindex.o act.o lsp.o lispfmt.o)
 # each generated parser is a translation unit of its own, with the names that would clash made different
 CC_GEN = $(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -w -I. -I$(RUNTIME)
-DISTFILES = configure Makefile README COPYING AUTHORS NEWS ChangeLog INSTALL README.distributions lispfmt.1 lispfmt.yaml.5 lispfmt.c lispfmt.h lsp.c lsp.h lsindex.c lsindex.h act.c act.h \
+DISTFILES = configure Makefile README COPYING AUTHORS NEWS ChangeLog INSTALL README.distributions lispfmt.1 lispfmt.yaml.5 lispfmt.c lispfmt.h lsp.c lsp.h lspmsg.h lsindex.c lsindex.h act.c act.h \
 $(addsuffix -indent.inc,$(PARSERS)) lintwrap.c rules.inc rules-examples.inc configkeys.inc extract-rules.py extract-examples.py extract-config-keys.py lint-*.inc $(addprefix generated/,$(addsuffix -fmt.c,$(PARSERS)) lispfmt-cli.c sift-yaml.c lsp-json.c scheme-index.c scheme-act.c scheme-scope.c scheme-pat.c scheme-lint.c)
 
 .SECONDEXPANSION:
@@ -43,13 +43,13 @@ $(BUILD)/cli.o: generated/lispfmt-cli.c
 	$(CC_GEN) -Dparse_text=parse_text_cli -Dparse_text_n=parse_text_n_cli -c $< -o $@
 $(BUILD)/cfg.o: generated/sift-yaml.c
 	$(CC_GEN) -Dparse_text=parse_text_cfg -Dparse_text_n=parse_text_n_cfg -c $< -o $@
-$(BUILD)/lsp-json.o: generated/lsp-json.c
+$(BUILD)/lsp-json.o: generated/lsp-json.c lspmsg.h
 	$(CC_GEN) -Dparse_text=parse_text_lsp -Dparse_text_n=parse_text_n_lsp -c $< -o $@
 $(BUILD)/lsindex.o: lsindex.c lsindex.h lsp.h generated/scheme-index.c
 	$(CC_GEN) -Dparse_text=parse_text_index -Dparse_text_n=parse_text_n_index -D"OUT_T=$$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$$/\1/p' generated/scheme-index.c)" -c lsindex.c -o $@
 $(BUILD)/act.o: act.c act.h generated/scheme-act.c
 	$(CC_GEN) -Dparse_text=parse_text_act -Dparse_text_n=parse_text_n_act -D"OUT_T=$$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$$/\1/p' generated/scheme-act.c)" -c act.c -o $@
-$(BUILD)/lsp.o: lsp.c lsp.h lsindex.h act.h
+$(BUILD)/lsp.o: lsp.c lsp.h lspmsg.h lsindex.h act.h
 	$(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -Wall -I. -I$(RUNTIME) -c $< -o $@
 $(BUILD)/lispfmt.o: lispfmt.c lispfmt.h lsp.h rules.inc rules-examples.inc configkeys.inc $(addsuffix -indent.inc,$(PARSERS))
 	$(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -Wall -I. -I$(RUNTIME) -c $< -o $@
