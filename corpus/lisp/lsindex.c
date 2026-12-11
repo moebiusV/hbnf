@@ -48,7 +48,7 @@ int ix_dialect_of_path(const char *path) {
 }
 
 static void reset(ix_file *f) {
-    for (size_t i = 0; i < f->ndefs; i++) { free(f->defs[i].name); free(f->defs[i].package); free(f->defs[i].params); }
+    for (size_t i = 0; i < f->ndefs; i++) { free(f->defs[i].name); free(f->defs[i].package); free(f->defs[i].params); for (size_t k = 0; k < f->defs[i].nalts; k++) free(f->defs[i].alts[k].params); free(f->defs[i].alts); }
     for (size_t i = 0; i < f->nrefs; i++) { free(f->refs[i].name); free(f->refs[i].package); }
     for (size_t i = 0; i < f->nimports; i++) free(f->imports[i].library);
     for (size_t i = 0; i < f->nexports; i++) free(f->exports[i]);
@@ -282,11 +282,43 @@ static const sigrec *lambda_sig(ix_span v) {          /* the formals of a value 
     for (size_t i = nsigs; i-- > 0 && sigs[i].at.e > v.b; ) if (sigs[i].at.b == p && inside(sigs[i].at, v)) return &sigs[i];
     return NULL;
 }
+/* the end of the datum that begins at p: past its closing parenthesis, string, comment-free symbol */
+static size_t form_end(size_t p) {
+    int depth = 0;
+    for (; p < cur->n; p++) {
+        char c = B[p];
+        if (c == '"') { for (p++; p < cur->n && B[p] != '"'; p++) if (B[p] == '\\') p++; if (!depth) return p + 1; }
+        else if (c == ';') while (p < cur->n && B[p] != '\n') p++;
+        else if (c == '#' && p + 1 < cur->n && B[p + 1] == '\\') p += 2;
+        else if (c == '(' || c == '[') depth++;
+        else if (c == ')' || c == ']') { if (--depth <= 0) return p + 1; }
+        else if (!depth && !strchr(" \t\r\n", c) && (p + 1 >= cur->n || strchr(" \t\r\n()[]\";", B[p + 1]))) return p + 1;
+    }
+    return p;
+}
+/* the clauses of a value that is (case-lambda (formals body ...) ...): each clause's formal list, from the signatures the grammar told; a clause (args body ...) is a rest parameter only */
+static void case_alts(ix_def *d, ix_span v) {
+    size_t p = skipws(v.b + 1), a = 0;
+    if (B[v.b] != '(' || strncmp(B + p, "case-lambda", 11) || (p + 11 < cur->n && !strchr(" \t\r\n(", B[p + 11]))) return;
+    for (p = skipws(p + 11); p < v.e && B[p] == '('; p = skipws(form_end(p))) {
+        size_t q = skipws(p + 1), k;
+        const sigrec *g = NULL;
+        ix_alt *z;
+        for (k = nsigs; k-- > 0 && !g; ) if (sigs[k].at.b == q && inside(sigs[k].at, v)) g = &sigs[k];
+        d->alts = (ix_alt *)realloc(d->alts, (a + 1) * sizeof *d->alts);
+        z = &d->alts[a++];
+        memset(z, 0, sizeof *z);
+        if (!g) { z->rest = 1; continue; }                  /* a bare name takes whatever is given */
+        z->req = g->req; z->opt = g->opt; z->rest = g->rest; z->anykey = g->anykey;
+        if (g->ok && g->n) { z->params = (ix_param *)malloc(g->n * sizeof *g->p); memcpy(z->params, g->p, g->n * sizeof *g->p); z->nparams = g->n; }
+    }
+    d->nalts = a;
+}
 static void attach(ix_def *d) {                  /* what the formals and the docstring that follow the name say about the definition */
     const sigrec *g = NULL;
     size_t a = skipws(d->name_at.e), at = (size_t)-1;
     for (size_t i = nsigs; i-- > 0 && !g && sigs[i].at.e > d->form.b; ) if (sigs[i].at.b == a && inside(sigs[i].at, d->form)) g = &sigs[i];
-    for (size_t i = nvals; i-- > 0 && !g && vals[i].e > d->form.b; ) if (vals[i].b == a && inside(vals[i], d->form)) { g = lambda_sig(vals[i]); d->lam = g != NULL; }       /* (define f (lambda (a) ...)): a signature, but sift gives no hints for it */
+    for (size_t i = nvals; i-- > 0 && !g && vals[i].e > d->form.b; ) if (vals[i].b == a && inside(vals[i], d->form)) { g = lambda_sig(vals[i]); d->lam = g != NULL; if (!g) { case_alts(d, vals[i]); if (d->nalts) { const ix_alt *z = &d->alts[0]; d->sig = 1; d->lam = 1; d->req = z->req; d->opt = z->opt; d->rest = z->rest; d->anykey = z->anykey; d->params = z->nparams ? (ix_param *)memcpy(malloc(z->nparams * sizeof *z->params), z->params, z->nparams * sizeof *z->params) : NULL; d->nparams = z->nparams; } } }       /* (define f (lambda (a) ...)): a signature, but sift gives no hints for it */
     if (g) {
         d->sig = g->ok; d->req = g->req; d->opt = g->opt; d->rest = g->rest; d->anykey = g->anykey;
         if (g->ok && g->n) { d->params = (ix_param *)malloc(g->n * sizeof *d->params); memcpy(d->params, g->p, g->n * sizeof *d->params); d->nparams = g->n; }
@@ -389,7 +421,7 @@ static void settle(ix_file *f) {
     for (size_t i = 0; i < f->ndefs; i++) d[i].scope = (int)i;
     qsort(d, f->ndefs, sizeof *d, by_name_at);
     for (size_t i = k = 0; i < f->ndefs; i++) {
-        if (k && d[k - 1].name_at.b == d[i].name_at.b) { free(d[k - 1].name); free(d[k - 1].params); d[k - 1] = d[i]; continue; }
+        if (k && d[k - 1].name_at.b == d[i].name_at.b) { free(d[k - 1].name); free(d[k - 1].params); for (size_t z = 0; z < d[k - 1].nalts; z++) free(d[k - 1].alts[z].params); free(d[k - 1].alts); d[k - 1] = d[i]; continue; }
         d[k++] = d[i];
     }
     f->ndefs = k;
@@ -646,6 +678,19 @@ char *ix_label(const ix_file *f, const ix_def *d, size_t i) {      /* sift's par
 char *ix_summary(const ix_file *f, const ix_def *d) {
     char t[96], *r;
     size_t nk = 0;
+    if (d->nalts > 1) {                                        /* a case-lambda: what each clause takes, the clauses told in order */
+        r = NULL;
+        for (size_t k = 0; k < d->nalts; k++) {
+            ix_def v = ix_alt_view(d, k);
+            char *one;
+            v.nalts = 0;
+            one = ix_summary(f, &v);
+            if (k) r = grow(r, k + 1 == d->nalts ? ", or " : ", ", k + 1 == d->nalts ? 5 : 2);
+            r = grow(r, one + (k ? 6 : 0), strlen(one) - (k ? 6 : 0));
+            free(one);
+        }
+        return r;
+    }
     if (d->rest) snprintf(t, sizeof t, "takes at least %d argument%s", d->req, d->req == 1 ? "" : "s");
     else if (!d->opt) snprintf(t, sizeof t, "takes %d argument%s", d->req, d->req == 1 ? "" : "s");
     else snprintf(t, sizeof t, "takes %d to %d arguments", d->req, d->req + d->opt);
@@ -733,6 +778,13 @@ static size_t keyword_position(const ix_file *f, const ix_def *d, long kw) {
     }
     return 0;
 }
+size_t ix_nalts(const ix_def *d) { return d->nalts ? d->nalts : 1; }
+ix_def ix_alt_view(const ix_def *d, size_t k) {
+    ix_def v = *d;
+    if (d->nalts && k < d->nalts) { v.req = d->alts[k].req; v.opt = d->alts[k].opt; v.rest = d->alts[k].rest; v.anykey = d->alts[k].anykey; v.params = d->alts[k].params; v.nparams = d->alts[k].nparams; }
+    return v;
+}
+static int alt_fits(const ix_alt *z, size_t n) { return n >= (size_t)z->req && (z->rest || n <= (size_t)(z->req + z->opt)); }
 int ix_signature_at(const ix_file *f, size_t off, ix_sighelp *out) {
     long n = innermost(f, off), c = -1, h = -1, *a;
     size_t na, pos = 0, active = 0;
@@ -758,7 +810,17 @@ int ix_signature_at(const ix_file *f, size_t off, ix_sighelp *out) {
         } else if (off <= f->nodes[arg].at.e) { active = pos; done = 1; } else pos++;
     }
     if (!done) active = pos;
-    out->active = !d->nparams ? 0 : active > d->nparams - 1 ? d->nparams - 1 : active;
+    out->alt = 0;
+    if (d->nalts) {                                       /* the first clause that takes as many arguments as the call has (written so far), else the one that takes the most */
+        size_t best = 0, most = 0, given = done ? na : pos + 1;
+        for (size_t k = 0; k < d->nalts; k++) {
+            const ix_alt *z = &d->alts[k];
+            if (alt_fits(z, given)) { best = k; most = (size_t)-1; break; }
+            if ((size_t)(z->req + z->opt) + (z->rest ? 1000 : 0) >= most) { most = (size_t)(z->req + z->opt) + (z->rest ? 1000 : 0); best = k; }
+        }
+        out->alt = best;
+    }
+    { ix_def v = ix_alt_view(d, out->alt); out->active = !v.nparams ? 0 : active > v.nparams - 1 ? v.nparams - 1 : active; }
     free(a);
     return 1;
 }

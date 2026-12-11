@@ -52,7 +52,8 @@ enum { IX_FUNCTION, IX_MACRO, IX_METHOD, IX_VARIABLE, IX_CONSTANT, IX_CLASS, IX_
 
 enum { IX_REQUIRED, IX_OPTIONAL, IX_KEY, IX_REST };
 typedef struct { int kind; ix_span at, name; } ix_param;
-typedef struct { char *name, *package; int kind, outline, binding, scope, sig, lam, req, opt, rest, anykey; ix_span name_at, form, bound, doc; ix_param *params; size_t nparams; } ix_def;
+typedef struct { int req, opt, rest, anykey; ix_param *params; size_t nparams; } ix_alt;                 /* one clause of a case-lambda */
+typedef struct { char *name, *package; int kind, outline, binding, scope, sig, lam, req, opt, rest, anykey; ix_span name_at, form, bound, doc; ix_param *params; size_t nparams; ix_alt *alts; size_t nalts; } ix_def;
 typedef struct { ix_span at; long parent; } ix_node;
 typedef struct { char *name, *package; ix_span at; int op, quoted, qual; long bind; } ix_ref;
 typedef struct { char *library; ix_span at, last; } ix_import;
@@ -86,13 +87,15 @@ size_t ix_definitions_at(const ix_file *f, size_t off, ix_site **out);
 size_t ix_references(const ix_file *f, size_t off, int decl, ix_hit **out);
 size_t ix_highlights(const ix_file *f, size_t off, ix_hit **out);
 size_t ix_symbols(const char *query, int prefix, ix_site **out);
-typedef struct { const ix_file *file; const ix_def *def; size_t active; } ix_sighelp;
+typedef struct { const ix_file *file; const ix_def *def; size_t active, alt; } ix_sighelp;     /* alt: the clause of a case-lambda the call fits (0 for the rest) */
 typedef struct { size_t at; char *label; int kind; } ix_hint;                     /* kind: 2 a parameter's name, 1 a type */
 typedef struct { char *name, *sort; int kind; } ix_item;                          /* kind: LSP's CompletionItemKind */
 char *ix_summary(const ix_file *f, const ix_def *d);
 char *ix_label(const ix_file *f, const ix_def *d, size_t i);
 char *ix_docstring(const ix_file *f, const ix_def *d, int comment);
 int ix_signature_at(const ix_file *f, size_t off, ix_sighelp *out);
+size_t ix_nalts(const ix_def *d);                         /* 1, or the number of clauses of a case-lambda */
+ix_def ix_alt_view(const ix_def *d, size_t k);            /* the definition as clause k states it (a copy to read, not to free) */
 size_t ix_hints(const ix_file *f, size_t from, size_t to, int kinds, ix_hint **out);
 size_t ix_complete(const ix_file *f, size_t off, ix_item **out);
 ix_file *ix_read(const char *path, char *text, size_t n, int dialect);   /* a file outside the project (the standard library's): its text (the file takes it), analysed; not in ix_files */

@@ -1,4 +1,9 @@
 2026-12-11  David Walther
+	* scheme-index.hbnf, lsindex.c, lsindex.h, lsp.c: case-lambda signatures: one signature for each clause, the active one the first that takes as many
+	  arguments as the call has; the hover text tells what each clause takes.  tests/lsp/caselambda.
+	* lispfmt.1, NEWS: said.
+
+2026-12-11  David Walther
 	* ranges.inc, lispfmt.c, lsp.c: findings name the range sift's do (SARIF charOffset and charLength, the length of an LSP diagnostic), read from sift's SARIF
 	  over its source and over Emacs, Racket and Common Lisp files.  inflate.c: gzip read in memory (the first use of the Emacs library 27 s to 6 s); stdidx.c: the
 	  cache is made again when the number of files under the roots changes.  lsp.c: hover on a binder shows the form that binds it; lispfmt/indexStatus with the

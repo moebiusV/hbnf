@@ -51,7 +51,7 @@ context bound
 top   = topform | item | stray
 topform = datum %bind { ix_top(text, len); }
 datum = datum1 %bind { ix_datum(text, len); }
-datum1 = dfun | dfun0 | dmacro | dmacro0 | dmacrol | dmethod | dmethod0 | ddefl | ddefv | dsyntax | dalias | dconst | dvar | dclass | dstruct | dtype | dpackage | dmodule | deflib | letform | letstarform | letrecform | namedlet | doform | lambdaform | dolistform | mvbform
+datum1 = dfun | dfun0 | dmacro | dmacro0 | dmacrol | dmethod | dmethod0 | ddefl | ddefv | dsyntax | dalias | dconst | dvar | dclass | dstruct | dtype | dpackage | dmodule | deflib | letform | letstarform | letrecform | namedlet | doform | lambdaform | caseform | dolistform | mvbform
       | importform | usemod | exportform | featform | pkgform | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | usesym
 dcomment = "#;" *( sp | nl | semi | bcomment ) [ sdata ]
 
@@ -146,6 +146,9 @@ namedlet = "(" bg "let" !symch bg1 bsym bg1 &inits %scope names body ")"
 letstarform = "(" bg "let*" !symch bg1 %scope "(" bg *( sbinding bg ) ")" body ")"
 letrecform  = "(" bg ( "letrec*" | "letrec" ) !symch bg1 %scope "(" bg *( bsimple bg ) ")" body ")"
 doform   = "(" bg "do" !symch bg1 &inits %scope names body ")"
+; case-lambda: each clause is a formal list and a body, told to ix_sig like a lambda
+caseform   = "(" bg "case-lambda" !symch *( bg caseclause ) bg ")"
+caseclause = "(" bg %scope ( sig | binder ) body ")"
 lambdaform = "(" bg ( "lambda*" | "lambda" | "cl-lambda" ) !symch bg1 %scope ( sig | binder ) body ")"
 dolistform = "(" bg ( "dolist" | "dotimes" ) !symch bg1 %scope "(" bg binder *( bg !")" datum ) bg ")" body ")"
 mvbform  = "(" bg "multiple-value-bind" !symch bg1 %scope "(" bg *( binder bg ) ")" body ")"

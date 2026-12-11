@@ -798,20 +798,29 @@ static void on_signature(const char *id) {
     sb label = { 0 }, params = { 0 }, b = { 0 };
     char *sum, *doc;
     if (!f || !ix_signature_at(f, off, &h)) { reply(id, "null"); return; }
-    puts_(&label, "("); puts_(&label, h.def->name);
-    for (size_t i = 0; i < h.def->nparams; i++) {
-        char *l = ix_label(h.file, h.def, i);
-        puts_(&label, " "); puts_(&label, l);
-        if (i) put(&params, ",", 1);
-        puts_(&params, "{\"label\":"); put_cstr(&params, l); put(&params, "}", 1);
-        free(l);
+    doc = ix_docstring(h.file, h.def, 0);
+    puts_(&b, "{\"signatures\":[");
+    for (size_t k = 0; k < ix_nalts(h.def); k++) {                /* one signature for each clause of a case-lambda, else the one */
+        ix_def v = ix_alt_view(h.def, k);
+        label.p = NULL; label.n = label.cap = 0; params.p = NULL; params.n = params.cap = 0;
+        puts_(&label, "("); puts_(&label, v.name);
+        for (size_t i = 0; i < v.nparams; i++) {
+            char *l = ix_label(h.file, &v, i);
+            puts_(&label, " "); puts_(&label, l);
+            if (i) put(&params, ",", 1);
+            puts_(&params, "{\"label\":"); put_cstr(&params, l); put(&params, "}", 1);
+            free(l);
+        }
+        puts_(&label, ")");
+        sum = ix_summary(h.file, &v);
+        if (k) put(&b, ",", 1);
+        puts_(&b, "{\"label\":"); put_cstr(&b, label.p); puts_(&b, ",\"parameters\":["); puts_(&b, params.p ? params.p : "");
+        puts_(&b, "],\"documentation\":{\"kind\":\"markdown\",\"value\":"); put_cstr(&b, doc ? doc : sum);
+        puts_(&b, "}}");
+        free(label.p); free(params.p); free(sum);
     }
-    puts_(&label, ")");
-    sum = ix_summary(h.file, h.def); doc = ix_docstring(h.file, h.def, 0);
-    puts_(&b, "{\"signatures\":[{\"label\":"); put_cstr(&b, label.p); puts_(&b, ",\"parameters\":["); puts_(&b, params.p ? params.p : "");
-    puts_(&b, "],\"documentation\":{\"kind\":\"markdown\",\"value\":"); put_cstr(&b, doc ? doc : sum);
-    pf(&b, "}}],\"activeSignature\":0,\"activeParameter\":%ld}", (long)h.active);
-    reply(id, b.p); free(b.p); free(label.p); free(params.p); free(sum); free(doc);
+    pf(&b, "],\"activeSignature\":%ld,\"activeParameter\":%ld}", (long)h.alt, (long)h.active);
+    reply(id, b.p); free(b.p); free(doc);
 }
 static void on_inlay(const char *id) {
     size_t off, n = 0, a = 0, z = 0;

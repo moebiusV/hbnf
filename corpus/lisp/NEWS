@@ -1,3 +1,7 @@
+case-lambda (2026-12-11)
+  signatureHelp of a definition made with case-lambda gives one signature for each clause (a clause that is a bare name takes any number), picks the one the
+  call fits, and the hover on the signature tells what each clause takes.  sift gives a single label that runs the clauses together.
+
 parity audit against sift (2026-12-11)
   The command line: -q/--quiet, --color/--no-color, -p/--file-filter (sift's glob), --format=null; the keys quiet, color, file-filter and format.  check and ci
   print sift's unified diff; lint and ci its count line; JSON and SARIF are listed by file name, and SARIF and the language server's diagnostics carry the range a
