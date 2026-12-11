@@ -1,8 +1,0 @@
-#!/bin/sh
-# A stand-in for sbcl (tests/lsp/run.sh puts this directory first on PATH): it never runs Common Lisp.  Without LISPFMT_STUB it fails, as an installation
-# that cannot be asked does; with it, it writes to $LISPFMT_STDLIB_OUT what the script of stdidx.c writes: the version, the load path, and one definition
-# to a line (builtins/sbcl.lisp), and appends its name to $LISPFMT_STUB_LOG, so that a test can count how often the implementation was asked.
-here=$(cd "$(dirname "$0")/.." && pwd)
-[ -n "${LISPFMT_STUB_LOG:-}" ] && echo sbcl >> "$LISPFMT_STUB_LOG"
-[ -n "${LISPFMT_STUB:-}" ] || exit 1
-{ printf ';; lispfmt: implementation 2.4.0-stub\n\n' ; cat "$here/builtins/sbcl.lisp"; } > "$LISPFMT_STDLIB_OUT"

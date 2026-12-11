@@ -1,8 +1,0 @@
-#!/bin/sh
-# A stand-in for emacs (tests/lsp/run.sh puts this directory first on PATH): it never runs Emacs Lisp.  Without LISPFMT_STUB it fails, as an installation
-# that cannot be asked does; with it, it writes to $LISPFMT_STDLIB_OUT what the script of stdidx.c writes: the version, the load path, and one definition
-# to a line (builtins/emacs.el), and appends its name to $LISPFMT_STUB_LOG, so that a test can count how often the implementation was asked.
-here=$(cd "$(dirname "$0")/.." && pwd)
-[ -n "${LISPFMT_STUB_LOG:-}" ] && echo emacs >> "$LISPFMT_STUB_LOG"
-[ -n "${LISPFMT_STUB:-}" ] || exit 1
-{ printf ';; lispfmt: implementation 29.4-stub\n;; lispfmt: root %s/share/emacs/lisp\n\n' "$here"; cat "$here/builtins/emacs.el"; } > "$LISPFMT_STDLIB_OUT"

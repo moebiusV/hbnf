@@ -183,22 +183,13 @@ ce 1 --indent-rule=nobody
 ce 1 --line-length=0
 c "command lsp" lsp
 # the language server (`lispfmt lsp'): recorded sessions (corpus/lisp/tests/lsp), the JSON of each message read by the grammar grammar/lsp-json.hbnf
-for s in session errors nav query query-config actions refactor typed sigs stdlib stdlib-roots stdlib-off; do
+for s in session errors nav query query-config actions refactor typed sigs; do
 	n=$((n + 1))
 	sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/$s.jsonl corpus/lisp/tests/lsp/$s.expected 0 || fail=1
 done
-# the standard library is asked once for each binary: the same session run three times with one cache asks guile, emacs and sbcl the first time, nothing the
-# second, and guile again (only) when its binary is another
-cp -r corpus/lisp/tests/lsp/stdlib "$W/std" && cp corpus/lisp/tests/lsp/stdlib.expected "$W/stdlib.expected" && : > "$W/asked"
-for r in 1 2 3; do
-	n=$((n + 1))
-	[ $r = 3 ] && printf '# another binary\n' >> "$W/std/bin/guile"
-	CACHE="$W/cc" LOG="$W/asked" STUBS="$W/std" sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/stdlib.jsonl "$W/stdlib.expected" 0 || fail=1
-done
-[ "$(tr '\n' ' ' < "$W/asked")" = "guile emacs sbcl guile " ] || { echo "lisp-fmt: FAIL (the implementations were asked: $(tr '\n' ' ' < "$W/asked"), want guile emacs sbcl guile)"; fail=1; }
 n=$((n + 1))
 sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/noshutdown.jsonl corpus/lisp/tests/lsp/noshutdown.expected 1 || fail=1
-# the standard library against the REAL guile, emacs, sbcl and racket (the sessions above use fixtures for the exact shapes; this one asks the installed programs)
+# the standard library against the REAL guile, emacs, sbcl and racket (the installed programs are asked: hover, signatureHelp, completion, the cache)
 sh corpus/lisp/tests/lsp/real.sh "$W/lispfmt" || fail=1
 sh corpus/lisp/tests/lsp/scale.sh "$W/lispfmt" || fail=1
 for g in scope; do

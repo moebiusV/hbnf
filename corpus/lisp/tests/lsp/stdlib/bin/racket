@@ -1,3 +1,0 @@
-#!/bin/sh
-# A stand-in for racket, which has no script: lispfmt only finds it on PATH and reads share/racket/collects beside it.
-exit 0

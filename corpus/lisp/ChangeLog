@@ -1,4 +1,6 @@
 2026-12-11  David Walther
+	* tests/lsp: the stand-in programs and the fixture library are removed (stdlib/, stdlib*.jsonl|expected|env|yaml|ran): the standard library is tested against
+	  the real guile, emacs, sbcl and racket by real.sh.  run.sh writes `stdlib: false' for the other sessions, unless SESSION.yaml says otherwise.
 	* lsindex.c, lsp.c, scheme-scope.hbnf: what the index and the answers did in time that grew with the square of the file is mended.  settle(): the scope of a
 	  definition by a stack of the forms around it (it read every earlier definition), the form a definition binds in by a search among the top-level forms and
 	  the definition around it, the binder of a mention by a search by place and the inner definitions by name (each mention read every definition); ix_sig reads
