@@ -9,11 +9,13 @@ whitespace none
 include "../../../grammars/optarg.hbnf"
 include "lispfmt-options.hbnf"
 
-long-flag    = "comment-align" | "alphabetical-sort" | "sort" | "force" | "help" | "version"
+command      = "format" | "lint" | "check" | "fix" | "ci" | "list-checkers" | "explain" | "version"
+long-flag    = "comment-align" | "alphabetical-sort" | "sort" | "force" | "help" | "version" | "write" | "stdin" | "check"
 long-valued  = "dialect" EQ v-dialect | "style" EQ v-style | "indent-char" EQ v-indent-char | "indent-rule" EQ v-rule
              | "indent" EQ v-indent | "brackets" EQ v-brackets | "blank-lines" EQ v-blank-lines | "encoding" EQ v-encoding
              | "config" EQ 1*argch
-short-flag   = "h" | "V"
+             | "severity" EQ ( "info" | "warning" | "error" ) | "format" EQ ( "text" | "human" | "json" | "github" )
+short-flag   = "h" | "V" | "w" | "c"
 short-valued = "x" !"x" 0x00
 {
 #include <stdlib.h>

@@ -1,0 +1,2 @@
+::notice file=sample.el,line=1,col=13,title=SIFT053 [single-letter-name]::`x` is a single-letter name; give it a word, or list it in `single-letter-names`
+::notice file=sample.el,line=1,col=13,title=SIFT043 [unused-argument]::`x` is an argument that is never used

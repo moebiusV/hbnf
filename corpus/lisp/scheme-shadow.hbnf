@@ -52,12 +52,15 @@ bnew    = bsym %bind bound += bsym
 {
 static const char *sh_last;
 /* the line and column in the text, as the checkers of sift count them (from 1) */
+void lint_emit(size_t line, size_t col, const char *rule, const char *msg);   /* where a finding goes: the driver says (lintemit.inc prints it, lispfmt collects it) */
 static int sh_say(const char *base, const char *at, size_t n) {
     long line = 1, col = 1;
+    char msg[300];
     if (at == sh_last) return 1;
     sh_last = at;
     for (const char *p = base; p < at; p++) { if (*p == '\n') { line++; col = 1; } else if (((unsigned char)*p & 0xC0) != 0x80) col++; }
-    fprintf(stderr, "%ld:%ld: shadowed-binding: `%.*s` shadows a binding of an enclosing form\n", line, col, (int)n, at);
+    snprintf(msg, sizeof msg, "`%.*s` shadows a binding of an enclosing form", (int)(n > 200 ? 200 : n), at);
+    lint_emit((size_t)line, (size_t)col, "shadowed-binding", msg);
     return 1;
 }
 }

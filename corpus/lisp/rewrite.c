@@ -6,6 +6,7 @@
 #include <string.h>
 
 const char *rewrite_text;   /* the text as read, for a grammar that says where (scheme-pat.hbnf) */
+#include "lintemit.inc"
 
 int main(int argc, char **argv) {
     FILE *f;

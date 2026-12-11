@@ -1,4 +1,4 @@
-1: info: [eta-reduction] a lambda that only passes its argument on is the procedure itself
-4: info: [beta-reduction] a lambda applied in place is a let
-5: info: [let-simplification] a let that binds a name only to return it is the value
-8: info: [eta-reduction] a lambda that only passes its argument on is the procedure itself
+1:21: eta-reduction: a lambda that only passes its argument on is the procedure itself
+4:10: beta-reduction: a lambda applied in place is a let
+5:11: let-simplification: a let that binds a name only to return it is the value
+8:18: eta-reduction: a lambda that only passes its argument on is the procedure itself

@@ -11,12 +11,14 @@ BUILD ?= .
 HBNF ?= ../../hbnf
 VERSION = 0.1
 PARSERS = scheme racket elisp cl
-OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) cli.o cfg.o lispfmt.o)
+LINTERS = scope pat shadow lint
+OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) $(addsuffix -lint.o,$(LINTERS)) cli.o cfg.o lispfmt.o)
 # each generated parser is a translation unit of its own, with the names that would clash made different
 CC_GEN = $(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -w -I. -I$(RUNTIME)
 DISTFILES = configure Makefile README COPYING AUTHORS NEWS ChangeLog INSTALL README.distributions lispfmt.1 lispfmt.yaml.5 lispfmt.c lispfmt.h \
-$(addsuffix -indent.inc,$(PARSERS)) $(addprefix generated/,$(addsuffix -fmt.c,$(PARSERS)) lispfmt-cli.c sift-yaml.c)
+$(addsuffix -indent.inc,$(PARSERS)) lintwrap.c rules.inc extract-rules.py lint-*.inc $(addprefix generated/,$(addsuffix -fmt.c,$(PARSERS)) lispfmt-cli.c sift-yaml.c scheme-scope.c scheme-pat.c scheme-shadow.c scheme-lint.c)
 
+.SECONDEXPANSION:
 .PHONY: all check install uninstall clean distclean dist regen-parsers
 all: $(BUILD)/lispfmt
 
@@ -24,6 +26,22 @@ $(BUILD)/lispfmt: $(OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(OBJS)
 $(BUILD)/%-fmt.o: generated/%-fmt.c lispfmt.h
 	$(CC_GEN) -Dparse_text=parse_text_$* -Dparse_text_n=parse_text_n_$* -Dfmt_api=fmt_api_$* -c $< -o $@
+# a linter: its generated parser and lintwrap.c in one unit, the parser's root type found in the parser
+LINT_scope = scheme-scope
+LINT_pat = scheme-pat
+LINT_shadow = scheme-shadow
+LINT_lint = scheme-lint
+RESET_scope = sc_ne = 0; sc_last_rule = 0
+RESET_pat = lint_n = 0
+RESET_shadow = sh_last = 0
+RESET_lint = lint_last = 0
+FIXED_scope = sc_apply(text)
+FIXED_pat = hbnf_rr_count() ? strdup(hbnf_rr_buf) : NULL
+FIXED_shadow = NULL
+FIXED_lint = hbnf_rr_count() ? strdup(hbnf_rr_buf) : NULL
+$(BUILD)/%-lint.o: lintwrap.c generated/$$(LINT_$$*).c lint-*.inc lispfmt.h
+	$(CC_GEN) -Dparse_text=parse_text_$* -Dparse_text_n=parse_text_n_$* -DLINT_PARSER='"generated/$(LINT_$*).c"' -DLINT_FN=lint_$* \
+	 -D"OUT_T=$$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$$/\1/p' generated/$(LINT_$*).c)" -D'LINT_RESET=$(RESET_$*)' -D'LINT_FIXED=$(FIXED_$*)' -c lintwrap.c -o $@
 $(BUILD)/cli.o: generated/lispfmt-cli.c
 	$(CC_GEN) -Dparse_text=parse_text_cli -Dparse_text_n=parse_text_n_cli -c $< -o $@
 $(BUILD)/cfg.o: generated/sift-yaml.c

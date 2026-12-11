@@ -101,13 +101,16 @@ static int lint_not_same(const char *s, size_t n) {
     return !(l[1] == l[2] && strncmp(w[1], w[2], l[1]) == 0);
 }
 static const char *lint_last;
+extern const char *rewrite_text;   /* the text as read (the driver sets it) */
+void lint_emit(size_t line, size_t col, const char *rule, const char *msg);   /* where a finding goes: the driver says (lintemit.inc prints it, lispfmt collects it) */
 static int lint_say(const char *code, const char *msg, const char *at) {
     const char *f = NULL;
-    size_t line;
+    size_t line, col = 1, o = hbnf_orig_offset(at);
     if (hbnf_rr_pending() || at == lint_last) return 1;
     lint_last = at;
     line = hbnf_orig_place(at, &f);
-    fprintf(stderr, "%zu: info: [%s] %s\n", line, code, msg);
+    for (size_t i = o; i > 0 && rewrite_text[i - 1] != '\n'; i--) if (((unsigned char)rewrite_text[i - 1] & 0xC0) != 0x80) col++;
+    lint_emit(line, col, code, msg);
     return 1;
 }
 }

@@ -1,0 +1,5 @@
+(define (f x y)
+  (if (null? x)
+      (let ((z 1)) 2)
+      5))
+(define (g a) (let ((b 1)) a))

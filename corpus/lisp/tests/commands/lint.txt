@@ -1,0 +1,12 @@
+sample.scm:1:12: info: [single-letter-name] `x` is a single-letter name; give it a word, or list it in `single-letter-names`
+sample.scm:1:14: info: [single-letter-name] `y` is a single-letter name; give it a word, or list it in `single-letter-names`
+sample.scm:2:7: warning: [eq-nil] a comparison with the empty list asks whether the value is empty; `null?` says so
+sample.scm:3:14: info: [single-letter-name] `z` is a single-letter name; give it a word, or list it in `single-letter-names`
+sample.scm:3:14: warning: [unused-binding] `z` is bound here and never used
+sample.scm:4:7: info: [quote-of-constant] a self-evaluating datum does not need a quote
+sample.scm:5:12: info: [single-letter-name] `a` is a single-letter name; give it a word, or list it in `single-letter-names`
+sample.scm:5:15: info: [let-simplification] a let* with one binding binds it once; let says so
+sample.scm:5:23: info: [single-letter-name] `b` is a single-letter name; give it a word, or list it in `single-letter-names`
+sample.scm:5:23: warning: [unused-binding] `b` is bound here and never used
+sample.el:1:13: info: [single-letter-name] `x` is a single-letter name; give it a word, or list it in `single-letter-names`
+sample.el:1:13: info: [unused-argument] `x` is an argument that is never used

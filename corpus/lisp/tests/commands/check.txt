@@ -1,0 +1,1 @@
+sample.scm:1:1: error: [format] the file is not formatted the way lispfmt would format it

@@ -159,6 +159,16 @@ for i in corpus/lisp/tests/shadow/*.scm; do
 	"$W/shadow" "$i" 2>&1 > /dev/null | awk -F'[: ]+' '{ print $1, $2 }' > "$W/got"
 	cmp -s "$W/got" "${i%.scm}.expect" || { echo "lisp-fmt: FAIL (shadow case $(basename "$i" .scm))"; diff "$W/got" "${i%.scm}.expect" | head -4; fail=1; }
 done
+# the commands: lint, fix, check, the formats, list-checkers, explain (the files in tests/commands are what they printed and were read by eye; the exit status is 1 for findings, 0 for none)
+C=corpus/lisp/tests/commands
+for t in "lint sample.scm sample.el:lint.txt" "lint --format=json --severity=warning sample.scm:lint.json" "lint --format=github sample.el:lint.github" "fix sample.scm:fix.scm" "check sample.scm:check.txt" "explain eq-nil:explain.txt"; do
+	n=$((n + 1))
+	(cd $C && "$W/lispfmt" ${t%%:*} > "$W/cmd.out" 2> /dev/null; cmp -s "$W/cmd.out" ${t##*:}) || { echo "lisp-fmt: FAIL (lispfmt ${t%%:*})"; fail=1; }
+done
+n=$((n + 3))
+[ "$(cd $C && "$W/lispfmt" list-checkers --dialect=cl | wc -l)" = "$(cat $C/list-cl.count)" ] || { echo "lisp-fmt: FAIL (list-checkers)"; fail=1; }
+(cd $C && "$W/lispfmt" lint sample.scm > /dev/null 2>&1; [ $? -eq 1 ]) || { echo "lisp-fmt: FAIL (lint with findings does not exit 1)"; fail=1; }
+printf '(define (f) 1)\n' | "$W/lispfmt" lint --dialect=scheme > /dev/null 2>&1 || { echo "lisp-fmt: FAIL (lint of a clean text does not exit 0)"; fail=1; }
 if [ -n "${SIFT:-}" ] && [ -d "$SIFT/src" ]; then
 	same=0; back=0; all=0
 	for f in "$SIFT"/src/sift/*.scm "$SIFT"/src/sift/*/*.scm "$SIFT"/tests/*.scm "$SIFT"/tests/*/*.scm; do

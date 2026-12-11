@@ -200,6 +200,7 @@ static int su_dups(const char *text, size_t len) {
 static const char *lint_seen[256];
 static size_t lint_seen_at[256];
 static int lint_n;
+void lint_emit(size_t line, size_t col, const char *rule, const char *msg);   /* where a finding goes: the driver says (lintemit.inc prints it, lispfmt collects it) */
 static int lint_note(const char *code, const char *msg, const char *at) {
     size_t o = hbnf_orig_offset(at), line = 1, col = 1;
     const char *only = getenv("SC_ONLY");
@@ -207,7 +208,7 @@ static int lint_note(const char *code, const char *msg, const char *at) {
     for (int i = 0; i < lint_n; i++) if (lint_seen_at[i] == o && lint_seen[i] == code) return 0;
     if (lint_n < 256) { lint_seen[lint_n] = code; lint_seen_at[lint_n++] = o; }
     for (size_t i = 0; i < o && rewrite_text[i]; i++) { if (rewrite_text[i] == '\n') { line++; col = 1; } else if (((unsigned char)rewrite_text[i] & 0xC0) != 0x80) col++; }
-    fprintf(stderr, "%zu:%zu: %s: %s\n", line, col, code, msg);
+    lint_emit(line, col, code, msg);
     return 0;
 }
 /* a rule with a fix says it and takes the match (with SC_ONLY, only the rule named is fixed) */

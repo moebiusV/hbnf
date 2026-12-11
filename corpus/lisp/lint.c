@@ -5,6 +5,7 @@
 #include <string.h>
 
 char *sc_apply(const char *text) __attribute__((weak));
+#include "lintemit.inc"
 
 int main(int argc, char **argv) {
     FILE *f;

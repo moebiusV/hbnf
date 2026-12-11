@@ -1,0 +1,14 @@
+CODE
+SIFT067
+
+NAME
+eq-nil
+
+DESCRIPTION
+`eq?` or `equal?` against `nil`, where `null` asks the question
+
+DIALECTS
+all dialects: scheme, racket, elisp, cl
+
+SEVERITY
+warning
