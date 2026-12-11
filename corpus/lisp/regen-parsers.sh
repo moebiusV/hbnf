@@ -9,7 +9,7 @@ export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 out=${1:-corpus/lisp/generated}
 mkdir -p "$out"
-for g in grammar/lispfmt-cli grammar/sift-yaml grammar/lsp-json scheme-index scheme-fmt racket-fmt elisp-fmt cl-fmt scheme-scope scheme-pat scheme-lint; do
+for g in grammar/lispfmt-cli grammar/sift-yaml grammar/lsp-json scheme-index scheme-act scheme-fmt racket-fmt elisp-fmt cl-fmt scheme-scope scheme-pat scheme-lint; do
 	"$CLI" "corpus/lisp/$g.hbnf" --backend=c > "$out/${g##*/}.c.new"
 	mv "$out/${g##*/}.c.new" "$out/${g##*/}.c"
 done

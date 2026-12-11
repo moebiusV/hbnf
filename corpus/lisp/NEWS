@@ -9,6 +9,13 @@ lispfmt 0.1 (2026-12-10)
   --write, --stdin, --severity, --format=text|json|github.  Not yet: SARIF, --watch, config/doctor, the options of the linter in the
   configuration file.
 
+lsp code actions (2026-12-11)
+  textDocument/codeAction as sift's server answers it: quickfix (one action for each finding under the range that has a fix), refactor.extract (a let,
+  a procedure, a lambda to a definition), refactor.inline, refactor.rewrite (format this definition), source.optimizeImports.lispfmt,
+  source.sortImports.lispfmt, source.organizeImports and source.fixAll.lispfmt, in sift's order, with context.only filtering; the configuration keys
+  optimize-imports and sort-imports turn the import actions off.  The tree they read is made by the grammar scheme-act.hbnf (act.c).  Differences
+  from sift: README.
+
 lsp index (2026-12-10)
   The language server answers definition, references, documentHighlight, documentSymbol, workspace/symbol, prepareRename and rename (across the files),
   workspace/willRenameFiles and didRenameFiles, and watches the files of the project: from an index of the Lisp files under the root and of the open buffers
