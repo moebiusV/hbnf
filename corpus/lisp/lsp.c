@@ -324,6 +324,7 @@ static void on_initialize(const jn *id, const jn *p) {
         "\"definitionProvider\":true,\"referencesProvider\":true,\"documentHighlightProvider\":true,\"documentSymbolProvider\":true,\"workspaceSymbolProvider\":true,"
         "\"renameProvider\":{\"prepareProvider\":true},\"positionEncoding\":\"utf-16\","
         "\"hoverProvider\":true,\"completionProvider\":{\"resolveProvider\":false,\"triggerCharacters\":[\"#\",\":\"]},"
+        "\"signatureHelpProvider\":{\"triggerCharacters\":[\" \",\"(\"],\"retriggerCharacters\":[\" \"]},"
         "\"workspace\":{\"fileOperations\":{\"willRename\":{\"filters\":");
     put_filters(&b);
     puts_(&b, "},\"didRename\":{\"filters\":"); put_filters(&b);
@@ -670,6 +671,28 @@ static void on_completion(const jn *id, const jn *p) {
     put(&b, "]", 1);
     reply(id, b.p); free(b.p); free(it);
 }
+static void on_signature(const jn *id, const jn *p) {
+    size_t off;
+    const ix_file *f = file_of(p, &off);
+    ix_sighelp h;
+    sb label = { 0 }, params = { 0 }, b = { 0 };
+    char *sum, *doc;
+    if (!f || !ix_signature_at(f, off, &h)) { reply(id, "null"); return; }
+    puts_(&label, "("); puts_(&label, h.def->name);
+    for (size_t i = 0; i < h.def->nparams; i++) {
+        char *l = ix_label(h.file, h.def, i);
+        puts_(&label, " "); puts_(&label, l);
+        if (i) put(&params, ",", 1);
+        puts_(&params, "{\"label\":"); put_cstr(&params, l); put(&params, "}", 1);
+        free(l);
+    }
+    puts_(&label, ")");
+    sum = ix_summary(h.file, h.def); doc = ix_docstring(h.file, h.def, 0);
+    puts_(&b, "{\"signatures\":[{\"label\":"); put_cstr(&b, label.p); puts_(&b, ",\"parameters\":["); puts_(&b, params.p ? params.p : "");
+    puts_(&b, "],\"documentation\":{\"kind\":\"markdown\",\"value\":"); put_cstr(&b, doc ? doc : sum);
+    pf(&b, "}}],\"activeSignature\":0,\"activeParameter\":%ld}", (long)h.active);
+    reply(id, b.p); free(b.p); free(label.p); free(params.p); free(sum); free(doc);
+}
 /* ---- file renames: the module a file names (Scheme) or the feature it provides (Emacs Lisp) is kept in step with its name ---- */
 static char *base_of(const char *path, int hyphens) {          /* the file name without the directory, the extension and .gz; with hyphens for underscores */
     const char *s = strrchr(path, '/'), *d;
@@ -764,6 +787,7 @@ static int handle(const jn *m) {
     else if (strcmp(method, "textDocument/rename") == 0) on_rename(idn, p);
     else if (strcmp(method, "textDocument/hover") == 0) on_hover(idn, p);
     else if (strcmp(method, "textDocument/completion") == 0) on_completion(idn, p);
+    else if (strcmp(method, "textDocument/signatureHelp") == 0) on_signature(idn, p);
     else if (strcmp(method, "workspace/willRenameFiles") == 0) on_will_rename(idn, p);
     else if (strcmp(method, "workspace/didRenameFiles") == 0) on_did_rename(p);
     else if (strcmp(method, "workspace/didChangeWatchedFiles") == 0) on_watched(p);
