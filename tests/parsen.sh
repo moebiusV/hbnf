@@ -26,5 +26,20 @@ c bad bad 'ab\0cd'
 c bad bad 'ab\0\0'
 c ok bad 'a\0b\0c\0'
 c ok bad 'abc\0'
+# a rewrite that reads the text again (`=>>`) makes a new text, and a NUL in it is a byte like another: it is read to its end, and an error is placed in it
+"$CLI" tests/parsen/rewind.hbnf --backend=c > "$W/r.c" 2> "$W/err" || { echo "parsen: FAIL (the rewrite grammar does not generate: $(head -c 300 "$W/err"))"; exit 1; }
+root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/r.c")
+cat "$W/r.c" tests/parsen/main.c > "$W/rm.c"
+cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/rm.c" -o "$W/rm" 2> "$W/cc" || { echo "parsen: FAIL (the rewrite C does not compile: $(head -c 300 "$W/cc"))"; exit 1; }
+r() {   # N-RESULT BYTES
+	n=$((n + 1)); printf '%b' "$2" > "$W/in"
+	got=$("$W/rm" "$W/in" | sed -n "s|^$W/in n ||p")
+	[ "$got" = "$1" ] || { echo "parsen: FAIL (rewrite, $2: want $1, got $got)"; fail=1; }
+}
+r ok 'ab\0cd\0'
+r ok 'axb\0cxd\0'
+r ok 'x\0xx\0'
+r bad 'axb\0cxd'
+r bad 'a\0b1\0'
 [ $fail = 0 ] && echo "parsen: ok ($n cases)"
 exit $fail

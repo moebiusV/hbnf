@@ -1,0 +1,8 @@
+; tests/parsen.sh: the same words each ended by NUL, with a rewrite that reads the text again (`=>>`): `x` becomes `y`.  The text the rewrite makes holds NULs, so its length is kept, not found with strlen (§26/21).
+prefix none
+whitespace none
+doc = *( item NUL )
+item = *( rep | ALPHA )
+rep = "x" =>> "y"
+ALPHA = 0x61..0x7A
+NUL = 0x00

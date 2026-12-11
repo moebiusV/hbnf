@@ -11658,7 +11658,7 @@ package body HBNF_C is
               & "    if (hbnf_rr) {" & LF
               & "        int q_ = p.quiet;" & LF
               & "        hbnf_rr_work += hbnf_rr_len0;   /* what a rewind reads again */" & LF
-              & "        text = hbnf_splice(p.text, hbnf_rr_len0);   /* the text as it is now: a continuing rewrite may have changed it */" & LF
+              & "        text = hbnf_splice(p.text, hbnf_rr_len0);  len = hbnf_rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */" & LF
               & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "")
               & (if HBNF_Grammar.Uses_Frames
                  then "        hbnf_fsp = 0; hbnf_fb = 0;"
@@ -11666,7 +11666,7 @@ package body HBNF_C is
                          then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                          else "") & LF else "")
               & "        memset(out, 0, sizeof *out);" & LF
-              & "        p = (parser_t){ .text = text, .len = strlen(text), .err_pos = (size_t)-1 };" & LF
+              & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1 };" & LF
               & "        p.quiet = q_;" & LF
               & "        p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;" & LF
               & "        goto start_;" & LF
@@ -11680,7 +11680,7 @@ package body HBNF_C is
                          then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                          else "") & LF else "")
               & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
-              & "        p = (parser_t){ .text = text, .len = strlen(text), .err_pos = (size_t)-1 };" & LF
+              & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1 };" & LF
               & (if HBNF_Grammar.Uses_Reread then "        hbnf_text0 = text;   /* what a parse that starts over reads is the text it was given */" & LF else "")
               & "        goto start_;" & LF
               & "    }" & LF
@@ -11713,7 +11713,7 @@ package body HBNF_C is
             Append (Res, "    const char *rr_rules[4], *rr_after = NULL;  int rr_n = 0;" & LF
               & "    if (hbnf_rr_nlog && p.err_pos != (size_t)-1) {" & LF
               & "        size_t op_ = hbnf_origin(p.err_pos, rr_rules, &rr_n, &rr_after);" & LF
-              & "        p.text = hbnf_rr_orig;  p.len = strlen(hbnf_rr_orig);  p.err_pos = op_;" & LF
+              & "        p.text = hbnf_rr_orig;  p.len = hbnf_rr_origlen;  p.err_pos = op_;" & LF
               & "        line_col(&p, op_, &p.err_line, &p.err_col);" & LF
               & "    }" & LF);
          end if;

@@ -46,6 +46,8 @@ static char *hbnf_rr_buf;                     /* the text of the last rewrite */
 typedef struct { size_t ns, nlen, os, oe; const char *rule; const char *file, *src; const size_t *map; size_t nmap; int macro; } hbnf_rr_rec;   /* map: where text was taken out (pairs: place in the new text, how much) */   /* file, src: the text is that of an included file */
 static hbnf_rr_rec *hbnf_rr_log;  static size_t hbnf_rr_nlog, hbnf_rr_caplog;
 static const char *hbnf_rr_orig;
+static size_t hbnf_rr_origlen;                /* its length (it may hold a NUL) */
+static size_t hbnf_rr_nlen;                   /* the length of the text hbnf_splice made last */
 static const char *hbnf_rr_rule_;            /* the rule that asked for the rewrite waiting to be made */
 /* where hbnf_subst copied an argument's text from: a place inside that text (a name that is hidden there) goes with the copy, as gcc
    keeps a name it has painted unexpandable wherever the token goes.  A run is [ss, ss + n) of the text being read, now at os in the text made. */
@@ -203,7 +205,7 @@ static void hbnf_reread_clear(void) {
     hbnf_nkeep = 0;
     for (i = 0; i < hbnf_nhide; i++) free(hbnf_hide[i].name);
     hbnf_nhide = 0;  free(hbnf_rr_hn);  hbnf_rr_hn = NULL;
-    hbnf_rr = 0;  hbnf_rr_cont = 0;  hbnf_rd = 0;  hbnf_rr_n = 0;  hbnf_rr_work = 0;  hbnf_rr_buf = NULL;  hbnf_td = 0;  hbnf_rr_nlog = 0;  hbnf_rr_orig = NULL;
+    hbnf_rr = 0;  hbnf_rr_cont = 0;  hbnf_rd = 0;  hbnf_rr_n = 0;  hbnf_rr_work = 0;  hbnf_rr_buf = NULL;  hbnf_td = 0;  hbnf_rr_nlog = 0;  hbnf_rr_orig = NULL;  hbnf_rr_origlen = 0;
 }
 /* Where position pos of the text being read stood in the text the user wrote; rules[0 .. *nr) are the rules whose
    expansions held it, the newest first.  The log is walked back, newest first: a position after a splice moves by what
@@ -322,7 +324,7 @@ static size_t hbnf_rr_cap;                    /* the room in hbnf_rr_buf, when a
 static const char *hbnf_splice2(const char *text, size_t len, int cont) {
     size_t tail = len - hbnf_rr_e, nl = hbnf_rr_s + hbnf_rr_tn + tail;
     char *r;
-    if (hbnf_rr_n == 0) hbnf_rr_orig = text;
+    if (hbnf_rr_n == 0) { hbnf_rr_orig = text;  hbnf_rr_origlen = len; }
     if (hbnf_rr_nlog == hbnf_rr_caplog) {
         hbnf_rr_caplog = hbnf_rr_caplog ? hbnf_rr_caplog * 2 : 16;
         hbnf_rr_log = (hbnf_rr_rec *)realloc(hbnf_rr_log, hbnf_rr_caplog * sizeof *hbnf_rr_log);
@@ -358,7 +360,7 @@ static const char *hbnf_splice2(const char *text, size_t len, int cont) {
         }
         hbnf_rr_cap = cap;
     }
-    r[nl] = 0;
+    r[nl] = 0;  hbnf_rr_nlen = nl;
     hbnf_hide_move(text, hbnf_rr_s, hbnf_rr_e, hbnf_rr_tn, cont);
     free(hbnf_rr_t);  hbnf_rr_t = NULL;
     hbnf_rr_buf = r;  hbnf_rr = 0;  hbnf_rr_n++;

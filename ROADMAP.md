@@ -127,7 +127,6 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 
 - [ ] **`§26/52` — Zig exponential nesting:** Zig backend slows ~3.5× per nesting level (`[[[[[[[[1]]]]]]]]` takes 22 s at depth 8 vs. 1 ms in C).
 - [ ] **`§26/34 & 51` — Keyword word-boundary bug under `sensitivity string %i`:** Without naming `word` or `keywords`, letter-led literals prefix-match (`ID` matches `IDREF`, `"new"` matches `newValues`), and defining `word` without using it silently does nothing.
-- [ ] **`§26/21` — C NUL truncation on rewrite grammars:** `parse_text_n(const char *, size_t)` now handles NUL bytes for non-rewrite C grammars (`d5753b7`, `tests/parsen.sh`), but grammars with rewrites still truncate at the first NUL byte.
 - [ ] **C99 & C++-clean C output (`R146`, `R147`, Q21):** Generated C emits C11 `_Thread_local` (3 sites in `hbnf_c.adb`) and GNU extensions (`({ ... })`, `__typeof__`, `__asm__`, `MADV_POPULATE_WRITE`), with no `-std=c99` or `g++` compile gate.
 
 ### 3.2 Engine, Scanner, and Backend Correctness Bugs
@@ -181,7 +180,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 ### Phase 0 — Triage, Hard Blockers & Name Mangling
 
 1. [x] Fix `hbnf.adb:283` (`--layouts=DIR`), cherry-pick `parse-no-copy` (`8c7d594`), and `-v`/`--version` (the named commit `0f869a2` does not exist in the repository; the flag was written fresh).
-2. [ ] Fix `§26/52` (Zig exponential nesting), `§26/34 & 51` (`%i` keyword word-boundaries), and the rewrite-grammar remainder of `§26/21` (`parse_text_n`).  (`§26/50` is done: C backend, see IMPLEMENTED.md.)
+2. [ ] Fix `§26/52` (Zig exponential nesting), `§26/34 & 51` (`%i` keyword word-boundaries).  (`§26/50` and `§26/21` are done, see IMPLEMENTED.md; `§26/52` needs a Zig compiler, which silentpc does not have; `§26/34 & 51` waits on the author, see §5.)
 3. [ ] Settle Q18–Q21 and add `-std=c99`/`-std=gnu99` and `g++` compile gates (`R146`, `R147`).
 4. [ ] Implement decided name-mangling rules (`R678`–`R684`): `hyper_` default prefix for HyperBNF dialect (preserving `bnf_`/`ebnf_`/`abnf_`/`ybnf_`), dialect-prefix on output-language reserved-word fields, `-` → `_` without counter, global counter `_1`, `_2`, ... only for non-identifier chars and case-folded collisions.
 5. [ ] Complete §3.3 code hygiene (stale error strings, 4 dead templates, `Class_Kind` dedup, local paths).
@@ -269,6 +268,10 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 ### E. Left in the Air (Exploratory — Parked Until Author Decides)
 
 - Tree-sitter parity as a long-term goal; DFA emission (`R127`); RB-tree vs. hash table interning (`R68`); W-grammar cycle detection / lazy instantiation; `CSTRING` stdlib sugar; railroad-diagram EBNF extensions; Ada emitted char-subtype container package; arena zeroing vs. validity bit; `hbnfconf.o` object name; `astbnf` historical demo file; external repo integrations (`soja` IRC/soju, watchers cJSON replacement, telegram parser).
+
+### F. Keyword Word Boundary (`§26/34 & 51`)
+
+1. **Decision needed:** letter-led literals are whole words only where the grammar uses a rule named `word` or `atom`, or lists `keywords` (`Keywords_Apply`); everywhere else a literal is its characters (RFC ABNF relies on it: `"v"` matches the `v` of `v1.a`), so `ID` matches the front of `IDREF` under `sensitivity string %i`, and a `word` that is defined and not used does nothing, with no warning.  A boundary for every `%i` grammar would break the RFC corpus.  Options: (a) a warning when `word` is defined and unused, and when a letter-led literal is followed in the grammar by a rule that begins with a letter (`"new" name`); (b) a directive that turns the boundary on (`keywords { }` with no words, or a `boundary` line) and the default left as it is; (c) the boundary by default in `hbnf` dialect, off in `dialect abnf`.
 
 ---
 
