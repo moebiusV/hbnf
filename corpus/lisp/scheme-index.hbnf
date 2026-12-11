@@ -10,6 +10,10 @@
 ;   ix_use (name)            a symbol in code; the hook asks the context `bound` which binder it is under (none: the project's)
 ;   ix_quoted (name)         'name, where the name of a class is written
 ;   hk_import (spec) ix_lib (form) ix_export (name) ix_feature (form) ix_package (form) ix_top (form)    imports, the library declared, exports, (require|provide 'feature), in-package, a top-level form
+;   ix_datum (form)          every datum read as code: its span.  The nodes, nested by their spans, are the forms of the file: calls, their arguments, what the cursor is inside
+;   ix_fparam (item) ix_fmark (marker) ix_sig (list)   a formal of a definition (a name, a `(name default)` pair), a marker (&optional #:key . ...), and the whole list, which
+;                            lsindex.c reads as sift's signature-of-formals does: required, optional, key and rest parameters, and what they say of the arity
+;   ix_doc (string) ix_val (datum)   the docstring after the formals (or after the value of a variable) and the value, to tell which form the docstring belongs to
 ;
 ; What is quoted is data (read by `sdata`, which calls nothing); `let` reads its initializers before it binds the names (the first read, `&( )`, only to say
 ; what they mention), `let*` binds each name after its initializer.  Not read: the pattern variables of syntax-rules, let-values, let-syntax.
@@ -32,6 +36,12 @@ static void ix_export(const char *s, size_t n);
 static void ix_feature(const char *s, size_t n);
 static void ix_package(const char *s, size_t n);
 static void ix_top(const char *s, size_t n);
+static void ix_datum(const char *s, size_t n);
+static void ix_fparam(const char *s, size_t n);
+static void ix_fmark(const char *s, size_t n);
+static void ix_sig(const char *s, size_t n);
+static void ix_doc(const char *s, size_t n);
+static void ix_val(const char *s, size_t n);
 static void ix_libname(const char *s, size_t n);
 }
 include "scheme.hbnf"
@@ -40,7 +50,8 @@ context bound
 
 top   = topform | item | stray
 topform = datum %bind { ix_top(text, len); }
-datum = dfun | dfun0 | dmacro | dmacro0 | dmacrol | dmethod | dmethod0 | ddefl | ddefv | dsyntax | dalias | dconst | dvar | dclass | dstruct | dtype | dpackage | dmodule | deflib | letform | letstarform | letrecform | namedlet | doform | lambdaform | dolistform | mvbform
+datum = datum1 %bind { ix_datum(text, len); }
+datum1 = dfun | dfun0 | dmacro | dmacro0 | dmacrol | dmethod | dmethod0 | ddefl | ddefv | dsyntax | dalias | dconst | dvar | dclass | dstruct | dtype | dpackage | dmodule | deflib | letform | letstarform | letrecform | namedlet | doform | lambdaform | dolistform | mvbform
       | importform | usemod | exportform | featform | pkgform | quoted | quasi | prefixed | plist | blist | chr | strlit | bar | usesym
 dcomment = "#;" *( sp | nl | semi | bcomment ) [ sdata ]
 
@@ -62,7 +73,14 @@ bname  = bsym %bind bound += bsym
 binder = bname %bind { ix_binder(text, len); }
 part   = bsym %bind { ix_part(text, len); }
 marker = ( "#" | "&" | ":" ) *symch | "." !symch
-formal = marker | ( "(" | "[" ) bg binder *( bg !")" !"]" datum ) bg ( ")" | "]" ) | binder
+fitem  = ( "(" | "[" ) bg binder *( bg !")" !"]" datum ) bg ( ")" | "]" ) | binder
+formal = marker | fitem
+; the formals of a definition, each told to ix_fparam / ix_fmark, and the list to ix_sig; `sigb` is the list of (define (name . formals)), whose parenthesis is open
+sformal = marker %bind { ix_fmark(text, len); } | fitem %bind { ix_fparam(text, len); }
+sig    = "(" bg *( sformal bg ) ")" %bind { ix_sig(text, len); }
+sigb   = *( sformal bg ) ")" %bind { ix_sig(text, len); }
+dstr   = strlit %bind { ix_doc(text, len); }
+val    = datum %bind { ix_val(text, len); }
 formals = "(" bg *( formal bg ) ")" | binder
 dname  = "'" part | "#'" part | part
 
@@ -78,19 +96,19 @@ kw-struct = ( "define-record-type" | "cl-defstruct" | "defstruct" | "struct" ) !
 kw-type   = ( "deftype" | "define-condition" ) !symch
 kw-pkg    = ( "defpackage" | "define-package" ) !symch
 ; (defun name (formals) body), (define (name formals) body), and the forms of the same kinds that have no formals: (define name value), (defmacro name args body)
-dfun    = "(" bg kw-fun bg1 dname bg1 %scope "(" bg *( formal bg ) ")" body ")" %bind { hk_def(0, text, len); }
+dfun    = "(" bg kw-fun bg1 dname bg1 %scope sig [ bg dstr ] body ")" %bind { hk_def(0, text, len); }
 dfun0   = "(" bg kw-fun bg1 dname body ")" %bind { hk_def(0, text, len); }
-dmacro  = "(" bg kw-macro bg1 dname bg1 %scope "(" bg *( formal bg ) ")" body ")" %bind { hk_def(1, text, len); }
+dmacro  = "(" bg kw-macro bg1 dname bg1 %scope sig [ bg dstr ] body ")" %bind { hk_def(1, text, len); }
 dmacro0 = "(" bg kw-macro bg1 dname body ")" %bind { hk_def(1, text, len); }
 dmacrol = "(" bg "define-macro" !symch bg1 "(" bg dname bg %scope *( formal bg ) ")" body ")" %bind { hk_def(1, text, len); }
-dmethod = "(" bg kw-method bg1 dname bg1 %scope "(" bg *( formal bg ) ")" body ")" %bind { hk_def(2, text, len); }
+dmethod = "(" bg kw-method bg1 dname bg1 %scope sig [ bg dstr ] body ")" %bind { hk_def(2, text, len); }
 dmethod0 = "(" bg kw-method bg1 dname body ")" %bind { hk_def(2, text, len); }
-ddefl   = "(" bg kw-def bg1 "(" bg dname bg %scope *( formal bg ) ")" body ")" %bind { hk_def(0, text, len); }
+ddefl   = "(" bg kw-def bg1 "(" bg dname bg %scope sigb [ bg dstr ] body ")" %bind { hk_def(0, text, len); }
 ddefv   = "(" bg kw-def bg1 dname body ")" %bind { hk_def(3, text, len); }
 dsyntax = "(" bg "define-syntax" !symch bg1 dname body ")" %bind { hk_def(1, text, len); }
 dalias  = "(" bg "defalias" !symch bg1 dname body ")" %bind { hk_def(10, text, len); }
-dconst  = "(" bg kw-const bg1 dname body ")" %bind { hk_def(4, text, len); }
-dvar    = "(" bg kw-var bg1 dname body ")" %bind { hk_def(3, text, len); }
+dconst  = "(" bg kw-const bg1 dname [ bg1 val [ bg dstr ] ] body ")" %bind { hk_def(4, text, len); }
+dvar    = "(" bg kw-var bg1 dname [ bg1 val [ bg dstr ] ] body ")" %bind { hk_def(3, text, len); }
 dclass  = "(" bg kw-class bg1 dname body ")" %bind { hk_def(5, text, len); }
 dstruct = "(" bg kw-struct bg1 dname body ")" %bind { hk_def(6, text, len); }
 dtype   = "(" bg kw-type bg1 dname body ")" %bind { hk_def(7, text, len); }

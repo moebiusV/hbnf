@@ -47,12 +47,12 @@ int ix_dialect_of_path(const char *path) {
 }
 
 static void reset(ix_file *f) {
-    for (size_t i = 0; i < f->ndefs; i++) { free(f->defs[i].name); free(f->defs[i].package); }
+    for (size_t i = 0; i < f->ndefs; i++) { free(f->defs[i].name); free(f->defs[i].package); free(f->defs[i].params); }
     for (size_t i = 0; i < f->nrefs; i++) { free(f->refs[i].name); free(f->refs[i].package); }
     for (size_t i = 0; i < f->nimports; i++) free(f->imports[i].library);
     for (size_t i = 0; i < f->nexports; i++) free(f->exports[i]);
-    free(f->defs); free(f->refs); free(f->imports); free(f->exports); free(f->lib); free(f->provide);
-    f->defs = NULL; f->refs = NULL; f->imports = NULL; f->exports = NULL; f->lib = NULL; f->provide = NULL;
+    free(f->defs); free(f->refs); free(f->nodes); free(f->imports); free(f->exports); free(f->lib); free(f->provide);
+    f->defs = NULL; f->refs = NULL; f->nodes = NULL; f->nnodes = 0; f->imports = NULL; f->exports = NULL; f->lib = NULL; f->provide = NULL;
     f->ndefs = f->nrefs = f->nimports = f->nexports = 0;
     f->analysed = 0;
 }
@@ -142,6 +142,12 @@ static const char *B;
 static int dia;
 static ix_span *parts, *tops, *exps;                    /* the names written by forms, the top-level forms, the exports named: all of them, in the order read */
 static size_t nparts, ntops, nexps;
+typedef struct { ix_span at; int mark; } fev;                                 /* a formal or a marker of a formal list */
+typedef struct { ix_span at; ix_param *p; size_t n; int ok, req, opt, rest, anykey; } sigrec;
+static ix_span *nodes_raw, *docs, *vals;
+static fev *fevs;
+static sigrec *sigs;
+static size_t nnodes_raw, ndocs, nvals, nfevs, nsigs;
 typedef struct { ix_span at; char *key; ix_span last; } libname;
 static libname *libs;
 static size_t nlibs;
@@ -176,6 +182,11 @@ static char *symtok(const char *b, size_t l, int *kw, char **pkg) {
 }
 static void ix_part(const char *s, size_t n) { *(ix_span *)push((void **)&parts, &nparts, sizeof *parts) = span(s, n); }
 static void ix_top(const char *s, size_t n) { *(ix_span *)push((void **)&tops, &ntops, sizeof *tops) = span(s, n); }
+static void ix_datum(const char *s, size_t n) { *(ix_span *)push((void **)&nodes_raw, &nnodes_raw, sizeof *nodes_raw) = span(s, n); }
+static void ix_doc(const char *s, size_t n) { *(ix_span *)push((void **)&docs, &ndocs, sizeof *docs) = span(s, n); }
+static void ix_val(const char *s, size_t n) { *(ix_span *)push((void **)&vals, &nvals, sizeof *vals) = span(s, n); }
+static void ix_fparam(const char *s, size_t n) { fev *e = (fev *)push((void **)&fevs, &nfevs, sizeof *e); e->at = span(s, n); }
+static void ix_fmark(const char *s, size_t n) { fev *e = (fev *)push((void **)&fevs, &nfevs, sizeof *e); e->at = span(s, n); e->mark = 1; }
 static ix_ref *add_ref(const char *s, size_t n, int quoted, long bind) {
     int kw; char *pkg, *name = symtok(s, n, &kw, &pkg);
     ix_ref *r;
@@ -210,6 +221,65 @@ static int part_in(ix_span in, size_t skip, ix_span *out) {      /* the lowest p
     *out = best;
     return found;
 }
+/* the formal list a definition writes, read as sift's signature-of-formals reads it: the items (ix_fparam) and markers (ix_fmark) in the span, outermost first, in order */
+static int by_fev(const void *a, const void *b) { const fev *x = (const fev *)a, *y = (const fev *)b; return x->at.b != y->at.b ? (x->at.b > y->at.b ? 1 : -1) : (x->at.e < y->at.e) - (x->at.e > y->at.e); }
+static ix_span binder_in(ix_span in) {                       /* the name an item binds: its first binder (else the item) */
+    ix_span r = in;
+    int found = 0;
+    for (size_t i = 0; i < cur->ndefs; i++) { const ix_def *d = &cur->defs[i]; if (d->binding && !d->outline && inside(d->name_at, in) && (!found || d->name_at.b < r.b)) { r = d->name_at; found = 1; } }
+    return r;
+}
+static void ix_sig(const char *s, size_t n) {
+    ix_span in = span(s, n), prev = { 1, 0 };
+    sigrec *g = (sigrec *)push((void **)&sigs, &nsigs, sizeof *g);
+    size_t m = 0, np = 0;
+    int state = 0, after = 0;                                 /* 0 required 1 optional 2 key 3 aux; after: the next item is the rest parameter */
+    fev *e = (fev *)malloc((nfevs + 1) * sizeof *e);
+    for (size_t i = 0; i < nfevs; i++) if (inside(fevs[i].at, in)) e[m++] = fevs[i];
+    qsort(e, m, sizeof *e, by_fev);
+    g->at = in; g->ok = 1; g->p = (ix_param *)calloc(m + 1, sizeof *g->p);
+    for (size_t i = 0; i < m && g->ok; i++) {
+        const char *t = B + e[i].at.b;
+        size_t l = e[i].at.e - e[i].at.b;
+        int kind = state == 2 ? IX_KEY : state == 1 ? IX_OPTIONAL : IX_REQUIRED;
+        if (prev.b <= prev.e && inside(e[i].at, prev)) continue;
+        prev = e[i].at;
+        if (e[i].mark) {
+            size_t k = *t == '#' ? 2 : 1;
+            if (l == 1 && *t == '.') { after = 1; continue; }
+            if (l < k) { g->ok = 0; break; }
+            t += k; l -= k;
+            if ((l == 4 && !strncasecmp(t, "rest", 4)) || (l == 4 && !strncasecmp(t, "body", 4))) after = 1;
+            else if (l == 8 && !strncasecmp(t, "optional", 8)) state = 1;
+            else if (l == 3 && !strncasecmp(t, "key", 3)) state = 2;
+            else if (l == 3 && !strncasecmp(t, "aux", 3)) state = 3;
+            else if (l == 16 && !strncasecmp(t, "allow-other-keys", 16)) g->anykey = 1;
+            else if (!((l == 5 && !strncasecmp(t, "whole", 5)) || (l == 11 && !strncasecmp(t, "environment", 11)))) g->ok = 0;
+            continue;
+        }
+        if (state == 3 && !after) continue;
+        if (after) { kind = IX_REST; g->rest = 1; g->anykey = 1; }
+        else if (state == 0) g->req++;
+        else if (state == 1) g->opt++;
+        g->p[np++] = (ix_param){ kind, e[i].at, binder_in(e[i].at) };
+        if (after) break;
+    }
+    if (after && !g->rest) { g->rest = 1; g->anykey = 1; }
+    g->n = np;
+    free(e);
+}
+static size_t skipws(size_t p) { while (p < cur->n && strchr(" \t\r\n", B[p])) p++; return p; }
+static void attach(ix_def *d) {                  /* what the formals and the docstring that follow the name say about the definition */
+    const sigrec *g = NULL;
+    size_t a = skipws(d->name_at.e), at = (size_t)-1;
+    for (size_t i = nsigs; i-- > 0 && !g; ) if (sigs[i].at.b == a && inside(sigs[i].at, d->form)) g = &sigs[i];
+    if (g) {
+        d->sig = g->ok; d->req = g->req; d->opt = g->opt; d->rest = g->rest; d->anykey = g->anykey;
+        if (g->ok && g->n) { d->params = (ix_param *)malloc(g->n * sizeof *d->params); memcpy(d->params, g->p, g->n * sizeof *d->params); d->nparams = g->n; }
+        at = skipws(g->at.e);
+    } else for (size_t i = nvals; i-- > 0 && at == (size_t)-1; ) if (vals[i].b == a && inside(vals[i], d->form)) at = skipws(vals[i].e);
+    for (size_t i = ndocs; i-- > 0; ) if (docs[i].b == at && inside(docs[i], d->form)) { d->doc = docs[i]; break; }
+}
 static void hk_def(int kind, const char *s, size_t n) {
     ix_span in = span(s, n), nm;
     ix_def *d;
@@ -218,6 +288,7 @@ static void hk_def(int kind, const char *s, size_t n) {
     free(pkg);
     d = (ix_def *)push((void **)&cur->defs, &cur->ndefs, sizeof *d);
     d->name = name; d->kind = kind; d->outline = 1; d->scope = -1; d->name_at = nm; d->form = in;
+    attach(d);
     add_ref(B + nm.b, nm.e - nm.b, 0, -1);
 }
 static void ix_libname(const char *s, size_t n) {
@@ -301,7 +372,7 @@ static void settle(ix_file *f) {
     for (size_t i = 0; i < f->ndefs; i++) d[i].scope = (int)i;
     qsort(d, f->ndefs, sizeof *d, by_name_at);
     for (size_t i = k = 0; i < f->ndefs; i++) {
-        if (k && d[k - 1].name_at.b == d[i].name_at.b) { free(d[k - 1].name); d[k - 1] = d[i]; continue; }
+        if (k && d[k - 1].name_at.b == d[i].name_at.b) { free(d[k - 1].name); free(d[k - 1].params); d[k - 1] = d[i]; continue; }
         d[k++] = d[i];
     }
     f->ndefs = k;
@@ -337,6 +408,23 @@ static void settle(ix_file *f) {
         if (!x->quoted) { size_t p = x->at.b; while (p && strchr(" \t\r\n", B[p - 1])) p--; x->op = p && (B[p - 1] == '(' || B[p - 1] == '['); } else x->op = 0;
     }
 }
+static int by_node(const void *a, const void *b) { const ix_node *x = (const ix_node *)a, *y = (const ix_node *)b; return x->at.b != y->at.b ? (x->at.b > y->at.b ? 1 : -1) : (x->at.e < y->at.e) - (x->at.e > y->at.e); }
+static void build_nodes(ix_file *f) {              /* the data of the text, nested by their spans: the parent of each, in the order of the text */
+    size_t k = 0, sp = 0;
+    long *st = (long *)malloc((nnodes_raw + 1) * sizeof *st);
+    ix_node *r = (ix_node *)malloc((nnodes_raw + 1) * sizeof *r);
+    for (size_t i = 0; i < nnodes_raw; i++) r[i].at = nodes_raw[i];
+    qsort(r, nnodes_raw, sizeof *r, by_node);
+    for (size_t i = 0; i < nnodes_raw; i++) {
+        if (k && r[k - 1].at.b == r[i].at.b && r[k - 1].at.e == r[i].at.e) continue;
+        r[k] = r[i];
+        while (sp && r[st[sp - 1]].at.e < r[k].at.e) sp--;
+        r[k].parent = sp ? st[sp - 1] : -1;
+        st[sp++] = (long)k++;
+    }
+    f->nodes = r; f->nnodes = k;
+    free(st);
+}
 static int by_at(const void *a, const void *b) { const feature *x = (const feature *)a, *y = (const feature *)b; return (x->at.b > y->at.b) - (x->at.b < y->at.b); }
 static void features_to_file(ix_file *f) {
     qsort(features, nfeatures, sizeof *features, by_at);
@@ -358,15 +446,17 @@ static void analyse(ix_file *f) {
     if (f->dialect < 0) { f->dialect = lsp_svc_dialect(NULL, f->path, f->text, f->n); if (f->dialect < 0) f->dialect = 0; }
     cur = f; B = f->text; dia = f->dialect;
     setenv("LINT_DIALECT", names[dia], 1);              /* the reader of scheme.hbnf asks (lint_elisp) */
-    nparts = ntops = nexps = nlibs = nswitches = nfeatures = 0;
+    nparts = ntops = nexps = nlibs = nswitches = nfeatures = nnodes_raw = ndocs = nvals = nfevs = 0;
     if (parse_text_n(f->text, f->n, &tree, err, sizeof err, &l, &c)) {
         settle(f);
+        build_nodes(f);
         features_to_file(f);
     } else { reset(f); f->analysed = 1; }
     for (size_t i = 0; i < nlibs; i++) free(libs[i].key);
     for (size_t i = 0; i < nswitches; i++) free(switches[i].name);
     for (size_t i = 0; i < nfeatures; i++) free(features[i].name);
-    nlibs = nswitches = nfeatures = 0;
+    for (size_t i = 0; i < nsigs; i++) free(sigs[i].p);
+    nlibs = nswitches = nfeatures = nsigs = 0;
 }
 static void name_uri(ix_file *f) {                  /* a file that is not open is named by its path, percent-encoded */
     const char *p = f->path;
@@ -496,5 +586,231 @@ size_t ix_symbols(const char *query, int prefix, ix_site **out) {
             for (size_t k = 0; !hit && k + ql <= nl && (!prefix || k == 0); k++) hit = strncasecmp(d->name + k, query, ql) == 0;
             if (hit) { ix_site *r = (ix_site *)push((void **)out, &n, sizeof **out); r->file = all[i]; r->def = j; }
         }
+    return n;
+}
+
+/* ---- the queries of the editor: hover, signature help, inlay hints, completion (sift's analysis.scm) ---- */
+static char *grow(char *s, const char *add, size_t n) { size_t l = s ? strlen(s) : 0; s = (char *)realloc(s, l + n + 1); memcpy(s + l, add, n); s[l + n] = 0; return s; }
+static const char *sigil(const ix_file *f) { return f->dialect <= 1 ? "#:" : ":"; }
+char *ix_label(const ix_file *f, const ix_def *d, size_t i) {      /* sift's parameter-label: a key as the caller writes it, an atom as it is, a pair as written */
+    const ix_param *p = &d->params[i];
+    char *r = p->kind == IX_KEY ? grow(NULL, sigil(f), strlen(sigil(f))) : NULL;
+    ix_span at = p->kind == IX_KEY || p->at.e - p->at.b == p->name.e - p->name.b ? p->name : p->at;
+    return grow(r, f->text + at.b, at.e - at.b);
+}
+char *ix_summary(const ix_file *f, const ix_def *d) {
+    char t[96], *r;
+    size_t nk = 0;
+    if (d->rest) snprintf(t, sizeof t, "takes at least %d argument%s", d->req, d->req == 1 ? "" : "s");
+    else if (!d->opt) snprintf(t, sizeof t, "takes %d argument%s", d->req, d->req == 1 ? "" : "s");
+    else snprintf(t, sizeof t, "takes %d to %d arguments", d->req, d->req + d->opt);
+    r = grow(NULL, t, strlen(t));
+    if (d->anykey) return grow(r, ", and any keyword", 17);
+    for (size_t i = 0; i < d->nparams; i++) nk += d->params[i].kind == IX_KEY;
+    for (size_t i = 0, k = 0; i < d->nparams; i++) {
+        if (d->params[i].kind != IX_KEY) continue;
+        if (!k++) { snprintf(t, sizeof t, ", and the keyword%s ", nk == 1 ? "" : "s"); r = grow(r, t, strlen(t)); } else r = grow(r, ", ", 2);
+        r = grow(r, "`", 1); r = grow(r, f->dialect == 0 ? "#:" : ":", f->dialect == 0 ? 2 : 1); r = grow(r, f->text + d->params[i].name.b, d->params[i].name.e - d->params[i].name.b); r = grow(r, "`", 1);
+    }
+    return r;
+}
+/* the comment block that ends on the line above the form (sift's leading-comment), the lines joined, without their semicolons */
+static char *leading_comment(const ix_file *f, size_t at) {
+    size_t p = at;
+    char *r = NULL;
+    while (p && f->text[p - 1] != '\n') p--;
+    while (p) {
+        size_t le = p - 1, ls = le, a, b;
+        while (ls && f->text[ls - 1] != '\n') ls--;
+        for (a = ls; a < le && strchr(" \t\r", f->text[a]); a++) ;
+        for (b = le; b > a && strchr(" \t\r", f->text[b - 1]); b--) ;
+        if (a == b || f->text[a] != ';') break;
+        while (a < b && f->text[a] == ';') a++;
+        while (a < b && strchr(" \t", f->text[a])) a++;
+        { char *line = grow(NULL, f->text + a, b - a); if (r) line = grow(line, "\n", 1), line = grow(line, r, strlen(r)); free(r); r = line; }
+        p = ls;
+    }
+    return r;
+}
+char *ix_docstring(const ix_file *f, const ix_def *d, int comment) {
+    size_t b = d->doc.b, e = d->doc.e;
+    if (e > b) { if (e - b >= 2 && f->text[b] == '"' && f->text[e - 1] == '"') { b++; e--; } return grow(NULL, f->text + b, e - b); }
+    return comment ? leading_comment(f, d->form.b) : NULL;
+}
+
+/* the forms: a node is a call when it is a list whose first element is a symbol (not a keyword): `head' is that element */
+static long first_kid(const ix_file *f, long i) { return (size_t)i + 1 < f->nnodes && f->nodes[i + 1].parent == i ? i + 1 : -1; }
+static size_t skipbg(const ix_file *f, size_t p) {
+    while (p < f->n && (strchr(" \t\r\n", f->text[p]) || f->text[p] == ';')) { if (f->text[p] == ';') while (p < f->n && f->text[p] != '\n') p++; else p++; }
+    return p;
+}
+static int is_list(const ix_file *f, long i) { return i >= 0 && (f->text[f->nodes[i].at.b] == '(' || f->text[f->nodes[i].at.b] == '['); }
+static int is_symbol(const ix_file *f, long i) {
+    const char *t = f->text + f->nodes[i].at.b;
+    int kw; char *pkg, *nm;
+    if (strchr("'`,", *t) || !(nm = symtok(t, f->nodes[i].at.e - f->nodes[i].at.b, &kw, &pkg))) return 0;
+    free(pkg); free(nm);
+    return !kw;
+}
+static int is_call(const ix_file *f, long i, long *head) {
+    long h = i >= 0 && is_list(f, i) ? first_kid(f, i) : -1;
+    if (h < 0 || f->nodes[h].at.b != skipbg(f, f->nodes[i].at.b + 1) || !is_symbol(f, h)) return 0;
+    *head = h;
+    return 1;
+}
+static size_t arguments(const ix_file *f, long call, long **out) {      /* the elements after the head */
+    size_t n = 0;
+    *out = NULL;
+    for (size_t j = (size_t)call + 1; j < f->nnodes && f->nodes[j].at.b < f->nodes[call].at.e; j++)
+        if (f->nodes[j].parent == call && f->nodes[j].at.b != f->nodes[call + 1].at.b) { *out = (long *)realloc(*out, (n + 1) * sizeof **out); (*out)[n++] = (long)j; }
+    return n;
+}
+static int is_keyword(const ix_file *f, long i) {
+    const char *t = f->text + f->nodes[i].at.b;
+    size_t l = f->nodes[i].at.e - f->nodes[i].at.b;
+    return (l > 2 && t[0] == '#' && t[1] == ':') || (l > 1 && t[0] == ':' && f->dialect >= 2);
+}
+static long innermost(const ix_file *f, size_t off) { long r = -1; for (size_t i = 0; i < f->nnodes && f->nodes[i].at.b <= off; i++) if (off < f->nodes[i].at.e) r = (long)i; return r; }
+static size_t keyword_position(const ix_file *f, const ix_def *d, long kw) {
+    const char *t = f->text + f->nodes[kw].at.b;
+    size_t l = f->nodes[kw].at.e - f->nodes[kw].at.b;
+    { size_t skip = *t == '#' ? 2 : 1; t += skip; l -= skip; }
+    for (size_t i = 0; i < d->nparams; i++) {
+        const ix_param *p = &d->params[i];
+        if (p->kind == IX_KEY && p->name.e - p->name.b == l && !strncasecmp(f->text + p->name.b, t, l)) return i;
+    }
+    return 0;
+}
+int ix_signature_at(const ix_file *f, size_t off, ix_sighelp *out) {
+    long n = innermost(f, off), c = -1, h = -1, *a;
+    size_t na, pos = 0, active = 0;
+    ix_site *s;
+    const ix_def *d;
+    int done = 0;
+    dia = f->dialect;
+    for (long k = n; k >= 0 && c < 0; k = f->nodes[k].parent) if (is_call(f, k, &h) && f->nodes[h].at.e < off) c = k;
+    if (c < 0) {                                    /* a call that takes nothing has no argument for the cursor to be in */
+        long k = n >= 0 && !is_list(f, n) ? f->nodes[n].parent : n;
+        if (k >= 0 && is_call(f, k, &h) && arguments(f, k, &a) == 0) c = k;
+    }
+    if (c < 0 || !is_call(f, c, &h) || !ix_definitions_at(f, f->nodes[h].at.b, &s)) return 0;
+    d = &s[0].file->defs[s[0].def];
+    out->file = s[0].file; out->def = d; free(s);
+    if (!d->sig) return 0;
+    na = arguments(f, c, &a);
+    for (size_t k = 0; k < na && !done; k++) {
+        long arg = a[k];
+        if (is_keyword(f, arg)) {
+            if (off <= f->nodes[arg].at.e || (k + 1 < na && off <= f->nodes[a[k + 1]].at.e)) { active = keyword_position(f, d, arg); done = 1; }
+            k++;
+        } else if (off <= f->nodes[arg].at.e) { active = pos; done = 1; } else pos++;
+    }
+    if (!done) active = pos;
+    out->active = !d->nparams ? 0 : active > d->nparams - 1 ? d->nparams - 1 : active;
+    free(a);
+    return 1;
+}
+
+/* the type an argument states outright (sift's obvious-type): a literal, a quoted list, a call of lambda, list or vector */
+static const char *literal_type(const char *t, size_t l) {
+    int kw; char *pkg, *nm;
+    if (*t == '"') return "string";
+    if (l > 1 && t[0] == '#' && t[1] == '\\') return "character";
+    if (!strcmp(t, "#t") || !strcmp(t, "#f") || !strncmp(t, "#true", 5) || !strncmp(t, "#false", 6)) return "boolean";
+    if (*t != '#' && *t != '|' && (nm = symtok(t, l, &kw, &pkg))) { free(nm); free(pkg); return NULL; }
+    return *t != '#' && *t != '|' && (isdigit((unsigned char)*t) || (l > 1 && strchr("+-.", *t))) ? "number" : NULL;
+}
+static const char *obvious_type(const ix_file *f, long i) {
+    const char *t = f->text + f->nodes[i].at.b;
+    size_t l = f->nodes[i].at.e - f->nodes[i].at.b;
+    int quoted = 0;
+    while (l && (strchr("'`,@", *t) || (l > 1 && t[0] == '#' && strchr("'`,", t[1])))) { size_t k = *t == '#' ? 2 : 1; t += k; l -= k; quoted = 1; }
+    if (*t == '(' || *t == '[') {
+        long h;
+        if (quoted) return "list";
+        if (is_call(f, i, &h)) {
+            const char *n = f->text + f->nodes[h].at.b;
+            size_t nl = f->nodes[h].at.e - f->nodes[h].at.b;
+            return nl == 6 && !strncmp(n, "lambda", 6) ? "procedure" : nl == 4 && !strncmp(n, "list", 4) ? "list" : nl == 6 && !strncmp(n, "vector", 6) ? "vector" : NULL;
+        }
+        return NULL;
+    }
+    return !strncmp(t, "#(", 2) ? "vector" : literal_type(t, l);
+}
+size_t ix_hints(const ix_file *f, size_t from, size_t to, int kinds, ix_hint **out) {
+    size_t n = 0;
+    dia = f->dialect;
+    *out = NULL;
+    for (size_t i = 0; i < f->nnodes; i++) {
+        long h, *a;
+        size_t na;
+        const ix_def *d = NULL;
+        ix_site *s = NULL;
+        int named = 1, any = 0;
+        size_t pos = 0;
+        if (!is_call(f, (long)i, &h)) continue;
+        na = arguments(f, (long)i, &a);
+        for (size_t k = 0; k < na; k++) any |= f->nodes[a[k]].at.b >= from && f->nodes[a[k]].at.b <= to;
+        if (any && (kinds & 1) && ix_definitions_at(f, f->nodes[h].at.b, &s)) d = &s[0].file->defs[s[0].def];
+        for (size_t k = 0; any && k < na; k++) {
+            long arg = a[k];
+            int kw = is_keyword(f, arg), here = f->nodes[arg].at.b >= from && f->nodes[arg].at.b <= to;
+            const char *type = (kinds & 2) && here ? obvious_type(f, arg) : NULL;
+            if (here && named && !kw && d && pos < d->nparams) {
+                const ix_span nm = d->params[pos].name;
+                ix_hint *x = (ix_hint *)push((void **)out, &n, sizeof **out);
+                x->at = f->nodes[arg].at.b; x->kind = 2; x->label = grow(NULL, s[0].file->text + nm.b, nm.e - nm.b);
+            }
+            if (type) { ix_hint *x = (ix_hint *)push((void **)out, &n, sizeof **out); x->at = f->nodes[arg].at.b; x->kind = 1; x->label = grow(NULL, type, strlen(type)); }
+            if (named && !kw) pos++;
+            named = named && !kw;
+        }
+        free(a); free(s);
+    }
+    return n;
+}
+
+/* completion: the names, local first, ranked by sift's completion-rank: whether the name starts with what is typed, then whether it is the buffer's own, then the name */
+typedef struct { char *name; int kind, local; size_t seq; } cand;
+static int by_cand(const void *a, const void *b) { const cand *x = (const cand *)a, *y = (const cand *)b; int c = strcmp(x->name, y->name); return c ? c : (x->seq > y->seq) - (x->seq < y->seq); }
+static int by_sort(const void *a, const void *b) { return strcmp(((const ix_item *)a)->sort, ((const ix_item *)b)->sort); }
+size_t ix_complete(const ix_file *f, size_t off, ix_item **out) {
+    static const int lsp_kind[] = { 3, 3, 3, 6, 21, 7, 22, 25, 9, 9, 3, 6 };
+    size_t nc = 0, nf, n = 0, p = off > f->n ? f->n : off, seq = 0;
+    cand *c = NULL;
+    const ix_file *const *all = ix_files(&nf);
+    char *needle;
+    *out = NULL;
+    while (p && (isalnum((unsigned char)f->text[p - 1]) || (unsigned char)f->text[p - 1] >= 0x80 || strchr("-_?!*+/<>=:#", f->text[p - 1]))) p--;
+    needle = grow(NULL, f->text + p, off - p);
+    for (char *q = needle; *q; q++) *q = (char)tolower((unsigned char)*q);
+    for (size_t pass = 0; pass < 2; pass++)
+        for (size_t i = 0; i < nf; i++) {
+            const ix_file *g = all[i];
+            if ((pass == 0) != (g == f) || (g != f && g->dialect != f->dialect)) continue;
+            for (size_t j = 0; j < g->ndefs; j++) {
+                const ix_def *d = &g->defs[j];
+                cand *x;
+                if (!d->outline || d->scope != -1) continue;
+                x = (cand *)push((void **)&c, &nc, sizeof *c);
+                x->name = d->name; x->kind = g->open || g == f ? lsp_kind[d->kind] : 6; x->local = g == f; x->seq = seq++;
+            }
+        }
+    qsort(c, nc, sizeof *c, by_cand);
+    for (size_t i = 0; i < nc; i++) {
+        char *low, rank[2], *sort;
+        ix_item *it;
+        if (i && !strcmp(c[i].name, c[i - 1].name)) continue;
+        low = grow(NULL, c[i].name, strlen(c[i].name));
+        for (char *q = low; *q; q++) *q = (char)tolower((unsigned char)*q);
+        rank[0] = !*needle ? '1' : !strncmp(low, needle, strlen(needle)) ? '0' : strstr(low, needle) ? '1' : '2';
+        rank[1] = c[i].local ? '0' : '1';
+        sort = grow(NULL, rank, 2); sort = grow(sort, c[i].name, strlen(c[i].name));
+        it = (ix_item *)push((void **)out, &n, sizeof **out);
+        it->name = grow(NULL, c[i].name, strlen(c[i].name)); it->kind = c[i].kind; it->sort = sort;
+        free(low);
+    }
+    qsort(*out, n, sizeof **out, by_sort);
+    free(c); free(needle);
     return n;
 }

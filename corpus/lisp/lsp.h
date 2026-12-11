@@ -13,4 +13,6 @@ char *lsp_svc_format(int dialect, const char *text, size_t n, char *err, size_t 
 char *lsp_svc_fix(int dialect, const char *text, size_t n, char *err, size_t errlen);       /* the text with every fix made (free it), or NULL */
 int lsp_svc_lint(int dialect, const char *name, const char *text, size_t n, lsp_finding **out, size_t *count, char *err, size_t errlen);   /* 0, and the findings in order (free them with lsp_svc_free); else 1 */
 void lsp_svc_free(lsp_finding *f, size_t count);
+const char *lsp_svc_option(const char *key);                                   /* a setting of the configuration (the command line's over the files'), or NULL */
+const char *lsp_svc_describe(const char *rule);                                /* what a rule is for (rules.inc), or NULL */
 #endif

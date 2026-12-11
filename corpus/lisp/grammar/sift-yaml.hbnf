@@ -17,7 +17,7 @@
 ;   indent-rules:                    a list, one item to a line, at the key's column or further in
 ;     - [with-my-thing, 2]           a project's own macro: a column count, `body` or `align`
 ;
-; A key of the language server or of the output that this program does not use is read and ignored; a key nobody knows is an error, `unknown configuration key`;
+; A key of the language server or of the output that this program does not use is read and ignored (`hover`, `completion` and `inlay-hints` it uses); a key nobody knows is an error, `unknown configuration key`;
 ; a value that does not fit its key is an error that says what was expected, with the line and the column.  What this grammar
 ; refuses that sift reads (and gets wrong): anchors, tags, `{a: b}`, `|` blocks, a list over several lines in square brackets.
 prefix none
@@ -62,6 +62,10 @@ typed   = "dialect:" 1*SP q(v-dialect) stmt-end
         | "loop-keywords:" 1*SP q(v-loop) stmt-end
         | "severity:" 1*SP q(v-severity) stmt-end
         | names-key ":" ( 1*SP names-val stmt-end | stmt-end 1*( *skip *SP "-" 1*SP name stmt-end ) )
+; the keys of the language server that it answers by: `hover` and `completion` turn an answer off, `inlay-hints` says which hints (or `false`)
+        | ( "hover" | "completion" ) ":" 1*SP q(v-bool) stmt-end
+        | "inlay-hints:" ( 1*SP ( q(v-bool) | "[" *SP [ v-hint *( *SP "," *SP v-hint ) *SP ] "]" ) stmt-end | stmt-end 1*( *skip *SP "-" 1*SP v-hint stmt-end ) )
+v-hint  = "parameters" | "types"
 ; the keys the linters read (they reach them as LINT_OPTIONS), and sift's selection of checkers and its least severity
 count-key = "line-length" | "max-depth" | "max-elements" | "max-definition-depth" | "max-cognitive-complexity" | "max-cyclomatic-complexity" | "max-positional"
 names-key = "single-letter-names" | "field-macros" | "checkers" | "exclude-checkers"
@@ -80,12 +84,12 @@ q(X)    := X | DQUOTE X DQUOTE | "'" X "'"
 
 ; the keys of the language server and the output, which this program does not use: a scalar, a list on a line, or a list one item to a line
 ignored = ignored-key ":" ( 1*SP *~( LF | CR ) stmt-end | stmt-end *( *skip *SP "-" 1*SP *~( LF | CR ) stmt-end ) )
-ignored-key = "hover" | "completion" | "inlay-hints" | "stdlib" | "download-sources" | "compiler-diagnostics" | "optimize-imports" | "sort-imports"
+ignored-key = "stdlib" | "download-sources" | "compiler-diagnostics" | "optimize-imports" | "sort-imports"
             | "file-filter" | "format" | "color" | "quiet" | "verbose"
 
 ; any other key is an error (a known key with a value that does not fit is refused above, not here)
 unknown = !known-key 1*~( 0x3A | 0x20 | 0x0A | 0x0D ) ":" *~( LF | CR ) stmt-end
-known-key = ( "dialect" | "style" | "indent-char" | "indent-rules" | "indent" | "brackets" | "blank-lines" | "encoding" | "comment-align" | "force" | count-key | names-key | "inputs-simplification" | "loop-keywords" | "severity" | ignored-key ) ":"
+known-key = ( "dialect" | "style" | "indent-char" | "indent-rules" | "indent" | "brackets" | "blank-lines" | "encoding" | "comment-align" | "force" | count-key | names-key | "inputs-simplification" | "loop-keywords" | "severity" | "hover" | "completion" | "inlay-hints" | ignored-key ) ":"
 {
 #include <stdlib.h>
 #include <string.h>

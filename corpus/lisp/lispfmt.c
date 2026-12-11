@@ -28,8 +28,8 @@ const char *rewrite_text;
 int lispfmt_cfg_parse(const char *text, char *err, size_t errlen, size_t *line, size_t *col);
 
 typedef struct { char *name, *value, *src; } setting;     /* src: the file the setting is from, or the command line */
-static setting cfg[256], cli[256];                  /* the settings of the configuration files (in the order of their layers) and of the command line */
-static int ncfg, ncli;
+static setting cfg[256], cli[256], srv[256];        /* the settings of the configuration files (in the order of their layers), of the command line, and those only the language server reads (hover, completion, inlay-hints) */
+static int ncfg, ncli, nsrv;
 static const char *files[256];
 static int nfiles, want_help, want_version, want_write, want_stdin, want_check, want_watch, want_emacs, want_verbose, min_sev, out_json, out_github, out_sarif;
 static const char *config_fmt;                      /* --format=yaml|yml|scheme (for config show) */
@@ -180,6 +180,7 @@ void lispfmt_cfg_entry(const char *key, size_t klen, const char *val, size_t vle
     (void)line; (void)col;
     if (strcmp(k, "indent-rules") == 0) { if (!is(val, vlen, "[]")) rules_of(val, vlen); }
     else if (strcmp(k, "severity") == 0) { char *v = lower(val[0] == '"' || val[0] == '\'' ? val + 1 : val, 1); cfg_sev = v[0] == 'i' ? 0 : v[0] == 'w' ? 1 : 2; free(v); }
+    else if (!strcmp(k, "hover") || !strcmp(k, "completion") || !strcmp(k, "inlay-hints")) put(srv, &nsrv, k, val, vlen);
     else if (is_lint_key(k) && strcmp(k, "brackets") != 0) put_lint(0, k, val, vlen);
     else if (strcmp(k, "force") != 0) { put(cfg, &ncfg, k, val, vlen); if (strcmp(k, "brackets") == 0) put_lint(0, k, val, vlen); }        /* force: a text with a fault is formatted anyway, here */
     free(k);
@@ -658,9 +659,9 @@ static const struct { const char *key, *type, *def, *flag, *desc; } config_keys[
 #include "configkeys.inc"
 };
 /* what this program does with a key of sift's configuration */
-static const char *const used_keys[] = { "dialect", "style", "indent", "indent-char", "indent-rules", "brackets", "blank-lines", "comment-align", "force", NULL };
+static const char *const used_keys[] = { "dialect", "style", "indent", "indent-char", "indent-rules", "brackets", "blank-lines", "comment-align", "force", "hover", "completion", "inlay-hints", NULL };
 static const char *const ignored_keys[] = { "line-length", "inputs-simplification", "max-depth", "max-elements", "max-definition-depth", "max-cognitive-complexity", "max-cyclomatic-complexity",
-    "max-positional", "single-letter-names", "field-macros", "hover", "completion", "inlay-hints", "stdlib", "download-sources", "compiler-diagnostics", "optimize-imports", "sort-imports",
+    "max-positional", "single-letter-names", "field-macros", "stdlib", "download-sources", "compiler-diagnostics", "optimize-imports", "sort-imports",
     "file-filter", "checkers", "exclude-checkers", "severity", "format", "color", "quiet", "verbose", "loop-keywords", NULL };
 static int in_list(const char *const *l, const char *k) { for (; *l; l++) if (strcmp(*l, k) == 0) return 1; return 0; }
 /* the settings this program shows: key, default (as the yaml file says it), how the scheme form writes it (b boolean or false, s symbol, n number, q string) */
@@ -1021,3 +1022,5 @@ int lsp_svc_lint(int d, const char *name, const char *text, size_t n, lsp_findin
     return 0;
 }
 void lsp_svc_free(lsp_finding *f, size_t count) { for (size_t i = 0; i < count; i++) free(f[i].msg); free(f); }
+const char *lsp_svc_option(const char *key) { int i = last_of(srv, nsrv, key); return i >= 0 ? srv[i].value : NULL; }
+const char *lsp_svc_describe(const char *rule) { for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++) if (strcmp(rules[i].name, rule) == 0) return rules[i].description; return NULL; }

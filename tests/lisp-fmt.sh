@@ -55,7 +55,7 @@ g "1:1 entry indent-rules []
 2:1 entry force false" 'indent-rules: []\nforce: false'
 g "1:1 unknown line-lenght" 'line-lenght: 90\n'
 g "1:1 entry severity warning
-2:1 ignored inlay-hints
+2:1 entry inlay-hints [parameters, types]
 3:1 entry checkers   - a
 5:1 entry style 'dangling'" "severity: warning\ninlay-hints: [parameters, types]\ncheckers:\n  - a\nstyle: 'dangling'\n"
 g "1:1 entry line-length 100
@@ -66,6 +66,11 @@ g "1:1 entry line-length 100
 6:1 entry inputs-simplification SAFE
 7:1 entry loop-keywords literal
 8:1 entry max-cyclomatic-complexity 4" 'line-length: 100  # c\nmax-positional: "3"\nsingle-letter-names: [i, j, k]\nfield-macros: []\nexclude-checkers: a, b\ninputs-simplification: SAFE\nloop-keywords: literal\nmax-cyclomatic-complexity: 4\n'
+g "1:1 entry hover false
+2:1 entry completion on
+3:1 entry inlay-hints   - types" 'hover: false\ncompletion: on\ninlay-hints:\n  - types\n'
+g "error 1:8:" 'hover: maybe\n'
+g "error 1:14:" 'inlay-hints: loud\n'
 g "1:1 entry field-macros   - a ...
 4:1 entry brackets square" 'field-macros:\n  - a\n  - "b c"\nbrackets: square\n'
 g "error 1:14:" 'line-length: 0\n'
