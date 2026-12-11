@@ -125,7 +125,6 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 
 ### 3.1 Hard Blockers (Fix First)
 
-- [ ] **`§26/50` — Unicode range-table blowup:** A rule of ~700 Unicode code-point ranges followed by repetition copies the tail per branch (700×700 = 126–132 MB of C, or hangs generator on multi-char alternatives). *Fix:* Merge single-range alternatives into one range-list class in `Char_DNF` before building sequences.
 - [ ] **`§26/52` — Zig exponential nesting:** Zig backend slows ~3.5× per nesting level (`[[[[[[[[1]]]]]]]]` takes 22 s at depth 8 vs. 1 ms in C).
 - [ ] **`§26/34 & 51` — Keyword word-boundary bug under `sensitivity string %i`:** Without naming `word` or `keywords`, letter-led literals prefix-match (`ID` matches `IDREF`, `"new"` matches `newValues`), and defining `word` without using it silently does nothing.
 - [ ] **`§26/21` — C NUL truncation on rewrite grammars:** `parse_text_n(const char *, size_t)` now handles NUL bytes for non-rewrite C grammars (`d5753b7`, `tests/parsen.sh`), but grammars with rewrites still truncate at the first NUL byte.
@@ -182,7 +181,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 ### Phase 0 — Triage, Hard Blockers & Name Mangling
 
 1. [x] Fix `hbnf.adb:283` (`--layouts=DIR`), cherry-pick `parse-no-copy` (`8c7d594`), and `-v`/`--version` (the named commit `0f869a2` does not exist in the repository; the flag was written fresh).
-2. [ ] Fix `§26/50` (merge single-range classes in `Char_DNF`), `§26/52` (Zig exponential nesting), `§26/34 & 51` (`%i` keyword word-boundaries), and the rewrite-grammar remainder of `§26/21` (`parse_text_n`).
+2. [ ] Fix `§26/52` (Zig exponential nesting), `§26/34 & 51` (`%i` keyword word-boundaries), and the rewrite-grammar remainder of `§26/21` (`parse_text_n`).  (`§26/50` is done: C backend, see IMPLEMENTED.md.)
 3. [ ] Settle Q18–Q21 and add `-std=c99`/`-std=gnu99` and `g++` compile gates (`R146`, `R147`).
 4. [ ] Implement decided name-mangling rules (`R678`–`R684`): `hyper_` default prefix for HyperBNF dialect (preserving `bnf_`/`ebnf_`/`abnf_`/`ybnf_`), dialect-prefix on output-language reserved-word fields, `-` → `_` without counter, global counter `_1`, `_2`, ... only for non-identifier chars and case-folded collisions.
 5. [ ] Complete §3.3 code hygiene (stale error strings, 4 dead templates, `Class_Kind` dedup, local paths).

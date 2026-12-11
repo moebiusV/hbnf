@@ -290,6 +290,87 @@ package body HBNF_Compilable is
       return 0;
    end Find;
 
+   Class_Merge : Natural := 0;
+
+   function Span_Less (A, B : Cp_Span) return Boolean is (A.Lo < B.Lo);
+
+   procedure Set_Class_Merge (N : Natural) is
+   begin
+      Class_Merge := N;
+   end Set_Class_Merge;
+
+   package Span_Sorting is new Cp_Span_Vectors.Generic_Sorting ("<" => Span_Less);
+
+   --  The branches, with each run of Class_Merge or more that are one code point made one branch of one class
+   --  (the order of the branches is kept: the run stands where its first branch stood).
+   function Merge_Classes (Branches : Cp_Branch_Atom_Vectors.Vector) return Cp_Branch_Atom_Vectors.Vector is
+      function Is_One (B : Cp_Atom_Vectors.Vector) return Boolean is
+        (Natural (B.Length) = 1 and then B (1).Kind = Single);
+      Result : Cp_Branch_Atom_Vectors.Vector;
+      K      : Natural := 1;
+      N      : constant Natural := Natural (Branches.Length);
+   begin
+      if Class_Merge = 0 then
+         return Branches;
+      end if;
+      while K <= N loop
+         declare
+            Last : Natural := K;
+         begin
+            if Is_One (Branches (K)) then
+               while Last < N and then Is_One (Branches (Last + 1)) loop
+                  Last := Last + 1;
+               end loop;
+            end if;
+            if Last - K + 1 < Class_Merge then
+               for J in K .. Last loop
+                  Result.Append (Branches (J));
+               end loop;
+            else
+               declare
+                  Spans  : Cp_Span_Vectors.Vector;
+                  Merged : Cp_Span_Vectors.Vector;
+                  One    : Cp_Atom_Vectors.Vector;
+                  Cls    : Cp_Atom (Single);
+               begin
+                  for J in K .. Last loop
+                     declare
+                        A : constant Cp_Atom := Branches (J) (1);
+                     begin
+                        Spans.Append (Cp_Span'(Lo => A.Lo, Hi => A.Hi));
+                        if A.Hi2 >= A.Lo2 then
+                           Spans.Append (Cp_Span'(Lo => A.Lo2, Hi => A.Hi2));
+                        end if;
+                        for X of A.Extra loop
+                           Spans.Append (X);
+                        end loop;
+                     end;
+                  end loop;
+                  Span_Sorting.Sort (Spans);
+                  for Sp of Spans loop      --  overlapping and touching spans are one
+                     if not Merged.Is_Empty and then Sp.Lo <= Merged.Last_Element.Hi + 1 then
+                        if Sp.Hi > Merged.Last_Element.Hi then
+                           Merged.Reference (Merged.Last_Index).Hi := Sp.Hi;
+                        end if;
+                     else
+                        Merged.Append (Sp);
+                     end if;
+                  end loop;
+                  Cls := (Kind => Single, Lo => Merged (1).Lo, Hi => Merged (1).Hi, Lo2 => 1, Hi2 => 0,
+                          Extra => Cp_Span_Vectors.Empty_Vector);
+                  for I in 2 .. Natural (Merged.Length) loop
+                     Cls.Extra.Append (Merged (I));
+                  end loop;
+                  One.Append (Cls);
+                  Result.Append (One);
+               end;
+            end if;
+            K := Last + 1;
+         end;
+      end loop;
+      return Result;
+   end Merge_Classes;
+
    function Char_DNF (Rules : Rule_Vectors.Vector; Nm : String)
       return Cp_Branch_Atom_Vectors.Vector is
 
@@ -539,7 +620,8 @@ package body HBNF_Compilable is
                   elsif E.Kind = Char_Range then
                      for B of Branches loop
                         B.Append (Cp_Atom'(Kind => Single,
-                                           Lo => E.Lo, Hi => E.Hi, Lo2 => 1, Hi2 => 0));
+                                           Lo => E.Lo, Hi => E.Hi, Lo2 => 1, Hi2 => 0,
+                                           Extra => Cp_Span_Vectors.Empty_Vector));
                      end loop;
                   elsif E.Kind = Literal then
                      declare
@@ -555,7 +637,8 @@ package body HBNF_Compilable is
                                  for Rg of V loop
                                     Cat.Append (Cp_Atom'(Kind => Single,
                                                          Lo => Rg.Lo, Hi => Rg.Hi,
-                                                         Lo2 => Rg.Lo2, Hi2 => Rg.Hi2));
+                                                         Lo2 => Rg.Lo2, Hi2 => Rg.Hi2,
+                                                         Extra => Cp_Span_Vectors.Empty_Vector));
                                  end loop;
                                  New_Branches.Append (Cat);
                               end;
@@ -660,7 +743,7 @@ package body HBNF_Compilable is
                   St := K + 1;
                end if;
             end loop;
-            return Branches;
+            return Merge_Classes (Branches);
          end;
       end Atom_Pat;
    begin

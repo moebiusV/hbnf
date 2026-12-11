@@ -79,6 +79,13 @@ package HBNF_Compilable is
    --  Col_Test is `x where (col = 6)`: Lo numbers the condition (Col_Cond), as written; a backend writes it in its language
    --  (HBNF_Grammar.Col_Condition_Text) on `c_`, the column; it moves nothing.
    type Cp_Atom_Kind is (Single, Repeat, Look, Bol, Eol, Iter, Col_Test);
+
+   --  A span of code points: the ranges of a class that is more than two (see Set_Class_Merge).
+   type Cp_Span is record
+      Lo, Hi : Natural;
+   end record;
+   package Cp_Span_Vectors is new Ada.Containers.Vectors (Positive, Cp_Span);
+   use type Cp_Span_Vectors.Vector;
    type Look_Body;                                   --  completed below
    type Look_Access is access Look_Body;
    type Cp_Atom (Kind : Cp_Atom_Kind := Single) is record
@@ -86,7 +93,9 @@ package HBNF_Compilable is
       Lo2    : Natural := 1;           --  a second range for a Single, as in Cp_Range (Hi2 < Lo2: none)
       Hi2    : Natural := 0;
       case Kind is
-         when Single | Bol | Eol | Col_Test => null;
+         when Single =>
+            Extra : Cp_Span_Vectors.Vector := Cp_Span_Vectors.Empty_Vector;   --  more ranges of the same class (Lo .. Hi and Lo2 .. Hi2 are the first), sorted, apart
+         when Bol | Eol | Col_Test => null;
          when Repeat =>
             Min : Natural;                  --  minimum iterations
             Max : Natural;                  --  0 = unbounded
@@ -127,6 +136,13 @@ package HBNF_Compilable is
 
    function Look_Helpers (DNF : Cp_Branch_Atom_Vectors.Vector)
       return Look_Helper_Vectors.Vector;
+
+   --  A run of N or more branches of a character rule that are each one code point (the ranges of a Unicode
+   --  class: the 700 ranges of an identifier start) is made one branch whose one position is the class: what
+   --  follows the run is then written once and not once for each range (700 ranges and a repetition after
+   --  them were 126 MB of C).  0, the default, merges nothing: the other backends do not read a class of
+   --  more than two ranges yet (the C backend asks for 32).
+   procedure Set_Class_Merge (N : Natural);
 
    function Char_DNF
      (Rules : HBNF_Grammar.Rule_Vectors.Vector; Nm : String)

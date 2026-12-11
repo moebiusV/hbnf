@@ -365,6 +365,8 @@ begin
    --  The C, Rust, Zig and Ada backends scan a rule of characters that holds a lookahead or repeats a group
    --  (the Iter atom); tree-sitter and the rest read it a character at a time, as before.
    HBNF_Grammar.Set_Scan_Look (To_String (Backend) in "c" | "rust" | "zig" | "ada");
+   --  A run of 32 or more single-code-point branches (a Unicode class) is one class in the C backend, which reads more than two ranges of one.
+   HBNF_Compilable.Set_Class_Merge (if To_String (Backend) = "c" then 32 else 0);
 
    --  A grammar whose first rule holds bit fields (RFCPLAN.md step 7b) goes to
    --  the wire emitters; the text rules it keeps (those `bitsof` names) are

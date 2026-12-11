@@ -10110,9 +10110,38 @@ package body HBNF_C is
 
       --  Emit one single code point: a direct byte compare when it is ASCII,
       --  else a UTF-8 decode (the code point may be multi-byte).
+      --  The test of a class of more than two ranges (see HBNF_Compilable.Set_Class_Merge) on the decoded code point `c`:
+      --  the ranges are sorted and apart, so the test halves them (`(c <= hi && lower half) || (c >= lo && upper half)`)
+      --  and is as deep as the logarithm of their number.
+      function Class_Cond (A : Cp_Atom) return String is
+         All_Spans : Cp_Span_Vectors.Vector;
+         function Tree (L, R : Positive) return String is
+         begin
+            if L = R then
+               return Range_Cond (All_Spans (L).Lo, All_Spans (L).Hi);
+            end if;
+            declare
+               M : constant Positive := (L + R) / 2;
+            begin
+               return "((c <= " & Img (All_Spans (M).Hi) & " && " & Tree (L, M) & ") || (c >= "
+                 & Img (All_Spans (M + 1).Lo) & " && " & Tree (M + 1, R) & "))";
+            end;
+         end Tree;
+      begin
+         All_Spans.Append (Cp_Span'(Lo => A.Lo, Hi => A.Hi));
+         for X of A.Extra loop
+            All_Spans.Append (X);
+         end loop;
+         return Tree (1, Positive (All_Spans.Length));
+      end Class_Cond;
+
       procedure Emit_Single (A : Cp_Atom; Ind : String; Fail : String) is
       begin
-         if A.Hi < 16#80# and then (A.Hi2 < A.Lo2 or else A.Hi2 < 16#80#) then
+         if not A.Extra.Is_Empty then
+            Append (Res, Ind & "{ uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off, len, &c); if (!n || !"
+              & Class_Cond (A) & ") " & Fail & "; off += n; }");
+            Append (Res, LF);
+         elsif A.Hi < 16#80# and then (A.Hi2 < A.Lo2 or else A.Hi2 < 16#80#) then
             Append (Res, Ind & "if (pos + off >= len) " & Fail & ";");
             Append (Res, LF);
             Append (Res, Ind & "{ unsigned char b = (unsigned char)s[pos + off];");
@@ -10503,7 +10532,8 @@ package body HBNF_C is
          Any_Rt : Boolean := False;
 
          function In_Single (A : Cp_Atom; B : Natural) return Boolean is
-           ((B >= A.Lo and then B <= A.Hi) or else (A.Hi2 >= A.Lo2 and then B >= A.Lo2 and then B <= A.Hi2));
+           ((B >= A.Lo and then B <= A.Hi) or else (A.Hi2 >= A.Lo2 and then B >= A.Lo2 and then B <= A.Hi2)
+            or else (for some X of A.Extra => B >= X.Lo and then B <= X.Hi));
          function In_Range (A : Cp_Range; B : Natural) return Boolean is
            ((B >= A.Lo and then B <= A.Hi) or else (A.Hi2 >= A.Lo2 and then B >= A.Lo2 and then B <= A.Hi2));
 
@@ -10784,7 +10814,7 @@ package body HBNF_C is
             begin
                for B of DNF loop
                   if Natural (B.Length) = 1 and then B (1).Kind = Single
-                    and then B (1).Hi < 16#80#
+                    and then B (1).Hi < 16#80# and then B (1).Extra.Is_Empty
                   then
                      if not First then
                         Append (Fast, " || ");
