@@ -44,6 +44,7 @@ static int lint_say(const char *code, const char *msg, const char *at);
 static int lint_note(const char *code, const char *msg, const char *at);
 static void su_unused(const char *rule, const char *s, size_t n);
 static int su_shadow(const char *s, size_t n);
+static int lint_at(const char *at);
 static int su_dups(const char *text, size_t len);
 static int lint_say_head(const char *code, const char *msg, const char *at);
 extern const char *rewrite_text;
@@ -27083,15 +27084,29 @@ static const char *lint_seen[256];
 static size_t lint_seen_at[256];
 static int lint_n;
 void lint_emit(size_t line, size_t col, const char *rule, const char *msg);   /* where a finding goes: the driver says (lintemit.inc prints it, lispfmt collects it) */
+static void lint_lc(size_t o, size_t *line, size_t *col) {
+    *line = 1; *col = 1;
+    for (size_t i = 0; i < o && rewrite_text[i]; i++) { if (rewrite_text[i] == '\n') { ++*line; *col = 1; } else if (((unsigned char)rewrite_text[i] & 0xC0) != 0x80) ++*col; }
+}
 static int lint_note(const char *code, const char *msg, const char *at) {
-    size_t o = hbnf_orig_offset(at), line = 1, col = 1;
+    size_t o = hbnf_orig_offset(at), line, col;
     const char *only = getenv("SC_ONLY");
     if (only && strcmp(only, code)) return 0;
     for (int i = 0; i < lint_n; i++) if (lint_seen_at[i] == o && lint_seen[i] == code) return 0;
     if (lint_n < 256) { lint_seen[lint_n] = code; lint_seen_at[lint_n++] = o; }
-    for (size_t i = 0; i < o && rewrite_text[i]; i++) { if (rewrite_text[i] == '\n') { line++; col = 1; } else if (((unsigned char)rewrite_text[i] & 0xC0) != 0x80) col++; }
+    lint_lc(o, &line, &col);
     lint_emit(line, col, code, msg);
     return 0;
+}
+/* with SC_AT="LINE:COL", only the fix of the finding there (what a quickfix of the language server asks) */
+static int lint_at(const char *at) {
+    const char *w = getenv("SC_AT");
+    size_t line, col;
+    char t[64];
+    if (!w) return 1;
+    lint_lc(hbnf_orig_offset(at), &line, &col);
+    snprintf(t, sizeof t, "%zu:%zu", line, col);
+    return strcmp(w, t) == 0;
 }
 /* a rule with a fix says it and takes the match (with SC_ONLY, only the rule named is fixed) */
 static int lint_say_head(const char *code, const char *msg, const char *at) {
@@ -27103,6 +27118,6 @@ static int lint_say(const char *code, const char *msg, const char *at) {
     const char *only = getenv("SC_ONLY");
     if (hbnf_rr_pending()) return 1;
     lint_note(code, msg, at);
-    return !only || !strcmp(only, code);
+    return (!only || !strcmp(only, code)) && lint_at(at);
 }
 

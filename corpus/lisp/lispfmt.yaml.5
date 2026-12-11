@@ -33,6 +33,9 @@ utf-8 (utf8), latin1 (iso-8859-1), euc-jp (euc), shift_jis (sjis), gbk (cp936), 
 .BR comment-align ", " force
 true (yes, on) or false (no, off).
 .TP
+.BR optimize-imports ", " sort-imports
+true (yes, on) or false (no, off); default true.  Whether the language server's code actions remove the unused imports and sort the specifications of the import forms.
+.TP
 .B indent-rules
 \fB[]\fR, or a list of lines, each \fB\- [NAME, SPEC]\fR, where SPEC is a number, body or align (the names may be quoted):
 .PP
@@ -81,7 +84,7 @@ Read by \fBlispfmt lsp\fR only:
 \fBinlay\-hints\fR is \fBfalse\fR, or \fBparameters\fR and \fBtypes\fR in a list (\fB[parameters, types]\fR, or one to a line), default \fBparameters\fR.
 .SH IGNORED KEYS
 These belong to the language server and the output of sift and are accepted so that a project's file is not refused; their values are not read:
-stdlib, download-sources, compiler-diagnostics, optimize-imports, sort-imports, file-filter, format, color, quiet, verbose.
+hover, completion, inlay-hints, stdlib, download-sources, compiler-diagnostics, file-filter, format, color, quiet, verbose.
 .PP
 Any other key is an error: \fBFILE:LINE:COL: unknown configuration key `KEY'\fR.
 .SH SEE ALSO

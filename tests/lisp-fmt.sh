@@ -30,7 +30,7 @@ make -s -C corpus/lisp BUILD="$W" CC=cc all > "$W/make.log" 2>&1 || { echo "lisp
 sh corpus/lisp/build.sh corpus/lisp/scheme-lint.hbnf "$W/lint" 2> "$W/err" || { echo "lisp-fmt: FAIL (linter: $(head -c 300 "$W/err"))"; exit 1; }
 # the parsers generated from the grammars of corpus/lisp/grammar are committed: they must be what the grammars make (make -C corpus/lisp regen-parsers)
 mkdir "$W/regen" && sh corpus/lisp/regen-parsers.sh "$W/regen" > /dev/null 2>&1 || { echo "lisp-fmt: FAIL (regen-parsers.sh)"; exit 1; }
-for g in lispfmt-cli sift-yaml lsp-json scheme-index; do
+for g in lispfmt-cli sift-yaml lsp-json scheme-index scheme-act; do
 	n=$((n + 1))
 	cmp -s "$W/regen/$g.c" "corpus/lisp/generated/$g.c" || { echo "lisp-fmt: FAIL (corpus/lisp/generated/$g.c is not what grammar/$g.hbnf makes: make -C corpus/lisp regen-parsers)"; fail=1; }
 done
@@ -146,7 +146,7 @@ ce 1 --indent-rule=nobody
 ce 1 --line-length=0
 c "command lsp" lsp
 # the language server (`lispfmt lsp'): recorded sessions (corpus/lisp/tests/lsp), the JSON of each message read by the grammar grammar/lsp-json.hbnf
-for s in session errors nav query query-config; do
+for s in session errors nav query query-config actions refactor; do
 	n=$((n + 1))
 	sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/$s.jsonl corpus/lisp/tests/lsp/$s.expected 0 || fail=1
 done

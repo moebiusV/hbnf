@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include "lsp.h"
 #include "lsindex.h"
+#include "act.h"
 
 int lsp_json_parse(const char *text, size_t len, char *err, size_t errlen);   /* generated/lsp-json.c (compiled as lsp-json.o, with its own parse_text names) */
 
@@ -262,6 +263,16 @@ static size_t finding_offset(const char *t, size_t n, const lsp_finding *f) {   
     for (size_t k = 1; k < f->col && off < n && t[off] != '\n'; k++) off += u8len((unsigned char)t[off]);
     return off > n ? n : off;
 }
+static size_t finding_end(const doc *d, size_t off) { return off < d->n ? (off + u8len((unsigned char)d->text[off]) > d->n ? d->n : off + u8len((unsigned char)d->text[off])) : off; }
+/* one finding as a diagnostic: the character it starts at */
+static void put_diag(sb *b, const doc *d, const lsp_finding *f) {
+    size_t off = finding_offset(d->text, d->n, f), l0, c0, l1, c1;
+    position_of(d->text, off, &l0, &c0); position_of(d->text, finding_end(d, off), &l1, &c1);
+    puts_(b, "{\"range\":"); put_range(b, l0, c0, l1, c1);
+    putf(b, ",\"severity\":%ld,\"code\":", f->severity == 2 ? 1 : f->severity == 1 ? 2 : 3); put_cstr(b, f->code);
+    puts_(b, ",\"codeDescription\":{\"href\":"); { sb h = { 0 }; puts_(&h, rules_page); put(&h, "#", 1); puts_(&h, f->code); put_cstr(b, h.p); free(h.p); }
+    puts_(b, "},\"source\":\"lispfmt\",\"message\":"); put_cstr(b, f->msg); put(b, "}", 1);
+}
 /* the findings of the text of a document, as the array an editor expects (free it) */
 static char *diagnostics_of(doc *d, char *err, size_t errlen) {
     lsp_finding *f;
@@ -272,17 +283,7 @@ static char *diagnostics_of(doc *d, char *err, size_t errlen) {
     free(path);
     if (bad) { free(b.p); return NULL; }
     put(&b, "[", 1);
-    for (i = 0; i < nf; i++) {
-        size_t off = finding_offset(d->text, d->n, &f[i]), l0, c0, l1, c1;
-        position_of(d->text, off, &l0, &c0);
-        if (off < d->n) position_of(d->text, off + u8len((unsigned char)d->text[off]) > d->n ? d->n : off + u8len((unsigned char)d->text[off]), &l1, &c1);
-        else { l1 = l0; c1 = c0; }
-        if (i) put(&b, ",", 1);
-        puts_(&b, "{\"range\":"); put_range(&b, l0, c0, l1, c1);
-        putf(&b, ",\"severity\":%ld,\"code\":", f[i].severity == 2 ? 1 : f[i].severity == 1 ? 2 : 3); put_cstr(&b, f[i].code);
-        puts_(&b, ",\"codeDescription\":{\"href\":"); { sb h = { 0 }; puts_(&h, rules_page); put(&h, "#", 1); puts_(&h, f[i].code); put_cstr(&b, h.p); free(h.p); }
-        puts_(&b, "},\"source\":\"lispfmt\",\"message\":"); put_cstr(&b, f[i].msg); put(&b, "}", 1);
-    }
+    for (i = 0; i < nf; i++) { if (i) put(&b, ",", 1); put_diag(&b, d, &f[i]); }
     put(&b, "]", 1);
     lsp_svc_free(f, nf);
     return b.p;
@@ -320,7 +321,7 @@ static void on_initialize(const jn *id, const jn *p) {
     watchers = ref(ref(ref(ref(p, "capabilities"), "workspace"), "didChangeWatchedFiles"), "dynamicRegistration") && ref(ref(ref(ref(p, "capabilities"), "workspace"), "didChangeWatchedFiles"), "dynamicRegistration")->type == 't';
     pf(&b, "{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":false}},"
         "\"documentFormattingProvider\":true,"
-        "\"codeActionProvider\":{\"codeActionKinds\":[\"source.fixAll\",\"source.fixAll.lispfmt\"],\"resolveProvider\":false},"
+        "\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\",\"refactor.extract\",\"refactor.inline\",\"refactor.rewrite\",\"source.fixAll\",\"source.fixAll.lispfmt\",\"source.organizeImports\",\"source.optimizeImports.lispfmt\",\"source.sortImports.lispfmt\"],\"resolveProvider\":false},"
         "\"definitionProvider\":true,\"referencesProvider\":true,\"documentHighlightProvider\":true,\"documentSymbolProvider\":true,\"workspaceSymbolProvider\":true,"
         "\"renameProvider\":{\"prepareProvider\":true},\"positionEncoding\":\"utf-16\","
         "\"hoverProvider\":true,\"inlayHintProvider\":{\"resolveProvider\":false},\"completionProvider\":{\"resolveProvider\":false,\"triggerCharacters\":[\"#\",\":\"]},"
@@ -451,20 +452,96 @@ static int only_accepts(const jn *only, const char *kind) {
     for (size_t i = 0; i < only->n; i++) { const char *r = str_of(only->kid[i]); if (r && (kind_matches(r, kind) || kind_matches(kind, r))) return 1; }
     return 0;
 }
+/* ---- code actions (sift's lsp.scm): the fixes of the findings under the range, then what act.c makes of the tree (extract, inline), the format of the definition
+   under the cursor, the imports, and fix-all; `only' filters them by kind ---- */
+static void put_action(sb *b, const doc *d, const char *title, const char *kind, const lsp_finding *diag, const act_edit *e, size_t n) {
+    if (b->n > 1) put(b, ",", 1);
+    puts_(b, "{\"title\":"); put_cstr(b, title); puts_(b, ",\"kind\":"); put_cstr(b, kind);
+    if (diag) { puts_(b, ",\"diagnostics\":["); put_diag(b, d, diag); put(b, "]", 1); }
+    puts_(b, ",\"edit\":{\"documentChanges\":[{\"textDocument\":{\"uri\":"); put_cstr(b, d->uri);
+    if (d->has_version) putf(b, ",\"version\":%ld", d->version);
+    puts_(b, "},\"edits\":[");
+    for (size_t i = 0; i < n; i++) {
+        size_t l0, c0, l1, c1;
+        position_of(d->text, e[i].b, &l0, &c0); position_of(d->text, e[i].e, &l1, &c1);
+        if (i) put(b, ",", 1);
+        puts_(b, "{\"range\":"); put_range(b, l0, c0, l1, c1); puts_(b, ",\"newText\":"); put_cstr(b, e[i].text); put(b, "}", 1);
+    }
+    puts_(b, "]}]}}");
+}
+static void put_whole_action(sb *b, const doc *d, const char *title, const char *kind, const char *text) {       /* sift answers a buffer-wide change as one edit of everything */
+    act_edit e = { 0, d->n, (char *)text };
+    put_action(b, d, title, kind, NULL, &e, 1);
+}
+static size_t number_of(const jn *j) { return is_number(j) ? (size_t)j->num : 0; }
+static char *fix_only_unused_imports(const doc *d) {            /* the text with the unused imports gone (free it); NULL if the setting is off */
+    char err[512];
+    return lsp_svc_flag("optimize-imports") ? lsp_svc_fix_only(d->dialect, d->text, d->n, "unused-import", err, sizeof err) : NULL;
+}
 static void on_code_action(const jn *id, const jn *p) {
     const char *uri = str_of(ref(ref(p, "textDocument"), "uri"));
+    const jn *only = ref(ref(p, "context"), "only"), *r = ref(p, "range");
     doc *d = uri ? find_doc(uri) : NULL;
-    char err[512], *fixed;
+    char err[512], *path, *pruned, *sorted;
+    size_t start, end, fb, fe, nact, i;
+    int organize;
+    lsp_finding *f;
+    act_action *act;
     sb b = { 0 };
-    if (!d || !only_accepts(ref(ref(p, "context"), "only"), "source.fixAll.lispfmt")) { reply(id, "[]"); return; }
-    fixed = lsp_svc_fix(d->dialect, d->text, d->n, err, sizeof err);
-    if (!fixed || strcmp(fixed, d->text) == 0) { free(fixed); reply(id, "[]"); return; }
-    puts_(&b, "[{\"title\":\"lispfmt: fix every safe finding in this buffer\",\"kind\":\"source.fixAll.lispfmt\",\"edit\":{\"documentChanges\":[{\"textDocument\":{\"uri\":");
-    put_cstr(&b, d->uri);
-    if (d->has_version) putf(&b, ",\"version\":%ld", d->version);
-    puts_(&b, "},\"edits\":[{\"range\":"); put_whole(&b, d->text, d->n); puts_(&b, ",\"newText\":"); put_cstr(&b, fixed); puts_(&b, "}]}]}}]");
+    if (!d) { reply(id, "[]"); return; }
+    start = offset_of(d->text, d->n, number_of(ref(ref(r, "start"), "line")), number_of(ref(ref(r, "start"), "character")));
+    end = offset_of(d->text, d->n, number_of(ref(ref(r, "end"), "line")), number_of(ref(ref(r, "end"), "character")));
+    puts_(&b, "[");
+    if (only_accepts(only, "quickfix")) {       /* the findings the range touches, else those on the line of its start; each that has a fix */
+        size_t nf, line, touching = 0;
+        path = path_of_uri(d->uri);
+        if (!lsp_svc_lint(d->dialect, path, d->text, d->n, &f, &nf, err, sizeof err)) {
+            position_of(d->text, start, &line, &i);
+            for (i = 0; i < nf; i++) touching += finding_offset(d->text, d->n, &f[i]) <= end && finding_end(d, finding_offset(d->text, d->n, &f[i])) >= start;
+            for (i = 0; i < nf; i++) {
+                size_t o = finding_offset(d->text, d->n, &f[i]);
+                char *rep, *title;
+                if (touching ? !(o <= end && finding_end(d, o) >= start) : f[i].line - 1 != line) continue;
+                if (lsp_svc_quickfix(d->dialect, d->text, d->n, f[i].line, f[i].col, f[i].rule, &fb, &fe, &rep)) continue;
+                { act_edit e = { fb, fe, rep }; title = (char *)malloc(strlen(f[i].code) + strlen(f[i].msg) + 16); sprintf(title, "lispfmt %s: %s", f[i].code, f[i].msg); put_action(&b, d, title, "quickfix", &f[i], &e, 1); free(title); }
+                free(rep);
+            }
+            lsp_svc_free(f, nf);
+        }
+        free(path);
+    }
+    act_read(d->dialect, d->text, d->n);
+    if (only_accepts(only, "refactor.extract")) { nact = act_extract(end, &act); for (i = 0; i < nact; i++) put_action(&b, d, act[i].title, act[i].kind, NULL, act[i].edit, act[i].n); act_free(act, nact); }
+    if (only_accepts(only, "refactor.inline")) { nact = act_inline(end, &act); for (i = 0; i < nact; i++) put_action(&b, d, act[i].title, act[i].kind, NULL, act[i].edit, act[i].n); act_free(act, nact); }
+    if (only_accepts(only, "refactor.rewrite") && act_top_at(start, &fb, &fe)) {      /* the definition alone, formatted: only a top-level form, only if it reads and changes */
+        char *frag = (char *)malloc(fe - fb + 1), *out;
+        memcpy(frag, d->text + fb, fe - fb); frag[fe - fb] = 0;
+        out = lsp_svc_format(d->dialect, frag, fe - fb, err, sizeof err);
+        if (out && strcmp(out, frag)) { act_edit e = { fb, fe, out }; put_action(&b, d, "lispfmt: format this definition", "refactor.rewrite", NULL, &e, 1); }
+        free(out); free(frag);
+    }
+    organize = only && only->type == 'a' && only->n && only_accepts(only, "source.organizeImports");
+    pruned = organize || only_accepts(only, "source.optimizeImports.lispfmt") ? fix_only_unused_imports(d) : NULL;
+    if (pruned && only_accepts(only, "source.optimizeImports.lispfmt") && strcmp(pruned, d->text)) put_whole_action(&b, d, "lispfmt: optimize imports", "source.optimizeImports.lispfmt", pruned);
+    sorted = lsp_svc_flag("sort-imports") ? act_sort_imports() : NULL;
+    if (sorted && only_accepts(only, "source.sortImports.lispfmt")) put_whole_action(&b, d, "lispfmt: sort imports", "source.sortImports.lispfmt", sorted);
+    free(sorted);
+    if (organize) {        /* the standard "organize imports": remove, then sort; asked for by name or by `source' */
+        const char *text = pruned ? pruned : d->text;
+        act_read(d->dialect, text, strlen(text));
+        sorted = lsp_svc_flag("sort-imports") ? act_sort_imports() : NULL;
+        if (sorted || pruned) { const char *t = sorted ? sorted : pruned; if (strcmp(t, d->text)) put_whole_action(&b, d, "lispfmt: organize imports", "source.organizeImports", t); }
+        free(sorted);
+    }
+    free(pruned);
+    if (only_accepts(only, "source.fixAll.lispfmt")) {
+        char *fixed = lsp_svc_fix(d->dialect, d->text, d->n, err, sizeof err);
+        if (fixed && strcmp(fixed, d->text)) put_whole_action(&b, d, "lispfmt: fix every safe finding in this buffer", "source.fixAll.lispfmt", fixed);
+        free(fixed);
+    }
+    puts_(&b, "]");
     reply(id, b.p);
-    free(b.p); free(fixed);
+    free(b.p);
 }
 
 /* ---- navigation: answered from the index of the project (lsindex.c) ---- */

@@ -1003,6 +1003,8 @@ static const fmt_api_t *svc_api(int d) {
 }
 char *lsp_svc_format(int d, const char *text, size_t n, char *err, size_t errlen) { return svc_api(d)->run(text, n, err, errlen); }
 char *lsp_svc_fix(int d, const char *text, size_t n, char *err, size_t errlen) { svc_api(d); return fix_text(text, &n, err, errlen); }
+/* the text with the fixes of one rule made (free it) */
+char *lsp_svc_fix_only(int d, const char *text, size_t n, const char *rule, char *err, size_t errlen) { char *r; svc_api(d); setenv("SC_ONLY", rule, 1); r = fix_text(text, &n, err, errlen); unsetenv("SC_ONLY"); return r; }
 int lsp_svc_lint(int d, const char *name, const char *text, size_t n, lsp_finding **out, size_t *count, char *err, size_t errlen) {
     size_t k = 0;
     lsp_finding *r;
@@ -1021,6 +1023,35 @@ int lsp_svc_lint(int d, const char *name, const char *text, size_t n, lsp_findin
     *out = r; *count = k;
     return 0;
 }
+/* the fix of the one finding of `rule' at line:col (the linters run with SC_AT and SC_ONLY, once each): the span of the text it changes, [*b, *e), and what takes the place (free it); 1 if it has none */
+int lsp_svc_quickfix(int d, const char *text, size_t n, size_t line, size_t col, const char *rule, size_t *b, size_t *e, char **rep) {
+    static const lint_fn engines[3] = { lint_scope, lint_pat, lint_lint };
+    char at[64], err[512], *fixed = NULL;
+    size_t m = 0, p = 0, s = 0;
+    svc_api(d);
+    export_lint_options();
+    setenv("LINT_DIALECT", dialect_names[cur_dialect], 1);
+    snprintf(at, sizeof at, "%zu:%zu", line, col);
+    setenv("SC_AT", at, 1); setenv("SC_ONLY", rule, 1);
+    for (int i = 0; i < 3 && !fixed; i++) {
+        char *f;
+        if (engines[i](text, n, 1, &f, err, sizeof err)) break;
+        if (f && strlen(f) == n && memcmp(f, text, n) == 0) free(f); else fixed = f;
+    }
+    unsetenv("SC_AT"); unsetenv("SC_ONLY");
+    nfound = 0;
+    if (!fixed) return 1;
+    m = strlen(fixed);
+    while (p < n && p < m && text[p] == fixed[p]) p++;
+    while (s < n - p && s < m - p && text[n - 1 - s] == fixed[m - 1 - s]) s++;
+    while (p > 0 && ((unsigned char)text[p] & 0xC0) == 0x80) p--;                                   /* not inside a character */
+    while (s > 0 && p + s <= m && n - s < n && ((unsigned char)text[n - s] & 0xC0) == 0x80) s--;
+    *b = p; *e = n - s; *rep = copy(fixed + p, m - s - p);
+    free(fixed);
+    return 0;
+}
+/* a boolean setting of the configuration (optimize-imports, sort-imports): off when it says false, no, off or #f */
+int lsp_svc_flag(const char *key) { const char *src, *v = value_for(key, "true", &src); return !(strcmp(v, "false") == 0 || strcmp(v, "no") == 0 || strcmp(v, "off") == 0 || strcmp(v, "#f") == 0); }
 void lsp_svc_free(lsp_finding *f, size_t count) { for (size_t i = 0; i < count; i++) free(f[i].msg); free(f); }
 const char *lsp_svc_option(const char *key) { int i = last_of(srv, nsrv, key); return i >= 0 ? srv[i].value : NULL; }
 const char *lsp_svc_describe(const char *rule) { for (size_t i = 0; i < sizeof rules / sizeof rules[0]; i++) if (strcmp(rules[i].name, rule) == 0) return rules[i].description; return NULL; }

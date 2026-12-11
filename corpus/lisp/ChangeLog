@@ -5,6 +5,15 @@
 	* lsp.c, lsp.h, lispfmt.c: textDocument/hover (definition, else the rule under the cursor), completion, signatureHelp, inlayHint and their capabilities;
 	  the settings hover, completion and inlay-hints (grammar/sift-yaml.hbnf reads them; they are kept apart from the formatter's options).
 	* tests/lsp/query, query-config: recorded sessions (the second with a configuration, tests/lsp/query-config.yaml, read as sift.yaml).
+	* scheme-act.hbnf, generated/scheme-act.c, act.c, act.h: the tree of a text (every datum calls act_node; a list takes the data on the stack that begin
+	  inside it) and what sift's analysis.scm and imports.scm make of it: extract (let, procedure, lambda, define of a lambda), inline, the sort of
+	  `(import ...)` specs and `#:use-module` clauses.
+	* lsp.c: textDocument/codeAction in sift's order with context.only: quickfix, refactor.extract, refactor.inline, refactor.rewrite,
+	  source.optimizeImports.lispfmt, source.sortImports.lispfmt, source.organizeImports, source.fixAll.lispfmt; put_diag is the diagnostic of a finding
+	  (diagnostics_of uses it).  lispfmt.c: lsp_svc_quickfix (the fix of one finding), lsp_svc_fix_only, lsp_svc_flag (optimize-imports, sort-imports).
+	* scheme-pat.hbnf, scheme-lint.hbnf, scheme-scope.hbnf: SC_AT=LINE:COL limits the fixes to the finding there (with SC_ONLY, the rule); scheme-lint
+	  honours SC_ONLY.  lint_emit is not changed.  lint-infer.inc: scandir's list was freed when the directory was not there (a crash).
+	* tests/lsp/actions.jsonl, refactor.jsonl.
 
 2026-12-11  David Walther
 	* scheme-pat.hbnf: unused-binding and unused-argument by hbnf's counting facts and `%exit` (a use is `=> N.uses += 1`, a binder ends with

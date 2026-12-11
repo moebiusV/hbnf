@@ -1,0 +1,29 @@
+; The tree of a Lisp text, for the code actions of the language server (act.c): the reader of scheme.hbnf with a hook on each datum.
+;
+; A datum calls act_node when it has been read, and the data inside it have been read (and have called it) before it, so act.c builds the tree
+; with a stack: a list takes the data on the stack that begin inside it as its elements.  Kinds: 0 a list ( ) or [ ], 1 a vector #( ), 2 a reader
+; prefix and its datum (' ` , ,@ #'), 3 an atom (symbol, number, string, character).  What `#;` comments out is not a datum (sdata calls nothing).
+; The reader is total: any text makes a tree, a closer that is missing is taken as written.
+;
+;   sh corpus/lisp/regen-parsers.sh      writes corpus/lisp/generated/scheme-act.c
+prefix none
+whitespace none
+{
+static void act_node(int kind, const char *s, size_t n);
+}
+include "scheme.hbnf"
+context bound
+%start lisp
+
+datum   = alist | ablist | apre | aatom
+alist   = plist %bind { act_node(text[0] == '#' ? 1 : 0, text, len); }
+ablist  = blist %bind { act_node(0, text, len); }
+apre    = prefixed %bind { act_node(2, text, len); }
+aatom   = ( chr | strlit | bar | sym ) %bind { act_node(3, text, len); }
+dcomment = "#;" *( sp | nl | semi | bcomment ) [ sdata ]
+
+sdata   = slist | sblist | chr | strlit | bar | spre | sym
+spre    = ptok [ sdata ]
+slist   = ( "(" | "#(" | "#u8(" | "#vu8(" ) *( !")" ( sitem | "]" ) ) [ ")" ]
+sblist  = "[" *( !"]" ( sitem | ")" ) ) [ "]" ]
+sitem   = nl | sp | semi | bcomment | dcomment | sdata
