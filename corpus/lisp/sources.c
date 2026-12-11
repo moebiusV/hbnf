@@ -60,6 +60,22 @@ static char *cache_root(void) {                                    /* $XDG_CACHE
     else { free(d); return NULL; }
     return d;
 }
+char *source_cache(void) { return cache_root(); }
+size_t source_count(void) {
+    char *root = cache_root();
+    DIR *o = root ? opendir(root) : NULL;
+    struct dirent *e;
+    size_t n = 0;
+    while (o && (e = readdir(o))) {
+        char t[PATH_MAX + 300];
+        if (e->d_name[0] == '.') continue;
+        snprintf(t, sizeof t, "%s/%s/tree", root, e->d_name);
+        n += nonempty(t);
+    }
+    if (o) closedir(o);
+    free(root);
+    return n;
+}
 static int safe_member(const char *n) {
     const char *s = n;
     if (!*n || *n == '/') return 0;

@@ -11,8 +11,11 @@
 #include <stdarg.h>
 #include <errno.h>
 #include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include "compiler.h"
+#include "proc.h"
 #include "lsp.h"
 #include "lsindex.h"
 #include "stdidx.h"
@@ -28,7 +31,7 @@ typedef struct { lrange range; char *text; } lchange;
 typedef struct { char *old, *new_; } lfile;
 typedef struct {
     char *id, *method, *uri, *text, *lang, *query, *new_name, *root_uri, *root_path, *folder, **only, **watched;
-    int m, version_set, no_decl, watch, in_change, nfolders;
+    int m, version_set, no_decl, watch, progress, in_change, nfolders;
     long version;
     lpos pos;
     lrange range;
@@ -109,7 +112,7 @@ void lsp_num(int what, const char *t, size_t n) {
     if (what == N_VERSION) { R.version = (long)v; R.version_set = 1; }
     else if (cur) { if (what == N_LINE) cur->line = (long)v; else cur->ch = (long)v; }
 }
-void lsp_flag(int which, int v) { if (which == F_WATCH) R.watch = v; else R.no_decl = !v; }
+void lsp_flag(int which, int v) { if (which == F_WATCH) R.watch = v; else if (which == F_PROGRESS) R.progress = v; else R.no_decl = !v; }
 void lsp_at(int which) {                                    /* where the next line and character go */
     lrange *r = R.in_change && R.nchg ? &R.chg[R.nchg - 1].range : &R.range;
     if (which == P_POS) cur = &R.pos; else if (which == P_START) cur = &r->s; else if (which == P_END) cur = &r->e; else r->has = 1;
@@ -329,7 +332,7 @@ static void publish_doc(doc *d, int force) {
 }
 
 /* ---- the server ---- */
-static int started, initialized_, shut;
+static int started, initialized_, shut, client_progress;
 
 static char root_name[4096];      /* the root being served, for the log */
 static int watchers;       /* the client registers file watchers when asked */
@@ -349,7 +352,7 @@ static void on_initialize(const char *id) {
     stdlib_configure(lsp_svc_option("stdlib"), lsp_svc_option("download-sources") && !strcmp(lsp_svc_option("download-sources"), "true"));
     if (!uri) uri = R.root_uri;
     if (uri && strncmp(uri, "file://", 7) == 0) { char *r = path_of_uri(uri); ix_root(r); snprintf(root_name, sizeof root_name, "%s", r); free(r); } else { ix_root(path); snprintf(root_name, sizeof root_name, "%s", path ? path : ""); }
-    watchers = R.watch;
+    watchers = R.watch; client_progress = R.progress;
     pf(&b, "{\"capabilities\":{\"textDocumentSync\":{\"openClose\":true,\"change\":1,\"save\":{\"includeText\":false}},"
         "\"documentFormattingProvider\":true,"
         "\"codeActionProvider\":{\"codeActionKinds\":[\"quickfix\",\"refactor.extract\",\"refactor.inline\",\"refactor.rewrite\",\"source.fixAll\",\"source.fixAll.lispfmt\",\"source.organizeImports\",\"source.optimizeImports.lispfmt\",\"source.sortImports.lispfmt\"],\"resolveProvider\":false},"
@@ -397,7 +400,7 @@ static int cjob_dialect;
 typedef struct { char *uri, *text; int dialect; } cpend;
 static cpend *cqueue;
 static size_t ncqueue;
-static int compiler_sync(void) { return getenv("LISPFMT_COMPILER_SYNC") != NULL; }       /* the tests: the report is waited for, so the order of the messages is the same each run */
+static int compiler_sync(void) { return getenv("LISPFMT_SYNC") != NULL || getenv("LISPFMT_COMPILER_SYNC") != NULL; }       /* the tests: the report is waited for, so the order of the messages is the same each run */
 static void start_next(void);
 static int enabled(const char *key) { const char *v = lsp_svc_option(key); return !v || (strcmp(v, "false") && strcmp(v, "no") && strcmp(v, "off")); }
 static void job_done(void) {
@@ -451,11 +454,95 @@ static void queue_compile(doc *d) {
     start_next();
     if (compiler_sync()) drain_job();
 }
+static void stop_warm(void);
 static void stop_compiler(void) {
+    stop_warm();
     if (cjob) { cd_cancel(cjob); cjob = NULL; free(cjob_uri); free(cjob_text); cjob_uri = cjob_text = NULL; }
     for (size_t i = 0; i < ncqueue; i++) { free(cqueue[i].uri); free(cqueue[i].text); }
     ncqueue = 0;
 }
+
+/* ---- the standard library, read ahead: at `initialized' a process of its own fetches the sources the setting names by URL and reads the four libraries (the work a first question would do), and says each step;
+   a client that has work-done progress is shown it as progress, any other as lines of the log (sift's warm-standard-libraries!) ---- */
+static int warm_fd = -1, warm_wfd = -1, warm_held, warm_ended, warm_libs;
+static long warm_pid;
+static char warm_buf[16384];
+static size_t warm_n;
+static const char *const progress_token = "sift-standard-library";
+static void progress_send(const char *value) {
+    sb b = { 0 };
+    puts_(&b, "{\"jsonrpc\":\"2.0\",\"method\":\"$/progress\",\"params\":{\"token\":\""); puts_(&b, progress_token); puts_(&b, "\",\"value\":"); puts_(&b, value); puts_(&b, "}}");
+    send_body(&b); free(b.p);
+}
+static void progress_kind(const char *kind, const char *message) {
+    sb v = { 0 };
+    puts_(&v, "{\"kind\":\""); puts_(&v, kind); put(&v, "\"", 1);
+    if (!strcmp(kind, "begin")) puts_(&v, ",\"title\":\"Indexing the standard library\",\"cancellable\":false"); else { puts_(&v, ",\"message\":"); put_cstr(&v, message); }
+    put(&v, "}", 1);
+    progress_send(v.p); free(v.p);
+}
+static void warm_report(const char *line) {                         /* in the process: one line to the server */
+    char c[1024];
+    size_t l;
+    snprintf(c, sizeof c - 1, "R %s", line);
+    for (char *p = c; *p; p++) if (*p == '\n') *p = ' ';
+    l = strlen(c); c[l] = '\n';
+    if (write(warm_wfd, c, l + 1) < 0) _exit(1);
+}
+static void warm_child(void) {
+    static const char *const names[4] = { "scheme", "racket", "elisp", "cl" };
+    int libs = 0;
+    char m[64], e[32];
+    stdlib_hold_urls(0);
+    stdlib_report(warm_report);
+    for (int d = 0; d < 4; d++) {
+        char *s;
+        snprintf(m, sizeof m, "indexing the %s library", names[d]);
+        warm_report(m);
+        if ((s = stdlib_warm(d))) { warm_report(s); free(s); libs++; }
+    }
+    snprintf(e, sizeof e, "E %d\n", libs);
+    if (write(warm_wfd, e, strlen(e)) < 0) _exit(1);
+    _exit(0);
+}
+static void start_warm(void) {
+    int p[2];
+    pid_t c;
+    if (!enabled("stdlib") || pipe(p) < 0) return;
+    if (client_progress) {
+        sb b = { 0 };
+        puts_(&b, "{\"jsonrpc\":\"2.0\",\"id\":\"sift-progress-create-"); puts_(&b, progress_token); puts_(&b, "\",\"method\":\"window/workDoneProgress/create\",\"params\":{\"token\":\""); puts_(&b, progress_token); puts_(&b, "\"}}");
+        send_body(&b); free(b.p);
+    }
+    fflush(stdout); fflush(stderr);
+    c = fork();
+    if (c < 0) { close(p[0]); close(p[1]); return; }
+    if (c == 0) { close(p[0]); warm_wfd = p[1]; warm_child(); }
+    close(p[1]);
+    warm_fd = p[0]; warm_pid = (long)c; warm_n = 0; warm_ended = 0; warm_libs = 0;
+    stdlib_report(NULL);                                             /* the process says it; this one reads the cache it made */
+    if (client_progress) progress_kind("begin", "");
+}
+static void warm_line(const char *l) {
+    if (l[0] == 'R' && l[1] == ' ') { if (client_progress) progress_kind("report", l + 2); else log_message(l + 2); }
+    else if (l[0] == 'E') { char m[64]; warm_libs = atoi(l + 2); warm_ended = 1; snprintf(m, sizeof m, "indexed %d librar%s", warm_libs, warm_libs == 1 ? "y" : "ies"); if (client_progress) progress_kind("end", m); }
+}
+static void warm_done(void) {
+    close(warm_fd); warm_fd = -1;
+    proc_wait(warm_pid);
+    if (!warm_ended && client_progress) progress_kind("end", "indexing failed");
+    if (warm_held) { warm_held = 0; stdlib_hold_urls(0);  stdlib_report(NULL); stdlib_reload(); }       /* the sources are in the cache now */
+}
+static int warm_pump(void) {                                           /* what has arrived: 1 when the process is done */
+    ssize_t k = read(warm_fd, warm_buf + warm_n, sizeof warm_buf - 1 - warm_n);
+    char *nl;
+    if (k <= 0) { if (warm_n) { warm_buf[warm_n] = 0; warm_line(warm_buf); warm_n = 0; } warm_done(); return 1; }
+    warm_n += (size_t)k; warm_buf[warm_n] = 0;
+    while ((nl = strchr(warm_buf, '\n'))) { *nl = 0; warm_line(warm_buf); warm_n -= (size_t)(nl + 1 - warm_buf); memmove(warm_buf, nl + 1, warm_n + 1); }
+    if (warm_n >= sizeof warm_buf - 1) warm_n = 0;
+    return 0;
+}
+static void stop_warm(void) { if (warm_fd >= 0) { close(warm_fd); warm_fd = -1; kill((pid_t)warm_pid, SIGKILL); proc_wait(warm_pid); } }
 
 static void index_doc(const doc *d) { pos_reset(); char *pa = path_of_uri(d->uri); ix_set(pa, d->text, d->n, d->dialect, d->uri); free(pa); }
 static void on_open(void) {
@@ -840,7 +927,12 @@ static void on_hover(const char *id) {
         char *sum = (d->kind == IX_FUNCTION || d->kind == IX_METHOD) && d->sig ? ix_summary(g, d) : NULL, *doc = ix_docstring(g, d, 1);
         ix_def shown = *d;
         int kind = (int)d->kind, isparam = 1;
-        if (d->binding && !d->outline && d->kind == IX_PARAMETER && binder_form(g, d, &shown.form, &isparam)) kind = isparam ? IX_PARAMETER : IX_VARIABLE;
+        if (d->binding && !d->outline && d->kind == IX_PARAMETER && binder_form(g, d, &shown.form, &isparam)) {
+            kind = isparam ? IX_PARAMETER : IX_VARIABLE;
+            memset(&shown.doc, 0, sizeof shown.doc);                       /* a name that a form binds is documented as that form is: its docstring, else the comment above it */
+            for (size_t k = 0; k < g->ndefs; k++) if (!g->defs[k].binding && g->defs[k].form.b == shown.form.b) { shown.doc = g->defs[k].doc; break; }
+            free(doc); doc = ix_docstring(g, &shown, 1);
+        }
         pf(&md, "**%s** \xe2\x80\x94 %s\n\n```%s\n", d->name, kinds[kind], dialects[f->dialect]);
         detail_of(&md, g, &shown); puts_(&md, "\n```");
         if (sum) { puts_(&md, "\n\n"); puts_(&md, sum); }
@@ -1008,7 +1100,7 @@ static int handle(void) {
     if (!started && request && R.m != M_SHUTDOWN && R.m != M_INITIALIZE) { reply_error(id, -32002, "lispfmt: the server has not been initialized"); return 0; }
     switch (R.m) {
     case M_INITIALIZE: on_initialize(id); break;
-    case M_INITIALIZED: initialized_ = 1; index_status(); register_watchers(); log_message(watchers ? "lispfmt: watching the project's Lisp files and its configuration" : "lispfmt: this client does not watch files; a save is the only news I get about the project"); break;
+    case M_INITIALIZED: initialized_ = 1; index_status(); register_watchers(); warm_held = lsp_svc_option("download-sources") && !strcmp(lsp_svc_option("download-sources"), "true"); if (warm_held) stdlib_hold_urls(1); stdlib_report(NULL); log_message(watchers ? "lispfmt: watching the project's Lisp files and its configuration" : "lispfmt: this client does not watch files; a save is the only news I get about the project"); stdlib_report(log_message); start_warm(); if (compiler_sync()) while (warm_fd >= 0) warm_pump(); break;
     case M_SHUTDOWN: shut = 1; reply(id, "null"); break;
     case M_OPEN: on_open(); break;
     case M_CHANGE: on_change(); break;
@@ -1044,13 +1136,14 @@ static size_t ipos, ilen;
 static int ieof;
 static int fill(void) {
     while (ipos >= ilen && !ieof) {
-        struct pollfd p[2] = { { 0, POLLIN, 0 }, { cjob ? cd_fd(cjob) : -1, POLLIN, 0 } };
-        int r = poll(p, 2, cjob ? 1000 : -1);
+        struct pollfd p[3] = { { 0, POLLIN, 0 }, { cjob ? cd_fd(cjob) : -1, POLLIN, 0 }, { warm_fd, POLLIN, 0 } };
+        int r = poll(p, 3, cjob ? 1000 : -1);
         ssize_t k;
         if (r < 0 && errno != EINTR) { ieof = 1; break; }
         if (cjob && cd_expired(cjob)) { cd_cancel(cjob); cjob = NULL; free(cjob_uri); free(cjob_text); cjob_uri = cjob_text = NULL; start_next(); continue; }
         if (r <= 0) continue;
         if (cjob && p[1].revents && cd_pump(cjob)) job_done();
+        if (warm_fd >= 0 && p[2].revents) warm_pump();
         if (!(p[0].revents & (POLLIN | POLLHUP | POLLERR))) continue;
         k = read(0, ibuf, sizeof ibuf);
         if (k < 0 && errno == EINTR) continue;

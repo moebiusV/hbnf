@@ -18,7 +18,7 @@ long-valued  = "dialect" EQ v-dialect | "style" EQ v-style | "indent-char" EQ v-
              | "line-length" EQ v-count | "checker" EQ 1*argch | "exclude-checker" EQ 1*argch
              | "config" EQ 1*argch | "file-filter" EQ 1*argch
              | "severity" EQ ( "info" | "warning" | "error" ) | "format" EQ ( "text" | "human" | "null" | "json" | "github" | "sarif" | "yaml" | "yml" | "scheme" )
-short-flag   = "h" | "V" | "w" | "c" | "q"
+short-flag   = "h" | "V" | "v" | "w" | "c" | "q"
 short-valued = "p" ARGSEP 1*argch | "p" 1*argch
 {
 #include <stdlib.h>

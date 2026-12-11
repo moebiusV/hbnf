@@ -43,7 +43,8 @@ static void add_at(int sev, const char *msg, size_t line, size_t col) {
     d->line = d->eline = line; d->col = col; d->ecol = col + 1;
 }
 static size_t num(const char *s) { return (size_t)strtoul(s ? s : "1", NULL, 10); }
-void cd_located(void) { if (S.dialect == 0 || S.dialect == 2) add_at(severity_of(S.v[2]), S.v[3], num(S.v[0]) - 1, num(S.v[1]) - 1); }
+/* guild counts its columns from 0 and emacs from 1; both count lines from 1 (sift takes one off guild's column too, so its ranges start a character early) */
+void cd_located(void) { if (S.dialect == 0 || S.dialect == 2) add_at(severity_of(S.v[2]), S.v[3], num(S.v[0]) - 1, S.dialect == 0 ? num(S.v[1]) : num(S.v[1]) - 1); }
 void cd_bare(void) { if (S.dialect == 2) add_at(severity_of(S.v[2]), S.v[3], num(S.v[0]) - 1, 0); }
 
 /* SBCL: a block names a condition, not a place; the place is the form it echoed (looked for in the text) or the one a read error says */

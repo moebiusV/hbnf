@@ -19,7 +19,7 @@ while IFS= read -r line; do
 	*) line=$(printf %s "$line" | sed "s|@PROJ@|$proj|g"); printf 'Content-Length: %s\r\n\r\n%s' "$(printf %s "$line" | wc -c)" "$line" ;;
 	esac
 done < "$in" > "$W/in"
-(cd "$W" && "$lf" lsp < "$W/in" > "$W/out" 2> "$W/err"); st=$?
+(cd "$W" && PATH="${LSP_PATH:-$PATH}" "$lf" lsp < "$W/in" > "$W/out" 2> "$W/err"); st=$?        # LSP_PATH: where the server finds its programs (curl, tar, the implementations)
 cc -O1 -o "$W/unframe" "$here/unframe.c" || exit 1
 "$W/unframe" < "$W/out" > "$W/got1" || { echo "lsp: FAIL (a frame the server wrote is not one)"; cat "$W/got1"; exit 1; }
 sed "s|$proj|@PROJ@|g; s|$XDG_CACHE_HOME|@WORK@/cache|g; s|/sources/[0-9a-f]*/|/sources/HASH/|g; s|$W|@WORK@|g" "$W/got1" > "$W/got2"

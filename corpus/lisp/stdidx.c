@@ -281,6 +281,9 @@ typedef struct { int state; meta m; ix_file **read; } lib;      /* state 0 not t
 static lib L[4];
 static char *builtins_path[4];
 static int is_builtin(int d, const char *path) { return builtins_path[d] && !strcmp(path, builtins_path[d]); }
+static char **res_url, **res_tree; static size_t nres;                  /* the URLs of the setting resolved so far, and the trees they gave */
+static int hold_urls;                                                    /* the sources named by URL are left to a process of the server's */
+static char *saved_setting;
 static int download_ok;                                                  /* download-sources */
 static void (*report_fn)(const char *);                                 /* where the fetching of a source says what it does */
 static int mode = 1;                                                     /* 0 off, 1 as found, 2 the roots of the setting */
@@ -369,8 +372,14 @@ static int load(int d) {
     if (mode == 2) {
         int skipped = 0;
         for (size_t i = 0; i < ncfg; i++) {
-            if (source_url(cfg_roots[i])) {                      /* a source named by URL is a root once it is fetched (download-sources), else it is left out */
-                char *t = download_ok ? source_resolve(cfg_roots[i], 1, report_fn) : NULL;
+            if (source_url(cfg_roots[i])) {
+                if (hold_urls) continue;                         /* the server fetches it in a process of its own */
+                /* a source named by URL is a root once it is fetched (download-sources), else it is left out */
+                char *t = NULL;
+                if (download_ok) {                                   /* each URL is resolved once for the setting: the four libraries share the answer */
+                    for (size_t z = 0; z < nres && !t; z++) if (!strcmp(res_url[z], cfg_roots[i])) t = dups(res_tree[z]);
+                    if (!t && (t = source_resolve(cfg_roots[i], 1, report_fn))) { char *u = dups(cfg_roots[i]), *w = dups(t); size_t a = nres, b = nres; add(&res_url, &a, &u, sizeof u); add(&res_tree, &b, &w, sizeof w); nres = a; }
+                }
                 if (t) { root_add(t); free(t); } else if (!download_ok) skipped = 1;
             } else root_add(cfg_roots[i]);
         }
@@ -404,10 +413,14 @@ static int load(int d) {
 }
 
 void stdlib_report(void (*report)(const char *)) { report_fn = report; }
+void stdlib_hold_urls(int hold) { hold_urls = hold; }
 void stdlib_configure(const char *setting, int download) {
     download_ok = download;
+    if (setting != saved_setting) { char *c = setting ? dupn(setting, strlen(setting)) : NULL; free(saved_setting); saved_setting = c; }
     for (size_t i = 0; i < ncfg; i++) free(cfg_roots[i]);
     free(cfg_roots); cfg_roots = NULL; ncfg = 0;
+    for (size_t i = 0; i < nres; i++) { free(res_url[i]); free(res_tree[i]); }
+    free(res_url); free(res_tree); res_url = res_tree = NULL; nres = 0;
     for (int d = 0; d < 4; d++) { for (size_t i = 0; i < L[d].m.nfile && L[d].read; i++) if (L[d].read[i]) ix_release(L[d].read[i]); free(L[d].read); drop(&L[d].m); memset(&L[d], 0, sizeof L[d]); free(builtins_path[d]); builtins_path[d] = NULL; }
     mode = 1;
     if (!setting || !strcmp(setting, "true")) return;
@@ -416,6 +429,17 @@ void stdlib_configure(const char *setting, int download) {
     for (const char *s = setting; *s; ) { const char *e = strchrnul(s, '\n'); char *c = dupn(s, (size_t)(e - s)); add(&cfg_roots, &ncfg, &c, sizeof c); s = *e ? e + 1 : e; }
 }
 
+void stdlib_reload(void) { stdlib_configure(saved_setting, download_ok); }
+char *stdlib_warm(int d) {
+    char *r;
+    size_t names = 0;
+    if (d < 0 || d > 3 || !load(d)) return NULL;
+    for (size_t i = 0; i < L[d].m.ne; i++) names += !i || strcmp(L[d].m.e[i].name, L[d].m.e[i - 1].name);
+    if (!names) return NULL;
+    r = (char *)malloc(strlen(dname[d]) + strlen(program[d]) + 48);
+    sprintf(r, "%s: %s, %zu names", dname[d], program[d], names);
+    return r;
+}
 size_t stdlib_names(int d, const char *typed, std_name **out) {
     size_t n = 0;
     *out = NULL;

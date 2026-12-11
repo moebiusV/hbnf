@@ -3,7 +3,14 @@ lispfmt 0.1
   dialects    scheme, racket, elisp, cl
 
 Compilers
-  none: lispfmt calls no compiler
+  scheme not found
+  elisp not found
+  cl not found
+
+Sources
+  cache       /nonexistent/.cache/lispfmt/sources
+  downloaded  0
+  tools       curl, tar
 
 Configuration
   project  ./sift.scm  (not read: lispfmt does not read Scheme configuration; use sift.yaml)

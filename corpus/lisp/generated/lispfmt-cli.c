@@ -254,6 +254,7 @@ typedef hbnf_str long_valued_t;
 typedef enum {
     SHORT_FLAG_H,   /* h */
     SHORT_FLAG_V,   /* V */
+    SHORT_FLAG_V_2,   /* v */
     SHORT_FLAG_W,   /* w */
     SHORT_FLAG_C,   /* c */
     SHORT_FLAG_Q   /* q */
@@ -1974,13 +1975,15 @@ static inline bool parse_body_short_flag(parser_t *p, short_flag_t *out) {
         p->pos += 1; *out = SHORT_FLAG_H; return true; }
     else if (p->pos + 1 <= p->len && strncmp(p->text + p->pos, "V", 1) == 0) {
         p->pos += 1; *out = SHORT_FLAG_V; return true; }
+    else if (p->pos + 1 <= p->len && strncmp(p->text + p->pos, "v", 1) == 0) {
+        p->pos += 1; *out = SHORT_FLAG_V_2; return true; }
     else if (p->pos + 1 <= p->len && strncmp(p->text + p->pos, "w", 1) == 0) {
         p->pos += 1; *out = SHORT_FLAG_W; return true; }
     else if (p->pos + 1 <= p->len && strncmp(p->text + p->pos, "c", 1) == 0) {
         p->pos += 1; *out = SHORT_FLAG_C; return true; }
     else if (p->pos + 1 <= p->len && strncmp(p->text + p->pos, "q", 1) == 0) {
         p->pos += 1; *out = SHORT_FLAG_Q; return true; }
-    else { fail(p, "`h` or `V` or `w` or `c` or `q`", 0, p->text + p->pos, 0); return false; }
+    else { fail(p, "`h` or `V` or `v` or `w` or `c` or `q`", 0, p->text + p->pos, 0); return false; }
 }
 #undef r
 

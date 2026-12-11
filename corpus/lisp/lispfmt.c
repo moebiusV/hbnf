@@ -13,6 +13,9 @@
 #include <fcntl.h>
 #include "hbnf_argv.h"
 #include "lispfmt.h"
+#include "compiler.h"
+#include "proc.h"
+#include "sources.h"
 #include "lsp.h"
 
 const fmt_api_t *fmt_api_scheme(void);
@@ -33,6 +36,8 @@ static int nraw;        /* raw: every key of the files as it was written, for `c
 static int ncfg, ncli, nsrv;
 static const char *files[256];
 static int nfiles, want_help, want_version, want_write, want_stdin, want_check, want_watch, want_emacs, want_verbose, min_sev, out_json, out_github, out_sarif;
+static int cfg_verbose;                                                         /* the key `verbose' */
+static int verbose(void) { return want_verbose || cfg_verbose; }
 static int want_quiet, color_cli, cfg_quiet = -1, cfg_color, out_null;      /* -q; --no-color (-1) or --color (1); the file's quiet and color; format null */
 static char *filter_cli, *filter_cfg;               /* file-filter: the patterns, one to a line */
 static const char *config_fmt;                      /* --format=yaml|yml|scheme (for config show) */
@@ -149,7 +154,7 @@ void lispfmt_cli_flag(const char *t, size_t n) {
     else if (is(t, n, "check") || is(t, n, "c")) want_check = 1;
     else if (is(t, n, "watch")) want_watch = 1;
     else if (is(t, n, "emacs")) want_emacs = 1;
-    else if (is(t, n, "verbose")) want_verbose = 1;
+    else if (is(t, n, "verbose") || is(t, n, "v")) want_verbose = 1;
     else if (is(t, n, "quiet") || is(t, n, "q")) want_quiet = 1;
     else if (is(t, n, "no-color")) color_cli = -1;
     else if (is(t, n, "color")) color_cli = 1;
@@ -226,6 +231,7 @@ void lispfmt_cfg_entry(const char *key, size_t klen, const char *val, size_t vle
 void lispfmt_cfg_ignored(const char *key, size_t klen, const char *val, size_t vlen, size_t line, size_t col) {
     if (nraw < 256) { raw[nraw].name = copy(key, klen); raw[nraw].value = raw_text(val, vlen); raw[nraw].src = copy(cfg_path ? cfg_path : "", cfg_path ? strlen(cfg_path) : 0); nraw++; }
     if (is(key, klen, "quiet") || is(key, klen, "color") || is(key, klen, "file-filter") || is(key, klen, "format")) lispfmt_cfg_entry(key, klen, val, vlen, line, col);
+    else if (is(key, klen, "verbose")) cfg_verbose = is(val, vlen, "true");
     else if (is(key, klen, "download-sources") || is(key, klen, "compiler-diagnostics")) { char *k = copy(key, klen); put(srv, &nsrv, k, val, vlen); free(k); }      /* the language server's */
 }
 void lispfmt_cfg_unknown(const char *key, size_t klen, size_t line, size_t col) {
@@ -958,7 +964,10 @@ static int cmd_doctor(void) {
     doctor_mode = 1;
     if (config_file) load(config_file); else discover();
     min_sev = cli_sev >= 0 ? cli_sev : cfg_sev >= 0 ? cfg_sev : 0;
-    printf("lispfmt 0.1\n  rules       %zu\n  dialects    scheme, racket, elisp, cl\n\nCompilers\n  none: lispfmt calls no compiler\n\nConfiguration\n", sizeof rules / sizeof rules[0]);
+    printf("lispfmt 0.1\n  rules       %zu\n  dialects    scheme, racket, elisp, cl\n\nCompilers\n", sizeof rules / sizeof rules[0]);
+    for (int d = 0; d < 4; d += d == 0 ? 2 : 1) printf("  %s %s\n", dialect_names[d], cd_available(d) ? "available" : "not found");           /* scheme, elisp, cl: what asks them (guild, emacs, sbcl) */
+    { char *cache = source_cache(); printf("\nSources\n  cache       %s\n  downloaded  %zu\n  tools       %s%s%s\n\nConfiguration\n", cache ? cache : "none", cache ? source_count() : 0,
+        proc_exists("curl") ? "curl" : "", proc_exists("curl") && proc_exists("tar") ? ", " : "", proc_exists("tar") ? "tar" : ""); free(cache); }
     for (int i = 0; i < nlayers; i++) {
         printf("  %-8s %s%s\n", layers[i].kind, layers[i].path, layers[i].read ? "" : "  (not read: lispfmt does not read Scheme configuration; use sift.yaml)");
         none = 0;
@@ -998,7 +1007,7 @@ static int run_command(void) {
     for (size_t i = 0; i < nfound; i++) free(found[i].msg);
     nfound = 0;
     for (int i = 0; i < 4096; i++) { free(diffs[i]); diffs[i] = NULL; checked[i] = 0; }
-    cfg_quiet = -1; cfg_color = 0; out_null = 0;
+    cfg_quiet = -1; cfg_color = 0; out_null = 0; cfg_verbose = 0;
     for (int i = 0; i < ncfg; i++) { free(cfg[i].name); free(cfg[i].value); free(cfg[i].src); }
     for (int i = 0; i < nlayers; i++) free(layers[i].path);
     ncfg = 0; nlayers = 0;
@@ -1028,13 +1037,19 @@ static int run_command(void) {
         d = dialect ? dialect_named(dialect) : detect(path, text, n);
         if (d < 0) { fprintf(stderr, "lispfmt: %s: cannot tell the dialect; say --dialect=scheme, racket, elisp or cl\n", label); status = 2; free(text); continue; }
         cur_file = k; cur_dialect = d;
+        if (verbose() && formatting) {          /* sift's emit-verbose: what is done to each file, on standard error */
+            const char *style = "community";
+            for (int i = 0; i < ncfg; i++) if (!strcmp(cfg[i].name, "style")) style = cfg[i].value;
+            for (int i = 0; i < ncli; i++) if (!strcmp(cli[i].name, "style")) style = cli[i].value;
+            if (!fixing) fprintf(stderr, "lispfmt: formatting %s (%s, %s)\n", label, dialect_names[d], style);
+        }
         api = apis[d]();
         for (int i = 0; i < ncfg; i++) if (strcmp(cfg[i].name, "dialect") != 0 && api->option(cfg[i].name, cfg[i].value)) die(2, "the configuration holds an option the formatter does not have: %s%s", cfg[i].name, "");
         for (int i = 0; i < ncli; i++) if (strcmp(cli[i].name, "dialect") != 0 && api->option(cli[i].name, cli[i].value)) die(2, "option %s does not have the value %s", cli[i].name, cli[i].value);
         if (fixing) {
             size_t m = n;
             if (!(out = fix_text(text, &m, err, sizeof err))) { fprintf(stderr, "lispfmt: %s: %s\n", label, err); status = 2; continue; }
-            if (want_write && path && !want_stdin) { if (m != n || memcmp(out, text, n)) { if (write_file(path, out, m)) { fprintf(stderr, "lispfmt: cannot write %s: %s\n", path, strerror(errno)); status = 2; } } }
+            if (want_write && path && !want_stdin) { if (m != n || memcmp(out, text, n)) { if (write_file(path, out, m)) { fprintf(stderr, "lispfmt: cannot write %s: %s\n", path, strerror(errno)); status = 2; } else if (verbose()) fprintf(stderr, "lispfmt: applied fixes to %s\n", path); } }
             else fwrite(out, 1, m, stdout);
             continue;
         }
@@ -1044,12 +1059,12 @@ static int run_command(void) {
             out = api->run(text, n, err, sizeof err);
             if (!out) { fprintf(stderr, "lispfmt: %s: %s\n", label, err); status = status ? status : 1; continue; }
             if (strcmp(command, "format") == 0 && !want_check) {
-                if (want_write && path && !want_stdin) { if (strlen(out) != n || memcmp(out, text, n)) if (write_file(path, out, strlen(out))) { fprintf(stderr, "lispfmt: cannot write %s: %s\n", path, strerror(errno)); status = 2; } }
+                if (want_write && path && !want_stdin) { if (strlen(out) != n || memcmp(out, text, n)) { if (write_file(path, out, strlen(out))) { fprintf(stderr, "lispfmt: cannot write %s: %s\n", path, strerror(errno)); status = 2; } else if (verbose()) fprintf(stderr, "lispfmt: wrote %s\n", path); } }
                 else fputs(out, stdout);
             } else if (strlen(out) != n || memcmp(out, text, n)) {
                 if (strcmp(command, "format") == 0) { printf("%s\n", label); status = status ? status : 1; }   /* format --check: the files that would change */
                 else { diffs[k] = unified_diff(text, out, label); if (out_json || out_github || out_sarif) lint_emit(1, 1, "format", "the file is not formatted the way lispfmt would format it"); }       /* a machine reads a finding, a person the diff */
-            }
+            } else if (verbose()) fprintf(stderr, "lispfmt: %s is already formatted\n", label);
         }
     }
     if ((linting || strcmp(command, "check") == 0 || strcmp(command, "ci") == 0) && report(names, nsrc, linting) && status == 0) status = 1;

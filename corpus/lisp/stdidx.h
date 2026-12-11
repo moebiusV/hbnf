@@ -17,6 +17,12 @@ typedef struct { const char *name; int kind; } std_name;      /* a name of the l
 void stdlib_configure(const char *setting, int download);   /* download: the setting `download-sources', which lets an entry that is a URL be fetched */
 /* where the steps of fetching a source are told, one line each (sources.h); NULL for nowhere */
 void stdlib_report(void (*report)(const char *line));
+/* while held, an entry that is a URL is left out of the roots without a word (the server fetches them in a process of its own and then reads the setting again); stdlib_reload
+   reads the setting again, now that the sources are in the cache */
+void stdlib_hold_urls(int hold);
+void stdlib_reload(void);
+/* read dialect d's library now (the work of a first question, done ahead): one line about it, as sift's stdlib-summary says it ("elisp: emacs, 4210 names"), or NULL when there is none; free it */
+char *stdlib_warm(int d);
 /* up to 200 names of the dialect's library that contain `typed' (any case), those that begin with it first; none when nothing is typed; free the array */
 size_t stdlib_names(int dialect, const char *typed, std_name **out);
 /* every place the library defines `name': a definition that has formals first, then a value, then what the implementation wrote of itself; free the array */

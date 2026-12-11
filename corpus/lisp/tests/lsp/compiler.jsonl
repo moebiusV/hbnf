@@ -1,6 +1,7 @@
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"rootUri":"file://@PROJ@"}}
 {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/c.el","languageId":"emacs-lisp","version":1,"text":";;; c.el --- t  -*- lexical-binding: t -*-\n(defun c-f (x)\n  (c-undefined-thing x 1))\n(provide 'c)\n"}}}
 {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/c.lisp","languageId":"commonlisp","version":1,"text":"(defun f (x)\n  (unbound-fn x 1))\n(defun g (y) (let ((z 1)) y))\n"}}}
+{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/c.scm","languageId":"scheme","version":1,"text":"(define (f x y)\n  (let ((z 1))\n    (undefined-fn x)))\n(f 1)\n(display (format #f \"~a ~a\" 1))\n"}}}
 {"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":"file://@PROJ@/c.lisp"}}}
 {"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file://@PROJ@/d.lisp","languageId":"commonlisp","version":1,"text":"(defun f (x)\n  (unbound-fn x 1))\n(defun g (y) (let ((z 1)) y))\n(in-package :nosuchpackage)\n(defun h () 1)\n"}}}
 {"jsonrpc":"2.0","id":2,"method":"shutdown"}

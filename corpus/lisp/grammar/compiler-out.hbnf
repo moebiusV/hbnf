@@ -1,7 +1,7 @@
 ; compiler-out.hbnf -- what the compilers print when lispfmt asks them about a buffer (the second opinion of the language server; lispfmt.1, `compiler-diagnostics'), read as
 ; the diagnostics of the editor.  One text, three tongues, each line told to a hook of compiler.c:
 ;
-;   guild (Guile)   FILE:LINE:COLUMN: warning: MESSAGE            the file is the temporary copy; the name may hold a colon, the first `:N:N: word:' is the position
+;   guild (Guile)   FILE:LINE:COLUMN: warning: MESSAGE            the column counts from 0 (emacs: from 1); the file is the temporary copy; the name may hold a colon, the first `:N:N: word:' is the position
 ;   emacs           FILE:LINE:COLUMN: Warning: MESSAGE            or FILE:LINE: Warning (bytecomp): MESSAGE, no column; `error' and `note' too
 ;   sbcl            ; caught STYLE-WARNING:                       a block: the form echoed in `;     ', the condition's words in `;   ', and, for a read error,
 ;                   ;   undefined function: FOO                   `in form starting at line: N, column: M'; `; in:' and `; file:' begin a block (the form echoed

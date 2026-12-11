@@ -88,11 +88,9 @@ Read by \fBlispfmt lsp\fR only:
 .PP
 \fBcompiler\-diagnostics\fR (true or false, default true): when a buffer is opened or saved, the compiler of its dialect (\fBguild compile\fR for Scheme, \fBemacs \-\-batch\fR byte\-compile for Emacs Lisp, \fBsbcl\fR compile\-file for Common Lisp; Racket has none) is asked about a copy of the text, in a process of its own, and what it says is added to the findings as a later report for the same text.  The copy is in a directory made for it under \fB$TMPDIR\fR and is removed; nothing is written into the project.  A compiler that is not installed is left out without a word; one that cannot read the buffer (a package or a library missing) is told once in the log.  A text over 200 000 bytes is not sent, and a compiler that takes over two minutes is stopped.
 .SH OUTPUT KEYS
-\fBquiet\fR (true or false), \fBcolor\fR (\fBauto\fR, \fBalways\fR, \fBnever\fR), \fBfile\-filter\fR (a list of globs, as \fB\-\-file\-filter\fR) and \fBformat\fR (\fBhuman\fR, \fBjson\fR or \fBnull\fR) are read; the command line wins.  \fBlispfmt config show\fR lists all the keys of sift's configuration, in its order, with the value that holds and, with \fB\-\-verbose\fR, where it comes from.
-.SH IGNORED KEYS
-These belong to the language server and the output of sift and are accepted so that a project's file is not refused; their values are not read:
-verbose.
+\fBverbose\fR: \fBformat\fR, \fBcheck\fR and \fBci\fR say on standard error what they do to each file (\fBformatting FILE (DIALECT, STYLE)\fR, \fBFILE is already formatted\fR, \fBwrote FILE\fR) and \fBfix\fR says \fBapplied fixes to FILE\fR; \fB\-v\fR or \fB\-\-verbose\fR does the same.
 .PP
+\fBquiet\fR (true or false), \fBcolor\fR (\fBauto\fR, \fBalways\fR, \fBnever\fR), \fBfile\-filter\fR (a list of globs, as \fB\-\-file\-filter\fR) and \fBformat\fR (\fBhuman\fR, \fBjson\fR or \fBnull\fR) and \fBverbose\fR (true or false) are read; the command line wins.  \fBlispfmt config show\fR lists all the keys of sift's configuration, in its order, with the value that holds and, with \fB\-\-verbose\fR, where it comes from.
 Any other key is an error: \fBFILE:LINE:COL: unknown configuration key `KEY'\fR.
 .SH SEE ALSO
 \fBlispfmt\fR(1)

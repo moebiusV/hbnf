@@ -1,4 +1,13 @@
 2026-12-11  David Walther
+	* stdidx.c, stdidx.h, lsp.c: the library read ahead: after `initialized' a child process reads the four libraries (stdlib_warm) and fetches the sources named by URL
+	  (stdlib_hold_urls, stdlib_reload), so the server answers meanwhile and a download does not stop it; progress (window/workDoneProgress) for a client that has it,
+	  lines of the log for another.  grammar/lsp-json.hbnf, lspmsg.h: the capability is read.  LISPFMT_SYNC (was LISPFMT_COMPILER_SYNC, which still works).
+	* lispfmt.c, grammar/lispfmt-cli.hbnf, sources.c: -v and `verbose'; doctor lists the compilers and the sources cache.
+	* lsp.c: hover on a parameter adds the docstring of the definition that holds it.
+	* compiler.c: guild's columns count from 0 (sift takes one off); tried with the real guild.
+	* tests: hoverdoc, warm-progress, warm-log; compiler has a Scheme buffer; the doctor tests run with only the tools on the path.
+
+2026-12-11  David Walther
 	* compiler.c, compiler.h, grammar/compiler-out.hbnf, lsp.c: compiler-diagnostics: on open and save the compiler of the dialect (guild, emacs, sbcl) is asked about
 	  a copy of the buffer in a process of its own, read by the loop of the input, and its findings are published as a later report; the output is read by a grammar.
 	  SBCL's blocks keep each their own form (sift's reader gives the form of the next block to the one before).  LISPFMT_COMPILER_SYNC for the tests.

@@ -134,12 +134,14 @@ fold-open = "{" %bind { lsp_new(I_FOLDER); }
 fo       = "\"uri\"" ws ":" ws v-folder | other
 v-folder = string %bind { lsp_str(S_FOLDER, text, len); }
 
-; capabilities.workspace.didChangeWatchedFiles.dynamicRegistration
+; capabilities.workspace.didChangeWatchedFiles.dynamicRegistration, capabilities.window.workDoneProgress
 caps-m   = "\"capabilities\"" ws ":" ws "{" ws [ cap *( sep cap ) ] ws "}"
-cap      = "\"workspace\"" ws ":" ws "{" ws [ capw *( sep capw ) ] ws "}" | other
+cap      = "\"workspace\"" ws ":" ws "{" ws [ capw *( sep capw ) ] ws "}" | "\"window\"" ws ":" ws "{" ws [ capx *( sep capx ) ] ws "}" | other
 capw     = "\"didChangeWatchedFiles\"" ws ":" ws "{" ws [ capd *( sep capd ) ] ws "}" | other
 capd     = "\"dynamicRegistration\"" ws ":" ws v-watch | other
 v-watch  = ( "true" | "false" ) %bind { lsp_flag(F_WATCH, text[0] == 't'); }
+capx     = "\"workDoneProgress\"" ws ":" ws v-prog | other
+v-prog   = ( "true" | "false" ) %bind { lsp_flag(F_PROGRESS, text[0] == 't'); }
 
 ; any other value, read and dropped
 value  = object | array | string | number | "true" | "false" | "null"

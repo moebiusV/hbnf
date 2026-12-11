@@ -1,10 +1,16 @@
+the library read ahead, progress, verbose, doctor (2026-12-11)
+  After `initialized' the language server reads the four standard libraries and fetches the sources of `stdlib' in a process of its own (so a first question is not a wait, and
+  a download no longer stops the server); a client with window.workDoneProgress is shown it as progress (create, begin, a report for each step, end), another as lines of the log.
+  -v / `verbose' say on standard error what format, check, ci and fix do to each file.  `doctor' lists the compilers it can ask and the sources cache (curl and tar found or not).
+
 compiler-diagnostics and download-sources (2026-12-11)
   The language server asks the compiler of the dialect about a buffer when it is opened or saved (guild compile, emacs byte-compile-file, sbcl compile-file; a copy of the
   text in a directory of its own) and adds what it says to the findings as a later report; the process runs while the server answers.  Its output is read by a grammar
   (grammar/compiler-out.hbnf).  Where sift's reader of SBCL's blocks takes the form echoed before `; caught' for the block before it (an undefined function reported at
   the place of the unused variable above it, and its message with the form added to it), lispfmt keeps each block's own form.  An entry of `stdlib' that is a URL is
   fetched, checked and unpacked with curl and tar when download-sources is true (proc.c, sources.c); an archive with a path outside the tree or a link is refused.
-  Not tried here: guild (it is not installed on this machine); its lines are read by the same grammar rule as Emacs's.
+  guild was tried for real (Guile 3.0.10): its columns count from 0, so sift, which takes one off, puts a finding one character early (and before the line at column 0);
+  lispfmt takes the column as guild gives it (emacs's count from 1).
 
 case-lambda (2026-12-11)
   signatureHelp of a definition made with case-lambda gives one signature for each clause (a clause that is a bare name takes any number), picks the one the

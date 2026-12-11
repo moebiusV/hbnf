@@ -183,9 +183,16 @@ ce 1 --indent-rule=nobody
 ce 1 --line-length=0
 c "command lsp" lsp
 # the language server (`lispfmt lsp'): recorded sessions (corpus/lisp/tests/lsp), the JSON of each message read by the grammar grammar/lsp-json.hbnf
-for s in session errors nav query query-config actions refactor typed sigs caselambda sources sources-off sources-unsafe compiler; do
+for s in session errors nav query query-config actions refactor typed hoverdoc sigs caselambda sources sources-off sources-unsafe compiler; do
 	n=$((n + 1))
 	sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/$s.jsonl corpus/lisp/tests/lsp/$s.expected 0 || fail=1
+done
+# the library read ahead at `initialized' (progress for a client that has it, log lines for one that has not), with only curl and tar for the server to find: no implementation is asked, so the lines are the same on every machine
+mkdir "$W/onlytools"
+for p in curl tar gzip xz bzip2; do ln -s "$(command -v $p)" "$W/onlytools/$p"; done
+for s in warm-progress warm-log; do
+	n=$((n + 1))
+	LSP_PATH="$W/onlytools" sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/$s.jsonl corpus/lisp/tests/lsp/$s.expected 0 || fail=1
 done
 n=$((n + 1))
 sh corpus/lisp/tests/lsp/run.sh "$W/lispfmt" corpus/lisp/tests/lsp/noshutdown.jsonl corpus/lisp/tests/lsp/noshutdown.expected 1 || fail=1
@@ -255,13 +262,15 @@ done
 # format.scm and watch.scm; the home and the configuration directory of the user are out of the way, and the directory of the run is written as "."
 ct() {
 	want=$1; dir=$2; shift 2; n=$((n + 1))
-	(cd "$C/$dir" && HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent "$W/lispfmt" "$@" 2>&1 | sed "s|$PWD|.|g") > "$W/ct.out"
+	(cd "$C/$dir" && HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent PATH="${CTPATH:-$PATH}" "$W/lispfmt" "$@" 2>&1 | sed "s|$PWD|.|g") > "$W/ct.out"
 	cmp -s "$W/ct.out" "$C/$want" || { echo "lisp-fmt: FAIL (lispfmt $* in $dir: $want)"; diff "$W/ct.out" "$C/$want" | head -6; fail=1; }
 }
 ct lint.sarif . lint --format=sarif sample.scm sample.el
 ct check.sarif . check --format=sarif sample.scm
+CTPATH="$W/onlytools"      # the programs that are looked for (guild, emacs, sbcl) are not found, whatever the machine has: the same lines everywhere
 ct doctor.txt doctor doctor --indent-char=tab --severity=warning
 ct doctor-scm.txt doctor-scm doctor
+unset CTPATH
 ct config-show.txt doctor config show --verbose --indent=8
 ct config-show.scm doctor config show --format=scheme
 ct config-explain.txt doctor config explain line-length
