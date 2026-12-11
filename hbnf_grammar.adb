@@ -1863,36 +1863,50 @@ package body HBNF_Grammar is
                   Col := Col + (I - Start + 1);
                   --  `%spaces(k + 1)`: the number is an expression in
                   --  parentheses, one name for the parser (`%spaces k` is a name).
-                  if Text (Start .. I - 1) in "spaces" | "col" | "num"
-                    and then I <= Text'Last and then Text (I) = '('
+                  if (Text (Start .. I - 1) in "spaces" | "col" | "num"
+                      and then I <= Text'Last and then Text (I) = '(')
+                    or else (Text (Start .. I - 1) in "where" | "exit"
+                             and then I <= Text'Last
+                             and then Text (I) in ' ' | ASCII.HT | '(')
                   then
                      declare
-                        Depth : Natural := 0;
-                        J     : Positive := I;
+                        Op_Pos : Natural := I;
                      begin
-                        while J <= Text'Last loop
-                           if Text (J) = ASCII.LF then
-                              raise Parse_Error with
-                                Integer'Image (Line) & ":" & Integer'Image (Col)
-                                & ": `%" & Text (Start .. I - 1) & "(`: the "
-                                & "expression ends with `)` on the same line";
-                           elsif Text (J) = '(' then
-                              Depth := Depth + 1;
-                           elsif Text (J) = ')' then
-                              Depth := Depth - 1;
-                              exit when Depth = 0;
-                           end if;
-                           J := J + 1;
+                        while Op_Pos <= Text'Last
+                          and then Text (Op_Pos) in ' ' | ASCII.HT
+                        loop
+                           Op_Pos := Op_Pos + 1;
                         end loop;
-                        if J > Text'Last then
-                           raise Parse_Error with
-                             Integer'Image (Line) & ":" & Integer'Image (Col)
-                             & ": `%" & Text (Start .. I - 1) & "(`: the "
-                             & "expression ends with `)`";
+                        if Op_Pos <= Text'Last and then Text (Op_Pos) = '(' then
+                           declare
+                              Depth : Natural := 0;
+                              J     : Positive := Op_Pos;
+                           begin
+                              while J <= Text'Last loop
+                                 if Text (J) = ASCII.LF then
+                                    raise Parse_Error with
+                                      Integer'Image (Line) & ":" & Integer'Image (Col)
+                                      & ": `%" & Text (Start .. I - 1) & "(`: the "
+                                      & "expression ends with `)` on the same line";
+                                 elsif Text (J) = '(' then
+                                    Depth := Depth + 1;
+                                 elsif Text (J) = ')' then
+                                    Depth := Depth - 1;
+                                    exit when Depth = 0;
+                                 end if;
+                                 J := J + 1;
+                              end loop;
+                              if J > Text'Last then
+                                 raise Parse_Error with
+                                   Integer'Image (Line) & ":" & Integer'Image (Col)
+                                   & ": `%" & Text (Start .. I - 1) & "(`: the "
+                                   & "expression ends with `)`";
+                              end if;
+                              Emit (T_Name, Text (Op_Pos + 1 .. J - 1));
+                              Col := Col + (J + 1 - I);
+                              I := J + 1;
+                           end;
                         end if;
-                        Emit (T_Name, Text (I + 1 .. J - 1));
-                        Col := Col + (J + 1 - I);
-                        I := J + 1;
                      end;
                   end if;
                   --  `%bind types += declarators.name`: the context, then the
@@ -5122,7 +5136,95 @@ package body HBNF_Grammar is
          end if;
       end Declared;
 
-      E : constant Element_Access :=
+      procedure Fact_Attr_Used (Attr : String) is
+      begin
+         if not (for some C of Context_Words => To_String (C) = Attr) then
+            Context_Words.Append (To_Unbounded_String (Attr));
+         end if;
+         Facts_Seen := True;
+      end Fact_Attr_Used;
+
+      function Parse_Fact_Cond
+        (Raw : String) return Element_Access
+      is
+         S : constant String := Ada.Strings.Fixed.Trim (Raw, Ada.Strings.Both);
+
+         function Ident_Ok (Name : String) return Boolean is
+           (Name'Length > 0
+            and then (for all C of Name =>
+                        C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-'));
+
+         Op_Pos : Natural := 0;
+         Op_Len : Natural := 0;
+         Op_Id  : Natural := 0;
+      begin
+         for K in S'Range loop
+            if K < S'Last and then S (K .. K + 1) = "==" then
+               Op_Pos := K;  Op_Len := 2;  Op_Id := 0;  exit;
+            elsif K < S'Last and then S (K .. K + 1) = "!=" then
+               Op_Pos := K;  Op_Len := 2;  Op_Id := 1;  exit;
+            elsif K < S'Last and then S (K .. K + 1) = "<=" then
+               Op_Pos := K;  Op_Len := 2;  Op_Id := 3;  exit;
+            elsif K < S'Last and then S (K .. K + 1) = ">=" then
+               Op_Pos := K;  Op_Len := 2;  Op_Id := 5;  exit;
+            elsif S (K) = '<' then
+               Op_Pos := K;  Op_Len := 1;  Op_Id := 2;  exit;
+            elsif S (K) = '>' then
+               Op_Pos := K;  Op_Len := 1;  Op_Id := 4;  exit;
+            elsif S (K) = '=' then
+               Op_Pos := K;  Op_Len := 1;  Op_Id := 0;  exit;
+            end if;
+         end loop;
+         if Op_Pos = 0 or else Op_Pos = S'First then
+            raise Parse_Error with
+              Where & "`%where (" & S & ")`: expected `tag.attr <op> K` (e.g. `N.uses == 1`)";
+         end if;
+         declare
+            LHS : constant String := Ada.Strings.Fixed.Trim (S (S'First .. Op_Pos - 1), Ada.Strings.Both);
+            RHS : constant String := Ada.Strings.Fixed.Trim (S (Op_Pos + Op_Len .. S'Last), Ada.Strings.Both);
+            Dot : Natural := 0;
+         begin
+            for K in LHS'Range loop
+               if LHS (K) = '.' then
+                  Dot := K;
+                  exit;
+               end if;
+            end loop;
+            if Dot = 0 or else Dot = LHS'First or else Dot = LHS'Last then
+               raise Parse_Error with
+                 Where & "`%where (" & S & ")`: left side must be `tag.attr`";
+            end if;
+            declare
+               Tag  : constant String := LHS (LHS'First .. Dot - 1);
+               Attr : constant String := LHS (Dot + 1 .. LHS'Last);
+               Neg  : Boolean := False;
+               Idx  : Natural := RHS'First;
+            begin
+               if not Ident_Ok (Tag) or else not Ident_Ok (Attr) then
+                  raise Parse_Error with
+                    Where & "`%where (" & S & ")`: invalid `tag.attr` name";
+               end if;
+               if RHS'Length > 0 and then RHS (Idx) in '+' | '-' then
+                  Neg := RHS (Idx) = '-';
+                  Idx := Idx + 1;
+               end if;
+               if Idx > RHS'Last or else not (for all C of RHS (Idx .. RHS'Last) => C in '0' .. '9') then
+                  raise Parse_Error with
+                    Where & "`%where (" & S & ")`: right side must be an integer constant";
+               end if;
+               Fact_Attr_Used (Attr);
+               return new Element'
+                 (Kind => Block, Min => 1, Max => 1, Op => B_Fact_Test,
+                  Ctx  => To_Unbounded_String (Tag),
+                  Path => To_Unbounded_String (Attr),
+                  Id   => Op_Id, Look => <>,
+                  Code => To_Unbounded_String
+                    ((if Neg then "-" else "") & RHS (Idx .. RHS'Last)));
+            end;
+         end;
+      end Parse_Fact_Cond;
+
+      E : Element_Access :=
         new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Scope,
                      Ctx => <>, Path => <>, Id => 0, Look => <>, Code => <>);
    begin
@@ -5380,13 +5482,150 @@ package body HBNF_Grammar is
          E.Ctx := Cur (P).Text;
          Next (P);
       elsif W = "where" and then Cur (P).Kind = T_Name then
-         --  `x where (col = 6)`: the column the element starts in (CONTEXTS section 24); it is a test of the
-         --  position, so the caller puts it before the element it follows
-         E.Op := B_Col_Test;
-         E.Path := Cur (P).Text;
-         E.Code := To_Unbounded_String
-           (Col_Condition (To_String (Cur (P).Text), Where));
-         Next (P);
+         declare
+            Expr : constant String := To_String (Cur (P).Text);
+         begin
+            if (for some Ch of Expr => Ch = '.') then
+               E := Parse_Fact_Cond (Expr);
+            else
+               --  `x where (col = 6)`: the column the element starts in (CONTEXTS section 24); it is a test of the
+               --  position, so the caller puts it before the element it follows
+               E.Op := B_Col_Test;
+               E.Path := Cur (P).Text;
+               E.Code := To_Unbounded_String
+                 (Col_Condition (Expr, Where));
+            end if;
+            Next (P);
+         end;
+      elsif W = "exit" then
+         --  `%exit(ctx as N [where N.attr <op> K]) { ... } | %action { ... } | %where { ... } | %where (N.attr <op> K)`
+         if Cur (P).Kind /= T_Name then
+            raise Parse_Error with
+              Where & "`%exit` takes `(ctx as N)` followed by `{ ... }`, `%action { ... }`, or `%where ...`";
+         end if;
+         declare
+            Hdr : constant String := Ada.Strings.Fixed.Trim (To_String (Cur (P).Text), Ada.Strings.Both);
+            I   : Positive := Hdr'First;
+            procedure Skip_Blanks is
+            begin
+               while I <= Hdr'Last and then Hdr (I) in ' ' | ASCII.HT loop
+                  I := I + 1;
+               end loop;
+            end Skip_Blanks;
+            function Take_Word return String is
+               S : constant Positive := I;
+            begin
+               while I <= Hdr'Last
+                 and then Hdr (I) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-'
+               loop
+                  I := I + 1;
+               end loop;
+               return Hdr (S .. I - 1);
+            end Take_Word;
+         begin
+            Skip_Blanks;
+            declare
+               Ctx_N : constant String := Take_Word;
+               Kw    : Unbounded_String;
+               Tag_N : Unbounded_String;
+            begin
+               Skip_Blanks;
+               Kw := To_Unbounded_String (Take_Word);
+               Skip_Blanks;
+               Tag_N := To_Unbounded_String (Take_Word);
+               if Ctx_N = "" or else To_String (Kw) /= "as" or else Tag_N = Null_Unbounded_String then
+                  raise Parse_Error with
+                    Where & "`%exit(" & Hdr & ")`: expected `ctx as N` or `ctx as N where N.attr <op> K`";
+               end if;
+               if not (for some C of Context_Words => To_String (C) = Ctx_N)
+                 and then not Ctx_Pending.Contains (Ctx_N)
+               then
+                  Ctx_Pending.Insert (Ctx_N, Integer'Image (T.Line) & ":" & Integer'Image (T.Col));
+               end if;
+               E.Op := B_Exit;
+               E.Ctx := To_Unbounded_String (Ctx_N);
+               E.Path := Tag_N;
+               Skip_Blanks;
+               if I <= Hdr'Last then
+                  declare
+                     W_Kw : constant String := Take_Word;
+                  begin
+                     if W_Kw /= "where" then
+                        raise Parse_Error with
+                          Where & "`%exit(" & Hdr & ")`: unexpected `" & W_Kw & "` after `" & To_String (Tag_N) & "`";
+                     end if;
+                     Skip_Blanks;
+                     if I > Hdr'Last then
+                        raise Parse_Error with
+                          Where & "`%exit(" & Hdr & ")`: expected `N.attr <op> K` after `where`";
+                     end if;
+                     declare
+                        Filt : constant Element_Access := Parse_Fact_Cond (Hdr (I .. Hdr'Last));
+                     begin
+                        if Filt.Ctx /= Tag_N then
+                           raise Parse_Error with
+                             Where & "`%exit(" & Hdr & ")`: filter references `"
+                             & To_String (Filt.Ctx) & "` instead of loop tag `"
+                             & To_String (Tag_N) & "`";
+                        end if;
+                        E.Look.Append (Filt);
+                     end;
+                  end;
+               end if;
+               Next (P);
+               if Cur (P).Kind = T_Code then
+                  E.Id := 0;
+                  if Reads_Node (To_String (Cur (P).Text)) then
+                     Ctx_Code := True;
+                  end if;
+                  E.Code := Cur (P).Text;
+                  Next (P);
+               elsif Cur (P).Kind = T_Pct and then To_String (Cur (P).Text) = "action" then
+                  Next (P);
+                  if Cur (P).Kind /= T_Code then
+                     raise Parse_Error with
+                       Where & "`%exit(...) %action` takes `{ code }`";
+                  end if;
+                  E.Id := 0;
+                  if Reads_Node (To_String (Cur (P).Text)) then
+                     Ctx_Code := True;
+                  end if;
+                  E.Code := Cur (P).Text;
+                  Next (P);
+               elsif Cur (P).Kind = T_Pct and then To_String (Cur (P).Text) = "where" then
+                  Next (P);
+                  if Cur (P).Kind = T_Code then
+                     E.Id := 1;
+                     if Reads_Node (To_String (Cur (P).Text)) then
+                        Ctx_Code := True;
+                     end if;
+                     E.Code := Cur (P).Text;
+                     Next (P);
+                  elsif Cur (P).Kind = T_Name then
+                     declare
+                        Pred : constant Element_Access := Parse_Fact_Cond (To_String (Cur (P).Text));
+                     begin
+                        if Pred.Ctx /= Tag_N then
+                           raise Parse_Error with
+                             Where & "`%exit(...) %where (" & To_String (Cur (P).Text)
+                             & ")`: predicate references `" & To_String (Pred.Ctx)
+                             & "` instead of loop tag `" & To_String (Tag_N) & "`";
+                        end if;
+                        E.Look.Append (Pred);
+                        E.Id := 2;
+                        Next (P);
+                     end;
+                  else
+                     raise Parse_Error with
+                       Where & "`%exit(...) %where` takes `{ code }` or `(N.attr <op> K)`";
+                  end if;
+               else
+                  raise Parse_Error with
+                    Where & "`%exit(...)` takes `{ code }`, `%action { code }`, `%where { code }`, or `%where (N.attr <op> K)`";
+               end if;
+               Facts_Seen := True;
+            end;
+         end;
       elsif W = "where" then
          if Cur (P).Kind /= T_Code then
             raise Parse_Error with
@@ -5481,7 +5720,7 @@ package body HBNF_Grammar is
             P.Pos := P.Pos + 2;
          elsif Cur (P).Kind = T_Pct
            and then To_String (Cur (P).Text)
-                    in "test" | "nottest" | "bind" | "scope" | "where" | "not" | "and" | "both" | "allof" | "anyof" | "someof" | "pick" | "pickfn"
+                    in "test" | "nottest" | "bind" | "scope" | "where" | "exit" | "not" | "and" | "both" | "allof" | "anyof" | "someof" | "pick" | "pickfn"
                        | "as" | "same" | "spaces" | "col" | "num"
          then
             if V.Is_Empty and then To_String (Cur (P).Text) = "as" then
@@ -5902,6 +6141,41 @@ package body HBNF_Grammar is
          end loop;
       end Check_Template;
 
+      --  `tag.attr += K` / `-= K`: add a numeric delta to the `attr` counter of the name kept as tag
+      procedure Fact_Inc_Consequence (Item : String; Sign : Integer; At_Op : Natural) is
+         L   : constant String := Trim_Blanks (Item (Item'First .. At_Op - 1));
+         R   : constant String := Trim_Blanks (Item (At_Op + 2 .. Item'Last));
+         Neg : Boolean := Sign < 0;
+         Idx : Natural := R'First;
+      begin
+         Check_Fact_Ref (L, Item);
+         if R'Length > 0 and then R (Idx) in '+' | '-' then
+            if R (Idx) = '-' then
+               Neg := not Neg;
+            end if;
+            Idx := Idx + 1;
+         end if;
+         if Idx > R'Last or else not (for all Ch of R (Idx .. R'Last) => Ch in '0' .. '9') then
+            Fail (Where & "`=> " & Item & "`: counter delta must be an integer constant");
+         end if;
+         declare
+            D     : constant Natural := Find_Outside (L, ".");
+            Digits_Str : constant String := R (Idx .. R'Last);
+            Zero  : constant Boolean := (for all Ch of Digits_Str => Ch = '0');
+            Delta_Str : constant String :=
+              (if Zero then "0"
+               elsif Neg then "-" & Digits_Str
+               else Digits_Str);
+         begin
+            B.Append
+              (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Fact_Inc,
+                            Ctx => To_Unbounded_String (L (L'First .. D - 1)),
+                            Path => To_Unbounded_String (L (D + 1 .. L'Last)),
+                            Id => 0, Look => <>,
+                            Code => To_Unbounded_String (Delta_Str)));
+         end;
+      end Fact_Inc_Consequence;
+
       --  `tag.attr = tag2`: the text kept as tag2 is a fact about the name kept as tag
       procedure Fact_Consequence (Item : String; Eq : Natural) is
          L : constant String := Trim_Blanks (Item (Item'First .. Eq - 1));
@@ -5999,10 +6273,18 @@ package body HBNF_Grammar is
                Eq    : constant Natural := Find_Outside (Item, "=");
             begin
                if Plus > 0 then
-                  Context_Consequence (Item, B_Add, Plus);
+                  if Find_Outside (Trim_Blanks (Item (Item'First .. Plus - 1)), ".") > 0 then
+                     Fact_Inc_Consequence (Item, +1, Plus);
+                  else
+                     Context_Consequence (Item, B_Add, Plus);
+                  end if;
                   return;
                elsif Minus > 0 then
-                  Context_Consequence (Item, B_Remove, Minus);
+                  if Find_Outside (Trim_Blanks (Item (Item'First .. Minus - 1)), ".") > 0 then
+                     Fact_Inc_Consequence (Item, -1, Minus);
+                  else
+                     Context_Consequence (Item, B_Remove, Minus);
+                  end if;
                   return;
                elsif Eq > 0 then
                   Fact_Consequence (Item, Eq);
@@ -11902,7 +12184,7 @@ package body HBNF_Grammar is
          function Has_Block (Els : Element_Vectors.Vector) return Boolean is
          begin
             for E of Els loop
-               if (E.Kind = Block and then not E.Look.Is_Empty)
+               if (E.Kind = Block and then E.Op in B_Not | B_And | B_Both and then not E.Look.Is_Empty)
                  or else (E.Kind = Group and then Has_Block (E.Items))
                then
                   return True;
@@ -11934,7 +12216,7 @@ package body HBNF_Grammar is
                   when Literal | Char_Range | Alt =>
                      null;
                   when Block =>
-                     if E.Look.Is_Empty then
+                     if E.Op not in B_Not | B_And | B_Both or else E.Look.Is_Empty then
                         return False;     --  a test or %spaces, not text
                      end if;
                   when Group =>

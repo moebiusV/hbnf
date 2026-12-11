@@ -30,7 +30,7 @@
 - [x] **Parameterised W-grammar hyperrules:** Rule parameters, bounded domains (`binary(N in 1..17)`), pattern arguments (`phrases("SIZE" "ERROR")`), literal joins (`"END-" + K`), indentation/column tracking (`%num`, `%spaces N`, `%col`), `%start` root pinning, `<prose-val>` placeholders.
 - [x] **Back-references & up-references:** `x as K` capture, `$K` match (preserving case-sensitivity of captured element, `§26/24`), `$K^` and `$K^R` up-references, cross-alternative group captures (`§26/25`), root-rule frame initialization (`§26/55`).
 - [x] **Islands & grammar switching (Phase 1):** `include "file" as x`, scoped `x.rule`, explicit host escape `^.rule` / `^.^.rule` / `^.sql.rule` (`tests/upscope.sh`), lookaheads on scoped names (`§26/58`), hyperrules inside guests (`§26/27`), and `=> grammar(x)` Phase 1 (whitespace-rule switching across all 4 backends).
-- [x] **Contexts & Facts:** `context`, `x in S` / `x not in S` (chained tests `x in X not in Z`, written sets `x in ("a" "b")`; legacy `?`/`?!` refused per `R647`), `%bind`, `%scope`, `=> set += tag` / `-= tag`, and rule facts `=> tag.attr = tag2` across all 4 backends (`R686`, `R690`, `R698`).
+- [x] **Contexts & Facts:** `context`, `x in S` / `x not in S` (chained tests `x in X not in Z`, written sets `x in ("a" "b")`; legacy `?`/`?!` refused per `R647`), `%bind`, `%scope`, `=> set += tag` / `-= tag`, rule facts `=> tag.attr = tag2`, counting facts (`=> tag.attr += K` / `-= K`, `%where (tag.attr <op> K)`, `HBNF_COUNT`/`HBNF_INC`/`cx_fact_count`/`cx_fact_inc`), and committed scope exit enumeration (`%exit(ctx as N [where N.attr <op> K]) { ... } | %action | %where`, with `scope_end` outer-fact survival and shadowing isolation) across all 4 backends (`R686`, `R690`, `R698`, `tests/scope-facts.sh`).
 - [x] **Set-logic & combinatorics (`R640`–`R689`):** `one of ( ... )` (preserving written order while lifting prefix-shadowed literals, `R670`), `all of`, `some of`, `any of`, `( ... ) choose k`, `( ... ) permute k`, `C(S, k)`/`P(S, k)`/`Cr`/`Pr`, `a intersect b`, with unlimited member count (`R689`) across all 4 backends (`choose ... with replacement` is C-only).
 - [x] **Rewrites (`R624`, `R693`, `R698`):**
   - Tree rewrite `-> template` (AST across all 4 backends; tape in C with inline rewrite storage `HBNF_TAPE_INLINE`).
@@ -79,7 +79,7 @@
 | `where (col ...)`, `bol`/`eol`, lookahead `Iter` | Yes | Yes | Yes | Yes | No | All 4 backends |
 | `as K`, `$K`, `$K^`, `$K^R`, `^.rule`, islands `as x` | Yes | Yes | Yes | Yes | Partial | Island own-`ws` & bounded `in $R` unbuilt |
 | Switch `=> grammar(x)` (Phase 1: `ws` only) | Yes | Yes | Yes | Yes | Refused | Phase 2 & 3 unbuilt |
-| Contexts (`in`/`not in`, `%bind`, `%scope`, `+=`/`-=`) & Facts | Yes | Yes | Yes | Yes | Dropped | Flat LIFO scopes only |
+| Contexts (`in`/`not in`, `%bind`, `%scope`, `+=`/`-=`), Counting Facts & `%exit` | Yes | Yes | Yes | Yes | Dropped | All 4 backends (`tests/scope-facts.sh`); `scope_end` preserves outer facts/counts |
 | Set-logic (`one`/`all`/`some`/`any of`, `choose`, `permute`, `intersect`) | Yes | Yes | Yes | Yes | Refused | `choose ... with replacement` C-only; Ada refuses `i"..."` in written set |
 | Rewrites `=>` (continue) & `=>>` (rewind) | Yes | Restart | Restart | Restart | Refused | Rust/Zig/Ada restart from byte 0 (`O(n^2)`); `hidden`/`hiding`, template funcs, error chains C-only |
 | Tree rewrite `->` | AST+tape | AST | AST* | AST | Refused | *Zig refuses `->` with contexts/frames/switches/bits |

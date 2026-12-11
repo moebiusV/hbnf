@@ -1330,7 +1330,9 @@ package body HBNF_Compilable is
       begin
          for E of V loop
             if (E.Kind = HBNF_Grammar.Block
-                and then ((E.Op in HBNF_Grammar.B_Fact | HBNF_Grammar.B_Reread and then Backend not in "rust" | "zig" | "ada")
+                and then ((E.Op in HBNF_Grammar.B_Fact | HBNF_Grammar.B_Fact_Inc
+                             | HBNF_Grammar.B_Fact_Test | HBNF_Grammar.B_Exit | HBNF_Grammar.B_Reread
+                           and then Backend not in "rust" | "zig" | "ada")
                           or else (E.Op in HBNF_Grammar.B_Add | HBNF_Grammar.B_Remove and then Backend not in "rust" | "zig" | "ada")))
               or else (E.Kind = HBNF_Grammar.Block
                        and then ((E.Op in HBNF_Grammar.B_Test | HBNF_Grammar.B_Not_Test and then To_String (E.Ctx) = "hidden")
@@ -1553,10 +1555,16 @@ package body HBNF_Compilable is
       begin
          for E of V loop
             if E.Kind = HBNF_Grammar.Block
-              and then E.Op in HBNF_Grammar.B_Emit | HBNF_Grammar.B_Where | HBNF_Grammar.B_Bind_Code
+              and then (E.Op in HBNF_Grammar.B_Emit | HBNF_Grammar.B_Where | HBNF_Grammar.B_Bind_Code
+                        or else (E.Op = HBNF_Grammar.B_Exit and then E.Id in 0 | 1))
             then
-               Look (Rule, (case E.Op is when HBNF_Grammar.B_Emit => "an %emit", when HBNF_Grammar.B_Where => "a %where",
-                            when others => "a %bind { }"), To_String (E.Code), File);
+               Look (Rule, (case E.Op is
+                               when HBNF_Grammar.B_Emit => "an %emit",
+                               when HBNF_Grammar.B_Where => "a %where",
+                               when HBNF_Grammar.B_Exit =>
+                                 (if E.Id = 1 then "an %exit %where" else "an %exit"),
+                               when others => "a %bind { }"),
+                     To_String (E.Code), File);
             elsif E.Kind = HBNF_Grammar.Group then
                Walk (Rule, E.Items);
             end if;

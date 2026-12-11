@@ -1723,32 +1723,34 @@ package body HBNF_Ada is
       end loop;
       Append (R,
         "   type Cx_Entry is record" & LF
-        & "      Ctx  : Natural;" & LF
-        & "      Del  : Boolean;" & LF
-        & "      Name : Unbounded_String;" & LF
-        & "      Val  : Unbounded_String;   --  the value of a fact (`=> tag.attr = tag2`), when the entry is one" & LF
+        & "      Kind    : Natural := 0;    --  0: add, 1: del, 2: fact_str, 3: fact_inc" & LF
+        & "      Ctx     : Natural := 0;" & LF
+        & "      Del     : Boolean := False;" & LF
+        & "      Shadow  : Boolean := False;" & LF
+        & "      Name    : Unbounded_String;" & LF
+        & "      Val     : Unbounded_String;   --  the value of a fact (`=> tag.attr = tag2`), when the entry is one" & LF
         & "      Has_Val : Boolean := False;" & LF
+        & "      Delta_V : Long_Long_Integer := 0;" & LF
         & "   end record;" & LF
         & "   package Cx_Vectors is new Ada.Containers.Vectors (Positive, Cx_Entry);" & LF
         & "   Cx_Log : Cx_Vectors.Vector;" & LF & LF
-        & "   --  an add and a removal are entries; the newest entry of a name says whether it is in; going back is cutting the log" & LF
-        & "   --  to the count P.Ncx had (a failed alternative, the end of a scope)" & LF
-        & "   procedure Cx_Put (P : in out Parser; C : Natural; S : String; Del : Boolean; Val : String := """"; Has_Val : Boolean := False) is" & LF
-        & "   begin" & LF
-        & "      Cx_Log.Set_Length (Ada.Containers.Count_Type (P.Ncx));" & LF
-        & "      Cx_Log.Append (Cx_Entry'(Ctx => C, Del => Del, Name => To_Unbounded_String (S), Val => To_Unbounded_String (Val), Has_Val => Has_Val));" & LF
-        & "      P.Ncx := P.Ncx + 1;" & LF
-        & "   end Cx_Put;" & LF & LF
         & "   function Cx_Has (P : Parser; C : Natural; S : String) return Boolean is" & LF
         & "   begin" & LF
         & "      for I in reverse 1 .. P.Ncx loop" & LF
-        & "         if Cx_Log (I).Ctx = C and then To_String (Cx_Log (I).Name) = S then" & LF
+        & "         if Cx_Log (I).Kind /= 3 and then Cx_Log (I).Ctx = C and then To_String (Cx_Log (I).Name) = S then" & LF
         & "            return not Cx_Log (I).Del;" & LF
         & "         end if;" & LF
         & "      end loop;" & LF
         & "      return False;" & LF
-        & "   end Cx_Has;" & LF
-        & "" & LF
+        & "   end Cx_Has;" & LF & LF
+        & "   function Cx_Has_Any (P : Parser; S : String) return Boolean is" & LF
+        & "   begin" & LF
+        & "      for Fc in 0 .. " & Img (HBNF_Grammar.Context_Count - 1) & " loop" & LF
+        & "         if Cx_Has (P, Fc, S) then return True; end if;" & LF
+        & "      end loop;" & LF
+        & "      return False;" & LF
+        & "   end Cx_Has_Any;" & LF
+        & "   pragma Unreferenced (Cx_Has_Any);" & LF & LF
         & "   procedure Cx_Fact_Get (P : Parser; C : Natural; S : String; Found : out Boolean; Val : out Unbounded_String) is" & LF
         & "   begin" & LF
         & "      Found := False;" & LF
@@ -1757,14 +1759,108 @@ package body HBNF_Ada is
         & "         return;" & LF
         & "      end if;" & LF
         & "      for I in reverse 1 .. P.Ncx loop" & LF
-        & "         if Cx_Log (I).Ctx = C and then Cx_Log (I).Has_Val and then To_String (Cx_Log (I).Name) = S then" & LF
-        & "            Val := Cx_Log (I).Val;" & LF
-        & "            Found := True;" & LF
-        & "            return;" & LF
+        & "         if Cx_Log (I).Ctx = C and then To_String (Cx_Log (I).Name) = S then" & LF
+        & "            if Cx_Log (I).Del then" & LF
+        & "               return;" & LF
+        & "            elsif Cx_Log (I).Has_Val then" & LF
+        & "               Val := Cx_Log (I).Val;" & LF
+        & "               Found := True;" & LF
+        & "               return;" & LF
+        & "            end if;" & LF
         & "         end if;" & LF
         & "      end loop;" & LF
         & "   end Cx_Fact_Get;" & LF
-        & "" & LF & LF);
+        & "   pragma Unreferenced (Cx_Fact_Get);" & LF & LF
+        & "   function Cx_Fact_Count (P : Parser; C : Natural; S : String) return Long_Long_Integer is" & LF
+        & "      Sum : Long_Long_Integer := 0;" & LF
+        & "   begin" & LF
+        & "      for I in reverse 1 .. P.Ncx loop" & LF
+        & "         if Cx_Log (I).Ctx = C and then To_String (Cx_Log (I).Name) = S then" & LF
+        & "            if Cx_Log (I).Kind = 3 then" & LF
+        & "               Sum := Sum + Cx_Log (I).Delta_V;" & LF
+        & "            elsif Cx_Log (I).Del then" & LF
+        & "               exit;" & LF
+        & "            end if;" & LF
+        & "         end if;" & LF
+        & "      end loop;" & LF
+        & "      return Sum;" & LF
+        & "   end Cx_Fact_Count;" & LF
+        & "   pragma Unreferenced (Cx_Fact_Count);" & LF & LF
+        & "   procedure Cx_Fact_Inc (P : in out Parser; C : Natural; S : String; D : Long_Long_Integer) is" & LF
+        & "   begin" & LF
+        & "      Cx_Log.Set_Length (Ada.Containers.Count_Type (P.Ncx));" & LF
+        & "      Cx_Log.Append (Cx_Entry'(Kind => 3, Ctx => C, Del => False, Shadow => False, Name => To_Unbounded_String (S), Val => Null_Unbounded_String, Has_Val => False, Delta_V => D));" & LF
+        & "      P.Ncx := P.Ncx + 1;" & LF
+        & "   end Cx_Fact_Inc;" & LF
+        & "   pragma Unreferenced (Cx_Fact_Inc);" & LF & LF
+        & "   --  an add and a removal are entries; the newest entry of a name says whether it is in; going back is cutting the log" & LF
+        & "   --  to the count P.Ncx had (a failed alternative, the end of a scope)" & LF
+        & "   procedure Cx_Put (P : in out Parser; C : Natural; S : String; Del : Boolean; Val : String := """"; Has_Val : Boolean := False) is" & LF
+        & "      Kind : constant Natural := (if Has_Val then 2 elsif Del then 1 else 0);" & LF
+        & "      Sh   : constant Boolean := (if Kind = 0 then Cx_Has (P, C, S) else False);" & LF
+        & "   begin" & LF
+        & "      Cx_Log.Set_Length (Ada.Containers.Count_Type (P.Ncx));" & LF
+        & "      Cx_Log.Append (Cx_Entry'(Kind => Kind, Ctx => C, Del => Del, Shadow => Sh, Name => To_Unbounded_String (S), Val => To_Unbounded_String (Val), Has_Val => Has_Val, Delta_V => 0));" & LF
+        & "      P.Ncx := P.Ncx + 1;" & LF
+        & "      if Sh then" & LF
+        & "         for Fc in 0 .. " & Img (HBNF_Grammar.Context_Count - 1) & " loop" & LF
+        & "            if Fc /= C then" & LF
+        & "               declare Fnd : Boolean; Ov : Unbounded_String; Cur : Long_Long_Integer; begin" & LF
+        & "                  Cx_Fact_Get (P, Fc, S, Fnd, Ov);" & LF
+        & "                  if Fnd then" & LF
+        & "                     Cx_Log.Set_Length (Ada.Containers.Count_Type (P.Ncx));" & LF
+        & "                     Cx_Log.Append (Cx_Entry'(Kind => 1, Ctx => Fc, Del => True, Shadow => False, Name => To_Unbounded_String (S), Val => Null_Unbounded_String, Has_Val => False, Delta_V => 0));" & LF
+        & "                     P.Ncx := P.Ncx + 1;" & LF
+        & "                  end if;" & LF
+        & "                  Cur := Cx_Fact_Count (P, Fc, S);" & LF
+        & "                  if Cur /= 0 then Cx_Fact_Inc (P, Fc, S, -Cur); end if;" & LF
+        & "               end;" & LF
+        & "            end if;" & LF
+        & "         end loop;" & LF
+        & "      end if;" & LF
+        & "   end Cx_Put;" & LF
+        & "   pragma Unreferenced (Cx_Put);" & LF & LF
+        & "   procedure Cx_Scope_End (P : in out Parser; Mark : Natural) is" & LF
+        & "   begin" & LF
+        & "      if P.Ncx <= Mark then return; end if;" & LF
+        & "      declare" & LF
+        & "         Cnt : constant Natural := P.Ncx - Mark;" & LF
+        & "         Tmp : array (1 .. Cnt) of Cx_Entry;" & LF
+        & "      begin" & LF
+        & "         for K in 1 .. Cnt loop Tmp (K) := Cx_Log (Mark + K); end loop;" & LF
+        & "         P.Ncx := Mark;" & LF
+        & "         for K in 1 .. Cnt loop" & LF
+        & "            if Tmp (K).Kind in 2 | 3 then" & LF
+        & "               declare Nm : constant String := To_String (Tmp (K).Name); Local : Boolean := False; begin" & LF
+        & "                  for J in 1 .. K - 1 loop" & LF
+        & "                     if Tmp (J).Kind = 0 and then To_String (Tmp (J).Name) = Nm and then (Tmp (J).Shadow or else not Cx_Has_Any (P, Nm)) then" & LF
+        & "                        Local := True; exit;" & LF
+        & "                     end if;" & LF
+        & "                  end loop;" & LF
+        & "                  if not Local then" & LF
+        & "                     if Tmp (K).Kind = 2 then Cx_Put (P, Tmp (K).Ctx, Nm, False, To_String (Tmp (K).Val), True);" & LF
+        & "                     else Cx_Fact_Inc (P, Tmp (K).Ctx, Nm, Tmp (K).Delta_V); end if;" & LF
+        & "                  end if;" & LF
+        & "               end;" & LF
+        & "            end if;" & LF
+        & "         end loop;" & LF
+        & "      end;" & LF
+        & "   end Cx_Scope_End;" & LF
+        & "   pragma Unreferenced (Cx_Scope_End);" & LF & LF
+        & "   function Cx_Scope_Names (P : Parser; C : Natural; Mark : Natural) return Cx_Vectors.Vector is" & LF
+        & "      Out_V : Cx_Vectors.Vector;" & LF
+        & "   begin" & LF
+        & "      for I in Mark + 1 .. P.Ncx loop" & LF
+        & "         if Cx_Log (I).Kind = 0 and then Cx_Log (I).Ctx = C and then Cx_Has (P, C, To_String (Cx_Log (I).Name)) then" & LF
+        & "            declare Nm : constant String := To_String (Cx_Log (I).Name); Dup : Boolean := False; begin" & LF
+        & "               for X of Out_V loop if To_String (X.Name) = Nm then Dup := True; exit; end if; end loop;" & LF
+        & "               if not Dup then Out_V.Append (Cx_Log (I)); end if;" & LF
+        & "            end;" & LF
+        & "         end if;" & LF
+        & "      end loop;" & LF
+        & "      return Out_V;" & LF
+        & "   end Cx_Scope_Names;" & LF
+        & "   pragma Unreferenced (Cx_Scope_Names);" & LF & LF);
       return To_String (R);
    end Context_Support;
 
@@ -2077,7 +2173,8 @@ package body HBNF_Ada is
         (Owner : Natural;
          Els : Element_Vectors.Vector; First, Last : Natural;
          Dst : String; Buf : in out U; Ind : String := "      ";
-         Alloc_Records : Boolean := False) is
+         Alloc_Records : Boolean := False;
+         Active_Scope : String := "") is
          --  Whether this rule's file skips whitespace between elements
          --  (`whitespace none` says it does not).
          Skips : constant Boolean :=
@@ -2085,6 +2182,7 @@ package body HBNF_Ada is
          --  `x as K` keeps where the text x matched is and how long; `$K`
          --  is that text again.  The pair is local to this sequence.
          Sid : constant String := Img (Bref_Seq + 1);
+         Cur_Scope : Unbounded_String := To_Unbounded_String (Active_Scope);
          Tree_Here : constant Boolean := Ends_Tree (Els, First, Last);
          Wrapped : constant Boolean := Tree_Here or else
            (for some K in First .. Last =>
@@ -2431,7 +2529,8 @@ package body HBNF_Ada is
                         Append (Buf, Ind & "         begin");
                         Append (Buf, LF);
                         FA := To_Unbounded_String ("goto Mf_" & Sj & ";");
-                        Emit_Seq (Owner, Element_Vectors.To_Vector (Mem, 1), 1, 1, Dst, Buf, Ind & "            ", Alloc_Records);
+                        Emit_Seq (Owner, Element_Vectors.To_Vector (Mem, 1), 1, 1, Dst, Buf, Ind & "            ", Alloc_Records,
+                                  Active_Scope => To_String (Cur_Scope));
                         FA := Save_FA;
                         Append (Buf, Ind & "            if P.Pos > Sv_" & Sj & " then");
                         Append (Buf, LF);
@@ -2640,7 +2739,8 @@ package body HBNF_Ada is
                      end if;
                   when Group =>
                      Emit_Seq (Owner, E.Items, 1, Natural (E.Items.Length),
-                               Dst, Buf, Ind & "   ", Alloc_Records);
+                               Dst, Buf, Ind & "   ", Alloc_Records,
+                               Active_Scope => To_String (Cur_Scope));
                   when Alt =>
                      null;
                   when Char_Range =>
@@ -2920,9 +3020,94 @@ package body HBNF_Ada is
                           & Tag_Var ("Cp", E.Ctx) & " .. " & Tag_Var ("Cp", E.Ctx) & " + " & Tag_Var ("Cl", E.Ctx)
                           & " - 1), " & (if E.Op = B_Remove then "True" else "False") & ");");
                         Append (Buf, LF);
+                     elsif E.Op = B_Fact_Inc then
+                        Append (Buf, Ind & "Cx_Fact_Inc (P, " & Ctx_Const (To_String (E.Path)) & ", "
+                          & Tag_Slice (To_String (E.Ctx)) & ", " & To_String (E.Code) & ");");
+                        Append (Buf, LF);
+                     elsif E.Op = B_Fact_Test then
+                        declare
+                           OpS : constant String :=
+                             (case E.Id is
+                                 when 0 => "=",
+                                 when 1 => "/=",
+                                 when 2 => "<",
+                                 when 3 => "<=",
+                                 when 4 => ">",
+                                 when others => ">=");
+                        begin
+                           Append (Buf, Ind & "if not (Cx_Fact_Count (P, " & Ctx_Const (To_String (E.Path)) & ", "
+                             & Tag_Slice (To_String (E.Ctx)) & ") " & OpS & " " & To_String (E.Code)
+                             & ") then Fail (P, ""a valid " & Ada_Escape (To_String (Rules (Owner).Name)) & """); "
+                             & To_String (FA) & " end if;");
+                           Append (Buf, LF);
+                        end;
+                     elsif E.Op = B_Exit then
+                        declare
+                           Mode   : constant Natural := E.Id mod 4;
+                           Sc_Use : constant String :=
+                             (if Cur_Scope /= Null_Unbounded_String then To_String (Cur_Scope) else "0");
+                           NLk    : constant Natural := Natural (E.Look.Length);
+                           Has_Fl : constant Boolean := (Mode /= 2 and then NLk >= 1) or else (Mode = 2 and then NLk >= 2);
+                           function Cmp_A (Id : Natural) return String is
+                             (case Id is when 0 => "=", when 1 => "/=", when 2 => "<",
+                                         when 3 => "<=", when 4 => ">", when others => ">=");
+                        begin
+                           Append (Buf, Ind & "declare Ex_Ns : constant Cx_Vectors.Vector := Cx_Scope_Names (P, "
+                             & Ctx_Const (To_String (E.Ctx)) & ", " & Sc_Use & "); begin" & LF);
+                           Append (Buf, Ind & "   for Ex_E of Ex_Ns loop" & LF);
+                           Append (Buf, Ind & "      declare" & LF);
+                           Append (Buf, Ind & "         Text : constant String := To_String (Ex_E.Name);" & LF);
+                           Append (Buf, Ind & "         Len  : constant Natural := Text'Length;" & LF);
+                           Append (Buf, Ind & "         pragma Unreferenced (Text, Len);" & LF);
+                           Append (Buf, Ind & "         Take : Boolean := True;" & LF);
+                           Append (Buf, Ind & "      begin" & LF);
+                           if Has_Fl then
+                              declare
+                                 Fl : constant Element_Access := E.Look (1);
+                              begin
+                                 Append (Buf, Ind & "         Take := Cx_Fact_Count (P, "
+                                   & Ctx_Const (To_String (Fl.Path)) & ", Text) "
+                                   & Cmp_A (Fl.Id) & " " & To_String (Fl.Code) & ";" & LF);
+                              end;
+                           end if;
+                           Append (Buf, Ind & "         if Take then" & LF);
+                           if Mode = 0 then
+                              Append (Buf, Ind & "            declare" & LF);
+                              Append (Buf, Ind & "               procedure Exit_Proc is" & LF);
+                              Append (Buf, To_String (E.Code) & LF);
+                              Append (Buf, Ind & "               end Exit_Proc;" & LF);
+                              Append (Buf, Ind & "            begin" & LF);
+                              Append (Buf, Ind & "               Exit_Proc;" & LF);
+                              Append (Buf, Ind & "            end;" & LF);
+                           elsif Mode = 1 then
+                              Append (Buf, Ind & "            declare" & LF);
+                              Append (Buf, Ind & "               function Exit_Fn return Boolean is" & LF);
+                              Append (Buf, To_String (E.Code) & LF);
+                              Append (Buf, Ind & "               end Exit_Fn;" & LF);
+                              Append (Buf, Ind & "            begin" & LF);
+                              Append (Buf, Ind & "               if not Exit_Fn then Fail (P, ""a valid "
+                                & Ada_Escape (To_String (Rules (Owner).Name)) & """); " & To_String (FA) & " end if;" & LF);
+                              Append (Buf, Ind & "            end;" & LF);
+                           else
+                              declare
+                                 Pr : constant Element_Access := E.Look (NLk);
+                              begin
+                                 Append (Buf, Ind & "            if not (Cx_Fact_Count (P, "
+                                   & Ctx_Const (To_String (Pr.Path)) & ", Text) "
+                                   & Cmp_A (Pr.Id) & " " & To_String (Pr.Code)
+                                   & ") then Fail (P, ""a valid "
+                                   & Ada_Escape (To_String (Rules (Owner).Name)) & """); " & To_String (FA) & " end if;" & LF);
+                              end;
+                           end if;
+                           Append (Buf, Ind & "         end if;" & LF);
+                           Append (Buf, Ind & "      end;" & LF);
+                           Append (Buf, Ind & "   end loop;" & LF);
+                           Append (Buf, Ind & "end;" & LF);
+                        end;
                      elsif E.Op = B_Scope then
                         --  what is bound inside the rest of this sequence is gone at its end
                         Append (Buf, Ind & "Sc_" & Sid & "_" & Img (K) & " := P.Ncx;");
+                        Cur_Scope := To_Unbounded_String ("Sc_" & Sid & "_" & Img (K));
                         Append (Buf, LF);
                      elsif E.Op = B_Switch then
                         if E.Path = Null_Unbounded_String then
@@ -3223,7 +3408,7 @@ package body HBNF_Ada is
          end loop;
          for Q in reverse First .. Last loop
             if Els (Q).Kind = Block and then Els (Q).Op = B_Scope then
-               Append (Buf, Ind & "P.Ncx := Sc_" & Sid & "_" & Img (Q) & ";");
+               Append (Buf, Ind & "Cx_Scope_End (P, Sc_" & Sid & "_" & Img (Q) & ");");
                Append (Buf, LF);
             end if;
          end loop;
