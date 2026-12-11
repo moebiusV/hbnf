@@ -257,6 +257,11 @@ static void publish(const char *uri, int has_version, long version, const char *
     puts_(&b, ",\"diagnostics\":"); puts_(&b, diagnostics); puts_(&b, "}}");
     send_body(&b); free(b.p);
 }
+static size_t finding_offset(const char *t, size_t n, const lsp_finding *f) {           /* where a finding is: its line and its column in characters */
+    size_t off = line_start(t, n, f->line - 1);
+    for (size_t k = 1; k < f->col && off < n && t[off] != '\n'; k++) off += u8len((unsigned char)t[off]);
+    return off > n ? n : off;
+}
 /* the findings of the text of a document, as the array an editor expects (free it) */
 static char *diagnostics_of(doc *d, char *err, size_t errlen) {
     lsp_finding *f;
@@ -268,9 +273,7 @@ static char *diagnostics_of(doc *d, char *err, size_t errlen) {
     if (bad) { free(b.p); return NULL; }
     put(&b, "[", 1);
     for (i = 0; i < nf; i++) {
-        size_t ls = line_start(d->text, d->n, f[i].line - 1), off = ls, k, l0, c0, l1, c1;
-        for (k = 1; k < f[i].col && off < d->n && d->text[off] != '\n'; k++) off += u8len((unsigned char)d->text[off]);
-        if (off > d->n) off = d->n;
+        size_t off = finding_offset(d->text, d->n, &f[i]), l0, c0, l1, c1;
         position_of(d->text, off, &l0, &c0);
         if (off < d->n) position_of(d->text, off + u8len((unsigned char)d->text[off]) > d->n ? d->n : off + u8len((unsigned char)d->text[off]), &l1, &c1);
         else { l1 = l0; c1 = c0; }
@@ -320,6 +323,7 @@ static void on_initialize(const jn *id, const jn *p) {
         "\"codeActionProvider\":{\"codeActionKinds\":[\"source.fixAll\",\"source.fixAll.lispfmt\"],\"resolveProvider\":false},"
         "\"definitionProvider\":true,\"referencesProvider\":true,\"documentHighlightProvider\":true,\"documentSymbolProvider\":true,\"workspaceSymbolProvider\":true,"
         "\"renameProvider\":{\"prepareProvider\":true},\"positionEncoding\":\"utf-16\","
+        "\"hoverProvider\":true,"
         "\"workspace\":{\"fileOperations\":{\"willRename\":{\"filters\":");
     put_filters(&b);
     puts_(&b, "},\"didRename\":{\"filters\":"); put_filters(&b);
@@ -521,20 +525,23 @@ static int symbol_kind(int kind) {          /* LSP's SymbolKind */
     static const int k[] = { 12, 12, 6, 13, 14, 5, 23, 26, 4, 2, 12, 13 };    /* function macro method variable constant class struct type package module alias parameter */
     return k[kind];
 }
-static void put_outline(sb *b, const ix_file *f, size_t i) {          /* one entry, with the definitions written inside it */
-    const ix_def *d = &f->defs[i];
+static void detail_of(sb *out, const ix_file *f, const ix_def *d) {      /* the first line of the form, trimmed, at most 120 characters (sift's symbol-detail) */
     size_t s = d->form.b, t = s, chars = 0, q;
     while (t < d->form.e && f->text[t] != '\n') t++;
     while (s < t && (f->text[s] == ' ' || f->text[s] == '\t')) s++;
     while (t > s && strchr(" \t\r", f->text[t - 1])) t--;
-    puts_(b, "{\"name\":"); put_cstr(b, d->name);
-    puts_(b, ",\"detail\":");
-    for (q = s; q < t; q++) if (((unsigned char)f->text[q] & 0xC0) != 0x80 && ++chars > 120) break;       /* the first line, trimmed, at most 120 characters */
+    for (q = s; q < t; q++) if (((unsigned char)f->text[q] & 0xC0) != 0x80 && ++chars > 120) break;
     if (q < t) {
-        sb cut = { 0 };
         for (q = s, chars = 0; q < t && (((unsigned char)f->text[q] & 0xC0) == 0x80 || ++chars <= 119); q++) ;
-        put(&cut, f->text + s, q - s); puts_(&cut, "\xe2\x80\xa6"); put_cstr(b, cut.p); free(cut.p);
-    } else put_str(b, f->text + s, t - s);
+        put(out, f->text + s, q - s); puts_(out, "\xe2\x80\xa6");
+    } else put(out, f->text + s, t - s);
+}
+static void put_outline(sb *b, const ix_file *f, size_t i) {          /* one entry, with the definitions written inside it */
+    const ix_def *d = &f->defs[i];
+    sb det = { 0 };
+    detail_of(&det, f, d);
+    puts_(b, "{\"name\":"); put_cstr(b, d->name);
+    puts_(b, ",\"detail\":"); put_cstr(b, det.p ? det.p : ""); free(det.p);
     pf(b, ",\"kind\":%d,\"range\":", symbol_kind(d->kind)); put_span(b, f, d->form);
     puts_(b, ",\"selectionRange\":"); put_span(b, f, d->name_at);
     puts_(b, ",\"children\":[");
@@ -612,6 +619,42 @@ static void on_rename(const jn *id, const jn *p) {
     reply(id, b.p); free(b.p); free(e); free(h);
 }
 
+/* ---- what an editor asks about a place: hover, completion, signature help, inlay hints (the index answers, lsindex.c; this writes the JSON) ---- */
+static int enabled(const char *key) { const char *v = lsp_svc_option(key); return !v || (strcmp(v, "false") && strcmp(v, "no") && strcmp(v, "off")); }
+static void on_hover(const jn *id, const jn *p) {
+    static const char *const kinds[] = { "function", "macro", "method", "variable", "constant", "class", "struct", "type", "package", "module", "alias", "parameter" };
+    static const char *const dialects[] = { "scheme", "racket", "elisp", "cl" };
+    size_t off, n = 0;
+    const ix_file *f = enabled("hover") ? file_of(p, &off) : NULL;
+    ix_site *s = NULL;
+    sb md = { 0 }, b = { 0 };
+    if (f) n = ix_definitions_at(f, off, &s);
+    if (n) {                                    /* a symbol first: what a jump would land on, with the arity and the words that document it */
+        const ix_file *g = s[0].file;
+        const ix_def *d = &g->defs[s[0].def];
+        char *sum = (d->kind == IX_FUNCTION || d->kind == IX_METHOD) && d->sig ? ix_summary(g, d) : NULL, *doc = ix_docstring(g, d, 1);
+        pf(&md, "**%s** \xe2\x80\x94 %s\n\n```%s\n", d->name, kinds[d->kind], dialects[f->dialect]);
+        detail_of(&md, g, d); puts_(&md, "\n```");
+        if (sum) { puts_(&md, "\n\n"); puts_(&md, sum); }
+        if (doc) { puts_(&md, "\n\n"); puts_(&md, doc); }
+        free(sum); free(doc);
+    } else if (f) {                             /* then the rule of the finding under the cursor */
+        lsp_finding *fi;
+        size_t nf;
+        char err[256];
+        if (!lsp_svc_lint(f->dialect, f->path, f->text, f->n, &fi, &nf, err, sizeof err)) {
+            for (size_t i = 0; i < nf && !md.p; i++) {
+                size_t at = finding_offset(f->text, f->n, &fi[i]);
+                const char *desc = lsp_svc_describe(fi[i].rule);
+                if (at <= off && off <= at + 1) pf(&md, "**lispfmt %s \xe2\x80\x94 %s**\n\n%s\n\n[Rule %s](%s#%s)", fi[i].code, fi[i].rule, desc ? desc : fi[i].msg, fi[i].code, rules_page, fi[i].code);
+            }
+            lsp_svc_free(fi, nf);
+        }
+    }
+    if (!md.p) { reply(id, "null"); free(s); return; }
+    puts_(&b, "{\"contents\":{\"kind\":\"markdown\",\"value\":"); put_cstr(&b, md.p); puts_(&b, "}}");
+    reply(id, b.p); free(b.p); free(md.p); free(s);
+}
 /* ---- file renames: the module a file names (Scheme) or the feature it provides (Emacs Lisp) is kept in step with its name ---- */
 static char *base_of(const char *path, int hyphens) {          /* the file name without the directory, the extension and .gz; with hyphens for underscores */
     const char *s = strrchr(path, '/'), *d;
@@ -704,6 +747,7 @@ static int handle(const jn *m) {
     else if (strcmp(method, "workspace/symbol") == 0) on_workspace_symbol(idn, p);
     else if (strcmp(method, "textDocument/prepareRename") == 0) on_prepare_rename(idn, p);
     else if (strcmp(method, "textDocument/rename") == 0) on_rename(idn, p);
+    else if (strcmp(method, "textDocument/hover") == 0) on_hover(idn, p);
     else if (strcmp(method, "workspace/willRenameFiles") == 0) on_will_rename(idn, p);
     else if (strcmp(method, "workspace/didRenameFiles") == 0) on_did_rename(p);
     else if (strcmp(method, "workspace/didChangeWatchedFiles") == 0) on_watched(p);
