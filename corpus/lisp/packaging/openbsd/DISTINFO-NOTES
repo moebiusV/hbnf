@@ -1,0 +1,5 @@
+distinfo is made by the ports tree, not written by hand:
+  1. put lispfmt-0.1.tar.gz in /usr/ports/distfiles (or publish it at SITES)
+  2. cd /usr/ports/devel/lispfmt && make makesum
+  3. make test && make package
+Copy Makefile and pkg/ into /usr/ports/devel/lispfmt first.  Not yet run on OpenBSD.

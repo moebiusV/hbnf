@@ -1,0 +1,2 @@
+Install into pkgsrc/textproc/lispfmt, then: make makesum && make package && make test.
+distinfo is made by make makesum.  Not yet run on NetBSD.

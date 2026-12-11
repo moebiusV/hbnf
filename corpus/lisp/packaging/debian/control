@@ -1,0 +1,17 @@
+Source: lispfmt
+Section: devel
+Priority: optional
+Maintainer: David Walther <david@clearbrookdistillery.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Homepage: https://github.com/moebiusV/hbnf
+Rules-Requires-Root: no
+
+Package: lispfmt
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: formatter and linter for Scheme, Racket, Emacs Lisp and Common Lisp
+ lispfmt formats and lints Scheme, Racket, Emacs Lisp and Common Lisp
+ source in the manner of sift, with the same indentation tables and options.
+ Its command line and configuration file are read by generated parsers;
+ it needs nothing at run time.

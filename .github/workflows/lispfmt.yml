@@ -1,0 +1,75 @@
+# lispfmt (corpus/lisp): built from its own dist tarball, which needs no hbnf (the generated parsers are committed).
+name: lispfmt
+on:
+  push:
+    paths: ['corpus/lisp/**', 'runtime/hbnf_argv.h', '.github/workflows/lispfmt.yml']
+  pull_request:
+    paths: ['corpus/lisp/**', 'runtime/hbnf_argv.h', '.github/workflows/lispfmt.yml']
+
+jobs:
+  glibc:
+    name: glibc dynamic, make check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: make dist
+        run: make -C corpus/lisp dist
+      - name: build, check and install from the tarball
+        run: |
+          mkdir "$RUNNER_TEMP/t" && tar -C "$RUNNER_TEMP/t" -xzf corpus/lisp/lispfmt-0.1.tar.gz
+          cd "$RUNNER_TEMP/t/lispfmt-0.1"
+          ./configure --prefix=/usr && make && make check
+          make DESTDIR="$RUNNER_TEMP/stage" install
+          ldd ./lispfmt
+          make DESTDIR="$RUNNER_TEMP/stage" uninstall
+          test -z "$(find "$RUNNER_TEMP/stage" -type f)"
+
+  musl-static-pie:
+    name: musl static PIE (Alpine)
+    runs-on: ubuntu-latest
+    container: alpine:latest
+    steps:
+      - name: packages
+        run: apk add --no-cache build-base git file
+      - uses: actions/checkout@v4
+      - name: build from the tarball, linked static PIE
+        run: |
+          make -C corpus/lisp dist
+          mkdir /tmp/t && tar -C /tmp/t -xzf corpus/lisp/lispfmt-0.1.tar.gz
+          cd /tmp/t/lispfmt-0.1
+          ./configure --prefix=/usr CFLAGS="-O2 -fPIE"
+          make LDFLAGS="-static-pie" && make check
+          file lispfmt | tee /dev/stderr | grep -q 'static-pie linked'
+
+  sanitizers:
+    name: ASan and UBSan on the test corpus
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build with the sanitizers
+        run: |
+          make -C corpus/lisp dist
+          mkdir "$RUNNER_TEMP/t" && tar -C "$RUNNER_TEMP/t" -xzf corpus/lisp/lispfmt-0.1.tar.gz
+          cd "$RUNNER_TEMP/t/lispfmt-0.1"
+          ./configure CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+          make LDFLAGS="-fsanitize=address,undefined"
+          echo "BIN=$PWD/lispfmt" >> "$GITHUB_ENV"
+      - name: format every fixture (must equal the expected file) and lint it
+        env:
+          HOME: ${{ runner.temp }}/home
+          XDG_CONFIG_HOME: ${{ runner.temp }}/home/xdg
+          ASAN_OPTIONS: detect_leaks=0
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          T=$PWD/corpus/lisp/tests; fail=0; mkdir -p "$HOME"
+          for d in scheme racket elisp cl; do
+            for f in "$T/$d"/input/*; do
+              "$BIN" --dialect=$d "$f" | cmp - "$T/$d/expected/$(basename "$f")" || { echo "FAIL format $d/$f"; fail=1; }
+              # lint exits 1 when it finds something; a sanitizer report is what fails here
+              "$BIN" lint --dialect=$d "$f" 2>&1 >/dev/null | grep -E 'runtime error|Sanitizer' && { echo "FAIL lint $d/$f"; fail=1; }
+            done
+          done
+          exit $fail
+
+  # OpenBSD: the repository uses no vmactions yet.  When it does, add a job with
+  # vmactions/openbsd-vm that builds the tarball with gmake (the Makefile is GNU make) and runs `gmake check`.

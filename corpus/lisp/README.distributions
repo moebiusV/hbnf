@@ -4,4 +4,15 @@ Build: ./configure --prefix=/usr && make && make DESTDIR=$pkgdir install.  Nothi
 but a C11 compiler and make (any POSIX make that reads `-include` and `$(addsuffix)` is GNU make: use gmake on
 the BSDs).  Run time: nothing.  The program reads $XDG_CONFIG_HOME/sift/ and /etc/sift/.
 Files: bin/lispfmt, share/man/man1/lispfmt.1, share/man/man5/lispfmt.yaml.5.
-Recipes for deb, rpm, apk, pacman and the BSD ports are not written yet.
+
+Recipes (in packaging/ of the repository, not in the tarball; first put lispfmt-0.1.tar.gz where the recipe's
+source line says, from `make dist`):
+  deb      packaging/debian/   copy to lispfmt-0.1/debian, tarball as lispfmt_0.1.orig.tar.gz; dpkg-buildpackage -us -uc
+  rpm      packaging/rpm/lispfmt.spec      rpmbuild -ba lispfmt.spec  (tarball in SOURCES)
+  apk      packaging/apk/APKBUILD          abuild checksum && abuild -r
+  pacman   packaging/pacman/PKGBUILD       updpkgsums && makepkg -s
+  OpenBSD  packaging/openbsd/              ports devel/lispfmt: make makesum && make package  (uses gmake)
+  FreeBSD  packaging/freebsd/              ports devel/lispfmt: make makesum && make stage && make package
+  NetBSD   packaging/netbsd/               pkgsrc textproc/lispfmt: make makesum && make package
+The recipes were written, not run: none has been built on its target system yet.  The release URL they name
+(github.com/moebiusV/hbnf/releases, tag lispfmt-0.1) is where the tarball is expected.

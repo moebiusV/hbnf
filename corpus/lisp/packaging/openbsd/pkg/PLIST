@@ -1,0 +1,3 @@
+@bin bin/lispfmt
+@man man/man1/lispfmt.1
+@man man/man5/lispfmt.yaml.5

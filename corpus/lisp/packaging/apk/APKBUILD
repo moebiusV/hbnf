@@ -1,0 +1,28 @@
+# Maintainer: David Walther <david@clearbrookdistillery.com>
+pkgname=lispfmt
+pkgver=0.1
+pkgrel=0
+pkgdesc="Formatter and linter for Scheme, Racket, Emacs Lisp and Common Lisp"
+url="https://github.com/moebiusV/hbnf"
+arch="all"
+license="ISC"
+makedepends="make"
+subpackages="$pkgname-doc"
+source="$pkgname-$pkgver.tar.gz::$url/releases/download/lispfmt-$pkgver/lispfmt-$pkgver.tar.gz"
+builddir="$srcdir/$pkgname-$pkgver"
+
+build() {
+	./configure --prefix=/usr CFLAGS="$CFLAGS"
+	make LDFLAGS="$LDFLAGS"
+}
+
+check() {
+	make check
+}
+
+package() {
+	make DESTDIR="$pkgdir" install
+	install -Dm644 COPYING "$pkgdir"/usr/share/licenses/$pkgname/COPYING
+}
+
+sha512sums="SKIP  # run: abuild checksum, once the release tarball is published"
