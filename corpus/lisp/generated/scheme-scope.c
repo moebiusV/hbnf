@@ -1991,7 +1991,7 @@ static inline bool parse_body_top(parser_t *p, top_t *out) {
 
 #define r (*out)
     hbnf_mark_t hm6_;  hm6_ = hbnf_mark();
-    { __typeof__(*r.item) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_item(p, &t_)) { goto alt_fail_1; } r.item = hbnf_alloc(sizeof t_); *r.item = t_; }
+    { __typeof__(*r.item) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_item(p, &t_)) { goto alt_fail_1; } r.item = (__typeof__(r.item))hbnf_alloc(sizeof t_); *r.item = t_; }
     r._alt = 1;
     goto ok;
 alt_fail_1:
@@ -3077,7 +3077,7 @@ static inline bool parse_body_plist_raw_2_1(parser_t *p, plist_raw_2_1_t *out) {
 
 #define r (*out)
     hbnf_mark_t hm31_;  hm31_ = hbnf_mark();
-    { __typeof__(*r.item) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_item(p, &t_)) { goto alt_fail_1; } r.item = hbnf_alloc(sizeof t_); *r.item = t_; }
+    { __typeof__(*r.item) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_item(p, &t_)) { goto alt_fail_1; } r.item = (__typeof__(r.item))hbnf_alloc(sizeof t_); *r.item = t_; }
     goto ok;
 alt_fail_1:
     hbnf_reset (&hm31_);
@@ -3171,7 +3171,7 @@ static inline bool parse_body_blist_raw_1_1(parser_t *p, blist_raw_1_1_t *out) {
 
 #define r (*out)
     hbnf_mark_t hm36_;  hm36_ = hbnf_mark();
-    { __typeof__(*r.item) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_item(p, &t_)) { goto alt_fail_1; } r.item = hbnf_alloc(sizeof t_); *r.item = t_; }
+    { __typeof__(*r.item) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_item(p, &t_)) { goto alt_fail_1; } r.item = (__typeof__(r.item))hbnf_alloc(sizeof t_); *r.item = t_; }
     goto ok;
 alt_fail_1:
     hbnf_reset (&hm36_);

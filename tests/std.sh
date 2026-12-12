@@ -1,0 +1,49 @@
+#!/bin/sh
+# The C hbnf makes is C99 (with the GNU extensions it names: statement expressions, __typeof__, __thread) and compiles as C++ too (Q21, R146, R147):
+# each grammar below is generated and compiled with `cc -std=gnu99 -Werror=implicit-function-declaration` and with `g++ -std=gnu++11`.  The feature macro
+# is -D_XOPEN_SOURCE=700 (POSIX 2008 and X/Open: realpath, strdup, posix_memalign), as a program that includes the parser would ask for it.
+# A line of GRAMMARS is a grammar of the tree and the options it is generated with.
+#   HBNF=/path/to/hbnf sh tests/std.sh      (default ./hbnf)
+set -u
+cd "$(dirname "$0")/.."
+export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
+CLI=${HBNF:-./hbnf}
+W=$(mktemp -d)
+trap 'rm -rf "$W"' EXIT
+command -v cc > /dev/null 2>&1 || { echo "std: skipped (no C compiler)"; exit 0; }
+cxx=1; command -v g++ > /dev/null 2>&1 || cxx=0
+fail=0; n=0
+while IFS= read -r line; do
+	[ -n "$line" ] || continue
+	set -- $line; g=$1; shift; n=$((n + 1)); f=$W/p$n.c
+	"$CLI" "$g" "$@" --backend=c > "$f" 2> "$W/err" || { echo "std: FAIL ($line does not generate: $(head -c 200 "$W/err"))"; fail=1; continue; }
+	cc -std=gnu99 -D_XOPEN_SOURCE=700 -Werror=implicit-function-declaration -w -I runtime -c "$f" -o /dev/null 2> "$W/cc" || { echo "std: FAIL ($line, C99: $(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
+	[ $cxx = 0 ] || g++ -x c++ -std=gnu++11 -D_XOPEN_SOURCE=700 -w -I runtime -fsyntax-only "$f" 2> "$W/cc" || { echo "std: FAIL ($line, C++: $(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
+	rm -f "$f"
+done <<'GRAMMARS'
+corpus/json/json.hbnf
+corpus/json/json.hbnf --forks
+corpus/json/json.hbnf --ast
+corpus/json/json.hbnf --writer --spans --parents
+corpus/json/json.hbnf --layout=tailq
+corpus/json/json-tape.hbnf --layout=tape
+corpus/toml/toml.hbnf
+corpus/yaml/yaml.hbnf
+corpus/xml/xml.hbnf
+corpus/c/c79.hbnf
+corpus/c/c89.hbnf
+corpus/c/c99.hbnf
+corpus/c/cpp.hbnf
+corpus/cobol/cobol.hbnf
+corpus/cobol/cobol-copy.hbnf --root=compilation-group
+corpus/markdown/markdown.hbnf
+corpus/js/js.hbnf
+corpus/css/css.hbnf
+corpus/html/html.hbnf
+corpus/graphql/graphql.hbnf
+tests/optarg/toy.hbnf
+tests/consequence/loop.hbnf
+tests/consequence/fn.hbnf
+GRAMMARS
+[ $fail = 0 ] && echo "std: ok ($n grammars as C99$([ $cxx = 1 ] && echo ' and C++'))"
+exit $fail

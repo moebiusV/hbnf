@@ -118,7 +118,7 @@ static unsigned hbnf_td;
    expansion, which would never end).  A place is a range of the text, and moves with it as later rewrites change the text before it. */
 typedef struct { size_t s, e; char *name; size_t nlen; } hbnf_hide_t;
 static hbnf_hide_t *hbnf_hide;  static size_t hbnf_nhide, hbnf_caphide;
-static char *hbnf_rr_hn;  static size_t hbnf_rr_hnl;     /* the name the rewrite waiting to be made hides, copied */
+static size_t hbnf_rr_hnl;     /* the name the rewrite waiting to be made hides, copied */
 static void hbnf_rr_hide(const char *s, size_t n) {
     free(hbnf_rr_hn);  hbnf_rr_hn = (char *)malloc(n + 1);
     if (!hbnf_rr_hn) hbnf_oom();
@@ -228,7 +228,7 @@ static const char *hbnf_text0;
 /* `#line N "file"` (native code says it with hbnf_line_add): from place ps of the text the user wrote, the lines are numbered from no, and the file
    is called file */
 typedef struct { size_t ps, no; const char *file; } hbnf_line_rec;
-static hbnf_line_rec *hbnf_lines;  static size_t hbnf_nlines, hbnf_caplines;
+static hbnf_line_rec *hbnf_lines;  static size_t hbnf_caplines;
 static void hbnf_line_add(size_t ps, size_t no, const char *file) {
     if (hbnf_nlines == hbnf_caplines) {
         hbnf_caplines = hbnf_caplines ? hbnf_caplines * 2 : 8;
@@ -516,6 +516,7 @@ static size_t hbnf_tok_len(const char *s, size_t n) {
     return 1;
 }
 static void (*hbnf_paste_hook)(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn);   /* told of a paste that is no token, in the macro of that name */
+static void hbnf_set_paste_hook(void (*hook)(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn)) { hbnf_paste_hook = hook; }
 /* the last token of what is made so far (the text of a paste's left side), where it begins: the longest end of out that is one token */
 static size_t hbnf_last_tok(const char *s, size_t n) {
     size_t st;
@@ -558,7 +559,7 @@ static void hbnf_subst(hbnf_sb *b, const char *ps, size_t pn, const char *as, si
     hbnf_sb out = { 0, 0, 0 };
     char *vopt_buf = NULL;                               /* the body with its __VA_OPT__ settled */
     int paste_next = 0, lhs_empty = 0;   /* the last thing written was a parameter with nothing for it, next to `##` */
-    const char *sep = memchr(as, '\003', an);
+    const char *sep = (const char *)memchr(as, '\003', an);
     if (sep) { rs = as;  rn = (size_t)(sep - as);  xs = sep + 1;  xn = an - rn - 1; }
     hbnf_unparen(&ps, &pn);  hbnf_unparen(&rs, &rn);  hbnf_unparen(&xs, &xn);
     pl = (hbnf_sl *)malloc((pn + 1) * sizeof *pl);  ra = (hbnf_sl *)malloc((rn + 1) * sizeof *ra);  xa = (hbnf_sl *)malloc((xn + 1) * sizeof *xa);

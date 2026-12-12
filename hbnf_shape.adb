@@ -54,10 +54,31 @@ package body HBNF_Shape is
    --  A struct member name, kept clear of C keywords (the core types `int`,
    --  `float` and `bool` are C keywords/macros, so a field named after them
    --  would not compile).
+   --  The keywords of C++ that C does not have (a generated parser compiles as C++ too, so a field named `class` or `new` is
+   --  prefixed like `int` is).
+   Cxx_Keywords : constant array (Positive range <>) of access constant String :=
+     [new String'("alignas"), new String'("alignof"), new String'("and"), new String'("and_eq"),
+      new String'("asm"), new String'("bitand"), new String'("bitor"), new String'("catch"),
+      new String'("class"), new String'("compl"), new String'("concept"), new String'("consteval"),
+      new String'("constexpr"), new String'("constinit"), new String'("const_cast"), new String'("co_await"),
+      new String'("co_return"), new String'("co_yield"), new String'("decltype"), new String'("delete"),
+      new String'("dynamic_cast"), new String'("explicit"), new String'("export"), new String'("friend"),
+      new String'("mutable"), new String'("namespace"), new String'("new"), new String'("noexcept"),
+      new String'("not"), new String'("not_eq"), new String'("nullptr"), new String'("operator"),
+      new String'("or"), new String'("or_eq"), new String'("private"), new String'("protected"),
+      new String'("public"), new String'("reinterpret_cast"), new String'("requires"), new String'("static_assert"),
+      new String'("static_cast"), new String'("template"), new String'("this"), new String'("thread_local"),
+      new String'("throw"), new String'("try"), new String'("typeid"), new String'("typename"),
+      new String'("using"), new String'("virtual"), new String'("wchar_t"), new String'("xor"),
+      new String'("xor_eq")];
+
+   function Is_Cxx_Keyword (N : String) return Boolean is
+     (for some K of Cxx_Keywords => K.all = N);
+
    function C_Field (S : String) return String is
       N : constant String := C_Name (S);
    begin
-      if N = "int" or else N = "float" or else N = "bool"
+      if Is_Cxx_Keyword (N) or else N = "int" or else N = "float" or else N = "bool"
         or else N = "char" or else N = "double" or else N = "long"
         or else N = "short" or else N = "signed" or else N = "unsigned"
         or else N = "void" or else N = "const" or else N = "struct"

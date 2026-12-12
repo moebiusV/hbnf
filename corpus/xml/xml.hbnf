@@ -82,7 +82,7 @@ declared   = ncname in ents %where {
     long *stk;
     size_t *pos;
     if (first < 0 || HBNF_IN (safe, text, len)) return true;
-    state = calloc (top + 1, 1);  stk = malloc ((top + 1) * sizeof *stk);  pos = malloc ((top + 1) * sizeof *pos);
+    state = (unsigned char *) calloc (top + 1, 1);  stk = (long *) malloc ((top + 1) * sizeof *stk);  pos = (size_t *) malloc ((top + 1) * sizeof *pos);
     if (!state || !stk || !pos) hbnf_oom ();
     stk[0] = first;  pos[0] = 0;  state[first] = 1;
     while (sp >= 0 && !bad) {

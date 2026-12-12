@@ -804,8 +804,8 @@ package body HBNF_C is
          return "";
       end if;
       Append (Res, LF & LF & "typedef struct { size_t pos; int g; } hbnf_ev_t;" & LF
-        & "static _Thread_local hbnf_ev_t *hbnf_ev;" & LF
-        & "static _Thread_local size_t hbnf_cev;" & LF
+        & "static __thread hbnf_ev_t *hbnf_ev;" & LF
+        & "static __thread size_t hbnf_cev;" & LF
         & "static void hbnf_push(parser_t *p, int g) {" & LF
         & "    if (p->nev == hbnf_cev) {" & LF
         & "        hbnf_cev = hbnf_cev ? hbnf_cev * 2 : 64;" & LF
@@ -6531,8 +6531,9 @@ package body HBNF_C is
             then
                Append (Buf, Ind & "size_t cp_"
                  & C_Ident_Lower (To_String (Els (K).Ctx)) & "_" & Tsid
-                 & " = 0, cl_" & C_Ident_Lower (To_String (Els (K).Ctx)) & "_"
-                 & Tsid & " = 0;");
+                 & ", cl_" & C_Ident_Lower (To_String (Els (K).Ctx)) & "_"
+                 & Tsid & ";  cp_" & C_Ident_Lower (To_String (Els (K).Ctx)) & "_" & Tsid
+                 & " = 0;  cl_" & C_Ident_Lower (To_String (Els (K).Ctx)) & "_" & Tsid & " = 0;");
                Append (Buf, LF);
             end if;
          end loop;
@@ -8238,7 +8239,7 @@ package body HBNF_C is
                declare
                   Id : constant String := Label & "r" & Img (Run_Seq);
                begin
-                  Append (Buf, Ind & "size_t pf_" & Id & "_ = 0;");
+                  Append (Buf, Ind & "size_t pf_" & Id & "_;  pf_" & Id & "_ = 0;");
                   Append (Buf, LF);
                   if Unwind then
                      Append (Buf, Ind & "hbnf_amark_t pa_" & Id & "_ __attribute__((unused));");
@@ -10992,16 +10993,18 @@ package body HBNF_C is
          end if;
 
          if not Nocase_Words.Is_Empty then
-            Append (Nocase, "__attribute__((unused))" & LF);
-            Append (Nocase, "static bool expect_word_nocase(parser_t *p,"
-              & " const char *lit, size_t lit_len) {" & LF);
-            Append (Nocase, "    size_t n = HBNF_WORD_AT(p, " & Word_Scanner (Rules)
-              & ");" & LF);
-            Append (Nocase, "    if (n == lit_len && strncasecmp(p->text + p->pos,"
-              & " lit, lit_len) == 0) { p->pos += n; return true; }" & LF);
-            Append (Nocase, "    fail(p, lit, 1, p->text + p->pos,"
-              & " n ? n : (p->pos < p->len ? 1 : 0)); return false;" & LF);
-            Append (Nocase, "}" & LF & LF);
+            if HBNF_Grammar.Keywords_Apply then      --  with no words no literal is a keyword, and there is no word scanner to name
+               Append (Nocase, "__attribute__((unused))" & LF);
+               Append (Nocase, "static bool expect_word_nocase(parser_t *p,"
+                 & " const char *lit, size_t lit_len) {" & LF);
+               Append (Nocase, "    size_t n = HBNF_WORD_AT(p, " & Word_Scanner (Rules)
+                 & ");" & LF);
+               Append (Nocase, "    if (n == lit_len && strncasecmp(p->text + p->pos,"
+                 & " lit, lit_len) == 0) { p->pos += n; return true; }" & LF);
+               Append (Nocase, "    fail(p, lit, 1, p->text + p->pos,"
+                 & " n ? n : (p->pos < p->len ? 1 : 0)); return false;" & LF);
+               Append (Nocase, "}" & LF & LF);
+            end if;
             --  A case-insensitive literal that is not a keyword (a grammar with
             --  no words, as an RFC's ABNF): its characters, in either case.
             Append (Nocase, "__attribute__((unused))" & LF);
@@ -11182,7 +11185,7 @@ package body HBNF_C is
                end;
             end loop;
             if Any then
-               Append (Res, "static _Thread_local size_t hbnf_fork_start, "
+               Append (Res, "static __thread size_t hbnf_fork_start, "
                  & "hbnf_fork_used;" & LF & LF);
             end if;
          end;

@@ -412,7 +412,7 @@ static char *cpp_unassert_dir(const char *s, size_t n) {
 static void hbnf_map_from(const size_t *map, size_t n);
 static unsigned hbnf_rr_count(void);
 static int hbnf_rr_pending(void);   /* the runtime of the rewrites: a rewrite is waiting to be made */
-static void (*hbnf_paste_hook)(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn);
+static void hbnf_set_paste_hook(void (*hook)(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn));   /* told of a paste that is no token */
 static void cpp_paste_bad(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn);
 static void cpp_arity(const char *at, const char *name, size_t nl, int np, int na, int variadic);   /* the epilogue: a call against what the macro takes */
 static void cpp_define_check(const char *text, size_t len);   /* the epilogue: what a #define says, against what the name is */
@@ -1158,7 +1158,7 @@ static char *cpp_predef(const char *s, size_t n) {
     for (i = 0; i < (size_t)cpp_nseen_diag; i++) free(cpp_seen_diag[i]);
     cpp_nseen_diag = 0;
     hbnf_arity_hook = cpp_arity;
-    hbnf_paste_hook = cpp_paste_bad;
+    hbnf_set_paste_hook(cpp_paste_bad);
     { int q; for (q = 0; q < cpp_ndef; q++) free(cpp_def_name[q]); cpp_ndef = 0; }
     for (i = 0; i < (size_t)cpp_nonce; i++) free(cpp_once[i]);
     cpp_nonce = 0;

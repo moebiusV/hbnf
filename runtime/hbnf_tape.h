@@ -47,7 +47,7 @@ static __attribute__((noinline, unused)) void tape_grow (void)
     }
 #endif
     cap = tape_cap ? tape_cap * 2 : 1 << 16;
-    t = realloc (tape, cap * sizeof *tape);
+    t = (__typeof__ (tape)) realloc (tape, cap * sizeof *tape);
     if (!t) abort ();
     tape = t;
     tape_cap = tape_hard = cap;
@@ -62,13 +62,13 @@ __attribute__((unused)) static void tape_reserve (size_t input_bytes)
 {
     const size_t huge = (size_t) 2 << 20;
     size_t bytes = ((input_bytes / 4 + 64) * sizeof *tape + huge - 1) & ~(huge - 1);
-    void *m = aligned_alloc (huge, bytes);
-    if (!m) return;
+    void *m = NULL;
+    if (posix_memalign (&m, huge, bytes) || !m) return;      /* aligned_alloc is C11; this is POSIX, and C++ has it too */
 #if defined(MADV_HUGEPAGE) && defined(HBNF_HUGEPAGES)
     madvise (m, bytes, MADV_HUGEPAGE);
 #endif
     free (tape);
-    tape = m;
+    tape = (__typeof__ (tape)) m;
     tape_cap = tape_hard = bytes / sizeof *tape;
 #if defined(MADV_POPULATE_WRITE)
     tape_cap = TAPE_WINDOW < tape_hard ? TAPE_WINDOW : tape_hard;

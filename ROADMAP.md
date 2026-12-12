@@ -127,7 +127,6 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 
 - [ ] **`§26/52` — Zig exponential nesting:** Zig backend slows ~3.5× per nesting level (`[[[[[[[[1]]]]]]]]` takes 22 s at depth 8 vs. 1 ms in C).
 - [ ] **`§26/34 & 51` — Keyword word-boundary bug under `sensitivity string %i`:** Without naming `word` or `keywords`, letter-led literals prefix-match (`ID` matches `IDREF`, `"new"` matches `newValues`), and defining `word` without using it silently does nothing.
-- [ ] **C99 & C++-clean C output (`R146`, `R147`, Q21):** Generated C emits C11 `_Thread_local` (3 sites in `hbnf_c.adb`) and GNU extensions (`({ ... })`, `__typeof__`, `__asm__`, `MADV_POPULATE_WRITE`), with no `-std=c99` or `g++` compile gate.
 
 ### 3.2 Engine, Scanner, and Backend Correctness Bugs
 
@@ -181,8 +180,8 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 
 1. [x] Fix `hbnf.adb:283` (`--layouts=DIR`), cherry-pick `parse-no-copy` (`8c7d594`), and `-v`/`--version` (the named commit `0f869a2` does not exist in the repository; the flag was written fresh).
 2. [ ] Fix `§26/52` (Zig exponential nesting), `§26/34 & 51` (`%i` keyword word-boundaries).  (`§26/50` and `§26/21` are done, see IMPLEMENTED.md; `§26/52` needs a Zig compiler, which silentpc does not have; `§26/34 & 51` waits on the author, see §5.)
-3. [ ] Settle Q18–Q21 and add `-std=c99`/`-std=gnu99` and `g++` compile gates (`R146`, `R147`).
-4. [ ] Implement decided name-mangling rules (`R678`–`R684`): `hyper_` default prefix for HyperBNF dialect (preserving `bnf_`/`ebnf_`/`abnf_`/`ybnf_`), dialect-prefix on output-language reserved-word fields, `-` → `_` without counter, global counter `_1`, `_2`, ... only for non-identifier chars and case-folded collisions.
+3. [x] `-std=gnu99` and `g++ -std=gnu++11` compile gates (`tests/std.sh`, 23 grammars and option sets; `R146`, `R147`) pass; the generated C is C99 with the GNU extensions it uses (`({ })`, `__typeof__`, `__thread`) and builds as C++.  Q18, Q19 and Q20 are still the author's (§5 A); Q21 is settled by what is built: C99 (GNU), not C11.
+4. [x] Name-mangling rules (`R678`–`R684`), built in `42a5d57` (`tests/lexer.sh`) and checked again on 2026-12-11 in the four backends (`a-b` and `a_b` become `hyper_a_b_1` and `hyper_a_b_2`, `int` is `hyper_int`, `quoted-key` is `quoted_key`): `hyper_` default prefix for HyperBNF dialect (preserving `bnf_`/`ebnf_`/`abnf_`/`ybnf_`), dialect-prefix on output-language reserved-word fields, `-` → `_` without counter, global counter `_1`, `_2`, ... only for non-identifier chars and case-folded collisions.
 5. [ ] Complete §3.3 code hygiene (stale error strings, 4 dead templates, `Class_Kind` dedup, local paths).
 
 ### Phase 1 — Islands, Switches, Scanner Fixes & Core Notation
@@ -238,7 +237,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 1. **`Q18` — Dot `.` wording:** Per-file namespaces are rejected (`R523`), and `.` is strictly island scope (`include ... as x`). Confirm manual wording explicitly restricts `.` to islands only.
 2. **`Q19` — String/bit slice syntax:** Final spelling and argument order for string slices (`@K:N` vs. `:bits@offset`) and whether unit suffixes (`name@4B:4B` for `b`/`B`/`c`/`W`) should be built (`R350`).
 3. **`Q20` — Per-function library headers:** Should generated parsers include system headers (`<zlib.h>`, `<openssl/...>`) directly or HBNF wrapper headers?
-4. **`Q21` — C standard target:** Keep C99 as the stated output standard with a `-std=c99`/`-std=gnu99` CI gate and `#if __STDC_VERSION__ >= 201112L` fallback (or `#error`) for the 3 `_Thread_local` sites, or officially target C11 (`gnu11`)?
+4. **`Q21` — C standard target (settled by the build, 2026-12-11):** C99 with GNU extensions (`gnu99`), also built as C++ (`gnu++11`): `_Thread_local` is now `__thread`, which both accept; `tests/std.sh` is the gate.  Say if C11 is wanted instead.
 
 ### B. Pipeline & Architecture
 
