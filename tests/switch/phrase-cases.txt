@@ -1,0 +1,9 @@
+ok	p a b;
+bad	p a , b !;
+ok	>>ALT;p a , b !;
+bad	>>ALT;p a b;
+ok	>>ALT;>>STD;p a b;
+ok	>>ALT; p a , b !; >>STD; p c d;
+bad	>>ALT;p a , b ! ; >>STD; p c , d !;
+ok	p a b; >>ALT; p c , d !; p e , f !;
+bad	>>ALT;>>STD;>>ALT;p a b;

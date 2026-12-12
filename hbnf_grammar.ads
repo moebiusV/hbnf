@@ -207,7 +207,8 @@ package HBNF_Grammar is
       B_Tree,        --  `-> template`: the tree of the rule is as if the template (Code) had matched; the input is not touched
       B_Switch,      --  `=> grammar(x)`: when the alternative has matched, x is the current grammar
                      --  (Path = "tag": Ctx is a tag bound by `as`, the text it kept names the grammar)
-      B_Inside);     --  `g.rule in $R`: the rule (Look, first) reads the text kept as R (Ctx; Look, second, is the `$R`) and all of it; nothing is consumed
+      B_Inside,      --  `g.rule in $R`: the rule (Look, first) reads the text kept as R (Ctx; Look, second, is the `$R`) and all of it; nothing is consumed
+      B_Grammar_Is); --  made by the reader where a switch target replaces a phrase rule: matches nothing, and holds only when the current grammar is one of those in Ctx (comma-separated included grammars; Path = "not": when it is none of them)
 
    --  True once a grammar has read `as` or `$K`: a back-reference, which the
    --  C, Rust, Zig, Ada and tree-sitter backends emit (hbnf.adb checks the backend).

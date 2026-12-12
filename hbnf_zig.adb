@@ -3596,6 +3596,31 @@ package body HBNF_Zig is
                         Append (Buf, Ind & "if (!(p.pos == 0 or p.text[p.pos - 1] == '\n')) { "
                           & Pref & "p.fail(""the beginning of a line"")" & Cat & "; }");
                         Append (Buf, LF);
+                     elsif E.Op = B_Grammar_Is then
+                        --  a phrase rule that the grammar in force replaces, or does not: this alternative is read only for the
+                        --  grammars it is written for (nothing is consumed, and no failure is noted)
+                        declare
+                           Cond : Unbounded_String;
+                           Txt  : constant String := To_String (E.Ctx);
+                           Fst  : Positive := Txt'First;
+                        begin
+                           for I in Txt'Range loop
+                              if Txt (I) = ',' or else I = Txt'Last then
+                                 declare
+                                    Pre : constant String := Txt (Fst .. (if Txt (I) = ',' then I - 1 else I));
+                                 begin
+                                    if Cond /= Null_Unbounded_String then
+                                       Append (Cond, " or ");
+                                    end if;
+                                    Append (Cond, "p.g == " & Img (HBNF_Grammar.Switch_Index (Pre)));
+                                    Fst := I + 1;
+                                 end;
+                              end if;
+                           end loop;
+                           Append (Buf, Ind & "if (" & (if E.Path = Null_Unbounded_String then "!(" else "(") & To_String (Cond)
+                             & ")) { " & (if Fail = "" then "return error.Invalid;" else Fail & ";") & " }");
+                           Append (Buf, LF);
+                        end;
                      elsif E.Op = B_Eol then
                         --  a line feed, a carriage return or the end of the input follows
                         Append (Buf, Ind & "if (!(p.pos >= p.text.len or p.text[p.pos] == '\n' "

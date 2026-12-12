@@ -100,10 +100,10 @@ printf "${inc}top = \"a\" => grammar(mode)\n" > tests/switch/_m/g.hbnf
 refuse "a tag that is not bound" 'no earlier `as mode`'
 printf "${inc}top = [ \"a\" ] => grammar(free)\n" > tests/switch/_m/g.hbnf
 refuse "a switch that can match no text" 'can match no text'
-# a rule the grammar replaces besides white space and a token rule: a phrase rule needs a typed variant
-printf 'prefix none\nwhitespace ws\ninclude "o.hbnf" as dia\nws = *" "\nname = "y" "q"\ntop = name "a" => grammar(dia)\n' > tests/switch/_m/g.hbnf
-printf 'prefix none\nwhitespace ws\nws = *" "\nname = "z" "r"\n' > tests/switch/_m/o.hbnf
-refuse "a phrase rule replaced" 'white space and token rules'
+# a phrase rule is replaced by a phrase rule, a token rule by a token rule: not one by the other
+printf 'prefix none\nwhitespace ws\ninclude "o.hbnf" as dia\nws = *" "\nname = "y" as k "q"\ntop = name "a" => grammar(dia)\n' > tests/switch/_m/g.hbnf
+printf 'prefix none\nwhitespace ws\nws = *" "\nname = 1*0x30..0x39\n' > tests/switch/_m/o.hbnf
+refuse "a phrase rule replaced by a token rule" 'each by one of the same'
 # a token rule built from the one a grammar replaces is scanned without the grammar in force
 printf 'prefix none\nwhitespace none\ninclude "o.hbnf" as dia\nname = 1*"y"\nnum = name "k"\ntop = num "a" => grammar(dia)\n' > tests/switch/_m/g.hbnf
 printf 'prefix none\nwhitespace none\nname = 1*"z"\n' > tests/switch/_m/o.hbnf
@@ -125,5 +125,7 @@ refuse "tree-sitter" 'tree-sitter has one fixed set of rules and one `extras`' t
 # every way a phrase rule reaches a token rule: its value, a list of it, a lookahead, and hidden.
 run_backends tests/switch/tok.hbnf tests/switch/tok-cases.txt
 run_backends tests/switch/tok-hid.hbnf tests/switch/tok-hid-cases.txt
+# A phrase rule replaced by a switch: the node holds the host's or the grammar's, whichever is in force.
+run_backends tests/switch/phrase.hbnf tests/switch/phrase-cases.txt
 [ $fail = 0 ] || exit 1
 echo "switch: OK (white space and a token rule changed by a switch, a tag naming the grammar, a guess undone, a pending token after a switch, in $n backend(s); the messages)"

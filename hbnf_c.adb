@@ -7539,6 +7539,31 @@ package body HBNF_C is
                              & "{ fail(p, ""the beginning of a line"", 0, p->text + p->pos, 0); "
                              & Fail & " }");
                            Append (Buf, LF);
+                        when B_Grammar_Is =>
+                           --  a phrase rule the grammar in force replaces (or does not): the alternative is read only for the
+                           --  grammars it is written for; nothing is consumed and nothing is recorded as expected
+                           declare
+                              Cond : Unbounded_String;
+                              Txt  : constant String := To_String (E.Ctx);
+                              Fst  : Positive := Txt'First;
+                           begin
+                              for I in Txt'Range loop
+                                 if Txt (I) = ',' or else I = Txt'Last then
+                                    declare
+                                       Pre : constant String := Txt (Fst .. (if Txt (I) = ',' then I - 1 else I));
+                                    begin
+                                       if Cond /= Null_Unbounded_String then
+                                          Append (Cond, " || ");
+                                       end if;
+                                       Append (Cond, "p->g == " & Sw_Img (HBNF_Grammar.Switch_Index (Pre)));
+                                       Fst := I + 1;
+                                    end;
+                                 end if;
+                              end loop;
+                              Append (Buf, Ind & "if (" & (if E.Path = Null_Unbounded_String then "!(" else "(")
+                                & To_String (Cond) & ")) { " & Fail & " }");
+                              Append (Buf, LF);
+                           end;
                         when B_Eol =>
                            --  a line feed, a carriage return or the end of the input follows
                            Append (Buf, Ind & "if (!(p->pos >= p->len || p->text[p->pos] == '\n' "

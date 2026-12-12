@@ -1,0 +1,11 @@
+; A phrase rule replaced by a switch: the host's `pair` reads "a b", and after `>>ALT;` the `pair` of the grammar `alt` reads "a , b !"; `>>STD;` goes back.  The node of `pair` holds either.
+prefix none
+whitespace ws
+include "phrase-alt.hbnf" as alt
+top  = *( dir / item )
+dir  = ">>ALT;" => grammar(alt)
+     | ">>STD;" => grammar(^)
+item = "p" pair ";"
+pair = word as a word
+word = 1*0x61..0x7A
+ws   = *" "

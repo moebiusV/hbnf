@@ -78,7 +78,7 @@
 | Operator ladder fast path (`--no-ladder`) | **Yes** | No | No | No | No | C-only |
 | `where (col ...)`, `bol`/`eol`, lookahead `Iter` | Yes | Yes | Yes | Yes | No | All 4 backends |
 | `as K`, `$K`, `$K^`, `$K^R`, `^.rule`, islands `as x` | Yes | Yes | Yes | Yes | Partial | Bounded `g.rule in $R`: C only (`tests/inside.sh`); `charset` unbuilt |
-| Switch `=> grammar(x)` (`ws` and token rule overrides) | Yes | Yes | Yes | Yes | Refused | Token rule override: `tests/switch/tok.hbnf`, `tok-hid.hbnf`; `=> grammar(^)` returns to the including grammar; phrase variants unbuilt |
+| Switch `=> grammar(x)` (`ws`, token rule and phrase rule overrides) | Yes | Yes | Yes | Yes | Refused | Token rule override: `tests/switch/tok.hbnf`, `tok-hid.hbnf`; `=> grammar(^)` returns to the including grammar; phrase rules become a choice of the host's and the guest's (`tests/switch/phrase.hbnf`) |
 | Contexts (`in`/`not in`, `%bind`, `%scope`, `+=`/`-=`), Counting Facts & `%exit` | Yes | Yes | Yes | Yes | Dropped | All 4 backends (`tests/scope-facts.sh`); `scope_end` preserves outer facts/counts |
 | Set-logic (`one`/`all`/`some`/`any of`, `choose`, `permute`, `intersect`) | Yes | Yes | Yes | Yes | Refused | `choose ... with replacement` C-only; Ada refuses `i"..."` in written set |
 | Rewrites `=>` (continue) & `=>>` (rewind) | Yes | Restart | Restart | Restart | Refused | Rust/Zig/Ada restart from byte 0 (`O(n^2)`); `hidden`/`hiding`, template funcs, error chains C-only |

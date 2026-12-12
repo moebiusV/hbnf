@@ -13221,8 +13221,18 @@ package body HBNF_Grammar is
       end;
    end Is_Token_Override;
 
-   procedure Check_Switch_Targets (Rules : Rule_Vectors.Vector) is
+   procedure Check_Switch_Targets (Rules : in out Rule_Vectors.Vector) is
       Ws : Unbounded_String;
+
+      --  A phrase rule of the including grammar that a grammar the parser switches to replaces by one of its own: made into a choice
+      --  of the two (and of the others, if several grammars replace it), one for each grammar in force
+      type Variant is record
+         Host  : Unbounded_String;     --  the rule of the including grammar
+         Guest : Unbounded_String;     --  the replacing rule (full name)
+         Pre   : Unbounded_String;     --  the grammar it belongs to (its prefix)
+      end record;
+      package Variant_Vectors is new Ada.Containers.Vectors (Positive, Variant);
+      Variants : Variant_Vectors.Vector;
 
 
       --  Does a name of the pattern say Name (deep)?
@@ -13353,18 +13363,85 @@ package body HBNF_Grammar is
                                     & "another token rule is built from cannot be replaced; rename `" & Dotted (Full) & "`");
                            end if;
                         end loop;
+                     elsif not Is_Char_Rule (Rules, Base) and then not Is_Char_Rule (Rules, Full)
+                       and then R.Jet_Code = Null_Unbounded_String
+                       and then Rules (Index_Of (Rules, Base)).Jet_Code = Null_Unbounded_String
+                       and then not R.Pattern.Is_Empty and then not Rules (Index_Of (Rules, Base)).Pattern.Is_Empty
+                     then
+                        --  a phrase rule replaced by a phrase rule: a choice of the two, read below
+                        Variants.Append (Variant'(Host => To_Unbounded_String (Base), Guest => R.Name, Pre => To_Unbounded_String (Pre)));
                      else
                         Fail ("`" & Dotted (Full) & "` is defined, and the including grammar has a "
                               & "rule `" & Base & "` too: while `" & Dotted (Pre) & "` is current "
                               & "it would replace it.  A grammar a parser switches to replaces "
-                              & "white space and token rules (rules of characters) only so far "
-                              & "(phrase rules need a typed variant): rename `" & Dotted (Full) & "`");
+                              & "white space, token rules (rules of characters) and phrase rules, each by one of the same "
+                              & "kind: rename `" & Dotted (Full) & "`");
                      end if;
                   end if;
                end;
             end if;
          end;
       end loop;
+      --  Each phrase rule replaced by a switch target becomes a choice: the rule of the including grammar when none of the grammars
+      --  replacing it is current, else the one of the current grammar.  A node of the tree holds either.
+      declare
+         Done : Name_Sets.Set;
+      begin
+         for V of Variants loop
+            declare
+               Host : constant String := To_String (V.Host);
+            begin
+               if not Done.Contains (Host) then
+                  Done.Include (Host);
+                  declare
+                     J     : constant Natural := Index_Of (Rules, Host);
+                     Old   : constant Rule := Rules (J);
+                     Own   : constant String := Host & "-host";
+                     Ctx_L : Unbounded_String;
+                     Body_P : Element_Vectors.Vector;
+                     Fresh : Rule := Old;
+
+                     function Guard (Ctxt : String; Neg : Boolean) return Element_Access is
+                       (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Grammar_Is, Ctx => To_Unbounded_String (Ctxt),
+                                     Path => (if Neg then To_Unbounded_String ("not") else Null_Unbounded_String),
+                                     Id => 0, Look => <>, Code => Null_Unbounded_String));
+                     function Ref (N : String) return Element_Access is
+                       (new Element'(Kind => Name, Min => 1, Max => 1, Name => To_Unbounded_String (N),
+                                     Fold => False, Args => Null_Unbounded_String));
+                  begin
+                     if Index_Of (Rules, Own) /= 0 then
+                        Fail ("`" & Spelled (Host) & "` is replaced by a switch target, and `" & Own & "` is a rule already: rename it");
+                     end if;
+                     for W of Variants loop
+                        if W.Host = V.Host then
+                           if Ctx_L /= Null_Unbounded_String then
+                              Append (Ctx_L, ",");
+                           end if;
+                           Append (Ctx_L, W.Pre);
+                        end if;
+                     end loop;
+                     Body_P.Append (Guard (To_String (Ctx_L), True));
+                     Body_P.Append (Ref (Own));
+                     for W of Variants loop
+                        if W.Host = V.Host then
+                           Body_P.Append (new Element'(Kind => Alt, Min => 1, Max => 1, Guard => 0, Union => False));
+                           Body_P.Append (Guard (To_String (W.Pre), False));
+                           Body_P.Append (Ref (To_String (W.Guest)));
+                        end if;
+                     end loop;
+                     Fresh.Name := To_Unbounded_String (Own);
+                     Fresh.Leading_Comment := Null_Unbounded_String;
+                     Fresh.Trailing_Comment := Null_Unbounded_String;
+                     Fresh.Pattern := Old.Pattern;
+                     Rules.Replace_Element
+                       (J, (Name => Old.Name, Pattern => Body_P, Leading_Comment => Old.Leading_Comment,
+                            Trailing_Comment => Old.Trailing_Comment, Whitespace => Old.Whitespace, others => <>));
+                     Rules.Append (Fresh);
+                  end;
+               end if;
+            end;
+         end loop;
+      end;
    end Check_Switch_Targets;
 
    function Parse (Text : String) return Rule_Vectors.Vector is

@@ -1,0 +1,5 @@
+prefix none
+whitespace ws
+ws   = *" "
+word = 1*0x61..0x7A
+pair = word as a "," word "!"

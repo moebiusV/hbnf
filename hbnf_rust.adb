@@ -3278,6 +3278,31 @@ package body HBNF_Rust is
                         Append (Buf, Ind & "if !(p.pos == 0 || p.text.as_bytes()[p.pos - 1] == b'\n') "
                           & "{ return Err(p.fail(""the beginning of a line"")); }");
                         Append (Buf, LF);
+                     elsif E.Op = B_Grammar_Is then
+                        --  a phrase rule that the grammar in force replaces, or does not: this alternative is read only for the
+                        --  grammars it is written for (nothing is consumed, and no failure is noted)
+                        declare
+                           Cond : Unbounded_String;
+                           Txt  : constant String := To_String (E.Ctx);
+                           Fst  : Positive := Txt'First;
+                        begin
+                           for I in Txt'Range loop
+                              if Txt (I) = ',' or else I = Txt'Last then
+                                 declare
+                                    Pre : constant String := Txt (Fst .. (if Txt (I) = ',' then I - 1 else I));
+                                 begin
+                                    if Cond /= Null_Unbounded_String then
+                                       Append (Cond, " || ");
+                                    end if;
+                                    Append (Cond, "p.g == " & Img (HBNF_Grammar.Switch_Index (Pre)));
+                                    Fst := I + 1;
+                                 end;
+                              end if;
+                           end loop;
+                           Append (Buf, Ind & "if " & (if E.Path = Null_Unbounded_String then "!(" else "(") & To_String (Cond)
+                             & ") { return Err(ParseError { line: 0, col: 0, msg: String::new() }); }");
+                           Append (Buf, LF);
+                        end;
                      elsif E.Op = B_Eol then
                         --  a line feed, a carriage return or the end of the input follows
                         Append (Buf, Ind & "if !(p.pos >= p.text.len() || p.text.as_bytes()[p.pos] == b'\n' "
