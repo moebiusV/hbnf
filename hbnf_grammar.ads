@@ -205,12 +205,16 @@ package HBNF_Grammar is
       B_Exit,        --  `%exit(ctx as N [where ...]) { ... } | %action { ... } | %where ...`: run at committed %scope exit per active name added to ctx (Ctx) bound as N (Path); Id=0 action, 1 where-code, 2 where-fact; Look holds header filter and/or Id=2 test
       B_Reread,      --  `=> template [with tag.attr = tag2]`: the text of the template (Code; the with clause in Path) replaces the match and is read again
       B_Tree,        --  `-> template`: the tree of the rule is as if the template (Code) had matched; the input is not touched
-      B_Switch);     --  `=> grammar(x)`: when the alternative has matched, x is the current grammar
+      B_Switch,      --  `=> grammar(x)`: when the alternative has matched, x is the current grammar
                      --  (Path = "tag": Ctx is a tag bound by `as`, the text it kept names the grammar)
+      B_Inside);     --  `g.rule in $R`: the rule (Look, first) reads the text kept as R (Ctx; Look, second, is the `$R`) and all of it; nothing is consumed
 
    --  True once a grammar has read `as` or `$K`: a back-reference, which the
    --  C, Rust, Zig, Ada and tree-sitter backends emit (hbnf.adb checks the backend).
    function Uses_Backref return Boolean;
+
+   --  `charset "NAME"` in the file the parse starts from: the code page the whole input is written in ("" when it has none: UTF-8).
+   function Root_Charset return String;
 
    --  Switching grammars (`=> grammar(x)`): grammar 0 is the including
    --  grammar, 1 .. Switch_Count the scopes in name order (Switch_Prefix is a

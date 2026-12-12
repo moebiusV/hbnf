@@ -91,6 +91,15 @@ package body HBNF_Grammar is
 
    --  After the blanks from I of T a name or a `(` begins: what `in S`, `one of ( ... )` and `intersect y` take.  The words `in`, `not in`,
    --  `one of` and `intersect` have the one meaning (CONTEXTS section 29): a grammar with a rule of one of those names renames it.
+   function Dollar_After (T : String; I : Natural) return Boolean is
+      J : Natural := I;
+   begin
+      while J <= T'Last and then T (J) in ' ' | ASCII.HT loop
+         J := J + 1;
+      end loop;
+      return J > I and then J < T'Last and then T (J) = '$';
+   end Dollar_After;
+
    function Operand_After (T : String; I : Natural) return Boolean is
       J : Natural := I;
    begin
@@ -439,6 +448,11 @@ package body HBNF_Grammar is
    Backref_Seen  : Boolean := False;
    Ups_Done      : array (1 .. 2) of Boolean := (others => False);   --  Resolve_Ups, per phase
    function Uses_Backref return Boolean is (Backref_Seen);
+
+   --  This file's `charset "NAME"` (set by Parse, read by Parse_File), and the root file's.
+   File_Charset_Name : Unbounded_String := Null_Unbounded_String;
+   Root_Charset_Name : Unbounded_String := Null_Unbounded_String;
+   function Root_Charset return String is (To_String (Root_Charset_Name));
    Switch_Static : Path_Sets.Set;
 
    function Name_Start_Char (C : Character) return Boolean is
@@ -1617,7 +1631,7 @@ package body HBNF_Grammar is
                                   | "sensitivity" | "whitespace" | "keywords"
                                   | "statements" | "macros" | "includes"
                                   | "context" | "rollback" | "layout" | "layout_ops" | "flat"
-                                  | "prefix" | "wordchars"
+                                  | "prefix" | "wordchars" | "charset"
                      then
                         Emit (T_Newline);
                      elsif K >= 1 and then Natural (Toks.Length) >= K
@@ -2807,6 +2821,11 @@ package body HBNF_Grammar is
                              & "`as`; call this one `as-word`, or the like";
                         end if;
                         Emit (T_Pct, "as");
+                     elsif Hbnf_Notation and then Text (Start .. I - 1) = "in" and then Col > 1
+                       and then Dollar_After (Text, I)
+                     then
+                        --  `g.rule in $R`: the rule reads the text kept as R, all of it (a bounded island)
+                        Emit (T_Pct, "inside");
                      elsif Hbnf_Notation and then Text (Start .. I - 1) = "in" and then Col > 1
                        and then Operand_After (Text, I)
                      then
@@ -5306,6 +5325,22 @@ package body HBNF_Grammar is
          E.Ctx := Cur (P).Text;
          Frames_Seen := True;
          Next (P);
+      elsif W = "inside" then
+         --  `g.rule in $R`: the rule before it (the sequence step takes it) reads the text kept as R
+         if not (Cur (P).Kind = T_Pct and then To_String (Cur (P).Text) = "same") then
+            raise Parse_Error with Where & "`in` takes a capture: `g.rule in $R`";
+         end if;
+         Next (P);
+         if Cur (P).Kind /= T_Name then
+            raise Parse_Error with Where & "`$` takes the name of a capture: `x as R` ... `g.rule in $R`";
+         end if;
+         if (for some C of To_String (Cur (P).Text) => C = '^') then
+            raise Parse_Error with Where & "`in $R` reads a capture of its own sequence or of one around it, not `$R^`";
+         end if;
+         E.Op := B_Inside;
+         E.Ctx := Cur (P).Text;
+         Backref_Seen := True;
+         Next (P);
       elsif W = "scope" then
          E.Op := B_Scope;
       elsif W = "both" then
@@ -5721,7 +5756,7 @@ package body HBNF_Grammar is
          elsif Cur (P).Kind = T_Pct
            and then To_String (Cur (P).Text)
                     in "test" | "nottest" | "bind" | "scope" | "where" | "exit" | "not" | "and" | "both" | "allof" | "anyof" | "someof" | "pick" | "pickfn"
-                       | "as" | "same" | "spaces" | "col" | "num"
+                       | "as" | "same" | "spaces" | "col" | "num" | "inside"
          then
             if V.Is_Empty and then To_String (Cur (P).Text) = "as" then
                raise Parse_Error with
@@ -5740,6 +5775,21 @@ package body HBNF_Grammar is
                        & ": `where (...)` follows the element it tests: `""foo"" where (col = 6)`";
                   end if;
                   Element_Vectors.Insert (V, V.Last_Index, Op);
+               elsif Op.Kind = Block and then Op.Op = B_Inside then
+                  --  the rule before it is the reader, and `$R` the text it reads
+                  if V.Is_Empty or else V.Last_Element.Kind /= Name or else V.Last_Element.Min /= 1
+                    or else V.Last_Element.Max /= 1
+                  then
+                     raise Parse_Error with
+                       Integer'Image (Cur (P).Line) & ":" & Integer'Image (Cur (P).Col)
+                       & ": `in $R` follows a rule: `g.rule in $R` (write a literal or a group as a rule of its own)";
+                  end if;
+                  Op.Look.Append (V.Last_Element);
+                  Op.Look.Append
+                    (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Same, Ctx => Op.Ctx, Path => <>,
+                                  Id => (if File_No_Case then 2 else 0), Look => <>, Code => <>));
+                  V.Delete_Last;
+                  Element_Vectors.Append (V, Op);
                elsif Op.Kind = Block and then Op.Op = B_Both and then (V.Is_Empty or else V.Last_Element.Kind = Alt) then
                   raise Parse_Error with
                     Integer'Image (Cur (P).Line) & ":" & Integer'Image (Cur (P).Col)
@@ -7102,6 +7152,23 @@ package body HBNF_Grammar is
                                  end;
                               end if;
                            end loop;
+                        when B_Inside =>
+                           --  `g.rule in $R`: the rule is a call, and the `$R` is read where it stands (no helper rule: nothing is consumed)
+                           Site_Of (E.Look.First_Element, True);
+                           declare
+                              X   : constant Element_Access := E.Look.Last_Element;
+                              Lv  : constant Integer := Up_Level (To_String (X.Ctx));
+                              Tag : constant String := Up_Name (To_String (X.Ctx));
+                           begin
+                              if Lv = -1 and then not Here.Contains (Tag) and then not Seen.Contains (Tag) then
+                                 Fail ("rule `" & Spelled (To_String (Rules (R).Name)) & "`: `in $" & Tag
+                                       & "`: no `x as " & Tag & "` stands earlier in the sequence it is in, or in one around it");
+                              elsif Lv = -1 and then not Here.Contains (Tag) then
+                                 Uses.Append (Use_Rec'
+                                   (Rule => R, Tag => To_Unbounded_String (Tag), Via => Null_Unbounded_String,
+                                    Own => True, Elem => X, Holder => null));
+                              end if;
+                           end;
                         when others =>
                            null;
                      end case;
@@ -7120,7 +7187,7 @@ package body HBNF_Grammar is
                     and then Up_Level (To_String (E.Ctx)) /= 1
                     and then Up_Name (To_String (E.Ctx)) = Tag
                     and then (E.Op = B_Same or else E.Path /= Null_Unbounded_String))
-           or else (E.Kind = Block and then E.Op in B_Not | B_And | B_Both and then Refers (E.Look, Tag)));
+           or else (E.Kind = Block and then E.Op in B_Not | B_And | B_Both | B_Inside and then Refers (E.Look, Tag)));
 
       function Binds (Els : Element_Vectors.Vector; Tag : String) return Boolean is
         (for some E of Els =>
@@ -13259,6 +13326,7 @@ package body HBNF_Grammar is
       File_Whitespace :=
         (if Abnf_Mode then Null_Unbounded_String
          else To_Unbounded_String ("ws"));
+      File_Charset_Name := Null_Unbounded_String;
       Current_Source := To_Unbounded_String (Text);
       Line_Starts.Clear;
       Line_Starts.Append (Text'First);
@@ -13293,6 +13361,7 @@ package body HBNF_Grammar is
                               or else To_String (Cur (P).Text) = "macros"
                               or else To_String (Cur (P).Text) = "includes"
                               or else To_String (Cur (P).Text) = "sensitivity"
+                              or else To_String (Cur (P).Text) = "charset"
                               or else To_String (Cur (P).Text) = "dialect"
                               or else To_String (Cur (P).Text) = "whitespace"
                               or else To_String (Cur (P).Text) = "keywords"
@@ -13647,6 +13716,26 @@ package body HBNF_Grammar is
                   File_Whitespace :=
                     (if To_String (Cur (P).Text) = "none"
                      then Null_Unbounded_String else Cur (P).Text);
+                  Next (P);
+               elsif Cur (P).Kind = T_Name
+                 and then To_String (Cur (P).Text) = "charset"
+                 and then P.Toks (P.Pos + 1).Kind = T_String
+               then
+                  --  `charset "Shift_JIS"`: the whole input is written in this code page; the parser reads it as UTF-8 after the
+                  --  generated code has converted it (iconv(3); ASCII, UTF-8 and ISO-8859-1 need nothing)
+                  Next (P);
+                  declare
+                     Nm : constant String := To_String (Cur (P).Text);
+                  begin
+                     if Nm'Length = 0
+                       or else not (for all C of Nm => C in 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | ':')
+                     then
+                        raise Parse_Error with
+                          Integer'Image (Cur (P).Line) & ":" & Integer'Image (Cur (P).Col)
+                          & ": `charset` takes the name of a code page in quotes: `charset ""Shift_JIS""`, `charset ""CP037""`";
+                     end if;
+                     File_Charset_Name := Cur (P).Text;
+                  end;
                   Next (P);
                elsif Cur (P).Kind = T_Name
                  and then To_String (Cur (P).Text) = "prefix"
@@ -14637,6 +14726,7 @@ package body HBNF_Grammar is
       Out_Text : Unbounded_String;
    begin
       if File_Depth = 0 then
+         Root_Charset_Name := Null_Unbounded_String;
          Reset;
       end if;
       File_Depth := File_Depth + 1;
@@ -14672,6 +14762,14 @@ package body HBNF_Grammar is
          Epilogue_After_Line := Natural'Max (Epilogue_After_Line, I.Line);
       end loop;
       Local := Parse (To_String (Out_Text));
+      if File_Charset_Name /= Null_Unbounded_String then
+         if File_Depth = 1 then
+            Root_Charset_Name := File_Charset_Name;
+         else
+            raise Parse_Error with
+              Path & ": `charset` is set in an included file; it is set once, in the file the parse starts from (the whole input is read in one code page)";
+         end if;
+      end if;
       --  An include goes before the file's rules, so that "a later `=`
       --  overrides" holds: the file's own rules come after what it
       --  includes.

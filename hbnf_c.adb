@@ -6517,7 +6517,7 @@ package body HBNF_C is
          function Local_Reader (Tag : String) return Boolean is
            (Tag_Sid /= Null_Unbounded_String          --  the sequence is taken in pieces: a later one may read it
             or else (for some I in First .. Last =>
-              Els (I).Kind = Block and then Els (I).Op = B_Same
+              Els (I).Kind = Block and then Els (I).Op in B_Same | B_Inside
               and then To_String (Els (I).Ctx) = Tag));
       begin
          Ctx_Seq := Ctx_Seq + 1;
@@ -7158,6 +7158,49 @@ package body HBNF_C is
                               Append (Buf, LF);
                            end;
                            end if;
+                        when B_Inside =>
+                           --  `g.rule in $R`: the rule reads the text kept as R, all of it, over the same buffer (so a position
+                           --  inside is a position of the host); nothing is consumed.  An error inside is the host's error.
+                           declare
+                              X  : constant Element_Access := E.Look.First_Element;
+                              NM : constant String := To_String (X.Name);
+                              T  : constant String := Out_Type (Find (NM));
+                              Rd : constant Element_Access := E.Look.Last_Element;   --  the `$R`, as the capture pass left it
+                              Up : constant Boolean := HBNF_Grammar.Up_Level (To_String (Rd.Ctx)) >= 0;
+                              Cp : constant String :=
+                                (if Up then "(size_t)" & Up_Slot_Img (Rd, 'p')
+                                 else "cp_" & C_Ident_Lower (To_String (Rd.Ctx)) & "_" & Tsid);
+                              Cl : constant String :=
+                                (if Up then "(size_t)" & Up_Slot_Img (Rd, 'l')
+                                 else "cl_" & C_Ident_Lower (To_String (Rd.Ctx)) & "_" & Tsid);
+                           begin
+                              Append (Buf, Ind & "{ " & T (T'First .. T'Last - 5) & " h_;  parser_t sb_ = *p;  size_t be_ = "
+                                & Cp & " + " & Cl & ";  int ok_;");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "  memset(&h_, 0, sizeof h_);  sb_.pos = " & Cp & ";  sb_.len = be_;");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "  ok_ = " & Rule_Call (To_String (Rules (Owner).Name), X,
+                                                                       "parse_rule_" & C_Name (NM) & "(&sb_, &h_)") & ";");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "  if (!ok_ || sb_.pos != be_) {");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "    if (!p->quiet) {");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "      if (!ok_ && sb_.err_pos != (size_t)-1) { p->err_pos = sb_.err_pos;"
+                                & " p->err_expected = sb_.err_expected; p->err_found = sb_.err_found;"
+                                & " p->err_found_len = sb_.err_found_len; p->err_is_lit = sb_.err_is_lit;"
+                                & " memcpy(p->alt_exp, sb_.alt_exp, sizeof p->alt_exp);"
+                                & " memcpy(p->alt_lit, sb_.alt_lit, sizeof p->alt_lit);"
+                                & " p->alt_n = sb_.alt_n; p->alt_more = sb_.alt_more; }");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "      else { size_t at_ = p->pos; p->pos = sb_.pos; fail(p, ""the end of the text kept as `"
+                                & To_String (E.Ctx) & "`"", 0, p->text + sb_.pos, 0); p->pos = at_; }");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "    }");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "    " & Fail & " } }");
+                              Append (Buf, LF);
+                           end;
                         when B_Bind =>
                            if Views_On then
                               --  the field is a slice of the input: its text is what is kept
@@ -11576,7 +11619,63 @@ package body HBNF_C is
               & "    return parse_text_n(text, strlen(text), out, err, errlen, err_line, err_col);" & LF
               & "}" & LF);
          end if;
-         Append (Res, "bool " & Entry_Nm & "(const char *text, " & Len_Param
+         --  the input's code page: the grammar's `charset`, a byte order mark, or UTF-8 (templates/c_charset.tmpl); the entry the caller
+         --  uses converts and calls the one that reads UTF-8
+         if not HBNF_Grammar.Statements then
+            declare
+               Cs : constant String := HBNF_Grammar.Root_Charset;
+               function Low (S : String) return String is
+                  R : String := S;
+               begin
+                  for C of R loop
+                     if C in 'A' .. 'Z' then
+                        C := Character'Val (Character'Pos (C) + 32);
+                     end if;
+                  end loop;
+                  return R;
+               end Low;
+               Builtin : constant Boolean :=
+                 Cs = "" or else Low (Cs) in "utf-8" | "utf8" | "ascii" | "us-ascii" | "iso-8859-1" | "latin1"
+                   | "utf-16" | "utf-16le" | "utf-16be" | "utf-32" | "utf-32le" | "utf-32be";
+               Sig : constant String :=
+                 "const char *text, size_t len, " & Root_Decl & "*out, char *err, size_t errlen, size_t *err_line, size_t *err_col";
+            begin
+               Append (Res, Fill ("c_charset",
+                 (H ("iconv_include",
+                     (if Builtin then ""
+                      else LF & "#include <errno.h>" & LF & "#include <iconv.h>" & LF
+                           & "#if defined(__NetBSD__) || defined(__OpenBSD__)" & LF
+                           & "typedef const char **hbnf_iconv_in;" & LF & "#else" & LF
+                           & "typedef char **hbnf_iconv_in;" & LF & "#endif")),
+                  H ("iconv_branch",
+                     (if Builtin then "{ *bad = (size_t)-1; return 0; }"
+                      else "{" & LF
+                        & "        iconv_t cd = iconv_open(""UTF-8"", name);" & LF
+                        & "        if (cd == (iconv_t)-1) { *bad = (size_t)-1; return 0; }" & LF
+                        & "        while (i < n) {" & LF
+                        & "            int k, ok = 0;" & LF
+                        & "            for (k = 1; k <= 8 && i + (size_t)k <= n; k++) {" & LF
+                        & "                char *ip = (char *)in + i, *op = b + o;  size_t il = (size_t)k, ol = 8, r;" & LF
+                        & "                r = iconv(cd, (hbnf_iconv_in)&ip, &il, &op, &ol);" & LF
+                        & "                if (r != (size_t)-1 && il == 0) { o = (size_t)(op - b);  i += (size_t)k;  ok = 1;  break; }" & LF
+                        & "                iconv(cd, NULL, NULL, NULL, NULL);" & LF
+                        & "                if (r != (size_t)-1 || errno != EINVAL) break;" & LF
+                        & "            }" & LF
+                        & "            if (!ok) { iconv_close(cd);  *bad = i;  return 0; }" & LF
+                        & "        }" & LF
+                        & "        iconv_close(cd);" & LF
+                        & "    }")))));
+               Append (Res, "static bool parse_text_n_u(" & Sig & ");" & LF
+                 & "bool parse_text_n(" & Sig & ") {" & LF
+                 & "    const char *t2;  size_t l2;" & LF
+                 & "    if (!hbnf_cs_enter(" & (if Cs = "" then "NULL" else """" & C_Escape (Cs) & """")
+                 & ", text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;" & LF
+                 & "    return parse_text_n_u(t2, l2, out, err, errlen, err_line, err_col);" & LF
+                 & "}" & LF);
+            end;
+         end if;
+         Append (Res, (if HBNF_Grammar.Statements then "bool " & Entry_Nm else "static bool parse_text_n_u")
+           & "(const char *text, " & Len_Param
            & Root_Decl & "*out,");
          Append (Res, LF);
          Append (Res, "                  char *err, size_t errlen,"

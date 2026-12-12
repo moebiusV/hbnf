@@ -3131,7 +3131,123 @@ bool parse_text(const char *text, struct meta_list *out,
                 char *err, size_t errlen, size_t *err_line, size_t *err_col) {
     return parse_text_n(text, strlen(text), out, err, errlen, err_line, err_col);
 }
-bool parse_text_n(const char *text, size_t len, struct meta_list *out,
+
+/* The code page of the input.  The grammar names it (charset "X"); failing that a byte order mark says (UTF-8, UTF-16 and UTF-32); failing
+   that it is UTF-8, which the matcher reads, and any other byte is an octet it does not take for text.  Anything but plain UTF-8 is said
+   once on stderr: a diagnostic, not an error.  The text is read as UTF-8 after hbnf_decode has converted it (into the arena, so that the
+   tree may point into it). */
+static int hbnf_cs_is(const char *a, const char *b) {
+    for (; *a && *b; a++, b++) {
+        char x = *a, y = *b;
+        if (x >= 'a' && x <= 'z') x = (char)(x - 32);
+        if (y >= 'a' && y <= 'z') y = (char)(y - 32);
+        if (x != y) return 0;
+    }
+    return *a == *b;
+}
+
+static void hbnf_cs_say(const char *name, const char *how) {
+    static __thread const char *said_;
+    if (said_ && hbnf_cs_is(said_, name)) return;
+    said_ = name;
+    fprintf(stderr, "hbnf: the input is %s (%s)\n", name, how);
+}
+
+/* a byte order mark: the name of the code page and how many bytes it takes; NULL when there is none */
+static const char *hbnf_cs_bom(const char *t, size_t n, size_t *skip) {
+    const unsigned char *u = (const unsigned char *)t;
+    if (n >= 4 && u[0] == 0xFF && u[1] == 0xFE && u[2] == 0 && u[3] == 0) { *skip = 4; return "UTF-32LE"; }
+    if (n >= 4 && u[0] == 0 && u[1] == 0 && u[2] == 0xFE && u[3] == 0xFF) { *skip = 4; return "UTF-32BE"; }
+    if (n >= 3 && u[0] == 0xEF && u[1] == 0xBB && u[2] == 0xBF) { *skip = 3; return "UTF-8"; }
+    if (n >= 2 && u[0] == 0xFF && u[1] == 0xFE) { *skip = 2; return "UTF-16LE"; }
+    if (n >= 2 && u[0] == 0xFE && u[1] == 0xFF) { *skip = 2; return "UTF-16BE"; }
+    return NULL;
+}
+
+static size_t hbnf_cs_put(char *b, unsigned long c) {
+    if (c < 0x80) { b[0] = (char)c; return 1; }
+    if (c < 0x800) { b[0] = (char)(0xC0 | (c >> 6)); b[1] = (char)(0x80 | (c & 63)); return 2; }
+    if (c < 0x10000) { b[0] = (char)(0xE0 | (c >> 12)); b[1] = (char)(0x80 | ((c >> 6) & 63)); b[2] = (char)(0x80 | (c & 63)); return 3; }
+    b[0] = (char)(0xF0 | (c >> 18)); b[1] = (char)(0x80 | ((c >> 12) & 63)); b[2] = (char)(0x80 | ((c >> 6) & 63)); b[3] = (char)(0x80 | (c & 63));
+    return 4;
+}
+
+/* in, n: the bytes after any byte order mark.  *bad: the byte that is not a character of the code page, or (size_t)-1 when the code page is
+   not known here */
+static int hbnf_decode(const char *name, const char *in, size_t n, char **out, size_t *olen, size_t *bad) {
+    const unsigned char *u = (const unsigned char *)in;
+    char *b = (char *)hbnf_alloc(n * 4 + 16);
+    size_t i = 0, o = 0;
+    *bad = 0;
+    if (hbnf_cs_is(name, "UTF-8") || hbnf_cs_is(name, "UTF8")) {
+        memcpy(b, in, n); o = n;
+    } else if (hbnf_cs_is(name, "ASCII") || hbnf_cs_is(name, "US-ASCII")) {
+        for (; i < n; i++) { if (u[i] >= 0x80) { *bad = i; return 0; } b[o++] = (char)u[i]; }
+    } else if (hbnf_cs_is(name, "ISO-8859-1") || hbnf_cs_is(name, "LATIN1")) {
+        for (; i < n; i++) o += hbnf_cs_put(b + o, u[i]);
+    } else if (hbnf_cs_is(name, "UTF-16LE") || hbnf_cs_is(name, "UTF-16BE") || hbnf_cs_is(name, "UTF-16")) {
+        int le = hbnf_cs_is(name, "UTF-16LE");
+        while (i < n) {
+            unsigned long c, d;
+            if (i + 2 > n) { *bad = i; return 0; }
+            c = le ? (unsigned long)u[i] | ((unsigned long)u[i + 1] << 8) : ((unsigned long)u[i] << 8) | u[i + 1];
+            if (c >= 0xD800 && c < 0xDC00) {
+                if (i + 4 > n) { *bad = i; return 0; }
+                d = le ? (unsigned long)u[i + 2] | ((unsigned long)u[i + 3] << 8) : ((unsigned long)u[i + 2] << 8) | u[i + 3];
+                if (d < 0xDC00 || d >= 0xE000) { *bad = i; return 0; }
+                c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00); i += 4;
+            } else if (c >= 0xDC00 && c < 0xE000) { *bad = i; return 0; }
+            else i += 2;
+            o += hbnf_cs_put(b + o, c);
+        }
+    } else if (hbnf_cs_is(name, "UTF-32LE") || hbnf_cs_is(name, "UTF-32BE") || hbnf_cs_is(name, "UTF-32")) {
+        int le = hbnf_cs_is(name, "UTF-32LE");
+        for (; i < n; i += 4) {
+            unsigned long c;
+            if (i + 4 > n) { *bad = i; return 0; }
+            c = le ? (unsigned long)u[i] | ((unsigned long)u[i + 1] << 8) | ((unsigned long)u[i + 2] << 16) | ((unsigned long)u[i + 3] << 24)
+                   : ((unsigned long)u[i] << 24) | ((unsigned long)u[i + 1] << 16) | ((unsigned long)u[i + 2] << 8) | u[i + 3];
+            if (c > 0x10FFFF || (c >= 0xD800 && c < 0xE000)) { *bad = i; return 0; }
+            o += hbnf_cs_put(b + o, c);
+        }
+    } else { *bad = (size_t)-1; return 0; }
+    b[o] = 0; *out = b; *olen = o;
+    return 1;
+}
+
+static bool hbnf_cs_enter(const char *want, const char *text, size_t len, const char **t2, size_t *l2, char *err, size_t errlen,
+                          size_t *err_line, size_t *err_col) {
+    size_t skip = 0, bad = 0, tl = 0, l = 1, c = 1, i;
+    const char *bom = hbnf_cs_bom(text, len, &skip), *name, *how;
+    char *tb = NULL;
+    if (want) { name = want; how = "named by the grammar"; }
+    else if (bom) { name = bom; how = "from its byte order mark"; }
+    else { *t2 = text; *l2 = len; return true; }
+    /* "UTF-16" and "UTF-32" take their byte order from the mark; a mark of another code page is data, the grammar wins */
+    if (hbnf_cs_is(name, "UTF-16") || hbnf_cs_is(name, "UTF-32")) { if (bom && strncmp(bom, name, 6) == 0) name = bom; else skip = 0; }
+    else if (bom && !hbnf_cs_is(bom, name)) skip = 0;
+    if (hbnf_cs_is(name, "UTF-8") || hbnf_cs_is(name, "UTF8")) {
+        if (skip && !want) hbnf_cs_say("UTF-8", "a byte order mark, skipped");
+        *t2 = text + skip; *l2 = len - skip;
+        return true;
+    }
+    hbnf_cs_say(name, how);
+    if (hbnf_decode(name, text + skip, len - skip, &tb, &tl, &bad)) { *t2 = tb; *l2 = tl; return true; }
+    if (bad == (size_t)-1) {
+        snprintf(err, errlen, "the code page %s is not known here", name);
+    } else {
+        for (i = 0; i < bad && skip + i < len; i++) { if (text[skip + i] == '\n') { l++; c = 1; } else c++; }
+        snprintf(err, errlen, "byte %lu is not a character of the code page %s", (unsigned long)(skip + bad), name);
+    }
+    *err_line = l; *err_col = c;
+    return false;
+}static bool parse_text_n_u(const char *text, size_t len, struct meta_list *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
+bool parse_text_n(const char *text, size_t len, struct meta_list *out, char *err, size_t errlen, size_t *err_line, size_t *err_col) {
+    const char *t2;  size_t l2;
+    if (!hbnf_cs_enter(NULL, text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;
+    return parse_text_n_u(t2, l2, out, err, errlen, err_line, err_col);
+}
+static bool parse_text_n_u(const char *text, size_t len, struct meta_list *out,
                   char *err, size_t errlen, size_t *err_line, size_t *err_col) {
     hbnf_ctx_clear();
     parser_t p = { .text = text, .len = len, .err_pos = (size_t)-1 };

@@ -1544,6 +1544,9 @@ package body HBNF_Compilable is
          if Has (R.Pattern, HBNF_Grammar.B_Both) and then Backend not in "rust" | "zig" | "ada" then
             raise Parse_Error with
               "rule `" & To_String (R.Name) & "` has `intersect` (an intersection), which only the C, Rust, Zig and Ada backends generate";
+         elsif Has (R.Pattern, HBNF_Grammar.B_Inside) then
+            raise Parse_Error with
+              "rule `" & To_String (R.Name) & "` has `in $R` (a guest rule over the text kept as R), which only the C backend generates";
          elsif Has (R.Pattern, HBNF_Grammar.B_Any_Order) and then Backend not in "rust" | "zig" | "ada" then
             raise Parse_Error with
               "rule `" & To_String (R.Name) & "` has `all of`, `some of`, `any of`, `choose` or `permute` (a group of members each taken once), which only the C, Rust, Zig and Ada backends generate";
@@ -1684,6 +1687,11 @@ package body HBNF_Compilable is
       Shadowed := 0;
       Check_Consequences (Rules, Backend);
       Check_Col_Tests (Rules, Backend);
+      if Backend /= "c" and then HBNF_Grammar.Root_Charset /= "" then
+         raise Parse_Error with
+           "`charset """ & HBNF_Grammar.Root_Charset
+           & """`: the code page of the input is read by the C backend only (the others read UTF-8)";
+      end if;
       Check_Intersections (Rules, Backend);
       Check_Emits (Rules, Backend);
       Check_Code_Language (Rules);

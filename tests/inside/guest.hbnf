@@ -1,0 +1,5 @@
+; The guest of host.hbnf: sums of numbers, no white space, case ignored.
+prefix none
+whitespace none
+expr   = number *( "+" number )
+number = 1*0x30..0x39

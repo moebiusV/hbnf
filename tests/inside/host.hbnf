@@ -1,0 +1,9 @@
+; A bounded island: `g.expr in $V` reads the text kept as V with the guest's rule, all of it.  The host reads the value as
+; characters up to the `;` (the guest's own grammar does not decide where it ends); the guest then checks it.
+prefix none
+whitespace none
+include "guest.hbnf" as g
+top   = 1*entry
+entry = name "=" value as V ";" g.expr in $V
+name  = 1*( 0x61..0x7A )
+value = 1*( 0x20..0x3A / 0x3C..0x7E )

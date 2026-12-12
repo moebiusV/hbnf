@@ -40,8 +40,8 @@ well-known JSONTestSuite, and Python agrees with where each is filed.
 
 In Tree-sitter (`sh tests/treesitter.sh corpus/json/json.hbnf corpus/json/tests/good
 corpus/json/tests/bad`) the grammar needs no conflict declared, parses all 27 good cases and
-shows an error on 47 of the 48 bad ones (Tree-sitter reads a byte-order mark as part of the
-file's encoding, so `bom.json` parses); `TSD_GRAMMAR=corpus/json/json.hbnf
+shows an error on all 47 bad ones (a byte-order mark is read as part of the
+file's encoding by Tree-sitter, and skipped by hbnf's parsers, which RFC 8259 §8.1 allows: `tests/charset.sh` tests it, and there is no `bom.json` among the bad files); `TSD_GRAMMAR=corpus/json/json.hbnf
 TSD_ORACLE=tests/json/oracle.py TSD_EXT=json sh tests/treesitter-diff.sh` finds no
 difference between hbnf and Tree-sitter on 2,000 documents and 2,000 mutations.
 

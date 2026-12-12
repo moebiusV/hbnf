@@ -1,0 +1,4 @@
+; No charset: UTF-8, and a byte order mark says otherwise (UTF-8, UTF-16 and UTF-32 are read by the generated code itself).
+prefix none
+whitespace none
+top = 1*( "café" / "x" / "€" )

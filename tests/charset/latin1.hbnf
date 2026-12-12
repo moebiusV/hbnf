@@ -1,0 +1,5 @@
+; The input is ISO-8859-1: a byte is a character (the grammar is in UTF-8, so its literal is the one code point e-acute).
+charset "ISO-8859-1"
+prefix none
+whitespace none
+top = 1*( "café" / "x" )

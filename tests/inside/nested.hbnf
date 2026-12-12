@@ -1,0 +1,6 @@
+; The capture is kept in an enclosing sequence and read in a group, and the guest rule is called twice.
+prefix none
+whitespace none
+include "guest.hbnf" as g
+top   = "[" body as B "]" ( "!" g.expr in $B | "?" g.expr in $B g.expr in $B )
+body  = 1*( 0x20..0x5C / 0x5E..0x7E )

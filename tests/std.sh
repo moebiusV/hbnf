@@ -44,6 +44,9 @@ corpus/graphql/graphql.hbnf
 tests/optarg/toy.hbnf
 tests/consequence/loop.hbnf
 tests/consequence/fn.hbnf
+tests/charset/plain.hbnf
+tests/charset/ebcdic.hbnf
+tests/inside/host.hbnf
 GRAMMARS
 [ $fail = 0 ] && echo "std: ok ($n grammars as C99$([ $cxx = 1 ] && echo ' and C++'))"
 exit $fail

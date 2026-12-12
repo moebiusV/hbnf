@@ -1,0 +1,5 @@
+; The input is EBCDIC (CP037), read through iconv(3).
+charset "CP037"
+prefix none
+whitespace none
+top = 1*( "ab" / "1" )

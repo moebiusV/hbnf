@@ -16,7 +16,7 @@ def boom(x):
 
 def accepts(b):
     try:
-        json.loads(b.decode("utf-8"), parse_constant=boom)
+        json.loads(b.decode("utf-8-sig"), parse_constant=boom)   # a leading byte order mark is skipped, as hbnf skips it (RFC 8259 8.1 allows it)
         return True
     except (ValueError, RecursionError, UnicodeDecodeError):
         return False
