@@ -8,10 +8,13 @@ with HBNF_Grammar;
 --  elements are members, which of those repeat, which are literals), the names a member and an
 --  alternative have in a dump, and the small helpers these need.  The four backends (C, Rust,
 --  Zig, Ada) read the same shape from the same rules, so the common part is worked out here once; the
---  classification of a rule (Class_Kind) is still declared again in each backend.
+--  classification of a rule (Class_Kind) is declared here once; each backend keeps its own Rule_Info.
 package HBNF_Shape is
 
    subtype U is Ada.Strings.Unbounded.Unbounded_String;
+
+   --  What a rule comes to in the tree: a set of literals, one value, a list, or a record.
+   type Class_Kind is (Enum, Scalar, List, Struct);
    use type Ada.Strings.Unbounded.Unbounded_String;
 
    package String_Vectors is new Ada.Containers.Vectors (Positive, U);

@@ -536,8 +536,6 @@ package body HBNF_Rust is
 
    --  A struct member: the referenced name, and whether it is a list
    --  (appeared with a repetition prefix) rather than a single value.
-   type Class_Kind is (Enum, Scalar, List, Struct);
-
    type Rule_Info (Kind : Class_Kind := Scalar) is record
       case Kind is
          when Enum =>

@@ -486,7 +486,6 @@ package body HBNF_Ada is
    --  A struct member: the referenced name, and whether it is a list
    --  (appeared with a repetition prefix) rather than a single value.
 
-   type Class_Kind is (Enum, Scalar, List, Struct);
    --  Whether a pattern holds an `%emit` (groups too).
    function Holds_Emit (V : Element_Vectors.Vector) return Boolean is
    begin

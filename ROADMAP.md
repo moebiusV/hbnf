@@ -182,7 +182,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 2. [ ] Fix `§26/52` (Zig exponential nesting), `§26/34 & 51` (`%i` keyword word-boundaries).  (`§26/50` and `§26/21` are done, see IMPLEMENTED.md; `§26/52` needs a Zig compiler, which silentpc does not have; `§26/34 & 51` waits on the author, see §5.)
 3. [x] `-std=gnu99` and `g++ -std=gnu++11` compile gates (`tests/std.sh`, 23 grammars and option sets; `R146`, `R147`) pass; the generated C is C99 with the GNU extensions it uses (`({ })`, `__typeof__`, `__thread`) and builds as C++.  Q18, Q19 and Q20 are still the author's (§5 A); Q21 is settled by what is built: C99 (GNU), not C11.
 4. [x] Name-mangling rules (`R678`–`R684`), built in `42a5d57` (`tests/lexer.sh`) and checked again on 2026-12-11 in the four backends (`a-b` and `a_b` become `hyper_a_b_1` and `hyper_a_b_2`, `int` is `hyper_int`, `quoted-key` is `quoted_key`): `hyper_` default prefix for HyperBNF dialect (preserving `bnf_`/`ebnf_`/`abnf_`/`ybnf_`), dialect-prefix on output-language reserved-word fields, `-` → `_` without counter, global counter `_1`, `_2`, ... only for non-identifier chars and case-folded collisions.
-5. [ ] Complete §3.3 code hygiene (stale error strings, 4 dead templates, `Class_Kind` dedup, local paths).
+5. [x] §3.3 code hygiene: two stale "only the C backend" strings, 4 dead templates deleted, `Class_Kind` declared once in `hbnf_shape.ads`, the local path in `tests/lexer/look-ws.hbnf`, the unused `MODE r` branch.  (The audit's other string items no longer exist in the tree; the bounds comment of `hbnf_compilable.ads` is not verified.)
 
 ### Phase 1 — Islands, Switches, Scanner Fixes & Core Notation
 

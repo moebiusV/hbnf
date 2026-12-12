@@ -623,8 +623,6 @@ package body HBNF_C is
    --  are parameterized by Rules so Emit_Serializer and Emit_Rebuild share
    --  one classification.
 
-   type Class_Kind is (Enum, Scalar, List, Struct);
-
    type Rule_Info (Kind : Class_Kind := Scalar) is record
       Tags : String_Vectors.Vector := String_Vectors.Empty_Vector;
       case Kind is
@@ -2200,8 +2198,6 @@ package body HBNF_C is
 
       --  A struct member: the referenced name, and whether it is a list
       --  (appeared with a repetition prefix) rather than a single value.
-      type Class_Kind is (Enum, Scalar, List, Struct);
-
       type Rule_Info (Kind : Class_Kind := Scalar) is record
          Tags : String_Vectors.Vector := String_Vectors.Empty_Vector;
          case Kind is
