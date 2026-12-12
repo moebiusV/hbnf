@@ -13212,6 +13212,37 @@ package body HBNF_Grammar is
    --  A rule of a grammar the parser switches to that stands for one of the including grammar's (the same name under the scope, a
    --  different text): while that grammar is in force the one replaces the other.  The white space rule and a rule the scope reads
    --  from a file the including grammar reads too are not that.
+   function Is_Blanks_Element (Owner : Rule; E : Element_Access) return Boolean is
+     (E.Kind = Name and then Owner.Whitespace /= Null_Unbounded_String
+      and then E.Name = Owner.Whitespace);
+
+   function Is_Blanks_Capture (Rules : Rule_Vectors.Vector; K : String) return Boolean is
+
+      function In_Items (Owner : Rule; Items : Element_Vectors.Vector) return Boolean is
+      begin
+         for I in Items.First_Index .. Items.Last_Index loop
+            if Items (I).Kind = Group and then In_Items (Owner, Items (I).Items) then
+               return True;
+            elsif Items (I).Kind = Block and then Items (I).Op = B_As
+              and then To_String (Items (I).Ctx) = K
+              and then I > Items.First_Index
+              and then Is_Blanks_Element (Owner, Items (I - 1))
+            then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end In_Items;
+
+   begin
+      for R of Rules loop
+         if R.Whitespace /= Null_Unbounded_String and then In_Items (R, R.Pattern) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Is_Blanks_Capture;
+
    function Is_Token_Override (Rules : Rule_Vectors.Vector; Full : String) return Boolean is
       K : constant Natural := Grammar_Of (Full);
    begin

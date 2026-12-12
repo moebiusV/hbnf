@@ -2347,6 +2347,10 @@ package body HBNF_Ada is
             end loop;
             return J;
          end Base_Of;
+
+         function Blanks_Before (K : Natural) return Boolean is
+           (Skips and then HBNF_Grammar.Is_Blanks_Element (Rules (Owner), Els (Base_Of (K))));
+
          --  The tags bound inside the groups of the alternative: the rewrite at its end reads them too.
          procedure Group_Tags (V : Element_Vectors.Vector; Top : Boolean; Into : in out Element_Vectors.Vector) is
          begin
@@ -2625,7 +2629,7 @@ package body HBNF_Ada is
                      declare
                         Lit : constant String := To_String (E.Lit);
                      begin
-                        if Skips then
+                        if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                            Append (Buf, Ind & "Skip_Ws (P);");
                            Append (Buf, LF);
                         end if;
@@ -2645,7 +2649,7 @@ package body HBNF_Ada is
                         declare
                            NM : constant String := To_String (E.Name);
                         begin
-                           if Skips then
+                           if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                               Append (Buf, Ind & "Skip_Ws (P);");
                               Append (Buf, LF);
                            end if;
@@ -2672,7 +2676,7 @@ package body HBNF_Ada is
                         declare
                            NM : constant String := To_String (E.Name);
                         begin
-                           if Skips then
+                           if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                               Append (Buf, Ind & "Skip_Ws (P);");
                               Append (Buf, LF);
                            end if;
@@ -2696,7 +2700,7 @@ package body HBNF_Ada is
                         declare
                            NM : constant String := To_String (E.Name);
                         begin
-                           if Skips then
+                           if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                               Append (Buf, Ind & "Skip_Ws (P);");
                               Append (Buf, LF);
                            end if;
@@ -2744,7 +2748,7 @@ package body HBNF_Ada is
                                 & "_Type"
                               else Ada_Ident (NM) & "_Type");
                         begin
-                           if Skips then
+                           if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                               Append (Buf, Ind & "Skip_Ws (P);");
                               Append (Buf, LF);
                            end if;
@@ -2832,10 +2836,10 @@ package body HBNF_Ada is
                      elsif E.Op = B_As then
                         --  where the text of the element before began, after the blanks
                         Append (Buf, Ind & "declare Kq : constant Natural := P.Pos; begin"
-                          & (if Skips then " P.Pos := Es_" & Sid & "_" & Img (Base_Of (K))
+                          & (if Skips and then not Blanks_Before (K) then " P.Pos := Es_" & Sid & "_" & Img (Base_Of (K))
                                & "; Skip_Ws (P);" else "")
                           & " " & Tag_Var ("Cp", E.Ctx) & " := "
-                          & (if Skips then "P.Pos" else "Es_" & Sid & "_" & Img (Base_Of (K)))
+                          & (if Skips and then not Blanks_Before (K) then "P.Pos" else "Es_" & Sid & "_" & Img (Base_Of (K)))
                           & "; " & Tag_Var ("Cl", E.Ctx) & " := Kq - "
                           & Tag_Var ("Cp", E.Ctx)
                           & (if E.Id = 1
@@ -2865,7 +2869,7 @@ package body HBNF_Ada is
                              & Ada_Escape (To_String (E.Ctx)) & "`";
                            PL  : constant String := Img (Pre'Length);
                         begin
-                           if Skips then
+                           if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                               Append (Buf, Ind & "Skip_Ws (P);");
                               Append (Buf, LF);
                            end if;
@@ -2893,7 +2897,7 @@ package body HBNF_Ada is
                            Append (Buf, LF);
                         end;
                      elsif E.Op = B_Same then
-                        if Skips then
+                        if Skips and then not HBNF_Grammar.Is_Blanks_Capture (Rules, To_String (E.Ctx)) then
                            Append (Buf, Ind & "Skip_Ws (P);");
                            Append (Buf, LF);
                         end if;
@@ -7362,6 +7366,8 @@ package body HBNF_Ada is
          --  The root skips whitespace around itself if its file does.
          HBNF_Template.Put (V, "lead_ws",
            (if Rules (1).Whitespace /= Null_Unbounded_String
+              and then not (not Rules (1).Pattern.Is_Empty
+                            and then HBNF_Grammar.Is_Blanks_Element (Rules (1), Rules (1).Pattern.First_Element))
             then "      Skip_Ws (P);" & LF else ""));
          HBNF_Template.Put (V, "trail_ws",
            (if Rules (1).Whitespace /= Null_Unbounded_String

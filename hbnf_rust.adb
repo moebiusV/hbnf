@@ -2945,6 +2945,10 @@ package body HBNF_Rust is
             end loop;
             return J;
          end Base_Of;
+
+         function Blanks_Before (K : Natural) return Boolean is
+           (Skips and then HBNF_Grammar.Is_Blanks_Element (Rules (Owner), Els (Base_Of (K))));
+
          function Tag_Var (Pfx : String; Tag : Unbounded_String) return String is
            (Pfx & "_" & Rust_Snake (To_String (Tag)) & "_" & Sid);
          --  A capture read through the frame (`$K^`): the number of the frame, as a usize.
@@ -3150,7 +3154,9 @@ package body HBNF_Rust is
                   Append (Buf, LF);
                end if;
                --  A phrase rule skips whitespace before each element.
-               if Skips and then (E.Kind = Literal or else E.Kind = Name) then
+               if Skips and then (E.Kind = Literal or else E.Kind = Name)
+                 and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E)
+               then
                   Append (Buf, Ind & "p.skip_ws();");
                   Append (Buf, LF);
                end if;
@@ -3245,9 +3251,9 @@ package body HBNF_Rust is
                      if E.Op = B_As then
                         --  where the text of the element before began, after the blanks
                         Append (Buf, Ind & "{ let k_ = p.pos; "
-                          & (if Skips then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
+                          & (if Skips and then not Blanks_Before (K) then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
                                & "; p.skip_ws(); " else "")
-                          & "let st_ = " & (if Skips then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
+                          & "let st_ = " & (if Skips and then not Blanks_Before (K) then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
                           & "; p.pos = k_; "
                           & (if E.Id /= 1 or else Local_Reader (To_String (E.Ctx))
                              then Tag_Var ("cp", E.Ctx) & " = st_; " & Tag_Var ("cl", E.Ctx) & " = k_ - st_; "
@@ -3338,9 +3344,9 @@ package body HBNF_Rust is
                         --  `a intersect b` and `x in ( "a" "b" )`: the text the element before matched is read again by the rule b (or is
                         --  one of the literals and rules written), ending where it ended; the parser reads the text cut at k_ meanwhile
                         Append (Buf, Ind & "{ let k_ = p.pos; "
-                          & (if Skips then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
+                          & (if Skips and then not Blanks_Before (K) then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
                                & "; p.skip_ws(); " else "")
-                          & "let st_ = " & (if Skips then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
+                          & "let st_ = " & (if Skips and then not Blanks_Before (K) then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
                           & "; p.pos = k_;");
                         Append (Buf, LF);
                         if E.Look.First_Element.Kind = Group then
@@ -3376,9 +3382,9 @@ package body HBNF_Rust is
                      elsif E.Op in B_Test | B_Not_Test then
                         --  `x ? types` / `x ?! types`: the text x matched is (not) in the context
                         Append (Buf, Ind & "{ let k_ = p.pos; "
-                          & (if Skips then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
+                          & (if Skips and then not Blanks_Before (K) then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
                                & "; p.skip_ws(); " else "")
-                          & "let st_ = " & (if Skips then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
+                          & "let st_ = " & (if Skips and then not Blanks_Before (K) then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
                           & "; p.pos = k_;");
                         Append (Buf, LF);
                         Append (Buf, Ind & "  if " & (if E.Op = B_Test then "!" else "")
@@ -3645,9 +3651,9 @@ package body HBNF_Rust is
                         --  element matched, `len` its length, `n` the node being made.  `%where` is a body that gives a bool, `return` allowed
                         --  (false fails the alternative, as a test of a word does), `%bind { }` is statements; both are function bodies, as C's are.
                         Append (Buf, Ind & "{ let k_ = p.pos; "
-                          & (if Skips then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
+                          & (if Skips and then not Blanks_Before (K) then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
                                & "; p.skip_ws(); " else "")
-                          & "let st_ = " & (if Skips then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
+                          & "let st_ = " & (if Skips and then not Blanks_Before (K) then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
                           & "; p.pos = k_; let full_ = p.text; let text: &str = &full_[st_..k_]; let len = text.len();");
                         Append (Buf, LF);
                         if E.Op = B_Where then
@@ -3792,7 +3798,7 @@ package body HBNF_Rust is
                            Append (Buf, LF);
                         end;
                      elsif E.Op = B_Same then
-                        if Skips then
+                        if Skips and then not HBNF_Grammar.Is_Blanks_Capture (Rules, To_String (E.Ctx)) then
                            Append (Buf, Ind & "p.skip_ws();");
                            Append (Buf, LF);
                         end if;
@@ -5605,6 +5611,8 @@ Append (Res, "fn scan_" & Rust_Snake (NM)
          --  The root skips whitespace around itself if its file does.
          HBNF_Template.Put (V, "lead_ws",
            (if R.Whitespace /= Null_Unbounded_String
+              and then not (not R.Pattern.Is_Empty
+                            and then HBNF_Grammar.Is_Blanks_Element (R, R.Pattern.First_Element))
             then "    p.skip_ws();" & LF else ""));
          HBNF_Template.Put (V, "trail_ws",
            (if R.Whitespace /= Null_Unbounded_String

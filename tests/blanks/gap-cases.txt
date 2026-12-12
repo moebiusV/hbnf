@@ -1,0 +1,5 @@
+ok	a  ; b  ;
+ok	a;b;
+ok	a ; b ;
+bad	a  ; b ;
+ok	a ; b  ;

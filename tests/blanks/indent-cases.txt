@@ -1,0 +1,6 @@
+ok	  a\n  b
+ok	a\nb
+ok	  a\n   b
+bad	  a\n b
+bad	  a\nb
+ok	\ta\n\tb

@@ -6510,10 +6510,20 @@ package body HBNF_C is
 
          --  The statements that find where the text matched since Var starts,
          --  after the blanks, as `st_`, with the end in `k_`.
+         --  The `es` variables of elements that are the whitespace rule itself:
+         --  those blanks are read where they stand, so a capture of them begins
+         --  at the variable, with no skip.
+         Raw_Es : U;
+
+         function Is_Blanks_El (E : Element_Access) return Boolean is
+           (Ws and then E.Kind = Name
+            and then To_String (E.Name) = To_String (Whitespace_Rule_Name (Rules)));
+
          function Span_Of (Var : String) return String is
            ("size_t k_ = p->pos, st_ = " & Var & "; "
-            & (if Ws then "p->pos = " & Var & "; skip_ws(p); st_ = p->pos; "
-                          & "p->pos = k_; " else ""));
+            & (if Ws and then Index (Raw_Es, " " & Var & " ") = 0
+               then "p->pos = " & Var & "; skip_ws(p); st_ = p->pos; "
+                    & "p->pos = k_; " else ""));
 
          --  Several context operations may follow one element (`name ? macros as N`): each one asks about
          --  the text of that element, so each refers to where the element began, not to the operation before.
@@ -6666,6 +6676,9 @@ package body HBNF_C is
                if K < Last and then Els (K + 1).Kind = Block
                  and then Els (K + 1).Op in B_Test | B_Not_Test | B_As | B_Num | B_Both
                then
+                  if Is_Blanks_El (Els (K)) then
+                     Append (Raw_Es, " es" & Sid & "_" & Ctx_Img (K) & " ");
+                  end if;
                   Append (Buf, Ind & "size_t es" & Sid & "_" & Ctx_Img (K)
                     & ";  es" & Sid & "_" & Ctx_Img (K) & " = p->pos;");
                   Append (Buf, LF);
@@ -6759,7 +6772,9 @@ package body HBNF_C is
                               end loop;
                            end Collect;
                         begin
-                           Ws_Skip;
+                           if not Is_Blanks_El (E) then
+                              Ws_Skip;
+                           end if;
                            if Is_Hidden (NM) and then Is_Char_Rule (Rules, NM)
                              and then Find (NM) /= 0
                              and then Rules (Find (NM)).Jet_Code = Null_Unbounded_String
@@ -7439,7 +7454,9 @@ package body HBNF_C is
                               Append (Buf, LF);
                            end if;
                         when B_Same =>
-                           Ws_Skip;
+                           if not HBNF_Grammar.Is_Blanks_Capture (Rules, To_String (E.Ctx)) then
+                              Ws_Skip;
+                           end if;
                            if HBNF_Grammar.Up_Level (To_String (E.Ctx)) >= 0 then
                               --  read through the frame: its offset and length
                               Append (Buf, Ind & "{ size_t upp_ = (size_t)" & Up_Slot_Img (E, 'p')

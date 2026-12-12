@@ -592,6 +592,11 @@ package HBNF_Grammar is
    --  A rule of a grammar the parser switches to that replaces one of the including grammar's while that grammar is in force.
    function Is_Token_Override (Rules : Rule_Vectors.Vector; Full : String) return Boolean;
 
+   --  `ws as K`, where ws is the file's whitespace rule, keeps the blanks that stand at that place: the
+   --  parser reads them there with no skip before, and a `$K` that repeats them is not preceded by one.
+   function Is_Blanks_Element (Owner : Rule; E : Element_Access) return Boolean;
+   function Is_Blanks_Capture (Rules : Rule_Vectors.Vector; K : String) return Boolean;
+
    function Is_Char_Rule (Rules : Rule_Vectors.Vector; Nm : String)
       return Boolean;
 

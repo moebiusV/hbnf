@@ -1,0 +1,5 @@
+; The blanks before a ';' are kept as gap, and the next statement must show at least the same blanks there.
+prefix none
+whitespace ws
+top  = word ws as gap ";" word $gap ";"
+ws   = *( " " / 0x09 )

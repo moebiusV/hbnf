@@ -1,0 +1,7 @@
+; The blanks that begin the first line are kept as ind; the second line must begin with at least those.
+; A line end is not white space here, so it is an element of its own.
+prefix none
+whitespace ws
+top  = ws as ind word LF $ind word
+LF   = 0x0A
+ws   = *( " " / 0x09 )
