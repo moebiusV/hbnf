@@ -1204,7 +1204,27 @@ package body HBNF_C is
       if J /= 0 and then Rules (J).Jet_Code /= Null_Unbounded_String then
          return "jet_" & C_Name (Name);
       end if;
-      return "scan_" & C_Name (Name);
+      --  A token rule that a grammar the parser switches to replaces: the scanner of the grammar in force
+      --  (`(p->g == 1 ? scan_x__name : scan_name)`).  White space has its own dispatch and is never one.
+      declare
+         Res : Unbounded_String := To_Unbounded_String ("scan_" & C_Name (Name));
+      begin
+         if HBNF_Grammar.Uses_Switch and then HBNF_Grammar.Grammar_Of (Name) = 0 then
+            for K in 1 .. HBNF_Grammar.Switch_Count loop
+               if HBNF_Grammar.Is_Switch_Target (K) then
+                  declare
+                     Full : constant String := HBNF_Grammar.Switch_Prefix (K) & "--" & Name;
+                  begin
+                     if HBNF_Grammar.Is_Token_Override (Rules, Full) then
+                        Res := To_Unbounded_String
+                          ("(p->g == " & Sw_Img (K) & " ? scan_" & C_Name (Full) & " : " & To_String (Res) & ")");
+                     end if;
+                  end;
+               end if;
+            end loop;
+         end if;
+         return To_String (Res);
+      end;
    end Rule_Scanner;
 
    function C_Type_Of (Rules : Rule_Vectors.Vector; Ref : String) return String is
@@ -9327,28 +9347,6 @@ package body HBNF_C is
          end;
       end Emit_Ladder;
 
-      --  The scanner of a token rule of the including grammar: the one of a grammar that replaces it, where that grammar is the one
-      --  in force (`(p->g == 1 ? scan_x__name : scan_name)`).  The rest of the parser calls the rule through its parser, which asks.
-      function Overridden_Scan (NM : String) return String is
-         Res : U := To_Unbounded_String ("scan_" & C_Name (NM));
-      begin
-         if HBNF_Grammar.Uses_Switch and then HBNF_Grammar.Grammar_Of (NM) = 0 then
-            for K in 1 .. HBNF_Grammar.Switch_Count loop
-               if HBNF_Grammar.Is_Switch_Target (K) then
-                  declare
-                     Full : constant String := HBNF_Grammar.Switch_Prefix (K) & "--" & NM;
-                  begin
-                     if HBNF_Grammar.Is_Token_Override (Rules, Full) then
-                        Res := To_Unbounded_String
-                          ("(p->g == " & Img (K) & " ? scan_" & C_Name (Full) & " : " & To_String (Res) & ")");
-                     end if;
-                  end;
-               end if;
-            end loop;
-         end if;
-         return To_String (Res);
-      end Overridden_Scan;
-
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
          R  : constant Rule := Rules (Idx);
          P  : constant Element_Vectors.Vector := R.Pattern;
@@ -9383,7 +9381,7 @@ package body HBNF_C is
               ((if (Natural (P.Length) = 1 and then P (1).Min = 0)
                    or else Null_Flags (Idx)
                 then "c_rule_scan_opt" else "c_rule_jet"),
-               (H ("scan", Overridden_Scan (NM)),
+               (H ("scan", Rule_Scanner (Rules, NM)),
                 --  A hidden rule is matched and keeps nothing: its value is the
                 --  empty string, which costs no allocation.
                 H ("val", (if Is_Hidden (NM) then (if Views_On then "(hbnf_str)0" else """""")

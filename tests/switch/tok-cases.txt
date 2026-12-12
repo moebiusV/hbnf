@@ -1,0 +1,14 @@
+ok	n12;
+bad	n1,5;
+ok	>>DEC;n1,5;
+ok	>>DEC; n15; n2,5;
+bad	n1,5;>>DEC;
+ok	n1;>>DEC;n2,5;n3;
+bad	>>DEC;n1.5;
+ok	s1+2+3;
+bad	s1,5+2;
+ok	>>DEC;s1,5+2,5;
+bad	>>DEC;s1,5+2.5;
+ok	p12;
+bad	p1,5;
+ok	>>DEC;p1,5;

@@ -446,6 +446,28 @@ package body HBNF_Rust is
    function Scan_Fn (Rule : String) return String is
      ("scan_" & Rust_Snake (Rule));
 
+   --  The scanner a phrase rule calls for a token rule: the host's, or the one of a grammar the parser switches to that replaces it,
+   --  while that grammar is in force (`(if p.g == 1 { scan_x_n } else { scan_n })`: both are fn items, which coerce to one type).
+   function Scan_Sel (Rules : HBNF_Grammar.Rule_Vectors.Vector; Rule : String) return String is
+      Res : Unbounded_String := To_Unbounded_String (Scan_Fn (Rule));
+   begin
+      if HBNF_Grammar.Uses_Switch and then HBNF_Grammar.Grammar_Of (Rule) = 0 then
+         for K in 1 .. HBNF_Grammar.Switch_Count loop
+            if HBNF_Grammar.Is_Switch_Target (K) then
+               declare
+                  Full : constant String := HBNF_Grammar.Switch_Prefix (K) & "--" & Rule;
+               begin
+                  if HBNF_Grammar.Is_Token_Override (Rules, Full) then
+                     Res := To_Unbounded_String
+                       ("(if p.g == " & Img (K) & " { " & Scan_Fn (Full) & " } else { " & To_String (Res) & " })");
+                  end if;
+               end;
+            end if;
+         end loop;
+      end if;
+      return To_String (Res);
+   end Scan_Sel;
+
    --  The Rust type a rule reference denotes: a core scalar inlines; any
    --  other reference resolves to the referenced rule's own type name.
    function Rust_Type_Of (Rules : Rule_Vectors.Vector; Ref : String)
@@ -3166,7 +3188,7 @@ package body HBNF_Rust is
                            NM : constant String := To_String (E.Name);
                         begin
                            if Is_Char_Rule (Rules, NM) then
-                              Append (Buf, Ind & "{ let n = scan_" & Rust_Snake (NM)
+                              Append (Buf, Ind & "{ let n = " & Scan_Sel (Rules, NM)
                                 & "(p.text.as_bytes(), p.pos, p.text.len());"
                                 & (if Can_Be_Empty (NM) then " "
                                    else " if n == 0 { return Err(p.fail(""" & NM
@@ -3186,7 +3208,7 @@ package body HBNF_Rust is
                         declare
                            NM : constant String := To_String (E.Name);
                         begin
-                           Append (Buf, Ind & "{ let n = scan_" & Rust_Snake (NM)
+                           Append (Buf, Ind & "{ let n = " & Scan_Sel (Rules, NM)
                              & "(p.text.as_bytes(), p.pos, p.text.len());"
                              & (if Can_Be_Empty (NM) then " "
                                 else " if n == 0 { return Err(p.fail(""" & NM
@@ -3666,7 +3688,7 @@ package body HBNF_Rust is
                                        Scan : constant String :=
                                          (if Is_Core (NM) then Scan_Call (NM)
                                           elsif Is_Char_Rule (Rules, NM)
-                                          then "scan_" & Rust_Snake (NM)
+                                          then Scan_Sel (Rules, NM)
                                                & "(p.text.as_bytes(), p.pos, p.text.len())"
                                           else "");
                                     begin
@@ -4177,7 +4199,7 @@ package body HBNF_Rust is
             --  scanner action is its built-in scanner, or the stub for hand-written C.
             Append (Buf, "    let n = "
               & (if R.Jet_Code /= Null_Unbounded_String
-                 then Jet_Fn (NM) else "scan_" & Rust_Snake (NM))
+                 then Jet_Fn (NM) else Scan_Sel (Rules, NM))
               & "(p.text.as_bytes(), p.pos, p.text.len());");
             Append (Buf, LF);
             if R.Jet_Code /= Null_Unbounded_String

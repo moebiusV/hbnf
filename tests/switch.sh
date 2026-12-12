@@ -14,11 +14,13 @@ CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W" tests/switch/_m' EXIT
 n=0; fail=0
-mkdir -p "$W/cases"; i=0
-while IFS="$(printf '\t')" read -r want input; do
-	i=$((i + 1)); printf '%b' "$input" > "$W/cases/c$i.txt"; echo "$want" > "$W/cases/c$i.want"
-done < tests/switch/cases.txt
-nc=$i
+prepare() {   # CASES-FILE: one file per case, in $W/cases
+	rm -rf "$W/cases"; mkdir -p "$W/cases"; i=0
+	while IFS="$(printf '\t')" read -r want input; do
+		i=$((i + 1)); printf '%b' "$input" > "$W/cases/c$i.txt"; echo "$want" > "$W/cases/c$i.want"
+	done < "$1"
+	nc=$i
+}
 verdicts() {   # BACKEND OUTPUT: every case has the verdict written for it
 	k=1
 	while [ $k -le $nc ]; do
@@ -30,45 +32,48 @@ verdicts() {   # BACKEND OUTPUT: every case has the verdict written for it
 	done
 	n=$((n + 1))
 }
-H=tests/switch/calc.hbnf
 BACKENDS=${BACKENDS:-c rust zig ada}
 has() { case " $BACKENDS " in *" $1 "*) return 0 ;; esac; return 1; }
-"$CLI" $H --backend=c > "$W/p.c" 2> "$W/err" || { echo "switch: FAIL (does not generate for C: $(head -c 300 "$W/err"))"; exit 1; }
-root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
-cat "$W/p.c" corpus/c/check.c > "$W/pm.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "switch: FAIL (C: $(head -c 300 "$W/cc.err"))"; exit 1; }
-"$W/pcheck" "$W"/cases/c*.txt > "$W/p.out" 2>&1; verdicts c "$W/p.out"
-if has rust && command -v rustc > /dev/null 2>&1; then
-	d=$W/rs; mkdir -p "$d"
-	"$CLI" $H --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "switch: FAIL (does not generate for Rust: $(head -c 300 "$d/err"))"; fail=1; }
-	sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
-	if (cd "$d" && rustc --edition 2021 -A warnings -O -o m m.rs > cc.txt 2>&1); then
-		"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out"
-	else echo "switch: FAIL (Rust does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
-fi
-if has zig && command -v zig > /dev/null 2>&1; then
-	d=$W/zg; mkdir -p "$d"
-	"$CLI" $H --backend=zig > "$d/l.zig" 2> "$d/err" || { echo "switch: FAIL (does not generate for Zig: $(head -c 300 "$d/err"))"; fail=1; }
-	: > "$d/files.txt"; k=1
-	while [ $k -le $nc ]; do
-		cp "$W/cases/c$k.txt" "$d/f$k.dat"
-		printf '    .{ .name = "c%d.txt", .data = @embedFile("f%d.dat") },\n' $k $k >> "$d/files.txt"
-		k=$((k + 1))
-	done
-	sed "s/MODULE/l.zig/g" corpus/c/check.zig | awk -v f="$d/files.txt" '$0 == "FILES" { while ((getline l < f) > 0) print l; next } { print }' > "$d/m.zig"
-	if (cd "$d" && zig build-exe m.zig -O ReleaseFast -femit-bin=m > cc.txt 2>&1); then
-		"$d/m" > "$d/out" 2>&1; verdicts zig "$d/out"
-	else echo "switch: FAIL (Zig does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
-fi
-if has ada && command -v gnatmake > /dev/null 2>&1; then
-	d=$W/ad; mkdir -p "$d"
-	"$CLI" $H --backend=ada --package=Sw > "$d/all.ada" 2> "$d/err" || { echo "switch: FAIL (does not generate for Ada: $(head -c 300 "$d/err"))"; fail=1; }
-	root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')
-	sed "s/MODULE/Sw/g; s/ROOT/$root/g" corpus/posix/check.adb > "$d/check.adb"
-	if (cd "$d" && gnatchop -w all.ada > /dev/null 2>&1 && gnatmake -q -O2 -gnat2022 -gnatws check.adb -o m > cc.txt 2>&1); then
-		"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts ada "$d/out"
-	else echo "switch: FAIL (Ada does not compile: $(grep -m2 error "$d/cc.txt" | head -c 300))"; fail=1; fi
-fi
+run_backends() {   # GRAMMAR CASES-FILE
+	H=$1; prepare "$2"
+	"$CLI" $H --backend=c > "$W/p.c" 2> "$W/err" || { echo "switch: FAIL ($H does not generate for C: $(head -c 300 "$W/err"))"; exit 1; }
+	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
+	cat "$W/p.c" corpus/c/check.c > "$W/pm.c"
+	cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "switch: FAIL (C: $(head -c 300 "$W/cc.err"))"; exit 1; }
+	"$W/pcheck" "$W"/cases/c*.txt > "$W/p.out" 2>&1; verdicts c "$W/p.out"
+	if has rust && command -v rustc > /dev/null 2>&1; then
+		d=$W/rs; rm -rf "$d"; mkdir -p "$d"
+		"$CLI" $H --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "switch: FAIL (does not generate for Rust: $(head -c 300 "$d/err"))"; fail=1; }
+		sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
+		if (cd "$d" && rustc --edition 2021 -A warnings -O -o m m.rs > cc.txt 2>&1); then
+			"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out"
+		else echo "switch: FAIL (Rust does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
+	fi
+	if has zig && command -v zig > /dev/null 2>&1; then
+		d=$W/zg; rm -rf "$d"; mkdir -p "$d"
+		"$CLI" $H --backend=zig > "$d/l.zig" 2> "$d/err" || { echo "switch: FAIL (does not generate for Zig: $(head -c 300 "$d/err"))"; fail=1; }
+		: > "$d/files.txt"; k=1
+		while [ $k -le $nc ]; do
+			cp "$W/cases/c$k.txt" "$d/f$k.dat"
+			printf '    .{ .name = "c%d.txt", .data = @embedFile("f%d.dat") },\n' $k $k >> "$d/files.txt"
+			k=$((k + 1))
+		done
+		sed "s/MODULE/l.zig/g" corpus/c/check.zig | awk -v f="$d/files.txt" '$0 == "FILES" { while ((getline l < f) > 0) print l; next } { print }' > "$d/m.zig"
+		if (cd "$d" && zig build-exe m.zig -O ReleaseFast -femit-bin=m > cc.txt 2>&1); then
+			"$d/m" > "$d/out" 2>&1; verdicts zig "$d/out"
+		else echo "switch: FAIL (Zig does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
+	fi
+	if has ada && command -v gnatmake > /dev/null 2>&1; then
+		d=$W/ad; rm -rf "$d"; mkdir -p "$d"
+		"$CLI" $H --backend=ada --package=Sw > "$d/all.ada" 2> "$d/err" || { echo "switch: FAIL (does not generate for Ada: $(head -c 300 "$d/err"))"; fail=1; }
+		root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')
+		sed "s/MODULE/Sw/g; s/ROOT/$root/g" corpus/posix/check.adb > "$d/check.adb"
+		if (cd "$d" && gnatchop -w all.ada > /dev/null 2>&1 && gnatmake -q -O2 -gnat2022 -gnatws check.adb -o m > cc.txt 2>&1); then
+			"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts ada "$d/out"
+		else echo "switch: FAIL (Ada does not compile: $(grep -m2 error "$d/cc.txt" | head -c 300))"; fail=1; fi
+	fi
+}
+run_backends tests/switch/calc.hbnf tests/switch/cases.txt
 [ $fail = 0 ] || exit 1
 # The unknown name is told with the grammars there are.
 printf '>>MODE nosuch 1;' > "$W/nosuch.txt"
@@ -109,27 +114,9 @@ for b in rust zig ada; do
 	has $b || refuse "$b without a switch" 'backend does not yet' $b
 done
 refuse "tree-sitter" 'tree-sitter has one fixed set of rules and one `extras`' tree-sitter
-# A token rule replaced by a switch (tok.hbnf: `number` has a decimal comma once `>>DEC;` has been read).
-"$CLI" tests/switch/tok.hbnf --backend=c > "$W/t.c" 2> "$W/err" || { echo "switch: FAIL (tok.hbnf does not generate: $(head -c 300 "$W/err"))"; exit 1; }
-root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/t.c")
-cat "$W/t.c" corpus/c/check.c > "$W/tm.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/tm.c" -o "$W/tcheck" 2> "$W/cc.err" || { echo "switch: FAIL (tok.hbnf C: $(head -c 300 "$W/cc.err"))"; exit 1; }
-tokcase() {   # WANT INPUT
-	printf '%s' "$2" > "$W/tk.txt"
-	got=$("$W/tcheck" "$W/tk.txt" 2>&1 | head -1 | cut -d' ' -f1)
-	[ "$got" = "$1" ] || { echo "switch: FAIL (token override: \`$2\` should be $1 and is $got)"; fail=1; }
-	n=$((n + 1))
-}
-tokcase ok 'n12;'
-tokcase bad 'n1,5;'
-tokcase ok '>>DEC;n1,5;'
-tokcase ok '>>DEC; n15; n2,5;'
-tokcase bad 'n1,5;>>DEC;'
-tokcase ok 'n1;>>DEC;n2,5;n3;'
-tokcase bad '>>DEC;n1.5;'
-for b in rust zig ada; do
-	"$CLI" tests/switch/tok.hbnf --backend=$b > /dev/null 2> "$W/err" && { echo "switch: FAIL ($b generated a token override)"; fail=1; }
-	grep -q 'only the C backend' "$W/err" || { echo "switch: FAIL ($b: the refusal of a token override does not say so: $(head -c 200 "$W/err"))"; fail=1; }
-done
+# A token rule replaced by a switch (tok.hbnf: `number` has a decimal comma once `>>DEC;` has been read), in every backend, in
+# every way a phrase rule reaches a token rule: its value, a list of it, a lookahead, and hidden.
+run_backends tests/switch/tok.hbnf tests/switch/tok-cases.txt
+run_backends tests/switch/tok-hid.hbnf tests/switch/tok-hid-cases.txt
 [ $fail = 0 ] || exit 1
 echo "switch: OK (white space and a token rule changed by a switch, a tag naming the grammar, a guess undone, a pending token after a switch, in $n backend(s); the messages)"

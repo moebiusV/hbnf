@@ -317,6 +317,28 @@ package body HBNF_Ada is
    function Scan_Fn (Rule : String) return String is
      ("Scan_" & Ada_Ident (Rule));
 
+   --  The call of the scanner of a token rule, as a phrase rule makes it: the host's, or the one of a grammar the parser switches to
+   --  that replaces it while that grammar is in force (`(if P.G = 1 then Scan_X_N (A) else Scan_N (A))`).  Args are the arguments.
+   function Scan_Call (Rules : HBNF_Grammar.Rule_Vectors.Vector; Rule, Args : String) return String is
+      Res : Unbounded_String := To_Unbounded_String (Scan_Fn (Rule) & " (" & Args & ")");
+   begin
+      if HBNF_Grammar.Uses_Switch and then HBNF_Grammar.Grammar_Of (Rule) = 0 then
+         for K in 1 .. HBNF_Grammar.Switch_Count loop
+            if HBNF_Grammar.Is_Switch_Target (K) then
+               declare
+                  Full : constant String := HBNF_Grammar.Switch_Prefix (K) & "--" & Rule;
+               begin
+                  if HBNF_Grammar.Is_Token_Override (Rules, Full) then
+                     Res := To_Unbounded_String
+                       ("(if P.G = " & Img (K) & " then " & Scan_Fn (Full) & " (" & Args & ") else " & To_String (Res) & ")");
+                  end if;
+               end;
+            end if;
+         end loop;
+      end if;
+      return To_String (Res);
+   end Scan_Call;
+
    function Guard_Slot (K : Natural) return String is
      ("Frames.Element (Fb +" & Natural'Image (K) & ")");
 
@@ -2013,6 +2035,12 @@ package body HBNF_Ada is
       function Scan_Fn (Name : String) return String is
         ("Scan_" & Ada_Ident (Core_Base (Name)));
 
+      --  The whole call of the scanner a rule is read with in place: a core type's, or a token rule's, which the grammar in force may replace.
+      function Scan_Here (Name : String) return String is
+        (if Scan_Fn (Name) = "Scan_" & Ada_Ident (Name)
+         then Scan_Call (Rules, Name, "P.Text.all, P.Pos, Limit (P)")
+         else Scan_Fn (Name) & " (P.Text.all, P.Pos, Limit (P))");
+
       --  The condition that rejects a matched bareword that is a keyword: a
       --  `word` must not swallow a directive's keyword.  N is the matched
       --  length, the text starts at P.Pos.
@@ -2624,8 +2652,7 @@ package body HBNF_Ada is
                            Append (Buf, Ind & "declare");
                            Append (Buf, LF);
                            Append (Buf, Ind & "   N : constant Natural := "
-                             & Scan_Fn (NM)
-                             & " (P.Text.all, P.Pos, Limit (P));");
+                             & Scan_Here (NM) & ";");
                            Append (Buf, LF);
                            Append (Buf, Ind & "begin");
                            Append (Buf, LF);
@@ -2650,8 +2677,8 @@ package body HBNF_Ada is
                               Append (Buf, LF);
                            end if;
                            if Is_Char_Rule (Rules, NM) then
-                              Append (Buf, Ind & "declare N : constant Natural := Scan_"
-                                & Ada_Ident (NM) & " (P.Text.all, P.Pos, Limit (P)); begin"
+                              Append (Buf, Ind & "declare N : constant Natural := "
+                                & Scan_Call (Rules, NM, "P.Text.all, P.Pos, Limit (P)") & "; begin"
                                 & (if Can_Be_Empty (NM) then ""
                                    else " if N = 0 then Fail (P, """ & NM & """); "
                                         & To_String (FA) & " end if;")
@@ -2675,9 +2702,8 @@ package body HBNF_Ada is
                            end if;
                            Append (Buf, Ind & "declare");
                            Append (Buf, LF);
-                           Append (Buf, Ind & "   N : constant Natural := Scan_"
-                             & Ada_Ident (NM)
-                             & " (P.Text.all, P.Pos, Limit (P));");
+                           Append (Buf, Ind & "   N : constant Natural := "
+                             & Scan_Call (Rules, NM, "P.Text.all, P.Pos, Limit (P)") & ";");
                            Append (Buf, LF);
                            Append (Buf, Ind & "begin");
                            Append (Buf, LF);
@@ -3230,8 +3256,10 @@ package body HBNF_Ada is
                                     J    : constant Natural := Find (Rules, NM);
                                  begin
                                     if Scan /= "" then
-                                       Append (Buf, Ind & "   if not In_Set then declare N : constant Natural := " & Scan
-                                         & " (P.Text.all, St, Kk - 1); begin if N = Kk - St and then (N > 0 or else "
+                                       Append (Buf, Ind & "   if not In_Set then declare N : constant Natural := "
+                                         & (if Is_Core (NM) then Scan & " (P.Text.all, St, Kk - 1)"
+                                            else Scan_Call (Rules, NM, "P.Text.all, St, Kk - 1"))
+                                         & "; begin if N = Kk - St and then (N > 0 or else "
                                          & (if Is_Core (NM) then "False" else (if Can_Be_Empty (NM) then "True" else "False"))
                                          & ") then In_Set := True; end if; end; end if;");
                                        Append (Buf, LF);
@@ -3355,7 +3383,8 @@ package body HBNF_Ada is
                                        Append (Desc, NM);
                                        if Scan /= "" then
                                           Append (Buf, Ind & "      if Ok then declare N : constant Natural := "
-                                            & Scan & " (P.Text.all, P.Pos, Limit (P)); begin"
+                                            & (if Is_Core (NM) then Scan & " (P.Text.all, P.Pos, Limit (P))"
+                                               else Scan_Call (Rules, NM, "P.Text.all, P.Pos, Limit (P)")) & "; begin"
                                             & " if N > 0 then P.Pos := P.Pos + N; else Ok := False; end if;"
                                             & " end; end if;");
                                        elsif Find (Rules, NM) = 0 then
@@ -3854,12 +3883,11 @@ package body HBNF_Ada is
          --  The lines that run a scanner at the position and, when it matched,
          --  yield the text: a char rule, or a scanner action (a built-in scanner or the
          --  stub for C code this backend cannot run).
-         procedure Emit_Scan_Text (Fn, Desc : String) is
+         procedure Emit_Scan_Text (Call, Desc : String) is
          begin
             Append (Buf, "      declare");
             Append (Buf, LF);
-            Append (Buf, "         N : constant Natural := " & Fn
-              & " (P.Text.all, P.Pos, Limit (P));");
+            Append (Buf, "         N : constant Natural := " & Call & ";");
             Append (Buf, LF);
             Append (Buf, "      begin");
             Append (Buf, LF);
@@ -3902,12 +3930,12 @@ package body HBNF_Ada is
          FA := To_Unbounded_String ("return R;");
          if Is_Char_Rule (Rules, NM) then
             --  A char rule is a scanner: run it here and capture the text.
-            Emit_Scan_Text ("Scan_" & Ada_Ident (NM), NM);
+            Emit_Scan_Text (Scan_Call (Rules, NM, "P.Text.all, P.Pos, Limit (P)"), NM);
             return;
          end if;
          if R.Jet_Code /= Null_Unbounded_String then
             --  A scanner action: its scanner (a built-in) or the stub for hand-written C.
-            Emit_Scan_Text (Jet_Fn (NM), "a " & NM);
+            Emit_Scan_Text (Jet_Fn (NM) & " (P.Text.all, P.Pos, Limit (P))", "a " & NM);
             return;
          end if;
          if Is_List then
@@ -3979,8 +4007,7 @@ package body HBNF_Ada is
                      Append (Buf, "            declare");
                      Append (Buf, LF);
                      Append (Buf, "               N : constant Natural := "
-                       & Scan_Fn (To_String (Simple))
-                       & " (P.Text.all, P.Pos, Limit (P));");
+                       & Scan_Here (To_String (Simple)) & ";");
                      Append (Buf, LF);
                      Append (Buf, "            begin");
                      Append (Buf, LF);
@@ -4199,8 +4226,7 @@ package body HBNF_Ada is
                begin
                   Append (Buf, "      declare");
                   Append (Buf, LF);
-                  Append (Buf, "         N : constant Natural := " & Scan_Fn (CN)
-                    & " (P.Text.all, P.Pos, Limit (P));");
+                  Append (Buf, "         N : constant Natural := " & Scan_Here (CN) & ";");
                   Append (Buf, LF);
                   Append (Buf, "      begin");
                   Append (Buf, LF);
@@ -4309,8 +4335,7 @@ package body HBNF_Ada is
                                  Append (Buf, "      declare");
                                  Append (Buf, LF);
                                  Append (Buf, "         N : constant Natural := "
-                                   & Scan_Fn (CN)
-                                   & " (P.Text.all, P.Pos, Limit (P));");
+                                   & Scan_Here (CN) & ";");
                                  Append (Buf, LF);
                                  Append (Buf, "      begin");
                                  Append (Buf, LF);

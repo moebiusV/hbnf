@@ -476,6 +476,31 @@ package body HBNF_Zig is
    function Scan_Fn (Rule : String) return String is
      ("scan_" & Zig_Snake (Rule));
 
+   --  The scanner a phrase rule calls for a token rule: the host's, or the one of a grammar the parser switches to that replaces it,
+   --  while that grammar is in force (`(if (p.g == 1) &scan_x_n else &scan_n)`: a function is a comptime value, its address is not).
+   function Scan_Sel (Rules : HBNF_Grammar.Rule_Vectors.Vector; Rule : String) return String is
+      Res : Unbounded_String := To_Unbounded_String (Scan_Fn (Rule));
+      Alt : Boolean := False;
+   begin
+      if HBNF_Grammar.Uses_Switch and then HBNF_Grammar.Grammar_Of (Rule) = 0 then
+         for K in 1 .. HBNF_Grammar.Switch_Count loop
+            if HBNF_Grammar.Is_Switch_Target (K) then
+               declare
+                  Full : constant String := HBNF_Grammar.Switch_Prefix (K) & "--" & Rule;
+               begin
+                  if HBNF_Grammar.Is_Token_Override (Rules, Full) then
+                     Res := To_Unbounded_String
+                       ("(if (p.g == " & Img (K) & ") &" & Scan_Fn (Full) & " else "
+                        & (if Alt then To_String (Res) else "&" & To_String (Res)) & ")");
+                     Alt := True;
+                  end if;
+               end;
+            end if;
+         end loop;
+      end if;
+      return To_String (Res);
+   end Scan_Sel;
+
    function Parse_Fn (Rule : String) return String is
      (Rule_Fn (Zig_Snake (Rule)));
 
@@ -3408,7 +3433,7 @@ package body HBNF_Zig is
                            NM : constant String := To_String (E.Name);
                         begin
                            if Is_Char_Rule (Rules, NM) then
-                              Append (Buf, Ind & "{ const n = scan_" & Zig_Snake (NM)
+                              Append (Buf, Ind & "{ const n = " & Scan_Sel (Rules, NM)
                                 & "(p.text, p.pos, p.text.len);"
                                 & (if Can_Be_Empty (NM) then " "
                                    else " if (n == 0) { " & Pref & "p.fail("""
@@ -3428,7 +3453,7 @@ package body HBNF_Zig is
                         declare
                            NM : constant String := To_String (E.Name);
                         begin
-                           Append (Buf, Ind & "{ const n = scan_" & Zig_Snake (NM)
+                           Append (Buf, Ind & "{ const n = " & Scan_Sel (Rules, NM)
                              & "(p.text, p.pos, p.text.len);"
                              & (if Can_Be_Empty (NM) then " "
                                 else " if (n == 0) { " & Pref & "p.fail("""
@@ -4001,7 +4026,7 @@ package body HBNF_Zig is
                                        Scan : constant String :=
                                          (if Is_Core (NM) then Scan_Call (NM)
                                           elsif Is_Char_Rule (Rules, NM)
-                                          then "scan_" & Zig_Snake (NM) & "(p.text, p.pos, p.text.len)"
+                                          then Scan_Sel (Rules, NM) & "(p.text, p.pos, p.text.len)"
                                           else "");
                                     begin
                                        Append (Desc, NM);
@@ -4476,7 +4501,7 @@ package body HBNF_Zig is
             --  scanner action is its built-in scanner, or the stub for hand-written C.
             Append (Buf, "    const n = "
               & (if R.Jet_Code /= Null_Unbounded_String
-                 then Jet_Fn (NM) else "scan_" & Zig_Snake (NM))
+                 then Jet_Fn (NM) else Scan_Sel (Rules, NM))
               & "(p.text, p.pos, p.text.len);");
             Append (Buf, LF);
             if R.Jet_Code /= Null_Unbounded_String

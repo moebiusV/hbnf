@@ -1,0 +1,10 @@
+; tok.hbnf with `number` hidden: it is matched and kept nowhere, and the grammar in force still decides how it is read.
+prefix none
+whitespace ws
+include "../../grammars/ascii.hbnf"
+include "tok-dec.hbnf" as dec
+top       = *( directive / item )
+directive = ">>" "DEC" ";" => grammar(dec)
+item      = "n" number as v ";"
+ws        = *( SP / HTAB )
+hidden number = 1*0x30..0x39

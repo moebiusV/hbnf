@@ -1687,16 +1687,6 @@ package body HBNF_Compilable is
       Shadowed := 0;
       Check_Consequences (Rules, Backend);
       Check_Col_Tests (Rules, Backend);
-      if Backend /= "c" and then HBNF_Grammar.Uses_Switch then
-         --  a rule of a grammar the parser switches to that replaces one of the including grammar's is read by the C backend only
-         for R of Rules loop
-            if HBNF_Grammar.Is_Token_Override (Rules, To_String (R.Name)) then
-               raise Parse_Error with
-                 "rule `" & To_String (R.Name) & "` replaces a rule of the including grammar while its grammar is in force "
-                 & "(a token rule replaced by a switch), which only the C backend generates";
-            end if;
-         end loop;
-      end if;
       if Backend /= "c" and then HBNF_Grammar.Root_Charset /= "" then
          raise Parse_Error with
            "`charset """ & HBNF_Grammar.Root_Charset
