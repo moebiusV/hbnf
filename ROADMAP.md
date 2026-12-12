@@ -142,7 +142,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 - [ ] **`§26/40` — Backend mismatch on lookahead inside `ws` repetition** (C refuses; Rust/Zig/Ada accept silently).
 - [ ] **`§26/44` — Pattern instance with non-literal argument holding lookahead** warns "read a character at a time".
 - [ ] **`§26/45` — Guest `%i` island error mis-attributed** to the `sensitivity` line.
-- [ ] **`§26/53` — `!` and `&` refuse bare code points** (`!0x7B`).
+- [x] **`§26/53` — `!` and `&` refuse bare code points** (`!0x7B`): a single ASCII code point is the literal of length one, in all backends (`tests/lookahead/phrase.hbnf`); a range is named by a rule, and the message says so.
 - [ ] **`§26/60` — Up-reference interaction gaps:** Up-ref + `%col`/`%num` refused; lookahead over rule using up-ref refused; root-bound guest leaks unprefixed root rule beside `^.name`; `--writer` omits up-ref `$K`.
 - [ ] **`§26/7` — Pattern instance naming:** Named after pattern (`marked-x42x42`) instead of calling rule (`strong`).
 - [ ] **`§26/10, 19, 20, 32` (Rust):** Rules named `body(X)` or `default` collide with `parse_body_*` / `Default::default()`; `as` captures trigger `unused_assignments` under `-D warnings`.

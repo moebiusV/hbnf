@@ -5276,6 +5276,21 @@ package body HBNF_Grammar is
             else
                E.Look.Append (A);
             end if;
+            --  `!0x7B`: a single code point is the literal of length one, as `!"{"` is (a range is not: it is named by a rule)
+            for I in 1 .. Natural (E.Look.Length) loop
+               declare
+                  X : constant Element_Access := E.Look (I);
+               begin
+                  if X.Kind = Char_Range and then X.Lo = X.Hi and then X.Lo in 1 .. 127
+                    and then X.Min = 1 and then X.Max = 1
+                  then
+                     E.Look.Replace_Element
+                       (I, new Element'(Kind => Literal, Min => 1, Max => 1,
+                                        Lit => To_Unbounded_String ((1 => Character'Val (X.Lo))),
+                                        Has_Value => False, Value => 0, No_Case => False));
+                  end if;
+               end;
+            end loop;
             for X of E.Look loop
                if X.Kind = Block and then X.Op = B_Same and then X.Path = Null_Unbounded_String then
                   null;
@@ -5285,8 +5300,9 @@ package body HBNF_Grammar is
                then
                   raise Parse_Error with
                     Where & "`" & (if W = "not" then "!" else "&")
-                    & "` looks at a literal, a rule or alternatives of "
-                    & "those: `!"":""`, `&("";"" / ""}"")`";
+                    & "` looks at a literal, a single code point, a rule or alternatives of "
+                    & "those: `!"":""`, `!0x7B`, `&("";"" / ""}"")`; a range is named by a rule: "
+                    & "`digit = 0x30..0x39`, `!digit`";
                end if;
             end loop;
          end;

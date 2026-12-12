@@ -10,3 +10,7 @@ bad	f(;
 bad	x = ;
 bad	= 5;
 bad	f 1;
+ok	-x;
+ok	-3;
+bad	--x;
+bad	-;
