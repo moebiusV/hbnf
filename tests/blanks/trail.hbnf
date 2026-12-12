@@ -1,0 +1,8 @@
+; A repetition that may be empty before eol: the white space here takes line ends, and *tail, matching nothing,
+; must leave the position where the word ended, so that eol still holds there.
+prefix none
+whitespace ws
+top  = line *line
+line = word *tail eol
+tail = "," word
+ws   = *( " " / 0x0A )

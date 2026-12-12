@@ -2211,7 +2211,26 @@ package body HBNF_Ada is
          Sid : constant String := Img (Bref_Seq + 1);
          Cur_Scope : Unbounded_String := To_Unbounded_String (Active_Scope);
          Tree_Here : constant Boolean := Ends_Tree (Els, First, Last);
-         Wrapped : constant Boolean := Tree_Here or else
+         Pend : Unbounded_String;     --  the restore to write ahead of the next element
+
+         function Self_Skipping (E : Element_Access; K : Natural) return Boolean is
+            J : Natural;
+         begin
+            if not Skips or else E.Kind /= Name or else Is_Core (To_String (E.Name))
+              or else (K < Last and then Els (K + 1).Kind = Block
+                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Both | B_Where | B_Bind_Code)
+              or else HBNF_Grammar.Is_Char_Rule (Rules, To_String (E.Name))
+            then
+               return False;
+            end if;
+            J := Find (Rules, To_String (E.Name));
+            return J /= 0 and then Rules (J).Jet_Code = Null_Unbounded_String
+              and then Natural (Rules (J).Pattern.Length) = 1
+              and then Rules (J).Pattern (1).Min = 0
+              and then Analyze (Rules, J).Kind = List;
+         end Self_Skipping;
+         Wrapped : constant Boolean := Tree_Here
+           or else (for some K in First .. Last => Self_Skipping (Els (K), K)) or else
            (for some K in First .. Last =>
               Els (K).Kind = Block and then Els (K).Op in B_As | B_Num | B_Both | B_Test | B_Not_Test | B_Scope | B_Reread | B_Where | B_Bind_Code);
          Ovr_Was : constant Natural := Ovr_N;
@@ -2351,6 +2370,9 @@ package body HBNF_Ada is
          function Blanks_Before (K : Natural) return Boolean is
            (Skips and then HBNF_Grammar.Is_Blanks_Element (Rules (Owner), Els (Base_Of (K))));
 
+         --  A rule that is one repetition that may be empty (`*x`, `[ x ]`) skips white space before each item and
+         --  puts the position back where none comes, so no skip is made before the call (see hbnf_c.adb).
+
          --  The tags bound inside the groups of the alternative: the rewrite at its end reads them too.
          procedure Group_Tags (V : Element_Vectors.Vector; Top : Boolean; Into : in out Element_Vectors.Vector) is
          begin
@@ -2482,6 +2504,12 @@ package body HBNF_Ada is
                   Append (Buf, Ind & "   Sc_" & Sid & "_" & Img (K) & " : Natural := 0;");
                   Append (Buf, LF);
                end if;
+               if Els (K).Kind = Name and then Self_Skipping (Els (K), K) then
+                  Append (Buf, Ind & "   Sb_" & Sid & "_" & Img (K) & " : Natural := 1;");
+                  Append (Buf, LF);
+                  Append (Buf, Ind & "   Sa_" & Sid & "_" & Img (K) & " : Natural := 1;");
+                  Append (Buf, LF);
+               end if;
             end loop;
             if (for some K in First .. Last => Els (K).Kind = Block and then Els (K).Op = B_Reread) then
                Append (Buf, Ind & "   Sg_" & Sid & " : Natural := 1;   --  where this sequence began: a rewrite replaces what it matched");
@@ -2495,6 +2523,11 @@ package body HBNF_Ada is
             end if;
          end if;
          for K in First .. Last loop
+            if Length (Pend) > 0 then
+               Append (Buf, Ind & To_String (Pend));
+               Append (Buf, LF);
+               Pend := Null_Unbounded_String;
+            end if;
             if K <= Skip_To then
                null;
             elsif Els (K).Kind = Block and then Els (K).Op = B_Any_Order and then HBNF_Grammar.Pick_Kind (Els (K)) = 'S' then
@@ -2629,7 +2662,13 @@ package body HBNF_Ada is
                      declare
                         Lit : constant String := To_String (E.Lit);
                      begin
-                        if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
+                        if Self_Skipping (E, K) then
+                           Append (Buf, Ind & "Sb_" & Sid & "_" & Img (K) & " := P.Pos; Skip_Ws (P); Sa_" & Sid & "_"
+                             & Img (K) & " := P.Pos;");
+                           Append (Buf, LF);
+                           Pend := To_Unbounded_String
+                             ("if P.Pos = Sa_" & Sid & "_" & Img (K) & " then P.Pos := Sb_" & Sid & "_" & Img (K) & "; end if;");
+                        elsif Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                            Append (Buf, Ind & "Skip_Ws (P);");
                            Append (Buf, LF);
                         end if;
@@ -2649,7 +2688,13 @@ package body HBNF_Ada is
                         declare
                            NM : constant String := To_String (E.Name);
                         begin
-                           if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
+                           if Self_Skipping (E, K) then
+                           Append (Buf, Ind & "Sb_" & Sid & "_" & Img (K) & " := P.Pos; Skip_Ws (P); Sa_" & Sid & "_"
+                             & Img (K) & " := P.Pos;");
+                           Append (Buf, LF);
+                           Pend := To_Unbounded_String
+                             ("if P.Pos = Sa_" & Sid & "_" & Img (K) & " then P.Pos := Sb_" & Sid & "_" & Img (K) & "; end if;");
+                        elsif Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                               Append (Buf, Ind & "Skip_Ws (P);");
                               Append (Buf, LF);
                            end if;
@@ -2676,7 +2721,13 @@ package body HBNF_Ada is
                         declare
                            NM : constant String := To_String (E.Name);
                         begin
-                           if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
+                           if Self_Skipping (E, K) then
+                           Append (Buf, Ind & "Sb_" & Sid & "_" & Img (K) & " := P.Pos; Skip_Ws (P); Sa_" & Sid & "_"
+                             & Img (K) & " := P.Pos;");
+                           Append (Buf, LF);
+                           Pend := To_Unbounded_String
+                             ("if P.Pos = Sa_" & Sid & "_" & Img (K) & " then P.Pos := Sb_" & Sid & "_" & Img (K) & "; end if;");
+                        elsif Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                               Append (Buf, Ind & "Skip_Ws (P);");
                               Append (Buf, LF);
                            end if;
@@ -2700,7 +2751,13 @@ package body HBNF_Ada is
                         declare
                            NM : constant String := To_String (E.Name);
                         begin
-                           if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
+                           if Self_Skipping (E, K) then
+                           Append (Buf, Ind & "Sb_" & Sid & "_" & Img (K) & " := P.Pos; Skip_Ws (P); Sa_" & Sid & "_"
+                             & Img (K) & " := P.Pos;");
+                           Append (Buf, LF);
+                           Pend := To_Unbounded_String
+                             ("if P.Pos = Sa_" & Sid & "_" & Img (K) & " then P.Pos := Sb_" & Sid & "_" & Img (K) & "; end if;");
+                        elsif Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                               Append (Buf, Ind & "Skip_Ws (P);");
                               Append (Buf, LF);
                            end if;
@@ -2748,7 +2805,13 @@ package body HBNF_Ada is
                                 & "_Type"
                               else Ada_Ident (NM) & "_Type");
                         begin
-                           if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
+                           if Self_Skipping (E, K) then
+                           Append (Buf, Ind & "Sb_" & Sid & "_" & Img (K) & " := P.Pos; Skip_Ws (P); Sa_" & Sid & "_"
+                             & Img (K) & " := P.Pos;");
+                           Append (Buf, LF);
+                           Pend := To_Unbounded_String
+                             ("if P.Pos = Sa_" & Sid & "_" & Img (K) & " then P.Pos := Sb_" & Sid & "_" & Img (K) & "; end if;");
+                        elsif Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                               Append (Buf, Ind & "Skip_Ws (P);");
                               Append (Buf, LF);
                            end if;
@@ -2869,7 +2932,13 @@ package body HBNF_Ada is
                              & Ada_Escape (To_String (E.Ctx)) & "`";
                            PL  : constant String := Img (Pre'Length);
                         begin
-                           if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
+                           if Self_Skipping (E, K) then
+                           Append (Buf, Ind & "Sb_" & Sid & "_" & Img (K) & " := P.Pos; Skip_Ws (P); Sa_" & Sid & "_"
+                             & Img (K) & " := P.Pos;");
+                           Append (Buf, LF);
+                           Pend := To_Unbounded_String
+                             ("if P.Pos = Sa_" & Sid & "_" & Img (K) & " then P.Pos := Sb_" & Sid & "_" & Img (K) & "; end if;");
+                        elsif Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E) then
                               Append (Buf, Ind & "Skip_Ws (P);");
                               Append (Buf, LF);
                            end if;
@@ -3479,6 +3548,11 @@ package body HBNF_Ada is
             end;
             end if;
          end loop;
+         if Length (Pend) > 0 then
+            Append (Buf, Ind & To_String (Pend));
+            Append (Buf, LF);
+            Pend := Null_Unbounded_String;
+         end if;
          for Q in reverse First .. Last loop
             if Els (Q).Kind = Block and then Els (Q).Op = B_Scope then
                Append (Buf, Ind & "Cx_Scope_End (P, Sc_" & Sid & "_" & Img (Q) & ");");

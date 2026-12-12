@@ -6519,6 +6519,33 @@ package body HBNF_C is
            (Ws and then E.Kind = Name
             and then To_String (E.Name) = To_String (Whitespace_Rule_Name (Rules)));
 
+         --  A rule that is one repetition that may be empty (`*x`, `[ x ]`) skips white space before each item and
+         --  puts the position back where an item does not come, so the skip before the call would only move the
+         --  position of an empty one past blanks that `eol` or a lookahead after it should still see.
+         --  The skip is made as ever (what an error says depends on it); when the repetition matched nothing, the
+         --  position goes back to where it was before the skip, ahead of the next element, so that `eol` and a
+         --  lookahead after it still see the blanks.  Not when a capture or a test follows: they take the span of it.
+         Pend : U;     --  the restore to write ahead of the next element
+
+         function Self_Skipping (E : Element_Access; K : Natural) return Boolean is
+         begin
+            if not Ws or else E.Kind /= Name or else Is_Core (To_String (E.Name))
+              or else (K < Last and then Els (K + 1).Kind = Block
+                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Both | B_Where | B_Bind_Code)
+              or else Is_Char_Rule (Rules, To_String (E.Name))
+            then
+               return False;
+            end if;
+            declare
+               J : constant Natural := Find (To_String (E.Name));
+            begin
+               return J /= 0 and then Rules (J).Jet_Code = Null_Unbounded_String
+                 and then Natural (Rules (J).Pattern.Length) = 1
+                 and then Rules (J).Pattern (1).Min = 0
+                 and then Analyze (Rules, J).Kind = List;
+            end;
+         end Self_Skipping;
+
          function Span_Of (Var : String) return String is
            ("size_t k_ = p->pos, st_ = " & Var & "; "
             & (if Ws and then Index (Raw_Es, " " & Var & " ") = 0
@@ -6569,6 +6596,11 @@ package body HBNF_C is
          end if;
          for K in First .. Last loop
             exit when Stop;
+            if Length (Pend) > 0 then
+               Append (Buf, Ind & To_String (Pend));
+               Append (Buf, LF);
+               Pend := Null_Unbounded_String;
+            end if;
             if K <= Skip_To then
                null;
             elsif Els (K).Kind = Block and then Els (K).Op = B_Any_Order and then HBNF_Grammar.Pick_Kind (Els (K)) = 'S' then
@@ -6772,7 +6804,18 @@ package body HBNF_C is
                               end loop;
                            end Collect;
                         begin
-                           if not Is_Blanks_El (E) then
+                           if Self_Skipping (E, K) then
+                              --  declared bare and set after: C++ refuses a jump past an initialised one
+                              Append (Buf, Ind & "size_t sb" & Sid & "_" & Ctx_Img (K) & ", sa" & Sid & "_"
+                                & Ctx_Img (K) & ";  sb" & Sid & "_" & Ctx_Img (K) & " = p->pos;");
+                              Append (Buf, LF);
+                              Ws_Skip;
+                              Append (Buf, Ind & "sa" & Sid & "_" & Ctx_Img (K) & " = p->pos;");
+                              Append (Buf, LF);
+                              Pend := To_Unbounded_String
+                                ("if (p->pos == sa" & Sid & "_" & Ctx_Img (K) & ") p->pos = sb" & Sid & "_"
+                                 & Ctx_Img (K) & ";");
+                           elsif not Is_Blanks_El (E) then
                               Ws_Skip;
                            end if;
                            if Is_Hidden (NM) and then Is_Char_Rule (Rules, NM)
@@ -7651,6 +7694,11 @@ package body HBNF_C is
             end;
             end if;
          end loop;
+         if Length (Pend) > 0 then
+            Append (Buf, Ind & To_String (Pend));
+            Append (Buf, LF);
+            Pend := Null_Unbounded_String;
+         end if;
          --  What a `%scope` bound ends with the segment (preserving facts/counts on outer names).
          for I in reverse 1 .. Natural (Scopes.Length) loop
             Append (Buf, Ind & "hbnf_scope_end (&" & To_String (Scopes (I)) & ");");

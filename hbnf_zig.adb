@@ -3180,6 +3180,27 @@ package body HBNF_Zig is
          function Blanks_Before (K : Natural) return Boolean is
            (Skips and then HBNF_Grammar.Is_Blanks_Element (Rules (Owner), Els (Base_Of (K))));
 
+         --  A rule that is one repetition that may be empty (`*x`, `[ x ]`) skips white space before each item and
+         --  puts the position back where none comes, so no skip is made before the call (see hbnf_c.adb).
+         Pend : Unbounded_String;     --  the restore to write ahead of the next element
+
+         function Self_Skipping (E : Element_Access; K : Natural) return Boolean is
+            J : Natural;
+         begin
+            if not Skips or else E.Kind /= Name or else Is_Core (To_String (E.Name))
+              or else (K < Last and then Els (K + 1).Kind = Block
+                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Both | B_Where | B_Bind_Code)
+              or else HBNF_Grammar.Is_Char_Rule (Rules, To_String (E.Name))
+            then
+               return False;
+            end if;
+            J := Find (Rules, To_String (E.Name));
+            return J /= 0 and then Rules (J).Jet_Code = Null_Unbounded_String
+              and then Natural (Rules (J).Pattern.Length) = 1
+              and then Rules (J).Pattern (1).Min = 0
+              and then Analyze (Rules, J).Kind = List;
+         end Self_Skipping;
+
          --  `x as K` keeps where the text x matched is and how long; `$K`
          --  is that text again.  The pair is local to this sequence.
          Sid : constant String := Img (Bref_Seq + 1);
@@ -3280,6 +3301,11 @@ package body HBNF_Zig is
             Append (Buf, LF);
          end if;
          for K in First .. Last loop
+            if Length (Pend) > 0 then
+               Append (Buf, Ind & To_String (Pend));
+               Append (Buf, LF);
+               Pend := Null_Unbounded_String;
+            end if;
             if K <= Skip_To then
                null;
             elsif Els (K).Kind = Block and then Els (K).Op = B_Any_Order and then HBNF_Grammar.Pick_Kind (Els (K)) = 'S' then
@@ -3397,7 +3423,13 @@ package body HBNF_Zig is
                   Append (Buf, LF);
                end if;
                --  A phrase rule skips whitespace before each element.
-               if Skips and then (E.Kind = Literal or else E.Kind = Name)
+               if Self_Skipping (E, K) then
+                  Append (Buf, Ind & "const sb_" & Sid & "_" & Img (K) & " = p.pos; p.skip_ws(); const sa_" & Sid & "_"
+                    & Img (K) & " = p.pos;");
+                  Pend := To_Unbounded_String
+                    ("if (p.pos == sa_" & Sid & "_" & Img (K) & ") p.pos = sb_" & Sid & "_" & Img (K) & ";");
+                  Append (Buf, LF);
+               elsif Skips and then (E.Kind = Literal or else E.Kind = Name)
                  and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), E)
                then
                   Append (Buf, Ind & "p.skip_ws();");
@@ -4110,6 +4142,11 @@ package body HBNF_Zig is
             end;
             end if;
          end loop;
+         if Length (Pend) > 0 then
+            Append (Buf, Ind & To_String (Pend));
+            Append (Buf, LF);
+            Pend := Null_Unbounded_String;
+         end if;
          --  what a `%scope` bound ends with the segment
          for Q in reverse 1 .. Natural (Scopes.Length) loop
             Append (Buf, Ind & Pref & "p.cx_scope_end(&" & To_String (Scopes (Q)) & ")" & Cat & ";");

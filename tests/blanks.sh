@@ -74,5 +74,6 @@ run_backends() {   # GRAMMAR CASES-FILE
 run_backends tests/blanks/gap.hbnf tests/blanks/gap-cases.txt
 run_backends tests/blanks/indent.hbnf tests/blanks/indent-cases.txt
 run_backends tests/blanks/eol.hbnf tests/blanks/eol-cases.txt
+run_backends tests/blanks/trail.hbnf tests/blanks/trail-cases.txt
 [ $fail = 0 ] || exit 1
 echo "blanks: OK (the blanks kept and repeated, in $n run(s))"
