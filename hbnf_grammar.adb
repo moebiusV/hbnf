@@ -11737,6 +11737,9 @@ package body HBNF_Grammar is
                      and then not Is_Char_Rule (Rules, Old)
                      and then (for some E of Rules (J).Pattern =>
                                  E.Kind = Name or else E.Kind = Group))
+                    --  `flag` and `bool` are values (yes or no) that a rule of text cannot stand in for, as one of `word`, `int` or
+                    --  `str` can: a rule of the grammar with such a name was never read, the built-in was (section 26, item 36)
+                    or else ((Old = "flag" or else Old = "bool") and then not Rules (J).Pattern.Is_Empty)
                     or else (Old /= To_Lower (Old)
                              and then Is_Core_Name (To_Lower (Old))
                              --  A dialect's prefix already keeps `WORD`

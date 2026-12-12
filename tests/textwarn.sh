@@ -17,4 +17,11 @@ for b in c rust zig ada; do
 		echo "textwarn: FAIL (a warning for a rule without one, $b)"; exit 1
 	fi
 done
+# a rule with the name of a built-in value (`flag`, `bool`) is the grammar's own: it is renamed, with a warning, and read
+for b in c rust zig ada; do
+	"$CLI" tests/textwarn/flag.hbnf --backend=$b --package=Tw 2>&1 > /dev/null | grep -q 'called `flag-rule`' \
+	    || { echo "textwarn: FAIL (no warning that a rule named flag is renamed, $b)"; exit 1; }
+done
+"$CLI" tests/textwarn/flag.hbnf --backend=c 2> /dev/null | grep -q 'flag_rule_t' \
+    || { echo "textwarn: FAIL (a rule named flag is not read as the grammar's own)"; exit 1; }
 echo "textwarn: OK"

@@ -1,0 +1,7 @@
+; A rule named `flag` is the grammar's own, not the built-in yes-or-no value: it is read, and is called `flag-rule` in the tree,
+; with a warning saying so (section 26, item 36).
+prefix none
+whitespace ws
+top = "x" flag ";"
+flag = "on" | "off"
+ws = *" "

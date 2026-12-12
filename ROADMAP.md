@@ -135,7 +135,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 - [ ] **`§26/48` — Shared-beginning factoring turned off** on first-byte dispatch and whenever the tail starts with a block (`eol`, `!x`, `&x`).
 - [ ] **`§26/49` — `ws`-reachable rule with lookahead mis-checked** (refuses `*( group )`, string literals, `bol` in group, truncated error).
 - [ ] **`§26/35` — Literal word parameter drops file `%i`.**
-- [ ] **`§26/36` — Rule named `flag` silently shadows built-in `flag`** with no warning.
+- [x] **`§26/36` — Rule named `flag` silently shadows built-in `flag`:** a rule named `flag` or `bool` is the grammar's own, renamed `flag-rule` with a warning, as a structure-building one already was (`tests/textwarn.sh`); `grammars/obconf_relayd.hbnf` has one.
 - [ ] **`§26/37` — Silent token-vs-phrase classification inconsistency** (literals + token rules skip no internal blanks unless an optional/repetition is present).
 - [ ] **`§26/38` — Pattern rule inside an island fails** (same root cause as `§26/27`).
 - [ ] **`§26/39` (Ada) — Self-recursive list rule** (`x = *( "<![" x "]]>" | y )`) emits undefined `"Ignored_Type"`.
@@ -146,7 +146,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 - [ ] **`§26/60` — Up-reference interaction gaps:** Up-ref + `%col`/`%num` refused; lookahead over rule using up-ref refused; root-bound guest leaks unprefixed root rule beside `^.name`; `--writer` omits up-ref `$K`.
 - [ ] **`§26/7` — Pattern instance naming:** Named after pattern (`marked-x42x42`) instead of calling rule (`strong`).
 - [ ] **`§26/10, 19, 20, 32` (Rust):** Rules named `body(X)` or `default` collide with `parse_body_*` / `Default::default()`; `as` captures trigger `unused_assignments` under `-D warnings`.
-- [ ] **`§26/12` (Ada):** Raw TAB (`0x09`) emitted inside Ada string literal when char rule has lookahead.
+- [x] **`§26/12` (Ada):** Raw TAB (`0x09`) emitted inside Ada string literal when char rule has lookahead.  Does not reproduce (2026-12-12: a lookahead over a tab in a char rule, a phrase rule and a text rule; no raw TAB in the Ada output).
 - [ ] **`§26/33` (Tree-sitter):** Drops lookaheads, over-matching comments and raw text.
 - [ ] **`R696` — User rule named `word` trap:** Quietly hijacks keyword matching; emit a lint warning or rename internal hook.
 - [ ] **Zig `->` tree rewrite limitation (`hbnf_zig.adb:4393`):** Refuses `->` with contexts, frames, switches, or bit rules, and leaks template text.
