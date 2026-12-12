@@ -11,3 +11,8 @@ relative_links:
   collections: false
 exclude:
   - corpus/markdown/tests
+theme: jekyll-theme-cayman
+show_downloads: false
+markdown: kramdown
+kramdown:
+  parse_block_html: true
