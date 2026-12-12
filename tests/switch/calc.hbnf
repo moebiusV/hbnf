@@ -11,6 +11,7 @@ top       = *item
 item      = probe | directive | block | stmt
 directive = ">>" "FIXED" => grammar(fixed)
           | ">>" "FREE" => grammar(free)
+          | ">>" "HOST" => grammar(^)
           | ">>" "MODE" word as mode => grammar(mode)
 block     = "{" *item "}"
 probe     = flip "~" | ">>" "TRY" "1" ";"

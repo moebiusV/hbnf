@@ -12,3 +12,8 @@ bad	>>DEC;s1,5+2.5;
 ok	p12;
 bad	p1,5;
 ok	>>DEC;p1,5;
+ok	>>DEC;n1,5;>>STD;n12;
+bad	>>DEC;n1,5;>>STD;n1,5;
+ok	>>STD;n12;
+ok	>>DEC;>>STD;>>DEC;n1,5;>>STD;n3;
+bad	>>DEC;>>STD;n1,5;

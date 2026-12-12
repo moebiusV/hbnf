@@ -5983,6 +5983,20 @@ package body HBNF_Grammar is
             Tag : Boolean := False;
             Pre : Unbounded_String;
          begin
+            if Arg = "^" then
+               --  back to the including grammar: a jump, with no stack
+               if Known_Scopes = "" then
+                  Fail (Where & "`grammar(^)` goes back to the including grammar, and no grammar is included `as` anything "
+                        & "here, so there is nothing to come back from");
+               end if;
+               Switch_Seen := True;
+               B.Append
+                 (new Element'(Kind => Block, Min => 1, Max => 1,
+                               Op => B_Switch, Ctx => Null_Unbounded_String,
+                               Path => Null_Unbounded_String,
+                               Id => 0, Look => <>, Code => Null_Unbounded_String));
+               return;
+            end if;
             if Arg = "" or else not (for all Ch of Arg =>
                  Ch in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' | '.')
             then
@@ -13239,7 +13253,7 @@ package body HBNF_Grammar is
                      then
                         Fail ("an alternative of `" & Spelled (Owner) & "` switches grammar "
                               & "(`=> grammar(" & (if E.Path = Null_Unbounded_String
-                                                   then Dotted (To_String (E.Ctx))
+                                                   then (if E.Ctx = Null_Unbounded_String then "^" else Dotted (To_String (E.Ctx)))
                                                    else To_String (E.Ctx)) & ")`) but can "
                               & "match no text: the switch has to follow something it "
                               & "consumes, or a guess given back could not undo it");

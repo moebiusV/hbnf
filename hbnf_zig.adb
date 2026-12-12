@@ -4932,7 +4932,18 @@ package body HBNF_Zig is
             end if;
             Append (Buf, "    var matched = false;");
             Append (Buf, LF);
-            Emit_Alternation (Idx, P, "r.", Reset, Buf);
+            declare
+               Alt_Text : Unbounded_String;
+            begin
+               Emit_Alternation (Idx, P, "r.", Reset, Alt_Text);
+               --  a node with no fields (the alternatives only switch grammar, say) never sets anything in `r`, and Zig refuses a
+               --  `var` that is never mutated
+               if Index (Alt_Text, " r.") = 0 and then Index (Alt_Text, "(r.") = 0 and then Index (Alt_Text, "&r") = 0 then
+                  Append (Buf, "    _ = &r;");
+                  Append (Buf, LF);
+               end if;
+               Append (Buf, Alt_Text);
+            end;
             Append (Buf, "    p.pos = save;");
             Append (Buf, LF);
             Append (Buf, "    try p.fail(""a " & NM & """);");

@@ -21,3 +21,8 @@ bad	>>MODE Fixed 1;
 ok	>>TRY\n1;
 ok	>>TRY ~
 bad	>>TRY\n~
+ok	>>FIXED 1; >>HOST 1 +\n 2;
+bad	>>FIXED 1; >>HOST >>FIXED 1 +\n 2;
+ok	>>HOST 1 +\n 2;
+ok	>>FIXED >>HOST\n 1;
+ok	>>TRY 1; >>HOST 1 +\n 2;

@@ -6,6 +6,7 @@ include "../../grammars/ascii.hbnf"
 include "tok-dec.hbnf" as dec
 top       = *( directive / item / sum / pick )
 directive = ">>" "DEC" ";" => grammar(dec)
+          | ">>" "STD" ";" => grammar(^)
 item      = "n" number as v ";"
 sum       = "s" number *( "+" number ) ";"
 pick      = "p" &number number ";"

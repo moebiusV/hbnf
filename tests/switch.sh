@@ -108,6 +108,9 @@ refuse "a phrase rule replaced" 'white space and token rules'
 printf 'prefix none\nwhitespace none\ninclude "o.hbnf" as dia\nname = 1*"y"\nnum = name "k"\ntop = num "a" => grammar(dia)\n' > tests/switch/_m/g.hbnf
 printf 'prefix none\nwhitespace none\nname = 1*"z"\n' > tests/switch/_m/o.hbnf
 refuse "a token rule another token rule is built from" 'cannot be replaced'
+# `grammar(^)` goes back to the including grammar, so it needs a grammar included `as` something
+printf 'prefix none\ntop = "a" => grammar(^)\n' > tests/switch/_m/g.hbnf
+refuse "a return with nothing to come back from" 'nothing to come back from'
 # the other backends
 printf "${inc}top = \"a\" => grammar(free)\n" > tests/switch/_m/g.hbnf
 for b in rust zig ada; do
