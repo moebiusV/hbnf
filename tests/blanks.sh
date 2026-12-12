@@ -4,6 +4,7 @@
 # not preceded by a skip either.  tests/blanks/gap.hbnf keeps the blanks before a ';' and asks for them again
 # in the next statement; tests/blanks/indent.hbnf keeps the indentation of a line and asks for it on the next.
 # What follows `$K` skips blanks as ever, so a later line may be indented further, never less.
+# tests/blanks/eol.hbnf: a lookahead is tested where the element before it ended, and after the blanks too.
 # Each line of the case files is a verdict (ok or bad) and an input (`\n` is a line end, `\t` a tab).
 #   HBNF=/path/to/hbnf sh tests/blanks.sh      (default ./hbnf)
 set -u
@@ -72,5 +73,6 @@ run_backends() {   # GRAMMAR CASES-FILE
 }
 run_backends tests/blanks/gap.hbnf tests/blanks/gap-cases.txt
 run_backends tests/blanks/indent.hbnf tests/blanks/indent-cases.txt
+run_backends tests/blanks/eol.hbnf tests/blanks/eol-cases.txt
 [ $fail = 0 ] || exit 1
 echo "blanks: OK (the blanks kept and repeated, in $n run(s))"

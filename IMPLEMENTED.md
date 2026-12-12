@@ -28,6 +28,7 @@
   - Shared-beginning factoring (`HBNF_Lookahead.Factor`, `--no-factor`).
   - Greedy-repetition check seeing through `A - B` and `!( guard )` (`cb37c38`, `2740eed`).
 - [x] **Parameterised W-grammar hyperrules:** Rule parameters, bounded domains (`binary(N in 1..17)`), pattern arguments (`phrases("SIZE" "ERROR")`), literal joins (`"END-" + K`), indentation/column tracking (`%num`, `%spaces N`, `%col`), `%start` root pinning, `<prose-val>` placeholders.
+- [x] **A lookahead sees the blanks before it (`§26/46`, 2026-12-12, `tests/blanks.sh`, all four backends):** tested where the element before ended and again after the blanks.
 - [x] **The blanks as an element (2026-12-12, `tests/blanks.sh`, all four backends):** where a rule writes the name of its file's `whitespace` rule, the parser reads the blanks that stand there (no skip before them), `ws as K` keeps them, and a `$K` of such a capture is not preceded by a skip.  A root rule that begins with it sees the first blanks of the input.
 - [x] **Back-references & up-references:** `x as K` capture, `$K` match (preserving case-sensitivity of captured element, `§26/24`), `$K^` and `$K^R` up-references, cross-alternative group captures (`§26/25`), root-rule frame initialization (`§26/55`).
 - [x] **Islands & grammar switching (Phase 1):** `include "file" as x`, scoped `x.rule`, explicit host escape `^.rule` / `^.^.rule` / `^.sql.rule` (`tests/upscope.sh`), lookaheads on scoped names (`§26/58`), hyperrules inside guests (`§26/27`), and `=> grammar(x)` Phase 1 (whitespace-rule switching across all 4 backends).

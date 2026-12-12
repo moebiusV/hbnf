@@ -4019,7 +4019,11 @@ package body HBNF_Zig is
                               end if;
                            end Close;
                         begin
-                           Append (Buf, Ind & "{ const sv_ = p.*; var hit_ = false;" & (if Skips then " p.skip_ws();" else "") & " const h0_ = p.pos;");
+                           Append (Buf, Ind & "{ const sv_ = p.*; var hit_ = false;" & (if Skips
+                                then " const sp_ = p.pos; p.skip_ws(); const hs_ = [2]usize{ sp_, p.pos };"
+                                  & " var ps_: usize = 0; while (ps_ < 2) : (ps_ += 1) {"
+                                  & " if (hit_ or (ps_ == 1 and hs_[1] == sp_)) break; const h0_ = hs_[ps_];"
+                                else " const h0_ = p.pos;"));
                            Append (Buf, LF);
                            for X of E.Look loop
                               if X.Kind = Alt then
@@ -4082,6 +4086,10 @@ package body HBNF_Zig is
                               end if;
                            end loop;
                            Close;
+                           if Skips then
+                              Append (Buf, Ind & "  }");
+                              Append (Buf, LF);
+                           end if;
                            Append (Buf, Ind & "  p.* = sv_;");
                            Append (Buf, LF);
                            if E.Op = B_Not then

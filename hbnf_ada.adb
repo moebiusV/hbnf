@@ -3359,14 +3359,26 @@ package body HBNF_Ada is
                            Append (Buf, LF);
                            Append (Buf, Ind & "   Hp  : Natural := 0;");
                            Append (Buf, LF);
+                           if Skips then
+                              Append (Buf, Ind & "   H1  : Natural := 0;");
+                              Append (Buf, LF);
+                           end if;
                            Append (Buf, Ind & "begin");
                            Append (Buf, LF);
-                           --  a phrase rule skips white space before an element, a lookahead included
+                           --  Tested where the element before ended, then, if blanks stood there, after them.
                            if Skips then
                               Append (Buf, Ind & "   Skip_Ws (P);");
                               Append (Buf, LF);
+                              Append (Buf, Ind & "   H1 := P.Pos;");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "   for Ps in 0 .. 1 loop");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "   exit when Hit or else (Ps = 1 and then H1 = Sv.Pos);");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "   Hp := (if Ps = 0 then Sv.Pos else H1);");
+                           else
+                              Append (Buf, Ind & "   Hp := P.Pos;");
                            end if;
-                           Append (Buf, Ind & "   Hp := P.Pos;");
                            Append (Buf, LF);
                            for X of E.Look loop
                               if X.Kind = Alt then
@@ -3441,6 +3453,10 @@ package body HBNF_Ada is
                               end if;
                            end loop;
                            Close;
+                           if Skips then
+                              Append (Buf, Ind & "   end loop;");
+                              Append (Buf, LF);
+                           end if;
                            Append (Buf, Ind & "   P := Sv;");
                            Append (Buf, LF);
                            if E.Op = B_Not then

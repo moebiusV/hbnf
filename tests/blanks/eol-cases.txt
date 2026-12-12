@@ -1,0 +1,8 @@
+ok	a\nb
+ok	a  \n  b
+bad	ab
+bad	a b
+ok	c d
+ok	cd
+bad	c\nd
+bad	c  \nd

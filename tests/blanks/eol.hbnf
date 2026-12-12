@@ -1,0 +1,7 @@
+; A lookahead is tested where the element before it ended, and, if blanks stood there, after them too: the
+; white space here takes line ends, yet &nl still sees the one that follows a.  !x holds only if x is at neither.
+prefix none
+whitespace ws
+top  = "a" &nl "b" / "c" !nl "d"
+nl   = *" " 0x0A
+ws   = *( " " / 0x0A )

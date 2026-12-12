@@ -130,7 +130,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 
 ### 3.2 Engine, Scanner, and Backend Correctness Bugs
 
-- [ ] **`§26/46` — Lookahead evaluated after whitespace skip** (cannot see line ends before `ws` eats them).
+- [x] **`§26/46` — Lookahead evaluated after whitespace skip** (cannot see line ends before `ws` eats them).  Fixed 2026-12-12 in C, Rust, Zig and Ada (`tests/blanks/eol.hbnf`): in a phrase rule a lookahead is tested where the element before it ended and, if blanks stood there, after them too (the skip is a fold the lookahead can open); `&x` holds if x matches at either place, `!x` only if it matches at neither.
 - [ ] **`§26/47` — Trailing optional/repetition consumes blanks before `eol`** (breaks `id *tail` + `eol`, including C ladder).
 - [ ] **`§26/48` — Shared-beginning factoring turned off** on first-byte dispatch and whenever the tail starts with a block (`eol`, `!x`, `&x`).
 - [ ] **`§26/49` — `ws`-reachable rule with lookahead mis-checked** (refuses `*( group )`, string literals, `bol` in group, truncated error).  Reproduces as documented in the refusal message of `hbnf_compilable.adb` (a lookahead and a group cannot share a `ws` rule, nor a lookahead stand inside what it repeats); lifting it is work in `Char_DNF`.

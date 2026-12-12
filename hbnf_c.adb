@@ -7275,10 +7275,21 @@ package body HBNF_C is
                               Append (Buf, Ind & "  if (!p->quiet) sv_ = *p; else sv_.pos = 0;");
                               Append (Buf, LF);
                               if Ws then
+                                 --  Tested where the element before ended, then, if blanks stood
+                                 --  there, after them: `&nl` sees a line end that the white space
+                                 --  would have eaten, `!x` is false if x is there at either place.
                                  Append (Buf, Ind & "  skip_ws(p);");
                                  Append (Buf, LF);
+                                 Append (Buf, Ind & "  { size_t hs_[2] = { sp_, p->pos };  int ps_;");
+                                 Append (Buf, LF);
+                                 Append (Buf, Ind & "  for (ps_ = 0; ps_ < 2 && !hit_; ps_++) {");
+                                 Append (Buf, LF);
+                                 Append (Buf, Ind & "  if (ps_ && hs_[1] == sp_) break;");
+                                 Append (Buf, LF);
+                                 Append (Buf, Ind & "  h_ = hs_[ps_];");
+                              else
+                                 Append (Buf, Ind & "  h_ = p->pos;");
                               end if;
-                              Append (Buf, Ind & "  h_ = p->pos;");
                               Append (Buf, LF);
                               First_El := True;
                               Br := 1;
@@ -7410,6 +7421,10 @@ package body HBNF_C is
                                  end loop;
                                  Close_Branch;
                               end;
+                              if Ws then
+                                 Append (Buf, Ind & "  } }");
+                                 Append (Buf, LF);
+                              end if;
                               Append (Buf, Ind & "  if (p->quiet) p->pos = sp_; else *p = sv_;");
                               Append (Buf, LF);
                               if E.Op = B_Not then

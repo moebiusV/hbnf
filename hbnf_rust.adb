@@ -3682,7 +3682,11 @@ package body HBNF_Rust is
                            end Close;
                         begin
                            Append (Buf, Ind & "{ let sv_ = (p.pos, p.err_pos, p.err.clone(), p.ex.clone()); let mut hit_ = false;"
-                             & (if Skips then " p.skip_ws();" else "") & " let h0_ = p.pos;");
+                             & (if Skips
+                                then " let sp_ = p.pos; p.skip_ws(); let hs_ = [sp_, p.pos];"
+                                  & " for ps_ in 0..2 { if hit_ || (ps_ == 1 && hs_[1] == sp_) { break; }"
+                                  & " let h0_ = hs_[ps_];"
+                                else " let h0_ = p.pos;"));
                            Append (Buf, LF);
                            for X of E.Look loop
                               if X.Kind = Alt then
@@ -3747,6 +3751,10 @@ package body HBNF_Rust is
                               end if;
                            end loop;
                            Close;
+                           if Skips then
+                              Append (Buf, Ind & "  }");
+                              Append (Buf, LF);
+                           end if;
                            Append (Buf, Ind & "  p.pos = sv_.0; p.err_pos = sv_.1; p.err = sv_.2; { let d_ = p.ex.depth; p.ex = sv_.3; p.ex.depth = d_; }");
                            Append (Buf, LF);
                            if E.Op = B_Not then
