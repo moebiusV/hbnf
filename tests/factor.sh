@@ -13,7 +13,7 @@ CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W" tests/factor/_r-*.hbnf' EXIT
 fail=0; n=0
-for g in ladder ladder-union; do
+for g in ladder ladder-union ladder-look; do
 	"$CLI" tests/factor/$g.hbnf --backend=c > "$W/p.c" 2> "$W/err" \
 		|| { echo "factor: FAIL ($g does not generate: $(head -c 300 "$W/err"))"; exit 1; }
 	[ ! -s "$W/err" ] || { echo "factor: FAIL ($g warns: $(head -c 300 "$W/err"))"; fail=1; }
@@ -49,7 +49,7 @@ verdicts() {   # BACKEND OUTPUT: every case has the verdict written for it
 	done
 	n=$((n + nc))
 }
-for g in ladder ladder-union; do
+for g in ladder ladder-union ladder-look; do
 	sed "$REN" tests/factor/$g.hbnf > tests/factor/_r-$g.hbnf       # beside the original: the include is relative
 	if command -v rustc > /dev/null 2>&1; then
 		d=$W/rs-$g; mkdir -p "$d"

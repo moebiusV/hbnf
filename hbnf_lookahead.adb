@@ -1697,6 +1697,11 @@ package body HBNF_Lookahead is
       end;
    end Greedy_Overlap;
 
+   --  A block belongs to the element before it when it reads what that element matched (`as`, `in`, `%where`...).
+   --  `eol`, `bol`, `!x` and `&x` look at the place only: they begin what follows, and the head before them is shared.
+   function Takes_Span (E : Element_Access) return Boolean is
+     (E.Kind = Block and then E.Op not in B_Eol | B_Bol | B_Not | B_And);
+
    Factoring : Boolean := True;
 
    procedure Set_Factoring (On : Boolean) is
@@ -1779,7 +1784,7 @@ package body HBNF_Lookahead is
                      while M >= 1
                        and then (for some C in I .. J =>
                                    Items (C).First + M <= Items (C).Last
-                                   and then V (Items (C).First + M).Kind = Block)
+                                   and then Takes_Span (V (Items (C).First + M)))
                      loop
                         M := M - 1;
                      end loop;
@@ -1975,12 +1980,12 @@ package body HBNF_Lookahead is
                end loop;
                --  a block belongs to the element before it
                if M >= 1 and then Bs (I).First + M <= Bs (I).Last
-                 and then V (Bs (I).First + M).Kind = Block
+                 and then Takes_Span (V (Bs (I).First + M))
                then
                   M := 0;
                end if;
                if M >= 1 and then Bs (J).First + M <= Bs (J).Last
-                 and then V (Bs (J).First + M).Kind = Block
+                 and then Takes_Span (V (Bs (J).First + M))
                then
                   M := 0;
                end if;
