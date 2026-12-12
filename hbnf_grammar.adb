@@ -13118,66 +13118,106 @@ package body HBNF_Grammar is
    --  one of its rules from the including grammar when the white space differs (its rules
    --  skip with their own, the current grammar's would be wrong for them).  A switch
    --  alternative must consume text, or going back could not tell it from not having been.
+   --  The same text of a rule, the scope's prefix aside: a file a scope includes (ascii.hbnf)
+   --  is read for the scope as it is for the including grammar, and is no override.
+   function Same_Els (A, B : Element_Vectors.Vector; Pre : String) return Boolean is
+   begin
+      if Natural (A.Length) /= Natural (B.Length) then
+         return False;
+      end if;
+      for I in 1 .. Natural (A.Length) loop
+         declare
+            X : constant Element_Access := A (I);
+            Y : constant Element_Access := B (I);
+         begin
+            if X.Kind /= Y.Kind or else X.Min /= Y.Min or else X.Max /= Y.Max then
+               return False;
+            end if;
+            case X.Kind is
+               when Literal =>
+                  if X.Lit /= Y.Lit or else X.No_Case /= Y.No_Case then
+                     return False;
+                  end if;
+               when Name =>
+                  declare
+                     NB : constant String := To_String (Y.Name);
+                  begin
+                     if X.Args /= Y.Args
+                       or else To_String (X.Name) /=
+                         (if NB'Length > Pre'Length + Scope_Sep'Length
+                            and then NB (NB'First .. NB'First + Pre'Length + Scope_Sep'Length - 1)
+                                     = Pre & Scope_Sep
+                          then NB (NB'First + Pre'Length + Scope_Sep'Length .. NB'Last) else NB)
+                     then
+                        return False;
+                     end if;
+                  end;
+               when Group =>
+                  if not Same_Els (X.Items, Y.Items, Pre) then
+                     return False;
+                  end if;
+               when Negation =>
+                  if not Same_Els (X.Operand, Y.Operand, Pre) then
+                     return False;
+                  end if;
+               when Char_Range =>
+                  if X.Lo /= Y.Lo or else X.Hi /= Y.Hi then
+                     return False;
+                  end if;
+               when Alt =>
+                  if X.Union /= Y.Union then
+                     return False;
+                  end if;
+               when others =>
+                  return False;
+            end case;
+         end;
+      end loop;
+      return True;
+   end Same_Els;
+
+   --  A rule of a grammar the parser switches to that stands for one of the including grammar's (the same name under the scope, a
+   --  different text): while that grammar is in force the one replaces the other.  The white space rule and a rule the scope reads
+   --  from a file the including grammar reads too are not that.
+   function Is_Token_Override (Rules : Rule_Vectors.Vector; Full : String) return Boolean is
+      K : constant Natural := Grammar_Of (Full);
+   begin
+      if K = 0 or else not Is_Switch_Target (K) then
+         return False;
+      end if;
+      declare
+         Pre  : constant String := Switch_Prefix (K);
+         Base : constant String :=
+           (if Full'Length > Pre'Length + Scope_Sep'Length then Full (Full'First + Pre'Length + Scope_Sep'Length .. Full'Last) else "");
+         J    : constant Natural := (if Base = "" then 0 else Index_Of (Rules, Base));
+         I    : constant Natural := Index_Of (Rules, Full);
+         Ws   : Unbounded_String;
+      begin
+         if J = 0 or else I = 0 or else Is_Core_Name (Base) then
+            return False;
+         end if;
+         for R of Rules loop
+            if Grammar_Of (To_String (R.Name)) = 0 and then R.Whitespace /= Null_Unbounded_String then
+               Ws := R.Whitespace;
+               exit;
+            end if;
+         end loop;
+         return Base /= To_String (Ws)
+           and then not (Rules (J).Jet_Code = Rules (I).Jet_Code and then Same_Els (Rules (J).Pattern, Rules (I).Pattern, Pre));
+      end;
+   end Is_Token_Override;
+
    procedure Check_Switch_Targets (Rules : Rule_Vectors.Vector) is
       Ws : Unbounded_String;
 
-      --  The same text of a rule, the scope's prefix aside: a file a scope includes (ascii.hbnf)
-      --  is read for the scope as it is for the including grammar, and is no override.
-      function Same_Els (A, B : Element_Vectors.Vector; Pre : String) return Boolean is
-      begin
-         if Natural (A.Length) /= Natural (B.Length) then
-            return False;
-         end if;
-         for I in 1 .. Natural (A.Length) loop
-            declare
-               X : constant Element_Access := A (I);
-               Y : constant Element_Access := B (I);
-            begin
-               if X.Kind /= Y.Kind or else X.Min /= Y.Min or else X.Max /= Y.Max then
-                  return False;
-               end if;
-               case X.Kind is
-                  when Literal =>
-                     if X.Lit /= Y.Lit or else X.No_Case /= Y.No_Case then
-                        return False;
-                     end if;
-                  when Name =>
-                     declare
-                        NB : constant String := To_String (Y.Name);
-                     begin
-                        if X.Args /= Y.Args
-                          or else To_String (X.Name) /=
-                            (if NB'Length > Pre'Length + Scope_Sep'Length
-                               and then NB (NB'First .. NB'First + Pre'Length + Scope_Sep'Length - 1)
-                                        = Pre & Scope_Sep
-                             then NB (NB'First + Pre'Length + Scope_Sep'Length .. NB'Last) else NB)
-                        then
-                           return False;
-                        end if;
-                     end;
-                  when Group =>
-                     if not Same_Els (X.Items, Y.Items, Pre) then
-                        return False;
-                     end if;
-                  when Negation =>
-                     if not Same_Els (X.Operand, Y.Operand, Pre) then
-                        return False;
-                     end if;
-                  when Char_Range =>
-                     if X.Lo /= Y.Lo or else X.Hi /= Y.Hi then
-                        return False;
-                     end if;
-                  when Alt =>
-                     if X.Union /= Y.Union then
-                        return False;
-                     end if;
-                  when others =>
-                     return False;
-               end case;
-            end;
-         end loop;
-         return True;
-      end Same_Els;
+
+      --  Does a name of the pattern say Name (deep)?
+      function Names_Rule (V : Element_Vectors.Vector; Nm : String) return Boolean is
+        (for some E of V =>
+           (E.Kind = HBNF_Grammar.Name and then To_String (E.Name) = Nm)
+           or else (E.Kind = Group and then Names_Rule (E.Items, Nm))
+           or else (E.Kind = Negation and then Names_Rule (E.Operand, Nm))
+           or else (E.Kind = Block and then Names_Rule (E.Look, Nm)));
 
       Nullable : constant HBNF_Lookahead.Flags := HBNF_Lookahead.Nullable_Set (Rules);
 
@@ -13266,11 +13306,29 @@ package body HBNF_Grammar is
                                   and then Same_Els (Rules (Index_Of (Rules, Base)).Pattern,
                                                      R.Pattern, Pre))
                   then
-                     Fail ("`" & Dotted (Full) & "` is defined, and the including grammar has a "
-                           & "rule `" & Base & "` too: while `" & Dotted (Pre) & "` is current "
-                           & "it would replace it.  A grammar a parser switches to replaces "
-                           & "white space only so far (token rules are the next step, phrase "
-                           & "rules need a typed variant): rename `" & Dotted (Full) & "`");
+                     --  A token rule (a rule of characters) may be replaced by another: the value is the matched text either way.  The
+                     --  host's phrase rules call it through its parser, which looks at the grammar in force; a rule of characters that
+                     --  names it would have to be scanned without one, so that is refused.
+                     if Is_Char_Rule (Rules, Base) and then Is_Char_Rule (Rules, Full)
+                       and then R.Jet_Code = Rules (Index_Of (Rules, Base)).Jet_Code
+                     then
+                        for H of Rules loop
+                           if Grammar_Of (To_String (H.Name)) = 0 and then Is_Char_Rule (Rules, To_String (H.Name))
+                             and then Names_Rule (H.Pattern, Base)
+                           then
+                              Fail ("`" & Dotted (Full) & "` replaces `" & Base & "` while `" & Dotted (Pre)
+                                    & "` is current, but `" & Spelled (To_String (H.Name)) & "`, a rule of characters, names `"
+                                    & Base & "`: it is scanned without knowing the grammar in force, so a token rule that "
+                                    & "another token rule is built from cannot be replaced; rename `" & Dotted (Full) & "`");
+                           end if;
+                        end loop;
+                     else
+                        Fail ("`" & Dotted (Full) & "` is defined, and the including grammar has a "
+                              & "rule `" & Base & "` too: while `" & Dotted (Pre) & "` is current "
+                              & "it would replace it.  A grammar a parser switches to replaces "
+                              & "white space and token rules (rules of characters) only so far "
+                              & "(phrase rules need a typed variant): rename `" & Dotted (Full) & "`");
+                     end if;
                   end if;
                end;
             end if;
@@ -14926,6 +14984,38 @@ package body HBNF_Grammar is
             end if;
          end loop;
       end if;
+      if Switch_Seen then
+         --  a token rule of a grammar the parser switches to that replaces one of the including grammar's is called through that
+         --  rule's parser, which no pattern says: it is kept for as long as the rule it replaces is
+         declare
+            Changed : Boolean := True;
+         begin
+            while Changed loop
+               Changed := False;
+               for I in 1 .. N loop
+                  declare
+                     Full : constant String := To_String (Rules (I).Name);
+                     K    : constant Natural := Grammar_Of (Full);
+                  begin
+                     if K /= 0 and then not Seen (I) and then Is_Token_Override (Rules, Full) then
+                        declare
+                           Pre : constant String := Switch_Prefix (K);
+                           J   : constant Natural :=
+                             (if Full'Length > Pre'Length + Scope_Sep'Length
+                              then Index_Of (Rules, Full (Full'First + Pre'Length + Scope_Sep'Length .. Full'Last))
+                              else 0);
+                        begin
+                           if J /= 0 and then Seen (J) then
+                              Mark (Rules (I).Name);
+                              Changed := True;
+                           end if;
+                        end;
+                     end if;
+                  end;
+               end loop;
+            end loop;
+         end;
+      end if;
       for I in 1 .. N loop
          if Seen (I) or else Rules (I).Jet_Code /= Null_Unbounded_String then
             Result.Append (Rules (I));
@@ -15896,6 +15986,11 @@ package body HBNF_Grammar is
       end Refers;
    begin
       if Is_Core_Name (Nm) then
+         return True;
+      end if;
+      --  a token rule of a grammar the parser switches to that replaces one of the including grammar's: the rule's parser picks
+      --  its scanner when that grammar is in force
+      if Switch_Seen and then Is_Token_Override (Rules, Nm) then
          return True;
       end if;
       for R of Wire_Store loop

@@ -95,15 +95,41 @@ printf "${inc}top = \"a\" => grammar(mode)\n" > tests/switch/_m/g.hbnf
 refuse "a tag that is not bound" 'no earlier `as mode`'
 printf "${inc}top = [ \"a\" ] => grammar(free)\n" > tests/switch/_m/g.hbnf
 refuse "a switch that can match no text" 'can match no text'
-# a rule the grammar replaces besides white space
-printf 'prefix none\ninclude "o.hbnf" as dia\nname = "y"\ntop = name "a" => grammar(dia)\n' > tests/switch/_m/g.hbnf
-printf 'prefix none\nwhitespace none\nname = "z"\n' > tests/switch/_m/o.hbnf
-refuse "a rule replaced besides white space" 'replaces white space only so far'
+# a rule the grammar replaces besides white space and a token rule: a phrase rule needs a typed variant
+printf 'prefix none\nwhitespace ws\ninclude "o.hbnf" as dia\nws = *" "\nname = "y" "q"\ntop = name "a" => grammar(dia)\n' > tests/switch/_m/g.hbnf
+printf 'prefix none\nwhitespace ws\nws = *" "\nname = "z" "r"\n' > tests/switch/_m/o.hbnf
+refuse "a phrase rule replaced" 'white space and token rules'
+# a token rule built from the one a grammar replaces is scanned without the grammar in force
+printf 'prefix none\nwhitespace none\ninclude "o.hbnf" as dia\nname = 1*"y"\nnum = name "k"\ntop = num "a" => grammar(dia)\n' > tests/switch/_m/g.hbnf
+printf 'prefix none\nwhitespace none\nname = 1*"z"\n' > tests/switch/_m/o.hbnf
+refuse "a token rule another token rule is built from" 'cannot be replaced'
 # the other backends
 printf "${inc}top = \"a\" => grammar(free)\n" > tests/switch/_m/g.hbnf
 for b in rust zig ada; do
 	has $b || refuse "$b without a switch" 'backend does not yet' $b
 done
 refuse "tree-sitter" 'tree-sitter has one fixed set of rules and one `extras`' tree-sitter
+# A token rule replaced by a switch (tok.hbnf: `number` has a decimal comma once `>>DEC;` has been read).
+"$CLI" tests/switch/tok.hbnf --backend=c > "$W/t.c" 2> "$W/err" || { echo "switch: FAIL (tok.hbnf does not generate: $(head -c 300 "$W/err"))"; exit 1; }
+root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/t.c")
+cat "$W/t.c" corpus/c/check.c > "$W/tm.c"
+cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/tm.c" -o "$W/tcheck" 2> "$W/cc.err" || { echo "switch: FAIL (tok.hbnf C: $(head -c 300 "$W/cc.err"))"; exit 1; }
+tokcase() {   # WANT INPUT
+	printf '%s' "$2" > "$W/tk.txt"
+	got=$("$W/tcheck" "$W/tk.txt" 2>&1 | head -1 | cut -d' ' -f1)
+	[ "$got" = "$1" ] || { echo "switch: FAIL (token override: \`$2\` should be $1 and is $got)"; fail=1; }
+	n=$((n + 1))
+}
+tokcase ok 'n12;'
+tokcase bad 'n1,5;'
+tokcase ok '>>DEC;n1,5;'
+tokcase ok '>>DEC; n15; n2,5;'
+tokcase bad 'n1,5;>>DEC;'
+tokcase ok 'n1;>>DEC;n2,5;n3;'
+tokcase bad '>>DEC;n1.5;'
+for b in rust zig ada; do
+	"$CLI" tests/switch/tok.hbnf --backend=$b > /dev/null 2> "$W/err" && { echo "switch: FAIL ($b generated a token override)"; fail=1; }
+	grep -q 'only the C backend' "$W/err" || { echo "switch: FAIL ($b: the refusal of a token override does not say so: $(head -c 200 "$W/err"))"; fail=1; }
+done
 [ $fail = 0 ] || exit 1
-echo "switch: OK (white space changed by a switch, a tag naming the grammar, a guess undone, a pending token after a switch, in $n backend(s); the messages)"
+echo "switch: OK (white space and a token rule changed by a switch, a tag naming the grammar, a guess undone, a pending token after a switch, in $n backend(s); the messages)"

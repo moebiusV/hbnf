@@ -1,0 +1,7 @@
+; The grammar `dec` of tok.hbnf: the same white space, and a `number` that may hold a decimal comma.
+prefix none
+whitespace ws
+include "../../grammars/ascii.hbnf"
+ws     = *( SP / HTAB )
+numch  = 0x30..0x39 / 0x2C
+number = 1*numch

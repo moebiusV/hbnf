@@ -1,0 +1,11 @@
+; A token rule replaced by a switch: `number` reads digits, and after `>>DEC;` the grammar `dec` is in force, whose `number`
+; reads a decimal comma too.  The host's `item` (a phrase rule: blanks are skipped between its parts) calls `number` as it always
+; does; which one reads is decided by the grammar in force.
+prefix none
+include "../../grammars/ascii.hbnf"
+include "tok-dec.hbnf" as dec
+top       = *( directive / item )
+directive = ">>" "DEC" ";" => grammar(dec)
+item      = "n" number as v ";"
+number    = 1*0x30..0x39
+ws        = *( SP / HTAB )

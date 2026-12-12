@@ -588,6 +588,9 @@ package HBNF_Grammar is
    --  An operand of an exception (`A - B`) whose scanner is an automaton
    --  built from its text rather than a sequence of code points.
 
+   --  A rule of a grammar the parser switches to that replaces one of the including grammar's while that grammar is in force.
+   function Is_Token_Override (Rules : Rule_Vectors.Vector; Full : String) return Boolean;
+
    function Is_Char_Rule (Rules : Rule_Vectors.Vector; Nm : String)
       return Boolean;
 
