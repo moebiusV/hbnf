@@ -111,6 +111,10 @@ refuse "a token rule another token rule is built from" 'cannot be replaced'
 # `grammar(^)` goes back to the including grammar, so it needs a grammar included `as` something
 printf 'prefix none\ntop = "a" => grammar(^)\n' > tests/switch/_m/g.hbnf
 refuse "a return with nothing to come back from" 'nothing to come back from'
+# a built-in type (`int`, `word`, `str`) of the including grammar is not replaced by a rule of that name in a grammar switched to
+printf 'prefix none\nwhitespace ws\ninclude "o.hbnf" as dia\nws = *" "\ntop = "n" int "a" => grammar(dia)\n' > tests/switch/_m/g.hbnf
+printf 'prefix none\nwhitespace ws\nws = *" "\nint = 1*0x30..0x39 *( 0x2C 1*0x30..0x39 )\n' > tests/switch/_m/o.hbnf
+refuse "a built-in type replaced" 'a built-in'
 # the other backends
 printf "${inc}top = \"a\" => grammar(free)\n" > tests/switch/_m/g.hbnf
 for b in rust zig ada; do

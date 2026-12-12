@@ -13314,6 +13314,23 @@ package body HBNF_Grammar is
                   Pre  : constant String := Switch_Prefix (K);
                   Base : constant String := Full (Full'First + Pre'Length + Scope_Sep'Length .. Full'Last);
                begin
+                  if Is_Core_Name (Base)
+                    and then not (Index_Of (Rules, Base) /= 0
+                                  and then Rules (Index_Of (Rules, Base)).Jet_Code = R.Jet_Code
+                                  and then Same_Els (Rules (Index_Of (Rules, Base)).Pattern, R.Pattern, Pre))
+                  then
+                     --  `int`, `word`, `str` and the like of the including grammar are built in: a rule of a grammar the parser
+                     --  switches to under one of those names is its own, and does not stand in for the built-in one
+                     for H of Rules loop
+                        if Grammar_Of (To_String (H.Name)) = 0 and then Names_Rule (H.Pattern, Base) then
+                           Fail ("`" & Dotted (Full) & "` is defined, and the including grammar reads `" & Base & "`, a built-in "
+                                 & "type, in `" & Spelled (To_String (H.Name)) & "`: while `" & Dotted (Pre) & "` is current "
+                                 & "the built-in one would still be read, not this one.  A grammar a parser switches to replaces "
+                                 & "white space and token rules only so far (not the built-in types): rename `" & Dotted (Full)
+                                 & "`, or define `" & Base & "` in the including grammar");
+                        end if;
+                     end loop;
+                  end if;
                   if Index_Of (Rules, Base) /= 0 and then Base /= To_String (Ws)
                     and then not Is_Core_Name (Base)
                     and then not (Rules (Index_Of (Rules, Base)).Jet_Code = R.Jet_Code
