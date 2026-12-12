@@ -133,19 +133,19 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 - [ ] **`§26/46` — Lookahead evaluated after whitespace skip** (cannot see line ends before `ws` eats them).
 - [ ] **`§26/47` — Trailing optional/repetition consumes blanks before `eol`** (breaks `id *tail` + `eol`, including C ladder).
 - [ ] **`§26/48` — Shared-beginning factoring turned off** on first-byte dispatch and whenever the tail starts with a block (`eol`, `!x`, `&x`).
-- [ ] **`§26/49` — `ws`-reachable rule with lookahead mis-checked** (refuses `*( group )`, string literals, `bol` in group, truncated error).
-- [ ] **`§26/35` — Literal word parameter drops file `%i`.**
+- [ ] **`§26/49` — `ws`-reachable rule with lookahead mis-checked** (refuses `*( group )`, string literals, `bol` in group, truncated error).  Reproduces as documented in the refusal message of `hbnf_compilable.adb` (a lookahead and a group cannot share a `ws` rule, nor a lookahead stand inside what it repeats); lifting it is work in `Char_DNF`.
+- [x] **`§26/35` — Literal word parameter drops file `%i`.**  Does not reproduce (2026-12-12: `kw("select")` under `sensitivity string %i` reads `select`, `SELECT`, `Select`).
 - [x] **`§26/36` — Rule named `flag` silently shadows built-in `flag`:** a rule named `flag` or `bool` is the grammar's own, renamed `flag-rule` with a warning, as a structure-building one already was (`tests/textwarn.sh`); `grammars/obconf_relayd.hbnf` has one.
 - [ ] **`§26/37` — Silent token-vs-phrase classification inconsistency** (literals + token rules skip no internal blanks unless an optional/repetition is present).
 - [ ] **`§26/38` — Pattern rule inside an island fails** (same root cause as `§26/27`).
-- [ ] **`§26/39` (Ada) — Self-recursive list rule** (`x = *( "<![" x "]]>" | y )`) emits undefined `"Ignored_Type"`.
-- [ ] **`§26/40` — Backend mismatch on lookahead inside `ws` repetition** (C refuses; Rust/Zig/Ada accept silently).
+- [ ] **`§26/39` (Ada) — Self-recursive list rule** (`x = *( "<![" x "]]>" | y )`) emits undefined `"Ignored_Type"`.  Reproduces (`X_Type` is used by `X_Entry` before it is declared); the fix changes the list element to an access type throughout the Ada emitter (parse, visit, map, free), which is retiring in Phase 3: not fixed, by `R252`.
+- [x] **`§26/40` — Backend mismatch on lookahead inside `ws` repetition** (C refuses; Rust/Zig/Ada accept silently).  Fixed or never present in this form (2026-12-12: all four backends refuse a `ws` with a lookahead alike, with the same message).
 - [ ] **`§26/44` — Pattern instance with non-literal argument holding lookahead** warns "read a character at a time".
-- [ ] **`§26/45` — Guest `%i` island error mis-attributed** to the `sensitivity` line.
+- [x] **`§26/45` — Guest `%i` island error mis-attributed** to the `sensitivity` line.  Does not reproduce (2026-12-12: an error in a guest file is reported at that file's line).
 - [x] **`§26/53` — `!` and `&` refuse bare code points** (`!0x7B`): a single ASCII code point is the literal of length one, in all backends (`tests/lookahead/phrase.hbnf`); a range is named by a rule, and the message says so.
 - [ ] **`§26/60` — Up-reference interaction gaps:** Up-ref + `%col`/`%num` refused; lookahead over rule using up-ref refused; root-bound guest leaks unprefixed root rule beside `^.name`; `--writer` omits up-ref `$K`.
 - [ ] **`§26/7` — Pattern instance naming:** Named after pattern (`marked-x42x42`) instead of calling rule (`strong`).
-- [ ] **`§26/10, 19, 20, 32` (Rust):** Rules named `body(X)` or `default` collide with `parse_body_*` / `Default::default()`; `as` captures trigger `unused_assignments` under `-D warnings`.
+- [x] **`§26/10, 19, 20, 32` (Rust):** Rules named `body(X)` or `default` collide with `parse_body_*` / `Default::default()`; `as` captures trigger `unused_assignments` under `-D warnings`.  Do not reproduce (2026-12-12: rules named `default` and `body` generate, compile and run; a grammar with `as` captures compiles under `-D warnings`).
 - [x] **`§26/12` (Ada):** Raw TAB (`0x09`) emitted inside Ada string literal when char rule has lookahead.  Does not reproduce (2026-12-12: a lookahead over a tab in a char rule, a phrase rule and a text rule; no raw TAB in the Ada output).
 - [ ] **`§26/33` (Tree-sitter):** Drops lookaheads, over-matching comments and raw text.
 - [ ] **`R696` — User rule named `word` trap:** Quietly hijacks keyword matching; emit a lint warning or rename internal hook.
