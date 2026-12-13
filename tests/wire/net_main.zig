@@ -16,7 +16,7 @@ fn eth(a: std.mem.Allocator, rest: []const []const u8) []u8 {
     return v.items;
 }
 
-fn kind(p: g.BnfEthernetPayload) i32 {
+fn kind(p: g.HyperEthernetPayload) i32 {
     return switch (p) {
         .a1 => 1,
         .a2 => 2,
@@ -61,7 +61,7 @@ fn show(a: std.mem.Allocator, what: []const u8, b: []const u8) void {
     }
 }
 
-fn bad_emit(a: std.mem.Allocator, what: []const u8, e: g.BnfEthernet) void {
+fn bad_emit(a: std.mem.Allocator, what: []const u8, e: g.HyperEthernet) void {
     var m: []const u8 = "";
     if (g.emit_bytes(a, e, &m)) |out| {
         std.debug.print("{s}: written ({d} octets)\n", .{ what, out.len });

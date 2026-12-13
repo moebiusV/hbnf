@@ -7431,7 +7431,7 @@ package body HBNF_Ada is
               "      declare" & LF
               & "         H : Hooks;" & LF
               & "      begin" & LF
-              & "         H.Text := T'Unchecked_Access;" & LF
+              & "         H.Text := P.Text;" & LF
               & "         Act_" & Ada_Ident (To_String (Rules (1).Name)) & " (R, H);" & LF
               & "         if H.Nerr > 0 then" & LF
               & "            raise Parse_Error with Natural'Image (H.Err_Line) (2 .. Natural'Image (H.Err_Line)'Last) & "":0: "" & H.Msg (1 .. H.Msg_Len);" & LF
