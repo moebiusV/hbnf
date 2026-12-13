@@ -15326,8 +15326,12 @@ package body HBNF_Grammar is
       else Natural'Min (16#F4#, 16#F0# + Cp / 262144));
 
    function Choices_Ok
-     (Rules : Rule_Vectors.Vector; Els : Element_Vectors.Vector; Depth : Natural) return Boolean
+     (Rules : Rule_Vectors.Vector; Els : Element_Vectors.Vector; Depth : Natural;
+      Parting : Boolean := False) return Boolean
    is
+      --  Parting: two alternatives that share a first byte are accepted when their leading literals part (`"/*"`, `"//"`).
+      --  Asked for the whitespace rule and what it reaches only: an empty match of a scanned rule is harmless there, and it is
+      --  not for another token that can match nothing and starts with a lookahead (tests/scanlook/dirs.hbnf).
       --  What a sequence of alternatives (Els, split at the Alt elements) can begin with.
       function First_Of_Pat (V : Element_Vectors.Vector; D : Natural) return First_Info;
 
@@ -15454,6 +15458,48 @@ package body HBNF_Grammar is
                             and then not V (1).No_Case)
                    or else (V (1).Kind = Name and then Class_Rule (To_String (V (1).Name), D - 1))));
 
+      --  The text an alternative must begin with: its leading literals (a rule it begins with, as that rule's own beginning).
+      --  Two alternatives whose texts differ at a byte that both have (`"/*"` and `"//"`: neither is a prefix of the other)
+      --  cannot both match at one place, though they share their first byte.
+      function Lead_Text (V : Element_Vectors.Vector; D : Natural) return String is
+         R : Unbounded_String;
+      begin
+         if D = 0 then
+            return "";
+         end if;
+         for E of V loop
+            if E.Kind = Alt or else E.Min /= 1 or else E.Max /= 1 then
+               exit;
+            elsif E.Kind = Literal and then not E.No_Case then
+               Append (R, E.Lit);
+            elsif E.Kind = Name and then E.Args = Null_Unbounded_String then
+               declare
+                  J : constant Natural := Index_Of (Rules, To_String (E.Name));
+               begin
+                  if J /= 0 and then (for all X of Rules (J).Pattern => X.Kind /= Alt) then
+                     Append (R, Lead_Text (Rules (J).Pattern, D - 1));
+                  end if;
+               end;
+               exit;
+            else
+               exit;
+            end if;
+         end loop;
+         return To_String (R);
+      end Lead_Text;
+
+      function Apart (X, Y : Element_Vectors.Vector) return Boolean is
+         A : constant String := Lead_Text (X, 6);
+         B : constant String := Lead_Text (Y, 6);
+      begin
+         for I in 1 .. Natural'Min (A'Length, B'Length) loop
+            if A (A'First + I - 1) /= B (B'First + I - 1) then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Apart;
+
       Seen : Path_Sets.Set;
 
       function Walk (V : Element_Vectors.Vector; D : Natural) return Boolean is
@@ -15491,7 +15537,10 @@ package body HBNF_Grammar is
                         FB : constant First_Info :=
                           First_Of_Pat (Alt_Slice (V, Slices (B).From, Slices (B).To), 20);
                      begin
-                        if (for some X in Byte_Set'Range => FA.Bytes (X) and then FB.Bytes (X)) then
+                        if (for some X in Byte_Set'Range => FA.Bytes (X) and then FB.Bytes (X))
+                          and then not (Parting and then Apart (Alt_Slice (V, Slices (A).From, Slices (A).To),
+                                              Alt_Slice (V, Slices (B).From, Slices (B).To)))
+                        then
                            return False;
                         end if;
                      end;
@@ -15662,6 +15711,34 @@ package body HBNF_Grammar is
             return False;
          end Has_Look;
 
+         --  A test of the place (`!x`, `&x`, `bol`, `eol`, a column test) in the elements, in a group of them, or in a
+         --  rule they name (a rule scanned for white space is read with what it reaches).
+         function Look_Below (Els : Element_Vectors.Vector; D : Natural) return Boolean is
+         begin
+            if D = 0 then
+               return False;
+            end if;
+            for E of Els loop
+               if E.Kind = Block
+                 and then (E.Op in B_Bol | B_Eol | B_Col_Test
+                           or else (E.Op in B_Not | B_And and then not E.Look.Is_Empty))
+               then
+                  return True;
+               elsif E.Kind = Group and then Look_Below (E.Items, D) then
+                  return True;
+               elsif E.Kind = Name then
+                  declare
+                     Q : constant Natural := Index_Of (Rules, To_String (E.Name));
+                  begin
+                     if Q /= 0 and then Look_Below (Rules (Q).Pattern, D - 1) then
+                        return True;
+                     end if;
+                  end;
+               end if;
+            end loop;
+            return False;
+         end Look_Below;
+
          function Repeats (Els : Element_Vectors.Vector) return Boolean is
          begin
             for E of Els loop
@@ -15676,6 +15753,16 @@ package body HBNF_Grammar is
             end loop;
             return False;
          end Repeats;
+         --  The whitespace rule and the rules it reaches are scanned, never parsed, so they skip no white space whatever
+         --  their file says: they are read as text here too.
+         function Scanned_Ws return Boolean is
+         begin
+            if not Have_Reach then
+               Reach := Ws_Reach (Rules);
+               Have_Reach := True;
+            end if;
+            return Reach.Contains (N);
+         end Scanned_Ws;
       begin
          if not Scan_Look or else J = 0 or else Depth = 0 then
             return False;
@@ -15688,14 +15775,14 @@ package body HBNF_Grammar is
             R : constant Rule := Rules (J);
             Result : constant Boolean :=
               R.Jet_Code = Null_Unbounded_String
-              and then R.Whitespace = Null_Unbounded_String
+              and then (R.Whitespace = Null_Unbounded_String or else Scanned_Ws)
               and then not Is_Core_Name (N)
               and then not Excepts.Contains (N)
               and then Length (Frame_Of (N).Slots) = 0
-              and then Has_Look (R.Pattern)
-              and then Repeats (R.Pattern)
+              and then ((Has_Look (R.Pattern) and then Repeats (R.Pattern))
+                        or else (Scanned_Ws and then Look_Below (R.Pattern, 8)))
               and then Wide_Els (R.Pattern, N, Depth)
-              and then Choices_Ok (Rules, R.Pattern, 20);
+              and then Choices_Ok (Rules, R.Pattern, 20, Parting => Scanned_Ws);
          begin
             if Result then
                Adm_Yes.Include (K);

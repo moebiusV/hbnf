@@ -73,6 +73,7 @@ run() {   # NAME
 }
 run look
 run group
+run repeat
 
 # a whitespace rule that is not text stops generation, with the rule named, in every backend (not a crash, and not
 # a parser that calls a scanner that is not there)
@@ -84,5 +85,5 @@ for b in c rust zig ada; do
 	fi
 	n=$((n + 1))
 done
-[ $fail = 0 ] && echo "wslook: OK ($n results: two grammars in each backend installed, and the whitespace rule that is not text in four)"
+[ $fail = 0 ] && echo "wslook: OK ($n results: three grammars in each backend installed, and the whitespace rule that is not text in four)"
 exit $fail

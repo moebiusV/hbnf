@@ -1896,13 +1896,14 @@ package body HBNF_Compilable is
                     "the whitespace rule `" & W & "` is not a rule of characters, and "
                     & "the parser skips it by scanning it.  It may hold literals, `%x` "
                     & "ranges, rules of characters, a group of those, and `!` or `&` "
-                    & "over those, but a lookahead and a group cannot share one rule "
-                    & "(write the group as a rule of its own), a lookahead cannot be "
-                    & "inside what a rule repeats, it may not name a built-in type "
-                    & "(`word`, `int`, `str`) or a rule that does, and a letter is "
-                    & "written as a code point (`%x53`), since a letter-led literal is "
-                    & "a keyword in a grammar that has them.  Write it as a scanner "
-                    & "action (`" & W & " = C { ... }`) if it needs more";
+                    & "over those (and `bol`, `eol`), anywhere in it, but it may not "
+                    & "name a built-in type (`word`, `int`, `str`) or a rule that does, "
+                    & "its choices must not be able to match the same text (two that "
+                    & "begin with the same literal, or a choice that can match nothing), "
+                    & "and a letter is written as a code point (`%x53`), since a "
+                    & "letter-led literal is a keyword in a grammar that has them.  "
+                    & "Write it as a scanner action (`" & W & " = C { ... }`) if it "
+                    & "needs more";
                end if;
             end;
             exit;     --  the first is the one the backends skip

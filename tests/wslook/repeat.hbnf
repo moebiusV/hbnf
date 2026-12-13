@@ -1,0 +1,13 @@
+; Comments in the whitespace rule, with a lookahead inside what is repeated: a block comment reads any code point that
+; does not begin its end (*( !"*/" any )), a line comment is not a doc comment (///), and the pieces are rules of their own.
+prefix none
+whitespace ws
+include "../../grammars/common.hbnf"
+
+top = 1*stmt
+stmt = word ";"
+
+ws = *wsi
+wsi = SP / LF / block / line
+block = "/*" *( !"*/" 0x00..0x7F ) "*/"
+line = "//" !"/" *~LF

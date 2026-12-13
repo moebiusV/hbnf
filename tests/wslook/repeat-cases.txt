@@ -1,0 +1,12 @@
+ok	a;
+ok	a ; b;
+ok	/* c */ a;
+ok	a /* x * y / z */ ;
+ok	a /**/ ;
+ok	a // c\n;
+ok	a //\n;
+bad	a /* open ;
+bad	a /// doc\n;
+ok	a;/* c */ b;
+ok	a /* one */ /* two */ ;
+bad	a /* x */ */ ;
