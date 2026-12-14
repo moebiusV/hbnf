@@ -12,4 +12,5 @@ fn show(name: &str, text: &str) {
 fn main() {
     show("open.blk", include_str!("open.blk"));
     show("stray.blk", include_str!("stray.blk"));
+    show("inner.blk", include_str!("inner.blk"));
 }

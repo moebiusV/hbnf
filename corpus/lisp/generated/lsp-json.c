@@ -12544,9 +12544,9 @@ static void hbnf_open_note(parser_t *p, char *err, size_t errlen, int at_end) {
         for (ls = sp; ls > 0 && p->text[ls - 1] != '\n'; ls--) ;
         for (le = sp; le < p->len && p->text[le] != '\n'; le++) ;
         snprintf(err + el, errlen - el,
-                 at_end ? "\n  %zu:%zu:%zu: the %s that begins here is not finished:\n  %.*s\n  %*s^"
-                        : "\n  %zu:%zu:%zu: inside the %s that begins here:\n  %.*s\n  %*s^",
-                 l, c, sp, s, (int)(le - ls), p->text + ls, (int)(sp - ls), "");
+                 at_end ? "\n  %zu:%zu:%zu..%zu:%zu:%zu: the %s that begins here is not finished:\n  %.*s\n  %*s^"
+                        : "\n  %zu:%zu:%zu..%zu:%zu:%zu: inside the %s that begins here:\n  %.*s\n  %*s^",
+                 l, c, sp, p->err_line, p->err_col, p->err_pos, s, (int)(le - ls), p->text + ls, (int)(sp - ls), "");
         return;
     }
 }

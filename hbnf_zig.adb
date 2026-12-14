@@ -5756,7 +5756,7 @@ package body HBNF_Zig is
          Put ("            var le = sp;");
          Put ("            while (le < t.len and t[le] != '\n') le += 1;");
          Put ("            self.emit(""\n  "");");
-         Put ("            self.emit(std.fmt.bufPrint(&pb, ""{d}:{d}:{d}: "", .{ l, sp - ls + 1, sp }) catch """");");
+         Put ("            self.emit(std.fmt.bufPrint(&pb, ""{d}:{d}:{d}..{d}:{d}:{d}: "", .{ l, sp - ls + 1, sp, line, col, at }) catch """");");
          Put ("            self.emit(if (at_end) ""the "" else ""inside the "");");
          Put ("            self.emit(nm);");
          Put ("            self.emit(if (at_end) "" that begins here is not finished:\n  "" else "" that begins here:\n  "");");

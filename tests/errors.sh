@@ -1,7 +1,7 @@
 #!/bin/sh
 # Error messages: every thing that could have stood at the failure is named
 # ("expected one of"), and a construct that takes more than a couple of lines says
-# where it began (a 'BEGIN' with no 'END').  The output must be tests/errors/expected.txt.
+# where it began and where it was last seen, start..end (a 'BEGIN' with no 'END', or an error three lines into one).  The output must be tests/errors/expected.txt.
 #   HBNF=/path/to/hbnf sh tests/errors.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
@@ -21,6 +21,7 @@ run() { # grammar files...
 {
 	run corpus/algol60/algol60.hbnf tests/errors/no-end.a60 tests/errors/paren.a60
 	run corpus/json/json.hbnf tests/errors/json-comma.json
+	run tests/errors/block.hbnf tests/errors/open.blk tests/errors/inner.blk
 } > "$W/got.txt"
 [ -z "${ERRORS_UPDATE:-}" ] || cp "$W/got.txt" tests/errors/expected.txt
 if ! cmp -s "$W/got.txt" tests/errors/expected.txt; then

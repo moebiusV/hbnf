@@ -93,8 +93,8 @@ impl<'a> P<'a> {
             if l + (if at_end { 1 } else { 3 }) > line { continue; }
             let mut le = sp;
             while le < b.len() && b[le] != b'\n' { le += 1; }
-            msg.push_str(&format!("\n  {}:{}:{}: {} {} that begins here{}\n  {}\n  {}^",
-                l, sp - ls + 1, sp,
+            msg.push_str(&format!("\n  {}:{}:{}..{}:{}:{}: {} {} that begins here{}\n  {}\n  {}^",
+                l, sp - ls + 1, sp, line, col, self.err_pos,
                 if at_end { "the" } else { "inside the" }, nm,
                 if at_end { " is not finished:" } else { ":" },
                 String::from_utf8_lossy(&b[ls..le]), " ".repeat(sp - ls)));

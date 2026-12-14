@@ -6819,7 +6819,8 @@ package body HBNF_Ada is
          RL ("                  Le := Le + 1;");
          RL ("               end loop;");
          RL ("               Append (Msg, ASCII.LF & ""  "" & Img (L) & "":"" & Img (Sp - Ls + 1)");
-         RL ("                 & "":"" & Img (Sp - 1) & "": """);
+         RL ("                 & "":"" & Img (Sp - 1) & ""..""");
+         RL ("                 & Img (Line) & "":"" & Img (Col) & "":"" & Img (At_Pos - 1) & "": """);
          RL ("                 & (if At_End then ""the "" else ""inside the "") & Nm");
          RL ("                 & "" that begins here"" & (if At_End then "" is not finished:"" else "":"")");
          RL ("                 & ASCII.LF & ""  "" & P.Text (Ls .. Le - 1) & ASCII.LF & ""  """);

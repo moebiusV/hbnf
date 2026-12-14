@@ -357,14 +357,19 @@ Put the file name in front and it is `file:2:1:13: ...`, which editors and `grep
 tools already read.
 
 When a construct that takes more than a couple of lines is left open, the message also says
-where it began:
+where it began, and the span it covers, `START..END`, each `line:column:offset` like the
+place at the head of the message (the end is where the parser stopped):
 
 ```
 13:1:162: expected `'END'`, found end of input
-  1:1:0: the block that begins here is not finished:
+  1:1:0..13:1:162: the block that begins here is not finished:
   'BEGIN'
   ^
 ```
+
+An error three or more lines into a construct says the same with "inside the block that
+begins here" in place of "is not finished".  The first line of the message is the only one that
+tools need to read; the span is for the person.
 
 ## 8. Where next
 

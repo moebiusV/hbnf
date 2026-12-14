@@ -908,7 +908,8 @@ package body HBNF_Template_Syntax.Parser is
                      Le := Le + 1;
                   end loop;
                   Append (Msg, ASCII.LF & "  " & Img (L) & ":" & Img (Sp - Ls + 1)
-                    & ":" & Img (Sp - 1) & ": "
+                    & ":" & Img (Sp - 1) & ".."
+                    & Img (Line) & ":" & Img (Col) & ":" & Img (At_Pos - 1) & ": "
                     & (if At_End then "the " else "inside the ") & Nm
                     & " that begins here" & (if At_End then " is not finished:" else ":")
                     & ASCII.LF & "  " & P.Text (Ls .. Le - 1) & ASCII.LF & "  "

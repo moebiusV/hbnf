@@ -11705,9 +11705,9 @@ package body HBNF_C is
            & "        for (ls = sp; ls > 0 && p->text[ls - 1] != '\n'; ls--) ;" & LF
            & "        for (le = sp; le < p->len && p->text[le] != '\n'; le++) ;" & LF
            & "        snprintf(err + el, errlen - el," & LF
-           & "                 at_end ? ""\n  %zu:%zu:%zu: the %s that begins here is not finished:\n  %.*s\n  %*s^""" & LF
-           & "                        : ""\n  %zu:%zu:%zu: inside the %s that begins here:\n  %.*s\n  %*s^""," & LF
-           & "                 l, c, sp, s, (int)(le - ls), p->text + ls, (int)(sp - ls), """");" & LF
+           & "                 at_end ? ""\n  %zu:%zu:%zu..%zu:%zu:%zu: the %s that begins here is not finished:\n  %.*s\n  %*s^""" & LF
+           & "                        : ""\n  %zu:%zu:%zu..%zu:%zu:%zu: inside the %s that begins here:\n  %.*s\n  %*s^""," & LF
+           & "                 l, c, sp, p->err_line, p->err_col, p->err_pos, s, (int)(le - ls), p->text + ls, (int)(sp - ls), """");" & LF
            & "        return;" & LF
            & "    }" & LF
            & "}" & LF & LF);

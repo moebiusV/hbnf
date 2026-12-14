@@ -45,4 +45,5 @@ procedure Main is
 begin
    Show ("open.blk");
    Show ("stray.blk");
+   Show ("inner.blk");
 end Main;

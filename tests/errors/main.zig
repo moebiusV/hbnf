@@ -19,4 +19,5 @@ pub fn main() void {
     const a = arena.allocator();
     show(a, "open.blk", @embedFile("open.blk"));
     show(a, "stray.blk", @embedFile("stray.blk"));
+    show(a, "inner.blk", @embedFile("inner.blk"));
 }
