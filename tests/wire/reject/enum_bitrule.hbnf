@@ -1,0 +1,9 @@
+; Refused: the rule is a bit rule, not an enum of words
+prefix none
+whitespace none
+
+msg = "I:" instr ";"
+
+instr = sub:4 of other reg:4
+
+other = a:8

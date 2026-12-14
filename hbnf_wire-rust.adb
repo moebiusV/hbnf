@@ -189,7 +189,7 @@ package body HBNF_Wire.Rust is
       function Field_Type (It : Item; Owner : String) return String is
       begin
          case It.Kind is
-            when S_Bits     => return Int_Type (It.Bits, It.Signed);
+            when S_Bits     => return (if It.Enum then Type_Of (To_String (It.Ref)) else Int_Type (It.Bits, It.Signed));
             when S_Octets | S_Rest => return "Vec<u8>";
             when S_Bit_Expr => return "u64";
             when S_Ref      => return Type_Of (To_String (It.Ref));
@@ -449,7 +449,8 @@ package body HBNF_Wire.Rust is
                      L (Ind + 1, "}");
                      L (Ind, "}");
                   when S_Bits =>
-                     L (Ind, "let " & N & ": " & Int_Type (It.Bits, It.Signed)
+                     L (Ind, "let " & N & ": "
+                       & (if It.Enum then Type_Of (To_String (It.Ref)) else Int_Type (It.Bits, It.Signed))
                        & " = {");
                      L (Ind + 1, "let s_ = p_.bit;");
                      if It.At_Bit >= 0 and then not It.Static_Ok then
@@ -468,13 +469,21 @@ package body HBNF_Wire.Rust is
                         L (Ind + 1, "v_ = ((((v_ << " & Img (64 - It.Bits)
                           & ") as i64) >> " & Img (64 - It.Bits) & ") as u64);");
                      end if;
-                     if It.Ref /= Null_Unbounded_String then
-                        L (Ind + 1, "if !" & In_Of (To_String (It.Ref))
-                          & "(v_) { p_.fail(s_, " & W & ", ""is not one of "
-                          & "the values the rule `" & To_String (It.Ref)
-                          & "` lists""); return None; }");
+                     if It.Enum then
+                        L (Ind + 1, "match " & Type_Of (To_String (It.Ref)) & "::from_u64(v_) {");
+                        L (Ind + 2, "Some(e_) => e_,");
+                        L (Ind + 2, "None => { p_.fail(s_, " & W & ", ""is not one of " & Escape (Enum_Names (It.all))
+                          & """); return None; }");
+                        L (Ind + 1, "}");
+                     else
+                        if It.Ref /= Null_Unbounded_String then
+                           L (Ind + 1, "if !" & In_Of (To_String (It.Ref))
+                             & "(v_) { p_.fail(s_, " & W & ", ""is not one of "
+                             & "the values the rule `" & To_String (It.Ref)
+                             & "` lists""); return None; }");
+                        end if;
+                        L (Ind + 1, "v_ as " & Int_Type (It.Bits, It.Signed));
                      end if;
-                     L (Ind + 1, "v_ as " & Int_Type (It.Bits, It.Signed));
                      L (Ind, "};");
                   when S_Assert =>
                      L (Ind, "if !(" & True_R (It.Count) & ") {");
@@ -658,7 +667,7 @@ package body HBNF_Wire.Rust is
                            L (Ind + 1, "let mut x_: u64 = sv_ as u64;");
                         end if;
                      else
-                        L (Ind + 1, "let mut x_: u64 = " & N & " as u64;");
+                        L (Ind + 1, "let mut x_: u64 = " & (if It.Enum then N & ".to_u64()" else N & " as u64") & ";");
                         if It.Bits < 64 then
                            L (Ind + 1, "if (x_ >> " & Img (It.Bits)
                              & ") != 0 { w_.fail(" & W & ", ""does not fit "
@@ -666,7 +675,7 @@ package body HBNF_Wire.Rust is
                              & "return false; }");
                         end if;
                      end if;
-                     if It.Ref /= Null_Unbounded_String then
+                     if It.Ref /= Null_Unbounded_String and then not It.Enum then
                         L (Ind + 1, "if !" & In_Of (To_String (It.Ref))
                           & "(x_) { w_.fail(" & W & ", ""is not one of the "
                           & "values the rule `" & To_String (It.Ref)

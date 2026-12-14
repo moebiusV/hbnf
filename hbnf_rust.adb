@@ -1020,7 +1020,41 @@ package body HBNF_Rust is
                   end loop;
                   HBNF_Template.Put (V, "name", Base);
                   HBNF_Template.Put (V, "items", Items);
-                  Append (Buf, HBNF_Template.Render_File ("rust_enum", V));
+                  declare
+                     Text   : constant String := HBNF_Template.Render_File ("rust_enum", V);
+                     Derive : constant String := "#[derive(Default)]";
+                     K0     : constant Natural := Ada.Strings.Fixed.Index (Text, Derive);
+                  begin
+                     if K0 > 0 and then HBNF_Grammar.Is_Enum_Field_Target (To_String (R.Name)) then
+                        --  a record of bits holds it, and that derives Debug, Clone and PartialEq
+                        Append (Buf, Text (Text'First .. K0 - 1) & "#[derive(Debug, Clone, Copy, PartialEq, Default)]"
+                                & Text (K0 + Derive'Length .. Text'Last));
+                     else
+                        Append (Buf, Text);
+                     end if;
+                  end;
+                  --  a bit field typed by this enum (`sub:4 of op-code`) reads and writes it by number
+                  if HBNF_Grammar.Is_Enum_Field_Target (To_String (R.Name)) then
+                     declare
+                        From_Arms, To_Arms : Unbounded_String;
+                        function Img (X : Integer) return String is
+                          (Ada.Strings.Fixed.Trim (Integer'Image (X), Ada.Strings.Both));
+                     begin
+                        for K in 1 .. Count loop
+                           Append (From_Arms, "            " & Img (Vals (K)) & " => Some(" & Base & "::" & Base & "_"
+                                   & To_String (Names (K)) & ")," & LF);
+                           Append (To_Arms, "            " & Base & "::" & Base & "_" & To_String (Names (K)) & " => "
+                                   & Img (Vals (K)) & "," & LF);
+                        end loop;
+                        Append (Buf, LF & "#[allow(dead_code)]" & LF & "impl " & Base & " {" & LF
+                                & "    pub fn from_u64(v: u64) -> Option<" & Base & "> {" & LF
+                                & "        match v {" & LF & To_String (From_Arms)
+                                & "            _ => None," & LF & "        }" & LF & "    }" & LF
+                                & "    pub fn to_u64(&self) -> u64 {" & LF
+                                & "        match self {" & LF & To_String (To_Arms) & "        }" & LF & "    }" & LF
+                                & "}" & LF);
+                     end;
+                  end if;
                end;
                Append (Buf, LF);
             when Struct =>

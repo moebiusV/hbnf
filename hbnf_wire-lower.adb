@@ -38,6 +38,7 @@ package body HBNF_Wire.Lower is
          Rule_Name : String);
 
       procedure Fill_Words (It : Item_Access; Pos : String);
+      procedure Fill_Enum (It : Item_Access; Pos : String);
 
       function Find_Wire (N : String) return Boolean is
         (for some R of Wire => To_String (R.Name) = N);
@@ -85,6 +86,10 @@ package body HBNF_Wire.Lower is
                      when others =>
                         null;
                   end case;
+                  if E.F_Enum then
+                     It.Enum := True;
+                     Fill_Enum (It, Pos);
+                  end if;
                   if E.F_Bitsof then
                      It.Bitsof := True;
                      if Find_Wire (To_String (E.F_Ref)) then
@@ -204,6 +209,50 @@ package body HBNF_Wire.Lower is
       --  `name:bitsof(rule)`: find the one rule of numbered words in the text
       --  rule (an enum whose literals are numbered), how wide a number is, how
       --  the words are spelled, and what stands between two words.
+      --  `name:4 of rule`: the words of the text rule `rule`, an enum (`"ADD"@0 | "SUB"@1 | "LDU"@4`), with their numbers: an
+      --  alternative without a number is the one before it plus 1 (the first is 0), as the text backends number them.
+      procedure Fill_Enum (It : Item_Access; Pos : String) is
+         use type GR.Element_Kind;
+         Name : constant String := To_String (It.Ref);
+         J    : Natural := 0;
+         Next_Value : Integer := 0;
+      begin
+         if Find_Wire (Name) then
+            raise Wire_Error with
+              Pos & ": `of " & Name & "` names a bit rule; it takes a text rule of enum words "
+              & "(`" & Name & " = ""ADD""@0 | ""SUB""@1`)";
+         end if;
+         for I in 1 .. Natural (Text.Length) loop
+            if To_String (Text (I).Name) = Name or else To_String (Ident (Text (I).Name)) = Name then
+               J := I;
+               exit;
+            end if;
+         end loop;
+         if J = 0 then
+            raise Wire_Error with
+              Pos & ": `of " & Name & "`: the grammar has no text rule of that name; write it, or `include` the file that does";
+         end if;
+         for E of Text (J).Pattern loop
+            if E.Kind = GR.Literal then
+               Next_Value := GR.Enum_Value (To_String (Text (J).Name), To_String (E.Lit));
+               if Next_Value < 0 or else (It.Bits < 32 and then Next_Value >= 2 ** It.Bits) then
+                  raise Wire_Error with
+                    Pos & ": `of " & Name & "`: `" & To_String (E.Lit) & "` is" & Natural'Image (Next_Value)
+                    & ", which does not fit in the" & Natural'Image (It.Bits) & " bits of the field";
+               end if;
+               It.Words.Append (Unit'(Spelling => E.Lit, Value => Next_Value));
+            elsif E.Kind /= GR.Alt then
+               raise Wire_Error with
+                 Pos & ": `of " & Name & "`: the rule holds more than words in a choice (`""ADD""@0 | ""SUB""@1`); "
+                 & "an enum is alternatives of literals alone";
+            end if;
+         end loop;
+         if Natural (It.Words.Length) < 2 then
+            raise Wire_Error with
+              Pos & ": `of " & Name & "`: an enum needs at least two words (`" & Name & " = ""ADD""@0 | ""SUB""@1`)";
+         end if;
+      end Fill_Enum;
+
       procedure Fill_Words (It : Item_Access; Pos : String) is
          use type GR.Element_Kind;
          Name    : constant String := To_String (It.Ref);

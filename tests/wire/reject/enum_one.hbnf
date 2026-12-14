@@ -1,0 +1,9 @@
+; Refused: an enum has at least two words
+prefix none
+whitespace none
+
+msg = "I:" instr ";"
+
+instr = sub:4 of op-code reg:4
+
+op-code = "ADD"@0

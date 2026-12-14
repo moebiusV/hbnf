@@ -509,6 +509,18 @@ package body HBNF_Wire is
       return True;
    end Is_Value_Set;
 
+   function Enum_Names (It : Item) return String is
+      R : Unbounded_String;
+   begin
+      for W of It.Words loop
+         if Length (R) > 0 then
+            Append (R, ", ");
+         end if;
+         Append (R, "`" & To_String (W.Spelling) & "`");
+      end loop;
+      return To_String (R);
+   end Enum_Names;
+
    function Value_Width (R : Rule) return Natural is
      (if Is_Value_Set (R)
       then R.Alts.First_Element.Items.First_Element.Bits else 0);
@@ -682,7 +694,7 @@ package body HBNF_Wire is
                   K : constant Natural := Find (G, To_String (It.Name));
                begin
                   --  `ethertype:16` where `ethertype` is a set of values.
-                  if K /= 0 and then Is_Value_Set (G.Rules (K)) then
+                  if not It.Enum and then K /= 0 and then Is_Value_Set (G.Rules (K)) then
                      if Value_Width (G.Rules (K)) /= It.Bits then
                         Fail_At
                           (It.all,

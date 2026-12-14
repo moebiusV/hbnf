@@ -309,6 +309,7 @@ package body HBNF_Grammar is
    --  The rules declared `phrase`: blanks are skipped between their parts even where they hold only text (a rule that is only
    --  plain text with an option or a group is otherwise a token, `ver = DIG [ "." DIG ]`).  Where each was written, for messages.
    Phrase_Bases : Key_Sets.Set;
+   Enum_Targets : Key_Sets.Set;     --  the text rules a bit field is typed by (`sub:4 of op-code`)
    Phrase_Used  : Key_Sets.Set;     --  the hyperrules named in `phrase` that made an instance (they have no rule of their own)
 
    --  The rules declared `flat`: under `layout tape` they keep their children and write no node.
@@ -385,6 +386,7 @@ package body HBNF_Grammar is
       Hidden_Rules.Clear;
       Phrase_Bases.Clear;
       Phrase_Used.Clear;
+      Enum_Targets.Clear;
       Phrase_At.Clear;
       Pat_Instances.Clear;
    end Reset_Warnings;
@@ -3917,6 +3919,20 @@ package body HBNF_Grammar is
                           and then M (M'Last - 1 .. M'Last) = "le";
                         Next (P);
                      end;
+                  end if;
+                  --  `sub:4 of op-code`: the field is the enum of the text rule
+                  if Cur (P).Kind = T_Name and then To_String (Cur (P).Text) = "of"
+                    and then Cur (P).Line = T.Line
+                  then
+                     Next (P);
+                     if Cur (P).Kind /= T_Name then
+                        Bad (Cur (P), "expected a text rule of enum words after `of`: `sub:4 of op-code`, "
+                             & "`op-code = ""ADD""@0 | ""SUB""@1`");
+                     end if;
+                     F.F_Ref := Cur (P).Text;
+                     F.F_Enum := True;
+                     Enum_Targets.Include (To_String (Cur (P).Text));
+                     Next (P);
                   end if;
                end if;
             when T_Octets =>
@@ -16654,6 +16670,8 @@ package body HBNF_Grammar is
    --  a scanner already is a token whatever it is made of (groups, nested
    --  repetitions, alternatives of words): its scanner is a deterministic
    --  automaton built from its text, and its value is the text it matched.
+   function Is_Enum_Field_Target (Rule_Name : String) return Boolean is (Enum_Targets.Contains (Rule_Name));
+
    function Is_Dfa_Token (Rules : Rule_Vectors.Vector; Nm : String)
       return Boolean is
       J : constant Natural := Index_Of (Rules, Nm);

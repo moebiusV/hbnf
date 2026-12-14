@@ -118,6 +118,9 @@ package HBNF_Wire is
       Line   : Natural := 0;
       Col    : Natural := 0;
       Bitsof : Boolean := False;
+      Enum   : Boolean := False;
+      --  `name:4 of Ref`: S_Bits whose value is one of the numbered words of the text rule Ref, an enum (`"ADD"@0 | "SUB"@1`):
+      --  the field has that type, the words and their numbers are in Words.
       --  `name:bitsof(Ref)`, Ref a text rule: it is read as text, its numbered
       --  words (Word_Rule, Width bits each, spelled by Words) are the bits the
       --  rest of the sequence reads, and written back as the words joined by
@@ -226,6 +229,9 @@ package HBNF_Wire is
    --  A rule whose every alternative is one constant of the same width: a
    --  value set, which a field may be constrained by (`ethertype:16`).
    function Is_Value_Set (R : Rule) return Boolean;
+
+   --  The words of an enum field (`name:4 of rule`) for a message: "`ADD`, `SUB`, `LDU`".
+   function Enum_Names (It : Item) return String;
    function Value_Width (R : Rule) return Natural;
 
    --  The smallest standard width (8, 16, 32, 64) that holds N bits.

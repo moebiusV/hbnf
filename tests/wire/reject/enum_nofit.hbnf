@@ -1,0 +1,9 @@
+; Refused: the enum has a word whose number does not fit the field
+prefix none
+whitespace none
+
+msg = "I:" instr ";"
+
+instr = sub:2 of op-code reg:6
+
+op-code = "ADD"@0 | "SUB"@1 | "LDU"@4

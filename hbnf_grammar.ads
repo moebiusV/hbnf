@@ -215,6 +215,10 @@ package HBNF_Grammar is
    --  C, Rust, Zig, Ada and tree-sitter backends emit (hbnf.adb checks the backend).
    function Uses_Backref return Boolean;
 
+   --  True when a bit field of the grammar is typed by this text rule (`sub:4 of op-code`): the text backends that need a way to turn a
+   --  number into the enum and back (Rust) write it for these rules.
+   function Is_Enum_Field_Target (Rule_Name : String) return Boolean;
+
    --  `charset "NAME"` in the file the parse starts from: the code page the whole input is written in ("" when it has none: UTF-8).
    function Root_Charset return String;
 
@@ -335,6 +339,7 @@ package HBNF_Grammar is
             --  count, the repeat count or the condition, as written.
             F_Ref     : Unbounded_String;     --  the rule of a nested record
             F_Bitsof  : Boolean := False;
+            F_Enum    : Boolean := False;   --  `name:4 of rule`: the field is the enum of the text rule F_Ref
             --  `name:bitsof(rule)`: rule is a text rule; its numbered tokens
             --  are the bits the rest of this rule reads.
             F_Min     : Natural := 0;         --  repeats of a nested record

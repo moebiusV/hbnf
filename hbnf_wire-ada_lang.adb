@@ -240,6 +240,16 @@ package body HBNF_Wire.Ada_Lang is
         ("Emit_" & Ada_Case (R));
       function In_Of (R : String) return String is
         ("In_Set_" & Ada_Case (R));
+
+      --  `Var` is one of the numbers of an enum field's words: `Var = 0 or else Var = 1 or else Var = 4`
+      function Enum_Test (It : Item; Var : String) return String is
+         R : Unbounded_String;
+      begin
+         for W of It.Words loop
+            Append (R, (if Length (R) > 0 then " or else " else "") & Var & " = " & Img (W.Value));
+         end loop;
+         return To_String (R);
+      end Enum_Test;
       function Vec_Of (R : String) return String is
         (Ada_Case (R) & "_Vectors");
 
@@ -314,7 +324,7 @@ package body HBNF_Wire.Ada_Lang is
       function Type_Name (It : Item; Owner : String) return String is
       begin
          case It.Kind is
-            when S_Bits     => return Int_Type (It.Bits, It.Signed);
+            when S_Bits     => return (if It.Enum then Type_Of (To_String (It.Ref)) else Int_Type (It.Bits, It.Signed));
             when S_Octets | S_Rest => return "Octets";
             when S_Bit_Expr => return "Unsigned_64";
             when S_Ref      => return Type_Of (To_String (It.Ref));
@@ -818,7 +828,8 @@ package body HBNF_Wire.Ada_Lang is
                      declare
                         Fid : constant String := Def_Field (N);
                      begin
-                        D ("      " & Fid & " : " & Int_Type (It.Bits, It.Signed)
+                        D ("      " & Fid & " : "
+                           & (if It.Enum then Type_Of (To_String (It.Ref)) else Int_Type (It.Bits, It.Signed))
                            & ";");
                         L (Ind, "declare");
                         L (Ind + 1, "Bnf_S" & U & " : constant Natural := Bnf_P.Bit;");
@@ -844,7 +855,16 @@ package body HBNF_Wire.Ada_Lang is
                              & Img (64 - It.Bits) & "), " & Img (64 - It.Bits)
                              & ");");
                         end if;
-                        if It.Ref /= Null_Unbounded_String then
+                        if It.Enum then
+                           --  a number the enum has no word for fails; the conversion is made only for one it has
+                           L (Ind + 1, "if " & Enum_Test (It.all, "Bnf_V" & U) & " then");
+                           L (Ind + 2, Fid & " := " & Type_Of (To_String (It.Ref)) & "'Enum_Val (Long_Long_Integer (Bnf_V"
+                             & U & "));");
+                           L (Ind + 1, "else");
+                           L (Ind + 2, "Fail (Bnf_P, Bnf_S" & U & ", " & W & ", ""is not one of "
+                             & Escape (Enum_Names (It.all)) & """);");
+                           L (Ind + 1, "end if;");
+                        elsif It.Ref /= Null_Unbounded_String then
                            L (Ind + 1, "if not " & In_Of (To_String (It.Ref))
                              & " (Bnf_V" & U & ") then");
                            L (Ind + 2, "Fail (Bnf_P, Bnf_S" & U & ", " & W
@@ -852,7 +872,9 @@ package body HBNF_Wire.Ada_Lang is
                              & To_String (It.Ref) & "` lists"");");
                            L (Ind + 1, "end if;");
                         end if;
-                        if It.Signed then
+                        if It.Enum then
+                           null;
+                        elsif It.Signed then
                            L (Ind + 1, Fid & " := " & Int_Type (It.Bits, True)
                              & " (To_I64 (Bnf_V" & U & "));");
                         else
@@ -1149,7 +1171,8 @@ package body HBNF_Wire.Ada_Lang is
                              & Fid & "));");
                         end if;
                      else
-                        L (Ind + 1, "Bnf_X" & U & " := Unsigned_64 (" & Fid & ");");
+                        L (Ind + 1, "Bnf_X" & U & " := Unsigned_64 ("
+                          & (if It.Enum then Type_Of (To_String (It.Ref)) & "'Enum_Rep (" & Fid & ")" else Fid) & ");");
                         if It.Bits < 64 then
                            L (Ind + 1, "if Shift_Right (Bnf_X" & U & ", "
                              & Img (It.Bits) & ") /= 0 then");
@@ -1158,7 +1181,7 @@ package body HBNF_Wire.Ada_Lang is
                            L (Ind + 1, "end if;");
                         end if;
                      end if;
-                     if It.Ref /= Null_Unbounded_String then
+                     if It.Ref /= Null_Unbounded_String and then not It.Enum then
                         L (Ind + 1, "if not " & In_Of (To_String (It.Ref))
                           & " (Bnf_X" & U & ") then");
                         L (Ind + 2, "Efail (Bnf_W, " & W & ", ""is not one of "

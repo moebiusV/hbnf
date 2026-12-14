@@ -328,6 +328,22 @@ official 2048-word lists as include files (`include "bip39/english.hbnf"`), and
 `tests/wire.sh` reads every word of every list back to its line number.  A union
 of plain words is a sort, not a search.
 
+### A field typed by an enum, `of`
+
+`name:4 of op-code` reads 4 bits whose value is one of the numbers of the words of the text rule `op-code` (an enum, as above), and
+the field's type is that enum:
+
+    msg     = "I:" instr ";"
+    instr   = sub:4 of op-code reg:4
+    op-code = "ADD"@0 | "SUB"@1 | "LDU"@4
+
+In `tests/wire/enumf.hbnf`, `I:` followed by the octet 0x45 reads `sub` as `LDU` (4) and `reg` as 5.  A value the enum has no word for
+(2 or 5 here) is refused, `expected instr.sub: is not one of `ADD`, `SUB`, `LDU``; the writer checks it the same way.  In C the field
+is the enum type (`op_code_t`), in Rust the enum with `OpCode::from_u64` and `to_u64` (written for the enums a field names), in Zig
+`@enumFromInt` and `@intFromEnum`, in Ada the type's `'Enum_Val` and `'Enum_Rep`.  The rule must be a text rule of literal
+alternatives, at least two, every number must fit in the width of the field, and a bit rule is refused with a message that says so.
+Same output in all four backends (`tests/wire.sh`).
+
 ## What is not built yet
 
 - `--writer` for Zig, Ada and Rust writes a whole document of text rules and bit rules (`write_<root>`, `Write_<Root>`), as C does: rules with alternatives (and list entries that are groups with them) record the one they took and the writer follows it, left-recursive lists, a root that is only another rule, a newline after each statement, and the layout hook (`Layout`, a pretty-printer's say). Not written: an alternation inside a group (C does not either).

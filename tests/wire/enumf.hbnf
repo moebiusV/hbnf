@@ -1,0 +1,10 @@
+; An enum-typed bit field (section 26, item 70): `sub:4 of op-code` reads 4 bits and the value must be one of the numbers of the words
+; of the text rule `op-code`; the field has that enum for its type.  A text frame around a record of two nibbles.
+prefix none
+whitespace none
+
+msg = "I:" instr ";"
+
+instr = sub:4 of op-code reg:4
+
+op-code = "ADD"@0 | "SUB"@1 | "LDU"@4

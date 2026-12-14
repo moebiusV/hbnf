@@ -111,6 +111,16 @@ package body HBNF_Wire.C is
       function Fn_Of (R : String) return String is ("parse_rule_" & R);
       function In_Of (R : String) return String is ("in_value_set_" & R);
 
+      --  `v_` is one of the numbers of an enum field's words: `v_ == 0 || v_ == 1 || v_ == 4`
+      function Enum_Test (It : Item) return String is
+         R : Unbounded_String;
+      begin
+         for W of It.Words loop
+            Append (R, (if Length (R) > 0 then " || " else "") & "v_ == " & Img (W.Value));
+         end loop;
+         return To_String (R);
+      end Enum_Test;
+
       function Int_Type (Bits : Natural; Signed : Boolean) return String is
         ((if Signed then "int" else "uint") & Img (Storage_Bits (Bits)) & "_t");
 
@@ -148,7 +158,8 @@ package body HBNF_Wire.C is
                case It.Kind is
                   when S_Const | S_Assert => null;
                   when S_Bits =>
-                     Append (R, Pad (Ind) & Int_Type (It.Bits, It.Signed)
+                     Append (R, Pad (Ind)
+                             & (if It.Enum then Type_Of (To_String (It.Ref)) else Int_Type (It.Bits, It.Signed))
                              & " " & N & ";" & ASCII.LF);
                   when S_Octets | S_Rest =>
                      Append (R, Pad (Ind) & Pfx & "octets_t " & N & ";"
@@ -423,7 +434,12 @@ package body HBNF_Wire.C is
                           & Img (64 - It.Bits) & ") >> " & Img (64 - It.Bits)
                           & ");");
                      end if;
-                     if It.Ref /= Null_Unbounded_String then
+                     if It.Enum then
+                        L (Ind + 1, "if (!(" & Enum_Test (It.all) & ")) {");
+                        L (Ind + 2, "bnf_fail (p, s_, " & W & ", ""is not one of "
+                          & Escape (Enum_Names (It.all)) & """); " & Fail);
+                        L (Ind + 1, "}");
+                     elsif It.Ref /= Null_Unbounded_String then
                         L (Ind + 1, "if (!" & In_Of (To_String (It.Ref))
                           & " (v_)) {");
                         L (Ind + 2, "bnf_fail (p, s_, " & W
@@ -431,7 +447,8 @@ package body HBNF_Wire.C is
                           & To_String (It.Ref) & "` lists""); " & Fail);
                         L (Ind + 1, "}");
                      end if;
-                     L (Ind + 1, Lw & " = (" & Int_Type (It.Bits, It.Signed)
+                     L (Ind + 1, Lw & " = ("
+                       & (if It.Enum then Type_Of (To_String (It.Ref)) else Int_Type (It.Bits, It.Signed))
                        & ")v_;");
                      L (Ind, "}");
                      Scope.Append (Binding'(It.Name, To_Unbounded_String (Lw)));
@@ -683,7 +700,12 @@ package body HBNF_Wire.C is
                            L (Ind + 1, "}");
                         end if;
                      end if;
-                     if It.Ref /= Null_Unbounded_String then
+                     if It.Enum then
+                        L (Ind + 1, "if (!(" & Enum_Test (It.all) & ")) {");
+                        L (Ind + 2, "bnf_wfail (w, " & W & ", ""is not one of "
+                          & Escape (Enum_Names (It.all)) & """); " & Bad);
+                        L (Ind + 1, "}");
+                     elsif It.Ref /= Null_Unbounded_String then
                         L (Ind + 1, "if (!" & In_Of (To_String (It.Ref))
                           & " (v_)) {");
                         L (Ind + 2, "bnf_wfail (w, " & W & ", ""is not one of "

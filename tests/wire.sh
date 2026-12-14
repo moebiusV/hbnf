@@ -127,6 +127,7 @@ check_rust net
 check_rust segwit
 check_rust mnemonic mnemonic_rust mnemonic_ports crypto
 check_rust mixed
+check_rust enumf
 check_rust mixed2
 check_rust mixed3
 check_rust mixed4 mixed4 mixed4_zig
@@ -141,6 +142,7 @@ check_zig net
 check_zig segwit
 check_zig mnemonic mnemonic_zig mnemonic_ports
 check_zig mixed
+check_zig enumf
 check_zig mixed2
 check_zig mixed3
 check_zig mixed4 mixed4 mixed4_zig
@@ -155,6 +157,7 @@ check_ada net
 check_ada segwit segwit segwit Segwit
 check_ada mnemonic mnemonic_ada mnemonic_ports Mnemonic
 check_ada mixed mixed mixed_ada Mixed
+check_ada enumf enumf enumf Enumf
 check_ada mixed2 mixed2 mixed2_ada Mixed2
 check_ada mixed3 mixed3 mixed3_ada Mixed3
 check_ada mixed4 mixed4 mixed4_ada Mixed4
@@ -168,6 +171,7 @@ check_ada segwit_in segwit_in segwit_in_ada Segwit_In
 check net_cbuf "" "" net
 # Text and bit rules in one grammar (the generated text parser is not -Wextra clean)
 check mixed "" "" mixed -w
+check enumf "" "" enumf -w
 check mixed2 "" "" mixed2 -w
 check mixed3 "" "" mixed3 -w
 check mixed4 "" "" mixed4 -w
@@ -235,4 +239,8 @@ expect_error keyword "is a C keyword"
 expect_error odd_little "little-endian needs a whole number of octets"
 expect_error bare_decimal "a bare number"
 expect_error undefined "is not a rule in this file"
+expect_error enum_nofit "does not fit in the"
+expect_error enum_norule "the grammar has no text rule of that name"
+expect_error enum_bitrule "names a bit rule"
+expect_error enum_one "an enum needs at least two words"
 [ "$fail" -eq 0 ] && echo "wire OK" || { echo "wire: $fail FAIL"; exit 1; }

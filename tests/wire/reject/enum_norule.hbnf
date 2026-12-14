@@ -1,0 +1,7 @@
+; Refused: the rule the field names is not there
+prefix none
+whitespace none
+
+msg = "I:" instr ";"
+
+instr = sub:4 of nosuch reg:4

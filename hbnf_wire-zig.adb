@@ -170,6 +170,16 @@ package body HBNF_Wire.Zig is
       function Emit_Fn_Of (R : String) return String is ("emit_rule_" & R);
       function In_Of (R : String) return String is ("in_value_set_" & R);
 
+      --  `v_` is one of the numbers of an enum field's words: `v_ == 0 or v_ == 1 or v_ == 4`
+      function Enum_Test (It : Item) return String is
+         R : Unbounded_String;
+      begin
+         for W of It.Words loop
+            Append (R, (if Length (R) > 0 then " or " else "") & "v_ == " & Img (W.Value));
+         end loop;
+         return To_String (R);
+      end Enum_Test;
+
       function Int_Type (Bits : Natural; Signed : Boolean) return String is
         ((if Signed then "i" else "u") & Img (Storage_Bits (Bits)));
 
@@ -237,7 +247,7 @@ package body HBNF_Wire.Zig is
       function Field_Type (It : Item; Owner : String) return String is
       begin
          case It.Kind is
-            when S_Bits     => return Int_Type (It.Bits, It.Signed);
+            when S_Bits     => return (if It.Enum then Type_Of (To_String (It.Ref)) else Int_Type (It.Bits, It.Signed));
             when S_Octets | S_Rest => return "[]u8";
             when S_Bit_Expr => return "u64";
             when S_Ref      => return Type_Of (To_String (It.Ref));
@@ -457,8 +467,8 @@ package body HBNF_Wire.Zig is
                         Id  : constant String := Def_Field (N);
                      begin
                         L (Ind, "const " & Id & ": "
-                          & Int_Type (It.Bits, It.Signed) & " = blk" & U
-                          & ": {");
+                          & (if It.Enum then Type_Of (To_String (It.Ref)) else Int_Type (It.Bits, It.Signed))
+                          & " = blk" & U & ": {");
                         if It.Ref /= Null_Unbounded_String then
                            L (Ind + 1, "const s_ = p_.bit;");
                         end if;
@@ -486,7 +496,14 @@ package body HBNF_Wire.Zig is
                              & Img (64 - It.Bits) & ")) >> "
                              & Img (64 - It.Bits) & ");");
                         end if;
-                        if It.Ref /= Null_Unbounded_String then
+                        if It.Enum then
+                           L (Ind + 1, "if (!(" & Enum_Test (It.all) & ")) {");
+                           L (Ind + 2, "p_.fail(s_, " & W & ", ""is not one of "
+                             & Escape (Enum_Names (It.all)) & """);");
+                           L (Ind + 2, Fail & ";");
+                           L (Ind + 1, "}");
+                           L (Ind + 1, "break :blk" & U & " @enumFromInt(v_);");
+                        elsif It.Ref /= Null_Unbounded_String then
                            L (Ind + 1, "if (!" & In_Of (To_String (It.Ref))
                              & "(v_)) {");
                            L (Ind + 2, "p_.fail(s_, " & W & ", ""is not one "
@@ -495,7 +512,9 @@ package body HBNF_Wire.Zig is
                            L (Ind + 2, Fail & ";");
                            L (Ind + 1, "}");
                         end if;
-                        if It.Signed then
+                        if It.Enum then
+                           null;
+                        elsif It.Signed then
                            L (Ind + 1, "break :blk" & U & " @as("
                              & Int_Type (It.Bits, True)
                              & ", @truncate(@as(i64, @bitCast(v_))));");
@@ -782,7 +801,7 @@ package body HBNF_Wire.Zig is
                            L (Ind + 1, "var x_: u64 = @bitCast(sv_);");
                         end if;
                      else
-                        L (Ind + 1, "var x_: u64 = " & Id & ";");
+                        L (Ind + 1, "var x_: u64 = " & (if It.Enum then "@intFromEnum(" & Id & ")" else Id) & ";");
                         if It.Bits < 64 then
                            L (Ind + 1, "if ((x_ >> " & Img (It.Bits)
                              & ") != 0) {");
@@ -793,7 +812,7 @@ package body HBNF_Wire.Zig is
                         end if;
                      end if;
                      L (Ind + 1, "_ = &x_;");
-                     if It.Ref /= Null_Unbounded_String then
+                     if It.Ref /= Null_Unbounded_String and then not It.Enum then
                         L (Ind + 1, "if (!" & In_Of (To_String (It.Ref))
                           & "(x_)) {");
                         L (Ind + 2, "w_.fail(" & W & ", ""is not one of the "

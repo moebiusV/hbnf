@@ -199,7 +199,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
    - [x] Value refinements `where (v <= 65535)` over typed scalars (`CHARLAYER` I2): built 2026-12-12 in C, Rust, Zig and Ada (`tests/value.sh`): `v` is the number the element before matched (sign and digits), `col` its column; both in one condition.
    - `charset` directive & full code-page decoding beyond raw bytes and UTF-8 (`R28`, `R351`): single-byte code pages (`ISO-8859-*`, `Windows-125x`, `CP437`/`CP850`, `EBCDIC CP037`/`CP1140`), multi-byte/stateful Asian & legacy code pages (`Shift_JIS`/`CP932`, `EUC-JP`, `GBK`/`GB18030`, `Big5` — proper lead/trail byte decoding so literals, escapes, and character ranges never misfire on trail bytes such as Shift_JIS `0x5C` `\` or `0x22` `"`), `UTF-16`/`UTF-32` (with surrogate pairs), optional `iconv`, and round-trip writing. Integrates directly with islands and switching: file/island-level `charset <encoding>` plus dynamic `=> charset(x)` for embedded islands (MIME parts, XML/HTML encoding declarations, EBCDIC-in-ASCII frames) with zero overhead when unused.
    - String slice `@Off:Len` and unit suffixes (`b`/`B`/`c`/`W`, `R350`, pending Q19).
-   - Enum-typed bit fields (`sub:4 of sub-LDU-B28-1`, `§26/70`).
+   - [x] Enum-typed bit fields (`sub:4 of sub-LDU-B28-1`, `§26/70`): built 2026-12-12 in C, Rust, Zig and Ada (the author approved the meaning: `name:bits of rule`, the rule a text enum, the field typed by it, values outside it refused; `tests/wire/enumf.hbnf`, `WIRE.md`).
    - `--idref` per-type `*_find()` and `merge_*` helpers (pending §5 Q15).
 
 ### Phase 2 — Advanced Parsing Facilities (Unblocks C++23 & ALGOL 68)
