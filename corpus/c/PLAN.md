@@ -30,4 +30,4 @@
    - Reduce native C in `cpp.hbnf` (currently ~1,190 of 1,409 lines) once rewrite/pipeline facilities mature, and confirm with the author whether generated tables in `cpp-gnu.hbnf` and native C count toward the 5,000-line soft limit (`ROADMAP.md` §6 Q5).
 4. [ ] **Downstream compiler experiments (after front ends):**
    - Wire C grammar `%action`/`%emit` into LLVM ORC JIT and `liblld` (`RFCPLAN` step 16).
-   - Exploratory: `c79` front end targeting `facetlang`.
+   - Exploratory: `c79` front end targeting C4.

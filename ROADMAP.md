@@ -61,7 +61,7 @@ HyperBNF is not yacc with prettier syntax. It combines EBNF/ABNF/RFC-readable pr
 
 ## 2. Target Architecture: The 3-Stage + Builder Rewrite Pipeline (R708–R724)
 
-**Status:** **Decided** (`R583`, `R608`, `R610`–`R618`, `R634`, `R703`, `R704`, `R708`–`R724`; **2026-12-10 refinement:** keep Core Facet `Facet-0` as a sister language until `layouts/` and `languages/` are built over the flexible Parser IR, then insert `Facet-0` between them as Tier-2 AST and default jet language); **not yet built**; **details tbd**.
+**Status:** **Decided** (`R583`, `R608`, `R610`–`R618`, `R634`, `R703`, `R704`, `R708`–`R724`; **2026-12-10 refinement:** keep Core C4 as a sister language until `layouts/` and `languages/` are built over the flexible Parser IR, then insert Core C4 between them as Tier-2 AST and default jet language); **not yet built**; **details tbd**.
 
 Today, `hbnf` runs ~32,000 lines of hand-written Ada emitters (`hbnf_c.adb` 13,122 LOC, `hbnf_ada.adb` 7,149, `hbnf_zig.adb` 6,224, `hbnf_rust.adb` 5,446, plus four wire emitters and 71 Mustache `.tmpl` files rendered by `HBNF_Template`). Every new language feature must currently be coded four separate times, and raw C jets (`cpp.hbnf`, `xml.hbnf`, `cobol-copy.hbnf`, `corpus/lisp/*.hbnf`) stay C-only. The decided target architecture replaces that monolith with a uniform pipeline of **HBNF grammars with epilogues, compiled to `.o` files and linked into `hbnf`** (`R712`, `R714`, `R721`):
 
@@ -81,15 +81,15 @@ Today, `hbnf` runs ~32,000 lines of hand-written Ada emitters (`hbnf_c.adb` 13,1
   Stage 3: Language Transformer — languages/<lang>/ (R703–R704, R710)
         │  ONE emitter backend selects the target language's rewrite grammar
         │  + epilogue (.o), rewriting layout-shaped Parser IR into target source text
-        │  (C99/C++, Rust, Zig, Ada, Go, ..., plus Facet-0 / C4 as a sister language).
+        │  (C99/C++, Rust, Zig, Ada, Go, ..., plus C4 as a sister language).
         │  Replaces the 71 Mustache templates (R583, R608) & 4 Ada emitters.
         │  Each language dir may also supply grammar.hbnf to parse native blocks
         │  precisely (replacing the Guess_Language keyword heuristic, R703).
         ▼
-  [Post-Stage-3 Insertion: Core Facet (Facet-0 / C4) Tier-2 AST & Default Jets]
+  [Post-Stage-3 Insertion: Core C4 (C4) Tier-2 AST & Default Jets]
         │  Once `layouts/` and `languages/` are proven over Parser IR, insert
-        │  Facet-0 (`moebiusV/facetlang`, `spec/facet-v4.md`) cleanly between Stage 2
-        │  and Stage 3: Parser IR lowers ONCE into the Facet-0 AST, and `Facet-0`
+        │  Core C4 (`moebiusV/c4`, `spec/c4-v4.md`) cleanly between Stage 2
+        │  and Stage 3: Parser IR lowers ONCE into the Core C4 AST, and Core C4
         │  becomes the portable default jet language (`%emit`, `%where`, `%bind`,
         │  `%action`, `%scan`), while `language C` stays opt-in for OS/kernel glue.
         ▼
@@ -101,8 +101,8 @@ Today, `hbnf` runs ~32,000 lines of hand-written Ada emitters (`hbnf_c.adb` 13,1
 
 ### Settled Pipeline Rules vs. Details TBD
 
-- **Core Facet (`Facet-0` / C4) sister-language staging & C-evolution rule (2026-12-10):** Treat Facet / C4 as an evolution of C — start from standard C (and `corpus/c/c99.hbnf`) and modify incrementally to fit `moebiusV/facetlang` (`spec/facet-v4.md`: *"Standard C except where C4 says otherwise"*). Leave `Facet-0` as a **sister language** (`languages/facet/`) while HBNF finishes its Parser IR, `layouts/`, and `languages/` rewrite backends; once those are in place, inserting `Facet-0` between layout-shaped Parser IR and target languages drops in cleanly without blocking HBNF's Phase 3 rewrite milestone. Start with the ~20 core constructs HBNF parsers and wire codecs actually need (`define`/`fn`, `struct`, `tunion`, `let`/`var`, explicit slices, `if`/`match`, `while`/`loop`, labelled blocks, integer/bit/`be`/`le`/`packed`/`view` ops, arena handles) rather than waiting for 100% of full C4.
-- **Primary rewrite mechanism (`R711`):** Stages 2 and 3 (and the later `Facet-0` Tier-2 stage) use `->`, `=>`, and `=>>`. `%emit{}` is **not** deprecated, but stays for smaller inline value/tape work rather than driving whole backends.
+- **Core C4 sister-language staging & C-evolution rule (2026-12-10):** Treat C4 as an evolution of C — start from standard C (and `corpus/c/c99.hbnf`) and modify incrementally to fit `moebiusV/c4` (`spec/c4-v4.md`: *"Standard C except where C4 says otherwise"*). Leave Core C4 as a **sister language** (`languages/c4/`) while HBNF finishes its Parser IR, `layouts/`, and `languages/` rewrite backends; once those are in place, inserting Core C4 between layout-shaped Parser IR and target languages drops in cleanly without blocking HBNF's Phase 3 rewrite milestone. Start with the ~20 core constructs HBNF parsers and wire codecs actually need (`define`/`fn`, `struct`, `tunion`, `let`/`var`, explicit slices, `if`/`match`, `while`/`loop`, labelled blocks, integer/bit/`be`/`le`/`packed`/`view` ops, arena handles) rather than waiting for 100% of full C4.
+- **Primary rewrite mechanism (`R711`):** Stages 2 and 3 (and the later Core C4 Tier-2 stage) use `->`, `=>`, and `=>>`. `%emit{}` is **not** deprecated, but stays for smaller inline value/tape work rather than driving whole backends.
 - **No trust model (`R704`):** Users choose their `languages/`, `layouts/`, and `builders/` directories (installed under `/usr/share` with per-project overrides, `R617`).
 - **Compiled `.o` execution (`R712`, `R721`):** Stage grammars need not run interpreted; they compile to `.o` files linked into `hbnf`.
 - **Implementer's draft IR operation inventory (*details tbd*; flexible count — ~40 ops initial draft, varied as needed):** `rule(name, type)`, `seq`, `choice(branches)` with rollback marks, `repeat(min, max)`, `lit(text, case)`, `range(set)`, `call(rule, args)`, `ahead(not/and)`, `except`, `set_field(path)`, `list_push`, `ctx_add/has/mark/reset`, `scope_exit` (committed-exit enumeration), `fact_put/get/inc` (trail-backed counters), `rewrite(template, restart|continue)`, `emit`, `where`, `bind`, `action`, `scan`, `fail(expected)`, `skip_ws`, `col_test`, plus type constructors `struct`, `enum`, `list`, `scalar`, `alias` with `field` and `variant`.
@@ -211,13 +211,13 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
    - [x] **Counting facts (all 4 backends, `tests/scope-facts.sh`):** `=> tag.attr += K` / `=> tag.attr -= K`, declarative predicates `%where (tag.attr <op> K)`, and target accessors (`HBNF_COUNT`/`HBNF_INC` in C, `cx_fact_count`/`cx_fact_inc` in Rust/Zig, `Cx_Fact_Count`/`Cx_Fact_Inc` in Ada), recorded on the same undo trail as `fact_put` and `ctx_add` with zero overhead when unused (`#ifdef HBNF_FACTS` in C).
 4. [ ] **Annex A surface notation (`R594`):** `opt`, `X-seq`, `X-list`.
 
-### Phase 3 — 3-Stage + Builder Rewrite Pipeline (`R708`–`R724`) & Post-Stage-3 `Facet-0` Insertion
+### Phase 3 — 3-Stage + Builder Rewrite Pipeline (`R708`–`R724`) & Post-Stage-3 Core C4 Insertion
 
 1. [ ] **3.1 Freeze Tier-1 Parser IR (`irops.hbnf`, flexible op set — ~40 ops initial draft, varied as needed):** Refactor `hbnf_c.adb` into IR generation + lowering. *Gate:* Byte-identical generated C across all `corpus/` and `tests/` grammars.
 2. [ ] **3.2 Migrate `layouts/` to rewrite grammars (`R709`):** Express `ast`, `tape` (including `str`/`bool`/`flag`/fixed-width numbers), `tailq`, `rb`, and custom opcode/SVG/table layouts (integrating `%role`/`%title` without Mustache) directly as rewrite grammars over Tier-1 Parser IR.
-3. [ ] **3.3 Migrate `languages/` (C, Rust, Zig, Ada) + sister language `Facet-0` (`R703`–`R704`, `R710`):** Port C first (byte-identical gate), then Rust (smallest, 5,446 LOC), then Zig, then Ada (including status-return API `R396` and full backend parity) as rewrite grammars over the layout-shaped Parser IR, alongside `Facet-0` (C4) as a sister language (`languages/facet/`). Delete `hbnf_{c,rust,zig,ada}.adb`, `hbnf_wire-*.adb`, and retire the 71 `templates/*.tmpl` files (`R583`, `R608`). Replace `Guess_Language` with real target-language `grammar.hbnf` parsing (`R703`).
+3. [ ] **3.3 Migrate `languages/` (C, Rust, Zig, Ada) + sister language Core C4 (`R703`–`R704`, `R710`):** Port C first (byte-identical gate), then Rust (smallest, 5,446 LOC), then Zig, then Ada (including status-return API `R396` and full backend parity) as rewrite grammars over the layout-shaped Parser IR, alongside Core C4 as a sister language (`languages/c4/`). Delete `hbnf_{c,rust,zig,ada}.adb`, `hbnf_wire-*.adb`, and retire the 71 `templates/*.tmpl` files (`R583`, `R608`). Replace `Guess_Language` with real target-language `grammar.hbnf` parsing (`R703`).
 4. [ ] **3.4 Acceptance test — 5th language with zero Ada:** Add Go, Python, or Java strictly as a `languages/<lang>/` directory verified by corpus differential tests.
-5. [ ] **3.5 Insert `Facet-0` (C4) between Parser IR and `languages/` (Tier-2 AST & Default Jet Language):** Once `layouts/` and `languages/` are built and proven over Parser IR, slot Core Facet (`facet0.hbnf`, evolved directly from `corpus/c/c99.hbnf`) between layout-shaped Parser IR and target languages (`Facet-0 -> C99/C++` near-identity; dynamic/GC targets map high-level structs/tunions/slices natively or from Tier-1 IR where cleaner). `Facet-0` becomes the default portable jet language (`%emit`/`%where`/`%bind`/`%action`/`%scan`) so `cpp.hbnf`, `xml.hbnf`, `cobol-copy.hbnf`, and `corpus/lisp` hooks become multi-backend automatically (`language C` stays opt-in).
+5. [ ] **3.5 Insert Core C4 between Parser IR and `languages/` (Tier-2 AST & Default Jet Language):** Once `layouts/` and `languages/` are built and proven over Parser IR, slot Core C4 (`c4-core.hbnf`, evolved from `corpus/c/c99.hbnf`) between layout-shaped Parser IR and target languages (`Core C4 -> C99/C++` near-identity; dynamic/GC targets map high-level structs/tunions/slices natively or from Tier-1 IR where cleaner). Core C4 becomes the default portable jet language (`%emit`/`%where`/`%bind`/`%action`/`%scan`) so `cpp.hbnf`, `xml.hbnf`, `cobol-copy.hbnf`, and `corpus/lisp` hooks become multi-backend automatically (`language C` stays opt-in).
 6. [ ] **3.6 Build & packaging stage (`builders/`):** Implement `build` directive, `hbnfversion`, `project.conf` grammar, `/usr/share` installation + project overrides (`R610`–`R618`, `R634`, `R715`, `R718`–`R720`), and builder grammars (`standalone`, `make`, `cmake`, `cargo`, `autoconf`, `ninja`, Python/Node packagers).
 7. [ ] **3.7 Self-hosted front-end readers (`R722`–`R724`):** Replace `hbnf_grammar.adb` with per-dialect HBNF grammars (`ebnf`, `abnf`, `ybnf`, `hbnf`, etc.) + minimal epilogues linking Ada analysis/optimisation; add `--preserve` pretty-printer & historical styles.
 
