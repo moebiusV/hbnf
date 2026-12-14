@@ -1,0 +1,12 @@
+ok	L a , b , c ;
+ok	L a ;
+ok	L a ; x
+bad	L a ; y
+bad	L a , ;
+bad	L ;
+ok	S a b c .
+bad	S .
+ok	O !
+ok	O a b !
+ok	Q q q ?
+bad	Q q q q q ?

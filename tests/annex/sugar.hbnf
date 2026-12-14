@@ -1,0 +1,10 @@
+; Annex A surface notation (R594), as the ISO standards write their grammar: a name that no rule defines and that ends in -seq, -list or
+; -opt, where what is left is a rule, is read where it stands: item-list is `item *( "," item )`, item-seq is `1*item`, tail-opt is
+; `[ tail ]`, and they nest (item-seq-opt).  A rule defined with such a name wins.
+prefix none
+whitespace ws
+top  = "L" item-list ";" tail-opt / "S" item-seq "." / "O" item-seq-opt "!" / "Q" quiet-seq "?"
+item = word
+tail = "x"
+quiet-seq = "q" "q"
+ws   = *" "

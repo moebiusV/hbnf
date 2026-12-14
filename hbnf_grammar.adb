@@ -14778,6 +14778,7 @@ package body HBNF_Grammar is
       Layout_Dir := To_Unbounded_String (Dir);
    end Set_Layout_Dir;
 
+   procedure Expand_Annex_Sugar (Rules : in out Rule_Vectors.Vector);
    procedure Inline_Left_Recursion (Rules : in out Rule_Vectors.Vector);
    procedure Split_Tight_Joins (Rules : in out Rule_Vectors.Vector);
    procedure Apply_Phrase (Rules : in out Rule_Vectors.Vector);
@@ -15228,6 +15229,7 @@ package body HBNF_Grammar is
       end loop;
       Result := Override (Local, Included, First_Defined);
       if File_Depth = 1 then
+         Expand_Annex_Sugar (Result);
          Check_Scope_Names (Result);
          if not Scope_Defs.Is_Empty then
             declare
@@ -16186,6 +16188,144 @@ package body HBNF_Grammar is
    begin
       Scan_Look := On;
    end Set_Scan_Look;
+
+   --  Annex A surface notation (R594): a name that no rule defines and that ends in `-seq`, `-list` or `-opt`, where what is left is a
+   --  rule (or is such a name itself), is read as the ISO standards read it, where it stands: `X-seq` is `1*X`, `X-list` is
+   --  `X *( "," X )` and `X-opt` is `[ X ]`.  A rule of that name always wins.
+   procedure Expand_Annex_Sugar (Rules : in out Rule_Vectors.Vector) is
+
+      function Defined (N : String) return Boolean is
+        (Index_Of (Rules, N) /= 0 or else Is_Core_Name (N));
+
+      function Ends (N, Suffix : String) return Boolean is
+        (N'Length > Suffix'Length and then N (N'Last - Suffix'Length + 1 .. N'Last) = Suffix);
+
+      function Base (N, Suffix : String) return String is (N (N'First .. N'Last - Suffix'Length));
+
+      function Name_El (N : String) return Element_Access is
+        (new Element'(Kind => Name, Min => 1, Max => 1, Name => To_Unbounded_String (N), Fold => False,
+                      Args => Null_Unbounded_String));
+
+      function Is_Sugar (N : String) return Boolean;
+
+      --  what a name stands for: the rule itself, or the sugar it spells (new elements each time: they may be used twice)
+      function Atom (N : String) return Element_Vectors.Vector;
+
+      function Group_Of (V : Element_Vectors.Vector; Min : Natural; Max : Integer) return Element_Access is
+        (new Element'(Kind => Group, Min => Min, Max => Max, Items => V));
+
+      function Expansion (N : String) return Element_Vectors.Vector is
+         R : Element_Vectors.Vector;
+      begin
+         if Ends (N, "-opt") then
+            R.Append (Group_Of (Atom (Base (N, "-opt")), 0, 1));
+         elsif Ends (N, "-seq") then
+            declare
+               In_V : constant Element_Vectors.Vector := Atom (Base (N, "-seq"));
+            begin
+               if Natural (In_V.Length) = 1 and then In_V.First_Element.Kind = Name
+                 and then In_V.First_Element.Min = 1 and then In_V.First_Element.Max = 1
+               then
+                  declare
+                     E : constant Element_Access := In_V.First_Element;
+                  begin
+                     E.Max := -1;
+                     R.Append (E);
+                  end;
+               else
+                  R.Append (Group_Of (In_V, 1, -1));
+               end if;
+            end;
+         else
+            --  `-list`: X *( "," X )
+            declare
+               Tail : Element_Vectors.Vector;
+            begin
+               Tail.Append (new Element'(Kind => Literal, Min => 1, Max => 1, Lit => To_Unbounded_String (","),
+                                         No_Case => False, Has_Value => False, Value => 0));
+               for E of Atom (Base (N, "-list")) loop
+                  Tail.Append (E);
+               end loop;
+               for E of Atom (Base (N, "-list")) loop
+                  R.Append (E);
+               end loop;
+               R.Append (Group_Of (Tail, 0, -1));
+            end;
+         end if;
+         return R;
+      end Expansion;
+
+      function Is_Sugar (N : String) return Boolean is
+        (not Defined (N)
+         and then ((Ends (N, "-opt") and then (Defined (Base (N, "-opt")) or else Is_Sugar (Base (N, "-opt"))))
+                   or else (Ends (N, "-seq") and then (Defined (Base (N, "-seq")) or else Is_Sugar (Base (N, "-seq"))))
+                   or else (Ends (N, "-list") and then (Defined (Base (N, "-list")) or else Is_Sugar (Base (N, "-list"))))));
+
+      function Atom (N : String) return Element_Vectors.Vector is
+         R : Element_Vectors.Vector;
+      begin
+         if Defined (N) then
+            R.Append (Name_El (N));
+            return R;
+         end if;
+         return Expansion (N);
+      end Atom;
+
+      procedure Walk (V : in out Element_Vectors.Vector) is
+         New_V : Element_Vectors.Vector;
+         Done  : Boolean := False;
+      begin
+         for E of V loop
+            if E.Kind = Name and then E.Args = Null_Unbounded_String and then Is_Sugar (To_String (E.Name)) then
+               declare
+                  Ex : constant Element_Vectors.Vector := Expansion (To_String (E.Name));
+               begin
+                  Done := True;
+                  if E.Min /= 1 or else E.Max /= 1 then
+                     New_V.Append (Group_Of (Ex, E.Min, E.Max));
+                  else
+                     for X of Ex loop
+                        New_V.Append (X);
+                     end loop;
+                  end if;
+               end;
+            else
+               if E.Kind = Group then
+                  declare
+                     Items : Element_Vectors.Vector := E.Items;
+                  begin
+                     Walk (Items);
+                     E.Items := Items;
+                  end;
+               elsif E.Kind = Block and then not E.Look.Is_Empty then
+                  declare
+                     Look : Element_Vectors.Vector := E.Look;
+                  begin
+                     Walk (Look);
+                     E.Look := Look;
+                  end;
+               end if;
+               New_V.Append (E);
+            end if;
+         end loop;
+         if Done then
+            V := New_V;
+         end if;
+      end Walk;
+   begin
+      for J in 1 .. Natural (Rules.Length) loop
+         if (for some C of To_String (Rules (J).Name) => C = '(') then
+            null;                     --  a hyperrule's body is read when it is used
+         else
+            declare
+               Pat : Element_Vectors.Vector := Rules (J).Pattern;
+            begin
+               Walk (Pat);
+               Rules (J).Pattern := Pat;
+            end;
+         end if;
+      end loop;
+   end Expand_Annex_Sugar;
 
    --  Left recursion through another rule (`expr = term "+" word | word`, `term = expr "-" word`): the rules on the left path are
    --  written into the rule where it starts, until the recursion is direct, and Rewrite_Left_Recursion makes the loop of it.  The

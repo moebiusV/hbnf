@@ -30,6 +30,7 @@
 - [x] **Parameterised W-grammar hyperrules:** Rule parameters, bounded domains (`binary(N in 1..17)`), pattern arguments (`phrases("SIZE" "ERROR")`), literal joins (`"END-" + K`), indentation/column tracking (`%num`, `%spaces N`, `%col`), `%start` root pinning, `<prose-val>` placeholders.
 - [x] **Shared beginnings are read once before `eol`, `bol`, `!x` and `&x` (`§26/48`, first half, 2026-12-12, `tests/factor.sh` `ladder-look`):** `e = x 1*( op x ) | x !"~"` no longer reads `x` twice at every level.
 - [x] **An empty repetition leaves the blanks alone (`§26/47`, 2026-12-12, `tests/blanks.sh`, all four backends):** `word *tail eol` holds where the word ends, whatever the white space takes.
+- [x] **Annex A surface notation, `X-seq` `X-list` `X-opt` (`R594`, 2026-12-12, `tests/annex.sh`, all backends; reader only):** an undefined name so ending is `1*X`, `X *( "," X )`, `[ X ]` where it stands.
 - [x] **Enum-typed bit fields, `sub:4 of op-code` (`§26/70`, 2026-12-12, `tests/wire.sh` `enumf`, all four backends):** the field is the enum of a text rule, values it has no word for are refused, the writer as well.
 - [x] **Value refinements, `x where ( v <= 65535 )` (2026-12-12, `tests/value.sh`, all backends):** the number an element matched is tested after it; with `col` in one condition.
 - [x] **Glue, `a + b` (2026-12-12, `tests/phrase/glue.hbnf`, all backends):** nothing is skipped between a literal or rule name and the one before it, in a phrase rule: `call = word + "(" int + ")"`.
