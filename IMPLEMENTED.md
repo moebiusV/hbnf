@@ -82,7 +82,7 @@
 | Capability | C | Rust | Zig | Ada | Tree-sitter | Verified Notes |
 |---|:---:|:---:|:---:|:---:|:---:|---|
 | Core ABNF/EBNF/BNF/YBNF, char rules, UTF-8, `a - b` | Yes | Yes | Yes | Yes | Partial | TS drops lookaheads & bit fields |
-| Direct LR & tail right recursion (`2740eed`) | Yes | Yes | Yes | Yes | Yes (LR) | Indirect LR still refused (`R168`) |
+| Direct LR & tail right recursion (`2740eed`) | Yes | Yes | Yes | Yes | Yes (LR) | Indirect LR (`R168`): written into the rule it recurses through until direct, with a warning (2026-12-12, `tests/leftrec/indirect.hbnf`) |
 | Shared-beginning factoring (`Factor`) | Yes | Yes | Yes | Yes | N/A | Off on first-byte dispatch / leading block (`§26/48`) |
 | Operator ladder fast path (`--no-ladder`) | **Yes** | No | No | No | No | C-only |
 | `where (col ...)`, `bol`/`eol`, lookahead `Iter` | Yes | Yes | Yes | Yes | No | All 4 backends |

@@ -1,0 +1,10 @@
+ok	x ;
+ok	x - y + z ;
+ok	x - y + z - y + z ;
+bad	x - y ;
+bad	x + z ;
+bad	x - y + z - y ;
+ok	x - y !
+ok	x - y + z - y !
+bad	x !
+bad	x - y + z !

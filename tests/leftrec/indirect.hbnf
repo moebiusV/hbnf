@@ -1,0 +1,9 @@
+; Left recursion through another rule (section 26 / Phase 2, R168): expr begins with term and term begins with expr.  hbnf writes each
+; rule's left path into it, where it begins, until the recursion is direct, and reads that as a loop: `expr = expr "-" word "+" word
+; | word` and `term = term "+" word "-" word | word "-" word`.  Both rules are used here.
+prefix none
+whitespace ws
+top  = expr ";" / term "!"
+expr = term "+" word | word
+term = expr "-" word
+ws   = *" "

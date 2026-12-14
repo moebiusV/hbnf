@@ -14778,6 +14778,7 @@ package body HBNF_Grammar is
       Layout_Dir := To_Unbounded_String (Dir);
    end Set_Layout_Dir;
 
+   procedure Inline_Left_Recursion (Rules : in out Rule_Vectors.Vector);
    procedure Split_Tight_Joins (Rules : in out Rule_Vectors.Vector);
    procedure Apply_Phrase (Rules : in out Rule_Vectors.Vector);
 
@@ -15255,6 +15256,7 @@ package body HBNF_Grammar is
                end loop;
             end;
          end if;
+         Inline_Left_Recursion (Result);
          Apply_Actions (Result);
          Resolve_Captures (Result);
          Resolve_Ups (Result, Up_Static);
@@ -16184,6 +16186,136 @@ package body HBNF_Grammar is
    begin
       Scan_Look := On;
    end Set_Scan_Look;
+
+   --  Left recursion through another rule (`expr = term "+" word | word`, `term = expr "-" word`): the rules on the left path are
+   --  written into the rule where it starts, until the recursion is direct, and Rewrite_Left_Recursion makes the loop of it.  The
+   --  language is the same; the rule's tree has no node for a rule written into it (its parts are the rule's own), and hbnf says so.
+   procedure Inline_Left_Recursion (Rules : in out Rule_Vectors.Vector) is
+      Orig : constant Rule_Vectors.Vector := Rules;     --  the bodies as written: each rule is made direct from these
+
+      type Slice is record
+         First, Last : Natural;
+      end record;
+      package Slice_Vectors is new Ada.Containers.Vectors (Positive, Slice);
+
+      function Plain (R : Rule) return Boolean is
+        (R.Jet_Code = Null_Unbounded_String and then R.Action_Code = Null_Unbounded_String
+         and then R.Left_Bases = 0
+         and then (for all C of To_String (R.Name) => C /= '(') and then not R.Pattern.Is_Empty);
+
+      function Alternatives (V : Element_Vectors.Vector) return Slice_Vectors.Vector is
+         R     : Slice_Vectors.Vector;
+         First : Natural := 1;
+      begin
+         for K in 1 .. Natural (V.Length) + 1 loop
+            if K > Natural (V.Length) or else V (K).Kind = Alt then
+               R.Append (Slice'(First, K - 1));
+               First := K + 1;
+            end if;
+         end loop;
+         return R;
+      end Alternatives;
+
+      --  the rule an alternative begins with, "" if it begins with anything else
+      function Leftmost (V : Element_Vectors.Vector; S : Slice) return String is
+        (if S.First <= S.Last and then V (S.First).Kind = Name and then V (S.First).Min = 1
+            and then V (S.First).Max = 1 and then V (S.First).Args = Null_Unbounded_String
+         then To_String (V (S.First).Name) else "");
+
+      --  does the left path of rule N come back to Target?
+      function Reaches (N, Target : String; Seen : in out Key_Sets.Set) return Boolean is
+         J : constant Natural := Index_Of (Orig, N);
+      begin
+         if J = 0 or else Seen.Contains (N) or else not Plain (Orig (J)) then
+            return False;
+         end if;
+         Seen.Include (N);
+         for S of Alternatives (Orig (J).Pattern) loop
+            declare
+               L : constant String := Leftmost (Orig (J).Pattern, S);
+            begin
+               if L = Target or else (L /= "" and then Reaches (L, Target, Seen)) then
+                  return True;
+               end if;
+            end;
+         end loop;
+         return False;
+      end Reaches;
+
+      function Has_Guard (V : Element_Vectors.Vector) return Boolean is
+        (for some E of V => E.Kind = Alt and then E.Guard /= 0);
+   begin
+      for J in 1 .. Natural (Rules.Length) loop
+         declare
+            A       : constant String := To_String (Rules (J).Name);
+            Changed : Boolean := False;
+         begin
+            if Plain (Orig (J)) then
+               for Round in 1 .. 8 loop
+                  declare
+                     Pat   : constant Element_Vectors.Vector := Rules (J).Pattern;
+                     New_P : Element_Vectors.Vector;
+                     Hit   : Boolean := False;
+                     First : Boolean := True;
+                  begin
+                     exit when Has_Guard (Pat) or else Natural (Pat.Length) > 4000;
+                     for S of Alternatives (Pat) loop
+                        declare
+                           L    : constant String := Leftmost (Pat, S);
+                           Seen : Key_Sets.Set;
+                           K    : constant Natural := (if L = "" or else L = A then 0 else Index_Of (Orig, L));
+                        begin
+                           if K /= 0 and then Plain (Orig (K)) and then not Has_Guard (Orig (K).Pattern)
+                             and then Reaches (L, A, Seen)
+                           then
+                              --  each alternative of the rule, then the rest of this one
+                              Hit := True;
+                              Warn_Once ("leftrec:" & A & ":" & L, "",
+                                         "`" & A & "` is left recursive through `" & L & "`: `" & L & "` is written into `" & A
+                                         & "` where it begins, so that the recursion is direct and a loop; the tree of `" & A
+                                         & "` has no node for `" & L & "` (its parts are `" & A & "`'s own)");
+                              for T of Alternatives (Orig (K).Pattern) loop
+                                 if not First then
+                                    New_P.Append (new Element'(Kind => Alt, Min => 1, Max => 1, Guard => 0, Union => False));
+                                 end if;
+                                 First := False;
+                                 for X in T.First .. T.Last loop
+                                    New_P.Append (Orig (K).Pattern (X));
+                                 end loop;
+                                 for X in S.First + 1 .. S.Last loop
+                                    New_P.Append (Pat (X));
+                                 end loop;
+                              end loop;
+                           else
+                              if not First then
+                                 New_P.Append (new Element'(Kind => Alt, Min => 1, Max => 1, Guard => 0, Union => False));
+                              end if;
+                              First := False;
+                              for X in S.First .. S.Last loop
+                                 New_P.Append (Pat (X));
+                              end loop;
+                           end if;
+                        end;
+                     end loop;
+                     exit when not Hit;
+                     Rules (J).Pattern := New_P;
+                     Changed := True;
+                  end;
+               end loop;
+               if Changed then
+                  declare
+                     Pat   : Element_Vectors.Vector := Rules (J).Pattern;
+                     Bases : Natural;
+                  begin
+                     Rewrite_Left_Recursion (Rules (J).Name, 1, Pat, Bases);
+                     Rules (J).Pattern := Pat;
+                     Rules (J).Left_Bases := Bases;
+                  end;
+               end if;
+            end if;
+         end;
+      end loop;
+   end Inline_Left_Recursion;
 
    --  `IDENT + "(" args ")"`: `a + b` joins a literal or a rule name to the one before it with nothing skipped between them.
    --  A join of words is one literal (Parse_Join) and, with a parameter in it, is settled when the hyperrule is used.  A join with
