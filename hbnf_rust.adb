@@ -2939,7 +2939,7 @@ package body HBNF_Rust is
             J : Natural := K - 1;
          begin
             while J > First and then Els (J).Kind = Block
-              and then Els (J).Op in B_Test | B_Not_Test | B_As | B_Num | B_Both | B_Where | B_Bind_Code
+              and then Els (J).Op in B_Test | B_Not_Test | B_As | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code
             loop
                J := J - 1;
             end loop;
@@ -2958,7 +2958,7 @@ package body HBNF_Rust is
          begin
             if not Skips or else E.Kind /= Name or else Is_Core (To_String (E.Name))
               or else (K < Last and then Els (K + 1).Kind = Block
-                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Both | B_Where | B_Bind_Code)
+                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code)
               or else HBNF_Grammar.Is_Char_Rule (Rules, To_String (E.Name))
             then
                return False;
@@ -3173,8 +3173,8 @@ package body HBNF_Rust is
                E : constant Element_Access := Els (K);
             begin
                if K < Last and then Els (K + 1).Kind = Block
-                 and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Both | B_Where | B_Bind_Code
-                 and then not (Els (K).Kind = Block and then Els (K).Op in B_Test | B_Not_Test | B_As | B_Num | B_Both | B_Where | B_Bind_Code)
+                 and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code
+                 and then not (Els (K).Kind = Block and then Els (K).Op in B_Test | B_Not_Test | B_As | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code)
                then
                   Append (Buf, Ind & "let es_" & Sid & "_" & Img (K) & " = p.pos;");
                   Append (Buf, LF);
@@ -3371,6 +3371,21 @@ package body HBNF_Rust is
                           & Img (Natural'Max (0, HBNF_Grammar.Slot_Of
                               (To_String (Rules (Owner).Name), To_String (E.Ctx))))
                           & "] = v_; }");
+                        Append (Buf, LF);
+                     elsif E.Op = B_Val_Test then
+                        --  `x where (v <= 65535)`: the number the element before matched, and the column it starts in
+                        Append (Buf, Ind & "{ let k_ = p.pos; "
+                          & (if Skips and then not Blanks_Before (K) then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
+                               & "; p.skip_ws(); " else "")
+                          & "let st_ = " & (if Skips and then not Blanks_Before (K) then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
+                          & "; p.pos = k_; let b_ = p.text.as_bytes(); let mut v_: i64 = 0; let mut c_: i64 = 0;"
+                          & " let mut q_ = st_; let mut n_ = false;"
+                          & " if q_ < k_ && b_[q_] == b'-' { n_ = true; q_ += 1; }"
+                          & " while q_ < k_ && b_[q_].is_ascii_digit() { v_ = v_.wrapping_mul(10).wrapping_add((b_[q_] - b'0') as i64); q_ += 1; }"
+                          & " if n_ { v_ = -v_; } let mut r_ = st_;"
+                          & " while r_ > 0 && b_[r_ - 1] != b'\n' && b_[r_ - 1] != b'\r' { r_ -= 1; if (b_[r_] & 0xC0) != 0x80 { c_ += 1; } }"
+                          & " let _ = (v_, c_); if !(" & HBNF_Grammar.Col_Condition_Text (To_String (E.Path), "rust")
+                          & ") { p.pos = st_; let e_ = p.fail(""a value where `" & To_String (E.Path) & "`""); p.pos = k_; return Err(e_); } }");
                         Append (Buf, LF);
                      elsif E.Op = B_Both then
                         --  `a intersect b` and `x in ( "a" "b" )`: the text the element before matched is read again by the rule b (or is

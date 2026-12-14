@@ -2218,7 +2218,7 @@ package body HBNF_Ada is
          begin
             if not Skips or else E.Kind /= Name or else Is_Core (To_String (E.Name))
               or else (K < Last and then Els (K + 1).Kind = Block
-                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Both | B_Where | B_Bind_Code)
+                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code)
               or else HBNF_Grammar.Is_Char_Rule (Rules, To_String (E.Name))
             then
                return False;
@@ -2232,7 +2232,7 @@ package body HBNF_Ada is
          Wrapped : constant Boolean := Tree_Here
            or else (for some K in First .. Last => Self_Skipping (Els (K), K)) or else
            (for some K in First .. Last =>
-              Els (K).Kind = Block and then Els (K).Op in B_As | B_Num | B_Both | B_Test | B_Not_Test | B_Scope | B_Reread | B_Where | B_Bind_Code);
+              Els (K).Kind = Block and then Els (K).Op in B_As | B_Num | B_Val_Test | B_Both | B_Test | B_Not_Test | B_Scope | B_Reread | B_Where | B_Bind_Code);
          Ovr_Was : constant Natural := Ovr_N;
          Skip_To : Natural := 0;     --  the members of an `all of ( ... )` that its marker has written
          --  the number of the sequence that declared the tag, when a rewrite above it reads it
@@ -2357,7 +2357,7 @@ package body HBNF_Ada is
             return To_String (R);
          end Tmpl_Ada;
          function Is_Op (J : Natural) return Boolean is
-           (Els (J).Kind = Block and then Els (J).Op in B_Test | B_Not_Test | B_As | B_Num | B_Both | B_Where | B_Bind_Code);
+           (Els (J).Kind = Block and then Els (J).Op in B_Test | B_Not_Test | B_As | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code);
          function Base_Of (K : Natural) return Natural is
             J : Natural := K - 1;
          begin
@@ -2495,7 +2495,7 @@ package body HBNF_Ada is
                      Append (Buf, Ind & "   Es_" & Sid & "_" & Img (Base_Of (K)) & " : Natural := 1;");
                      Append (Buf, LF);
                   end if;
-               elsif Els (K).Kind = Block and then Els (K).Op in B_Num | B_Both | B_Test | B_Not_Test | B_Where | B_Bind_Code then
+               elsif Els (K).Kind = Block and then Els (K).Op in B_Num | B_Val_Test | B_Both | B_Test | B_Not_Test | B_Where | B_Bind_Code then
                   if not Is_Op (K - 1) then
                      Append (Buf, Ind & "   Es_" & Sid & "_" & Img (Base_Of (K)) & " : Natural := 1;");
                      Append (Buf, LF);
@@ -2651,7 +2651,7 @@ package body HBNF_Ada is
                E : constant Element_Access := Els (K);
             begin
                if K < Last and then Els (K + 1).Kind = Block
-                 and then Els (K + 1).Op in B_As | B_Num | B_Both | B_Test | B_Not_Test | B_Where | B_Bind_Code
+                 and then Els (K + 1).Op in B_As | B_Num | B_Val_Test | B_Both | B_Test | B_Not_Test | B_Where | B_Bind_Code
                  and then not Is_Op (K)
                then
                   Append (Buf, Ind & "Es_" & Sid & "_" & Img (K) & " := P.Pos;");
@@ -3400,6 +3400,50 @@ package body HBNF_Ada is
                           & Natural'Image (Natural'Max (0, HBNF_Grammar.Slot_Of
                               (To_String (Rules (Owner).Name), To_String (E.Ctx))))
                           & ", Vv); end;");
+                        Append (Buf, LF);
+                     elsif E.Op = B_Val_Test then
+                        --  `x where (v <= 65535)`: the number the element before matched, and the column it starts in
+                        Append (Buf, Ind & "declare");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   Kq : constant Natural := P.Pos;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   St : Natural := Es_" & Sid & "_" & Img (Base_Of (K)) & ";");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   Vv, Cc : Long_Long_Integer := 0;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   Qq : Natural;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   Neg : Boolean := False;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "begin");
+                        Append (Buf, LF);
+                        if Skips and then not Blanks_Before (K) then
+                           Append (Buf, Ind & "   P.Pos := St; Skip_Ws (P); St := P.Pos; P.Pos := Kq;");
+                           Append (Buf, LF);
+                        end if;
+                        Append (Buf, Ind & "   Qq := St;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   if Qq < Kq and then P.Text (Qq) = '-' then Neg := True; Qq := Qq + 1; end if;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   while Qq < Kq and then P.Text (Qq) in '0' .. '9' loop"
+                          & " Vv := Vv * 10 + Long_Long_Integer (Character'Pos (P.Text (Qq)) - 48); Qq := Qq + 1; end loop;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   if Neg then Vv := -Vv; end if;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   Qq := St;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   while Qq > P.Text'First and then P.Text (Qq - 1) /= ASCII.LF and then P.Text (Qq - 1) /= ASCII.CR loop");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "      Qq := Qq - 1;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "      if Character'Pos (P.Text (Qq)) / 64 /= 2 then Cc := Cc + 1; end if;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   end loop;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "   if not (" & HBNF_Grammar.Col_Condition_Text (To_String (E.Path), "ada")
+                          & ") then P.Pos := St; Fail (P, ""a value where `" & To_String (E.Path) & "`""); P.Pos := Kq; " & To_String (FA) & " end if;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "end;");
                         Append (Buf, LF);
                      elsif E.Op in B_Not | B_And then
                         --  !x / &x: x is tried at this place and nothing is consumed

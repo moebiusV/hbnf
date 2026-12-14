@@ -1,0 +1,10 @@
+; A value refinement (section 26, item 5): `x where ( v <= 65535 )` follows an element that matches a number, and v is that number
+; (a sign and digits); col, the column the element starts in, can be used too.  An element whose number fails the condition fails.
+prefix none
+whitespace ws
+top = "p" port ";" / "t" ttl ";" / "c" at-col ";" / "n" neg ";"
+port = int where ( v <= 65535 )
+ttl = int where ( v >= 1 and v < 256 )
+at-col = int where ( col = 2 and v != 7 )
+neg = int where ( not v > -5 )
+ws = *" "

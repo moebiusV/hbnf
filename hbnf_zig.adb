@@ -3170,7 +3170,7 @@ package body HBNF_Zig is
             J : Natural := K - 1;
          begin
             while J > First and then Els (J).Kind = Block
-              and then Els (J).Op in B_Test | B_Not_Test | B_As | B_Num | B_Both | B_Where | B_Bind_Code
+              and then Els (J).Op in B_Test | B_Not_Test | B_As | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code
             loop
                J := J - 1;
             end loop;
@@ -3189,7 +3189,7 @@ package body HBNF_Zig is
          begin
             if not Skips or else E.Kind /= Name or else Is_Core (To_String (E.Name))
               or else (K < Last and then Els (K + 1).Kind = Block
-                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Both | B_Where | B_Bind_Code)
+                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code)
               or else HBNF_Grammar.Is_Char_Rule (Rules, To_String (E.Name))
             then
                return False;
@@ -3416,8 +3416,8 @@ package body HBNF_Zig is
                E : constant Element_Access := Els (K);
             begin
                if K < Last and then Els (K + 1).Kind = Block
-                 and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Both | B_Where | B_Bind_Code
-                 and then not (Els (K).Kind = Block and then Els (K).Op in B_Test | B_Not_Test | B_As | B_Num | B_Both | B_Where | B_Bind_Code)
+                 and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code
+                 and then not (Els (K).Kind = Block and then Els (K).Op in B_Test | B_Not_Test | B_As | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code)
                then
                   Append (Buf, Ind & "const es_" & Sid & "_" & Img (K) & " = p.pos;");
                   Append (Buf, LF);
@@ -3795,6 +3795,20 @@ package body HBNF_Zig is
                            Append (Buf, Ind & "}");
                            Append (Buf, LF);
                         end;
+                     elsif E.Op = B_Val_Test then
+                        --  `x where (v <= 65535)`: the number the element before matched, and the column it starts in
+                        Append (Buf, Ind & "{ const k_ = p.pos; "
+                          & (if Skips and then not Blanks_Before (K) then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
+                               & "; p.skip_ws(); " else "")
+                          & "const st_ = " & (if Skips and then not Blanks_Before (K) then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
+                          & "; p.pos = k_; var v_: i64 = 0; var c_: i64 = 0; var q_: usize = st_; var n_ = false;"
+                          & " if (q_ < k_ and p.text[q_] == '-') { n_ = true; q_ += 1; }"
+                          & " while (q_ < k_ and p.text[q_] >= '0' and p.text[q_] <= '9') : (q_ += 1) { v_ = v_ *% 10 +% @as(i64, p.text[q_] - '0'); }"
+                          & " if (n_) v_ = -v_; var r_: usize = st_;"
+                          & " while (r_ > 0 and p.text[r_ - 1] != '\n' and p.text[r_ - 1] != '\r') { r_ -= 1; if ((p.text[r_] & 0xC0) != 0x80) c_ += 1; }"
+                          & " _ = .{ v_, c_ }; if (!(" & HBNF_Grammar.Col_Condition_Text (To_String (E.Path), "zig") & ")) { p.pos = st_; "
+                          & Pref & "p.fail(""a value where `" & To_String (E.Path) & "`"")" & Cat & "; } }");
+                        Append (Buf, LF);
                      elsif E.Op = B_Both then
                         --  `a intersect b` and `x in ( "a" "b" )`: the text the element before matched is read again by the rule b (or is
                         --  one of the literals and rules written), ending where it ended; the parser reads the text cut at k_ meanwhile

@@ -6531,7 +6531,7 @@ package body HBNF_C is
          begin
             if not Ws or else E.Kind /= Name or else Is_Core (To_String (E.Name))
               or else (K < Last and then Els (K + 1).Kind = Block
-                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Both | B_Where | B_Bind_Code)
+                  and then Els (K + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Val_Test | B_Both | B_Where | B_Bind_Code)
               or else Is_Char_Rule (Rules, To_String (E.Name))
             then
                return False;
@@ -6558,7 +6558,7 @@ package body HBNF_C is
             J : Natural := K - 1;
          begin
             while J > First and then Els (J).Kind = Block
-              and then Els (J).Op in B_Test | B_Not_Test | B_As | B_Num | B_Both
+              and then Els (J).Op in B_Test | B_Not_Test | B_As | B_Num | B_Val_Test | B_Both
             loop
                J := J - 1;
             end loop;
@@ -6706,7 +6706,7 @@ package body HBNF_C is
             begin
                --  A `? ctx` after this element asks about its text.
                if K < Last and then Els (K + 1).Kind = Block
-                 and then Els (K + 1).Op in B_Test | B_Not_Test | B_As | B_Num | B_Both
+                 and then Els (K + 1).Op in B_Test | B_Not_Test | B_As | B_Num | B_Val_Test | B_Both
                then
                   if Is_Blanks_El (Els (K)) then
                      Append (Raw_Es, " es" & Sid & "_" & Ctx_Img (K) & " ");
@@ -7671,6 +7671,19 @@ package body HBNF_C is
                              & Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of
                                  (To_String (Rules (Owner).Name), To_String (E.Ctx))))
                              & ") = v_; }");
+                           Append (Buf, LF);
+                        when B_Val_Test =>
+                           --  `x where (v <= 65535)`: the number the element before matched (a sign and digits), and the column it
+                           --  starts in, tested; a value that does not satisfy it fails where the element began
+                           Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K)))
+                             & "long v_ = 0, c_ = 0; size_t q_ = st_, b_ = st_; int n_ = 0; "
+                             & "if (q_ < k_ && p->text[q_] == '-') { n_ = 1; q_++; } "
+                             & "for (; q_ < k_ && p->text[q_] >= '0' && p->text[q_] <= '9'; q_++) v_ = v_ * 10 + (p->text[q_] - '0'); "
+                             & "if (n_) v_ = -v_; "
+                             & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
+                             & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } (void) v_; (void) c_; "
+                             & "if (!(" & To_String (E.Code) & ")) { p->pos = st_; fail(p, ""a value where `"
+                             & To_String (E.Path) & "`"", 0, p->text + st_, 0); p->pos = k_; " & Fail & " } }");
                            Append (Buf, LF);
                         when B_Where =>
                            Append (Buf, Ind & "{ " & Span_Of (Seg));
@@ -9089,7 +9102,7 @@ package body HBNF_C is
                      K := K + 1 + N;
                   end;
                elsif K < En and then V (K + 1).Kind = Block
-                 and then V (K + 1).Op in B_Test | B_Not_Test | B_As | B_Num | B_Both
+                 and then V (K + 1).Op in B_Test | B_Not_Test | B_As | B_Num | B_Val_Test | B_Both
                then
                   if V (K).Min /= 1 or else V (K).Max /= 1 then
                      Unsupported ("a repeated element that a context test or number follows");

@@ -1,0 +1,15 @@
+ok	p 80;
+ok	p 65535;
+bad	p 65536;
+ok	p 0;
+ok	t 1;
+ok	t 255;
+bad	t 256;
+bad	t 0;
+ok	c 8;
+bad	c 7;
+bad	c  8;
+ok	n -9;
+ok	n -5;
+bad	n -4;
+bad	n 3;

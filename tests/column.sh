@@ -52,7 +52,7 @@ refuse() {   # NAME TEXT WANT: a grammar with TEXT as its rule is refused with a
 		echo "column: FAIL ($1: the message lacks \`$3\`: $(head -c 300 "$W/err"))"; fail=1
 	fi
 }
-refuse "a name that is not col" '"a" where (column = 3)' 'is not `col` or a number'
+refuse "a name that is not col" '"a" where (column = 3)' 'is not `col`, `v` or a number'
 refuse "no comparison" '"a" where (col)' 'a comparison is missing'
 refuse "a missing )" '"a" where ((col = 3)' 'the condition ends with `)`'
 refuse "nothing to test" 'where (col = 3) "a"' 'follows the element it tests'

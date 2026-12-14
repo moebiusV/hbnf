@@ -5020,6 +5020,30 @@ package body HBNF_Grammar is
       return -1;
    end Slot_Of;
 
+   --  Does the condition of a `where ( )` name `v`, the number the element matched?
+   function Has_Value_Word (S : String) return Boolean is
+      I : Natural := S'First;
+   begin
+      while I <= S'Last loop
+         if S (I) in 'a' .. 'z' | 'A' .. 'Z' | '_' then
+            declare
+               J : Natural := I;
+            begin
+               while J <= S'Last and then S (J) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' loop
+                  J := J + 1;
+               end loop;
+               if S (I .. J - 1) = "v" then
+                  return True;
+               end if;
+               I := J;
+            end;
+         else
+            I := I + 1;
+         end if;
+      end loop;
+      return False;
+   end Has_Value_Word;
+
    --  The condition of `x where (col = 6)` as an expression of a backend's language on `c_` (`Cc` in Ada), the column (code points since
    --  the line began): comparisons of `col` and numbers joined by `and`, `or`, `not` and parentheses; `and` binds tighter
    --  than `or`.  Anything else is refused here, with what is allowed.  Lang is "c", "rust", "zig" or "ada".
@@ -5033,7 +5057,7 @@ package body HBNF_Grammar is
       begin
          raise Parse_Error with
            Where & "`where (" & S & ")`: " & What
-           & "; a condition is comparisons (= != <> < <= > >=) of `col` and numbers, joined by `and`, `or`, `not` and parentheses";
+           & "; a condition is comparisons (= != <> < <= > >=) of `col`, `v` (the number the element matched) and numbers, joined by `and`, `or`, `not` and parentheses";
       end Fail;
 
       procedure Skip is
@@ -5053,16 +5077,26 @@ package body HBNF_Grammar is
       end Word;
 
       procedure Operand is
+         Sign : constant Boolean := I <= S'Last and then S (I) = '-';
+      begin
+         if Sign then
+            Append (Out_Text, "-");
+            I := I + 1;
+         end if;
+         declare
          W : constant String := Word;
       begin
          if W = "col" then
             Append (Out_Text, (if Ada_Like then "Cc" else "c_"));
+         elsif W = "v" then
+            Append (Out_Text, (if Ada_Like then "Vv" else "v_"));
          elsif W'Length > 0 and then (for all C of W => C in '0' .. '9') then
             Append (Out_Text, W);
          else
-            Fail ("`" & (if W'Length > 0 then W else S (I .. I)) & "` is not `col` or a number");
+            Fail ("`" & (if W'Length > 0 then W else S (I .. I)) & "` is not `col`, `v` or a number");
          end if;
          I := I + W'Length;
+         end;
       end Operand;
 
       procedure Or_Expr;
@@ -5556,8 +5590,9 @@ package body HBNF_Grammar is
             else
                --  `x where (col = 6)`: the column the element starts in (CONTEXTS section 24); it is a test of the
                --  position, so the caller puts it before the element it follows
-               E.Op := B_Col_Test;
-               E.Path := Cur (P).Text;
+               --  `x where (v <= 65535)`: the number the element matched; it is known after the element, so the test follows it
+               E.Op := (if Has_Value_Word (Expr) then B_Val_Test else B_Col_Test);
+               E.Path := (if E.Op = B_Val_Test then To_Unbounded_String (Trim (Expr)) else Cur (P).Text);
                E.Code := To_Unbounded_String
                  (Col_Condition (Expr, Where));
             end if;
@@ -5798,7 +5833,11 @@ package body HBNF_Grammar is
             declare
                Op : constant Element_Access := Parse_Context_Op (P);
             begin
-               if Op.Kind = Block and then Op.Op = B_Col_Test then
+               if Op.Kind = Block and then Op.Op = B_Val_Test and then (V.Is_Empty or else V.Last_Element.Kind = Alt) then
+                  raise Parse_Error with
+                    Integer'Image (Cur (P).Line) & ":" & Integer'Image (Cur (P).Col)
+                    & ": `where (v ...)` follows the element whose number it tests: `int where (v <= 65535)`";
+               elsif Op.Kind = Block and then Op.Op = B_Col_Test then
                   --  the column is where the element before it starts
                   if V.Is_Empty then
                      raise Parse_Error with
