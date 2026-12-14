@@ -1,0 +1,7 @@
+; A rule of only plain text is a token already: `+` adds nothing.
+prefix none
+whitespace ws
+top = "a" ver ";"
+ver = DIG + "." + DIG
+DIG = 0x30..0x39
+ws = *" "

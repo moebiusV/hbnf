@@ -1,8 +1,9 @@
 #!/bin/sh
 # Token or phrase (section 26, item 37, and the `phrase` line).  A rule of only plain text is a token: white space is not
 # skipped inside it, whether it holds an option or a group (`DIG [ "." DIG ]`) or not (`DIG "." DIG`).  `phrase NAME ...`
-# says a rule skips white space between its parts after all, `ws` written as an element places blanks by hand.
-# tests/phrase/{tight,loose,explicit}.hbnf with their cases in every backend installed (each line of a cases file is a
+# says a rule skips white space between its parts after all, `ws` written as an element places blanks by hand, and `a + b`
+# keeps white space from being skipped between two elements of a phrase rule.
+# tests/phrase/{tight,loose,explicit,glue}.hbnf with their cases in every backend installed (each line of a cases file is a
 # verdict, ok or bad, and an input); then the errors of `phrase` (bad_NAME.hbnf, the first line of bad_NAME.want must be in
 # the message) and its warning (warn_NAME.hbnf generates and says what warn_NAME.want says).
 #   HBNF=/path/to/hbnf sh tests/phrase.sh      (default ./hbnf)
@@ -73,6 +74,7 @@ run_backends() {   # GRAMMAR CASES-FILE
 run_backends tests/phrase/tight.hbnf tests/phrase/tight-cases.txt
 run_backends tests/phrase/loose.hbnf tests/phrase/loose-cases.txt
 run_backends tests/phrase/explicit.hbnf tests/phrase/explicit-cases.txt
+run_backends tests/phrase/glue.hbnf tests/phrase/glue-cases.txt
 for f in tests/phrase/bad_*.hbnf; do
 	k=$(basename "$f" .hbnf); want=$(head -1 "tests/phrase/$k.want")
 	for b in c rust zig ada; do

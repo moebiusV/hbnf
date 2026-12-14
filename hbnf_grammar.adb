@@ -1253,6 +1253,10 @@ package body HBNF_Grammar is
          when '>' =>
             return LF2 & "`>` closes a BNF rule name `<name>`, and no `<` "
               & "opened one here.";
+         when '+' =>
+            return LF2 & "`+` joins a literal or a rule name to the one before it, "
+              & "on the same line, with nothing skipped between them (`IDENT + ""(""`, "
+              & "`""END-"" + K`): it needs one on each side.";
          when others =>
             return LF2 & "If this is a terminal, hbnf writes it in quotes, "
               & "`""x""`, or as `'x'` for one character"
@@ -14699,6 +14703,7 @@ package body HBNF_Grammar is
       Layout_Dir := To_Unbounded_String (Dir);
    end Set_Layout_Dir;
 
+   procedure Split_Tight_Joins (Rules : in out Rule_Vectors.Vector);
    procedure Apply_Phrase (Rules : in out Rule_Vectors.Vector);
 
    function Parse_File (Path : String) return Rule_Vectors.Vector is
@@ -15178,6 +15183,7 @@ package body HBNF_Grammar is
          Apply_Actions (Result);
          Resolve_Captures (Result);
          Resolve_Ups (Result, Up_Static);
+         Split_Tight_Joins (Result);
          Expand_Params (Result);
          Fold_Pattern_Instances (Result);
          Apply_Phrase (Result);
@@ -16103,6 +16109,132 @@ package body HBNF_Grammar is
    begin
       Scan_Look := On;
    end Set_Scan_Look;
+
+   --  `IDENT + "(" args ")"`: `a + b` joins a literal or a rule name to the one before it with nothing skipped between them.
+   --  A join of words is one literal (Parse_Join) and, with a parameter in it, is settled when the hyperrule is used.  A join with
+   --  a rule name in an ordinary rule is a rule of its own that skips no white space, `call-glue = IDENT "("`, and the rule
+   --  names it where the join stood.
+   procedure Split_Tight_Joins (Rules : in out Rule_Vectors.Vector) is
+      Count : constant Natural := Natural (Rules.Length);
+
+      --  A `+` outside quotes and parentheses, and no `(` outside quotes: a join of literals and names, not a call.
+      function Is_Glue (T : String) return Boolean is
+         In_Q : Boolean := False;
+         Plus : Boolean := False;
+      begin
+         for C of T loop
+            if C = '"' then
+               In_Q := not In_Q;
+            elsif not In_Q then
+               if C = '(' or else C = ')' then
+                  return False;
+               elsif C = '+' then
+                  Plus := True;
+               end if;
+            end if;
+         end loop;
+         return Plus;
+      end Is_Glue;
+
+      procedure Walk (Owner : String; V : in out Element_Vectors.Vector; N : in out Natural; Top : Boolean := False) is
+         Whole_Body : constant Boolean := Top and then Natural (V.Length) = 1;
+      begin
+         for I in 1 .. Natural (V.Length) loop
+            declare
+               E : constant Element_Access := V (I);
+            begin
+               if E.Kind = Name and then Is_Glue (To_String (E.Name)) then
+                  declare
+                     Code  : constant String := To_String (E.Name);
+                     Fold  : constant Boolean := Code'Length > 2 and then Code (Code'First .. Code'First + 1) = "%i";
+                     Text  : constant String := (if Fold then Code (Code'First + 2 .. Code'Last) else Code);
+                     Pat   : Element_Vectors.Vector;
+                     Start : Natural := Text'First;
+                     In_Q  : Boolean := False;
+
+                     procedure Part (W : String) is
+                     begin
+                        if W'Length >= 2 and then W (W'First) = '"' then
+                           declare
+                              L : constant String := W (W'First + 1 .. W'Last - 1);
+                           begin
+                              Pat.Append (new Element'(Kind => Literal, Min => 1, Max => 1, Lit => To_Unbounded_String (L),
+                                                       No_Case => Fold and then Has_Letter (To_Unbounded_String (L)),
+                                                       Has_Value => False, Value => 0));
+                           end;
+                        else
+                           Pat.Append (new Element'(Kind => Name, Min => 1, Max => 1, Name => To_Unbounded_String (W),
+                                                    Fold => File_Fold_Names, Args => Null_Unbounded_String));
+                        end if;
+                     end Part;
+                  begin
+                     for K in Text'Range loop
+                        if Text (K) = '"' then
+                           In_Q := not In_Q;
+                        elsif Text (K) = '+' and then not In_Q then
+                           Part (Trim (Text (Start .. K - 1)));
+                           Start := K + 1;
+                        end if;
+                     end loop;
+                     Part (Trim (Text (Start .. Text'Last)));
+                     declare
+                        Fresh : Unbounded_String;
+                     begin
+                        loop
+                           N := N + 1;
+                           Fresh := To_Unbounded_String
+                             (Owner & "-glue" & (if N = 1 then "" else "-" & Img (N)));
+                           exit when Index_Of (Rules, To_String (Fresh)) = 0;
+                        end loop;
+                        Rules.Append
+                          (Rule'(Name => Fresh, Pattern => Pat, Leading_Comment => Null_Unbounded_String,
+                                 Trailing_Comment => Null_Unbounded_String, Jet_Code => Null_Unbounded_String,
+                                 Action_Code => Null_Unbounded_String, Left_Bases => 0,
+                                 Whitespace => Null_Unbounded_String));
+                        --  the whole rule is the glued run, and it is only plain text: a token skips nothing already
+                        if Whole_Body
+                          and then (for all P of Pat =>
+                                      (P.Kind = Literal
+                                       and then not (Keywords_Apply and then Length (P.Lit) > 0
+                                                     and then To_String (P.Lit) (1) in 'a' .. 'z' | 'A' .. 'Z' | '_'))
+                                      or else (P.Kind = Name and then Is_Char_Class (Rules, To_String (P.Name))))
+                        then
+                           Warn_Once ("plus:" & Owner, "",
+                                      "`" & Owner & "`: `+` joins nothing here: the rule is only plain text, a token, "
+                                      & "which skips no white space between its parts");
+                        end if;
+                        V.Replace_Element
+                          (I, new Element'(Kind => Name, Min => E.Min, Max => E.Max, Name => Fresh,
+                                           Fold => False, Args => Null_Unbounded_String));
+                     end;
+                  end;
+               elsif E.Kind = Group then
+                  declare
+                     Items : Element_Vectors.Vector := E.Items;
+                  begin
+                     Walk (Owner, Items, N);
+                     E.Items := Items;
+                  end;
+               end if;
+            end;
+         end loop;
+      end Walk;
+   begin
+      for J in 1 .. Count loop
+         declare
+            Owner : constant String := To_String (Rules (J).Name);
+            Pat   : Element_Vectors.Vector := Rules (J).Pattern;
+            N     : Natural := 0;
+         begin
+            if not (for some C of Owner => C = '(') then
+               Walk (Owner, Pat, N, Top => True);
+               if N > 0 then
+                  Rules (J).Pattern := Pat;
+               end if;
+            end if;
+         end;
+      end loop;
+   end Split_Tight_Joins;
 
    --  `phrase NAME` and the plain-text rules with an option or a group (section 26, item 37).  A rule that is only plain
    --  text (literals that are no keywords, ranges, rules that are one code point of a class) is a token: white space is not

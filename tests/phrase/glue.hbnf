@@ -1,0 +1,8 @@
+; `a + b` between two elements of a phrase rule: nothing is skipped between them (the blanks before the first and after the
+; last are skipped as ever).  `word` and `int` are built-in types, so `call` is a phrase rule.
+prefix none
+whitespace ws
+top  = call ";" / "x" tight ";"
+call = word + "(" int + ")"
+tight = int + "." + int
+ws   = *" "

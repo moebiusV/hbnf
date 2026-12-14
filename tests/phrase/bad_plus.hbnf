@@ -1,0 +1,4 @@
+prefix none
+whitespace ws
+top = "a" + ( "b" )
+ws = *" "
