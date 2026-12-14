@@ -2794,7 +2794,7 @@ cycles.
 16. **The C grammar through LLVM: ORC and lld.**  *Added 2026-10-28; not started.*  The C
     grammars (`c79`, `pcc99`, `gnu99`) drive a compiler whose back end is LLVM's ORC JIT and
     its linker library, as the author's separate IMP72 project does; later, the c79 code is
-    translated to facetlang (the author's target; its description is not yet in this plan).
+    translated to C4 (the author's target; its description is not yet in this plan).
     The pieces: `%emit` blocks (step 15) run at recognition and can build IR as the parse goes
     and hand it to ORC, `%action` blocks run after the parse over the tree and can do the same
     from a walk, and the LLVM C API (`llvm-c/Core.h`, `LLJIT.h`) is callable from either in the
