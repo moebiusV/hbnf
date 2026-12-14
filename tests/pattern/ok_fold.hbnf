@@ -1,0 +1,13 @@
+; An instance of a parameterised rule made with a literal or a pattern, read nowhere else than as the whole of one rule, is that
+; rule: `strong` is the node, not `marked-x42x42` (section 26, item 7).  `loose` calls the same instance twice over, so it keeps
+; the name made from the argument.
+prefix none
+whitespace ws
+top    = 1*( strong / emph / loose / pair )
+strong = marked("**")
+emph   = marked("*")
+loose  = marked("~") "," marked("~")
+pair   = couple("a" | "b")
+marked(D) := D word D
+couple(P) := P P
+ws     = *" "

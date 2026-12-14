@@ -1,0 +1,6 @@
+typedef struct strong_s strong_t;
+typedef struct emph_s emph_t;
+typedef struct pair_s pair_t;
+typedef struct marked_x126_s marked_x126_t;
+!marked_x42x42
+!marked_x42_t

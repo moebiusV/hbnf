@@ -315,6 +315,7 @@ package body HBNF_Grammar is
      Ada.Containers.Indefinite_Hashed_Maps (String, String, Ada.Strings.Hash, "=");
    Value_Types : Value_Type_Maps.Map;
    Hidden_Rules : Key_Sets.Set;
+   Pat_Instances : Key_Sets.Set;     --  the rules made from a parameterised rule with a pattern or a literal as an argument
 
    function Value_Type (Rule_Name : String) return String is
       Base : Natural := Rule_Name'First;
@@ -376,6 +377,7 @@ package body HBNF_Grammar is
       Flat_Bases.Clear;
       Value_Types.Clear;
       Hidden_Rules.Clear;
+      Pat_Instances.Clear;
    end Reset_Warnings;
 
    procedure Set_Werror (On : Boolean) is
@@ -7721,6 +7723,84 @@ package body HBNF_Grammar is
    --  occurrences in the body are the pattern in a group.  The instance is named
    --  from the words of the pattern (`phrases-size_error`).  `"END-" + K` in a
    --  body, K a word parameter, is the one literal `"END-IF"` (Parse_Join).
+   --  `strong = marked("**")`: the instance `marked-x42x42` the call made is read nowhere else, so the rule that is only
+   --  the call takes its body and its name stays: the type of the node is `strong`, not a name made from the pattern.
+   procedure Fold_Pattern_Instances (Rules : in out Rule_Vectors.Vector) is
+      Drop : Key_Sets.Set;
+
+      function Refs (V : Element_Vectors.Vector; N : String) return Natural is
+         C : Natural := 0;
+      begin
+         for E of V loop
+            case E.Kind is
+               when Name =>
+                  if To_String (E.Name) = N then
+                     C := C + 1;
+                  end if;
+               when Group =>
+                  C := C + Refs (E.Items, N);
+               when Block =>
+                  C := C + Refs (E.Look, N);
+               when Negation =>
+                  C := C + Refs (E.Operand, N);
+               when Bit_Field =>
+                  C := C + Refs (E.F_Alts, N) + (if To_String (E.F_Ref) = N then 1 else 0);
+               when others =>
+                  null;
+            end case;
+         end loop;
+         return C;
+      end Refs;
+
+      function Total_Refs (N : String) return Natural is
+         C : Natural := 0;
+      begin
+         for R of Rules loop
+            C := C + Refs (R.Pattern, N);
+         end loop;
+         return C;
+      end Total_Refs;
+   begin
+      if Pat_Instances.Is_Empty then
+         return;
+      end if;
+      for A in 1 .. Natural (Rules.Length) loop
+         declare
+            R : constant Rule := Rules (A);
+         begin
+            if Natural (R.Pattern.Length) = 1 and then R.Pattern (1).Kind = Name
+              and then R.Pattern (1).Min = 1 and then R.Pattern (1).Max = 1
+              and then R.Pattern (1).Args = Null_Unbounded_String
+              and then R.Jet_Code = Null_Unbounded_String and then R.Action_Code = Null_Unbounded_String
+              and then R.Left_Bases = 0 and then not Is_Hidden (To_String (R.Name))
+              and then Value_Type (To_String (R.Name)) = "" and then Emit_Code (To_String (R.Name)) = ""
+            then
+               declare
+                  IN_Name : constant String := To_String (R.Pattern (1).Name);
+                  J       : constant Natural := Index_Of (Rules, IN_Name);
+               begin
+                  if Pat_Instances.Contains (IN_Name) and then J /= 0 and then J /= A
+                    and then not Drop.Contains (IN_Name)
+                    and then Total_Refs (IN_Name) = 1
+                    and then Rules (J).Jet_Code = Null_Unbounded_String
+                    and then Rules (J).Action_Code = Null_Unbounded_String
+                    and then Rules (J).Left_Bases = 0 and then not Is_Hidden (IN_Name)
+                    and then Value_Type (IN_Name) = "" and then Emit_Code (IN_Name) = ""
+                  then
+                     Rules (A).Pattern := Rules (J).Pattern;
+                     Drop.Include (IN_Name);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+      for K in reverse 1 .. Natural (Rules.Length) loop
+         if Drop.Contains (To_String (Rules (K).Name)) then
+            Rules.Delete (K);
+         end if;
+      end loop;
+   end Fold_Pattern_Instances;
+
    procedure Expand_Params (Rules : in out Rule_Vectors.Vector) is
       use Ada.Characters.Handling;
 
@@ -9068,6 +9148,9 @@ package body HBNF_Grammar is
          Name := To_Unbounded_String (N);
          if Hidden_Bases.Contains (Base) then
             Hidden_Rules.Include (N);
+         end if;
+         if (for some V of Vals => V.Kind in V_Pat | V_Lit) then
+            Pat_Instances.Include (N);
          end if;
          for I in 1 .. Natural (Templates.Length) loop
             declare
@@ -15033,6 +15116,7 @@ package body HBNF_Grammar is
          Resolve_Captures (Result);
          Resolve_Ups (Result, Up_Static);
          Expand_Params (Result);
+         Fold_Pattern_Instances (Result);
          Resolve_Ups (Result, Up_Dynamic);
          Check_Contexts (Result);
          Split_Mixed (Result);
