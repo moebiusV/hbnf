@@ -1,0 +1,9 @@
+; The guest of scope.hbnf: pattern rules with a literal join, in a grammar included `as` a scope (section 26, item 38).  The
+; longer word comes first: the choice takes the first that matches, and this file has no keywords to give a word an end.
+prefix none
+whitespace none
+sensitivity string %i
+plural(K) := K + "S" | K
+affix(K) := "un" + K + "ed" | "un" + K | K
+p = plural("CAT")
+q = affix("do")

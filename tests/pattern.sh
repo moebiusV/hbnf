@@ -91,6 +91,9 @@ parsers tests/pattern/nocase.hbnf tests/pattern/nocase-cases.txt "c rust zig ada
 # A pattern of alternatives inside a lookahead (C first; the other backends follow).
 parsers tests/pattern/lookalt.hbnf tests/pattern/lookalt-cases.txt "c"
 
+# A pattern rule with a literal join in an included scope (section 26, item 38).
+parsers tests/pattern/scope.hbnf tests/pattern/scope-cases.txt "c rust zig ada"
+
 # Tree-sitter is generated only.
 for g in pattern underscore nocase; do
 	"$CLI" tests/pattern/$g.hbnf --backend=tree-sitter > "$W/$g.js" 2> "$W/err" \

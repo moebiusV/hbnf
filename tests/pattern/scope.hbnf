@@ -1,0 +1,6 @@
+; A pattern rule with a literal join (`K + "S"`) in an included scope: the scope check took the join for a missing rule.
+prefix none
+whitespace ws
+include "scope_guest.hbnf" as g
+top = 1*( "go" ( g.p / g.q ) ";" )
+ws  = *" "

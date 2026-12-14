@@ -13007,7 +13007,10 @@ package body HBNF_Grammar is
          declare
             B : constant String := Nm (Nm'First .. Stop - 1);
          begin
+            --  A name with a quote or a plus in it is a pattern, not a rule (`K + "S"`, `"x" + K`, `%iK + "S"`): its words
+            --  are parameters and literals, looked up when the rule is used (CONTEXTS section 26, item 38).
             if B = "" or else B (B'First) = '<' or else Is_Core_Name (B)
+              or else (for some C of B => C in '"' | '+')
               or else B = "ws" or else Scope_Of (B) /= ""
               or else (for some R of Up_Root_Refs => To_String (R.Base) = B and then To_String (R.Scope) = Scope)
               or else Is_Param_Of (Owner, B)
