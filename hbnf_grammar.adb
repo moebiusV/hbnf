@@ -10370,6 +10370,10 @@ package body HBNF_Grammar is
       end loop;
    end Assign_Enum_Values;
 
+   function Choices_Ok
+     (Rules : Rule_Vectors.Vector; Els : Element_Vectors.Vector; Depth : Natural;
+      Parting : Boolean := False) return Boolean;
+
    procedure Finish (Rules : in out Rule_Vectors.Vector) is
       use Ada.Characters.Handling;
 
@@ -12445,12 +12449,28 @@ package body HBNF_Grammar is
               and then Text_Shaped (R.Pattern)
               and then not Is_Char_Rule (Rules, To_String (R.Name))
             then
-               Warn_Once ("text-lookahead:" & To_String (R.Name), "",
-                          "`" & To_String (R.Name) & "` is only text, but its lookahead "
-                          & "(`&` or `!`) keeps it from being one token, so it is read a "
-                          & "character at a time and builds a tree node for each.  "
-                          & "Write the character it looks at as part of the rule "
-                          & "(`"":"" safe` for `"":"" &safe`) to make it a token");
+               if Choices_Ok (Rules, R.Pattern, 20) then
+                  Warn_Once ("text-lookahead:" & To_String (R.Name), "",
+                             "`" & To_String (R.Name) & "` is only text, but its lookahead "
+                             & "(`&` or `!`) keeps it from being one token, so it is read a "
+                             & "character at a time and builds a tree node for each.  "
+                             & "Write the character it looks at as part of the rule "
+                             & "(`"":"" safe` for `"":"" &safe`) to make it a token");
+               else
+                  --  the choices overlap, and that is what stops it: a scanner takes the longest alternative that matches, the
+                  --  parser the first, and they differ where one alternative can begin like another (`"a" | "ab"`)
+                  Warn_Once ("text-lookahead:" & To_String (R.Name), "",
+                             "`" & To_String (R.Name) & "` is only text, but its lookahead "
+                             & "(`&` or `!`) keeps it from being one token, because two of its "
+                             & "alternatives can begin the same way (`""a"" | ""ab""`: the parser takes the "
+                             & "first that matches, a scanner the longest), so it is read a character "
+                             & "at a time and builds a tree node for each.  Make the alternatives "
+                             & "differ at their first character, or take the lookahead out"
+                             & (if Pat_Instances.Contains (To_String (R.Name))
+                                then " (it is made by a use of a parameterised rule with a literal or a pattern as its argument: "
+                                     & "the argument holds the alternatives)"
+                                else ""));
+               end if;
             end if;
          end loop;
       end;

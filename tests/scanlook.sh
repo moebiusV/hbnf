@@ -108,6 +108,13 @@ for g in overlap dirs; do
 	done
 	n=$((n + 1))
 done
+# the rule a use of a parameterised rule makes, with an argument whose alternatives overlap: the warning names the cause (the
+# overlap, not the lookahead alone) and says the argument holds the alternatives
+"$CLI" tests/scanlook/instance.hbnf --backend=c > "$W/o.c" 2> "$W/err"
+for want in 'keeps it from being one token' 'two of its alternatives can begin the same way' 'the argument holds the alternatives'; do
+	grep -qF -- "$want" "$W/err" || { echo "scanlook: FAIL (instance.hbnf: the warning lacks \`$want\`: $(head -c 300 "$W/err"))"; fail=1; }
+done
+n=$((n + 1))
 "$CLI" tests/scanlook/dirs.hbnf --backend=c --layout=tape > "$W/o.c" 2> "$W/err" \
 	|| { echo "scanlook: FAIL (dirs.hbnf as a tape: $(head -c 300 "$W/err"))"; fail=1; }
 n=$((n + 1))

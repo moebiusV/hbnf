@@ -1,0 +1,5 @@
+; A pattern whose argument has alternatives that overlap (`"a" | "ab"`), used with a lookahead: the rule the use makes is read a
+; character at a time, and the warning says why and where the alternatives are (section 26, item 44).
+whitespace none
+top = "a" lst("a" | "ab") "c"
+lst(X) := *( &"a" X )
