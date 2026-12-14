@@ -1,0 +1,7 @@
+; Blanks written where they may stand: the white-space rule as an element, in a token's own pattern.
+prefix none
+whitespace ws
+top = "b" opt ";"
+opt = DIG [ ws "." ws DIG ]
+DIG = 0x30..0x39
+ws  = *" "

@@ -306,6 +306,11 @@ package body HBNF_Grammar is
    --  hyperrule's family) and by the name of each instance made from one.
    Hidden_Bases : Key_Sets.Set;
 
+   --  The rules declared `phrase`: blanks are skipped between their parts even where they hold only text (a rule that is only
+   --  plain text with an option or a group is otherwise a token, `ver = DIG [ "." DIG ]`).  Where each was written, for messages.
+   Phrase_Bases : Key_Sets.Set;
+   Phrase_Used  : Key_Sets.Set;     --  the hyperrules named in `phrase` that made an instance (they have no rule of their own)
+
    --  The rules declared `flat`: under `layout tape` they keep their children and write no node.
    Flat_Bases : Key_Sets.Set;
 
@@ -314,6 +319,7 @@ package body HBNF_Grammar is
    package Value_Type_Maps is new
      Ada.Containers.Indefinite_Hashed_Maps (String, String, Ada.Strings.Hash, "=");
    Value_Types : Value_Type_Maps.Map;
+   Phrase_At   : Value_Type_Maps.Map;     --  where each `phrase` name was written, "line:col"
    Hidden_Rules : Key_Sets.Set;
    Pat_Instances : Key_Sets.Set;     --  the rules made from a parameterised rule with a pattern or a literal as an argument
 
@@ -377,6 +383,9 @@ package body HBNF_Grammar is
       Flat_Bases.Clear;
       Value_Types.Clear;
       Hidden_Rules.Clear;
+      Phrase_Bases.Clear;
+      Phrase_Used.Clear;
+      Phrase_At.Clear;
       Pat_Instances.Clear;
    end Reset_Warnings;
 
@@ -1639,7 +1648,7 @@ package body HBNF_Grammar is
                      elsif K >= 1 and then Natural (Toks.Length) >= K
                        and then Toks (K).Line = Line
                        and then Toks (K).Kind = T_Name
-                       and then To_String (Toks (K).Text) = "hidden"
+                       and then To_String (Toks (K).Text) in "hidden" | "phrase"
                        and then not (for some J in K .. Natural (Toks.Length) =>
                                        Toks (J).Kind in T_Eq | T_Eq_Slash)
                      then
@@ -9152,6 +9161,10 @@ package body HBNF_Grammar is
          if (for some V of Vals => V.Kind in V_Pat | V_Lit) then
             Pat_Instances.Include (N);
          end if;
+         if Phrase_Bases.Contains (Base) then
+            Phrase_Bases.Include (N);          --  `phrase phrases`: every instance of the hyperrule skips white space
+            Phrase_Used.Include (Base);
+         end if;
          for I in 1 .. Natural (Templates.Length) loop
             declare
                T : constant Template := Templates (I);
@@ -13667,7 +13680,7 @@ package body HBNF_Grammar is
                               or else To_String (Cur (P).Text) = "dialect"
                               or else To_String (Cur (P).Text) = "whitespace"
                               or else To_String (Cur (P).Text) = "keywords"
-                              or else (To_String (Cur (P).Text) = "hidden"
+                              or else (To_String (Cur (P).Text) in "hidden" | "phrase"
                                        and then P.Pos + 2 <= Natural (P.Toks.Length)
                                        and then P.Toks (P.Pos + 1).Kind = T_Name
                                        and then P.Toks (P.Pos + 2).Kind
@@ -13999,6 +14012,26 @@ package body HBNF_Grammar is
                      Next (P);
                   end loop;
                elsif Cur (P).Kind = T_Name
+                 and then To_String (Cur (P).Text) = "phrase"
+                 and then P.Pos + 1 <= Natural (P.Toks.Length)
+                 and then P.Toks (P.Pos + 1).Kind = T_Name
+                 and then not (P.Pos + 2 <= Natural (P.Toks.Length)
+                               and then P.Toks (P.Pos + 2).Kind in T_Eq | T_Eq_Slash)
+               then
+                  --  `phrase ver range`: these rules skip white space between their parts, though they hold only text
+                  Next (P);
+                  while Cur (P).Kind = T_Name loop
+                     declare
+                        Ph : constant String := To_String (Cur (P).Text);
+                     begin
+                        Phrase_Bases.Include (Ph);
+                        if not Phrase_At.Contains (Ph) then
+                           Phrase_At.Insert (Ph, Integer'Image (Cur (P).Line) & ":" & Integer'Image (Cur (P).Col));
+                        end if;
+                     end;
+                     Next (P);
+                  end loop;
+               elsif Cur (P).Kind = T_Name
                  and then To_String (Cur (P).Text) = "whitespace"
                  and then Ends_Directive (P, 2)
                then
@@ -14285,6 +14318,31 @@ package body HBNF_Grammar is
                Next (P);
                Next (P);
                Next (P);
+               if Cur (P).Kind = T_Comment then
+                  Next (P);
+               end if;
+               goto Next_Item;
+            end if;
+
+            --  `phrase ver range` between the rules, as before them: these rules skip white space between their parts
+            if Cur (P).Kind = T_Name and then To_String (Cur (P).Text) = "phrase"
+              and then P.Pos + 1 <= Natural (P.Toks.Length)
+              and then P.Toks (P.Pos + 1).Kind = T_Name
+              and then not (P.Pos + 2 <= Natural (P.Toks.Length)
+                            and then P.Toks (P.Pos + 2).Kind in T_Eq | T_Eq_Slash)
+            then
+               Next (P);
+               while Cur (P).Kind = T_Name loop
+                  declare
+                     Ph : constant String := To_String (Cur (P).Text);
+                  begin
+                     Phrase_Bases.Include (Ph);
+                     if not Phrase_At.Contains (Ph) then
+                        Phrase_At.Insert (Ph, Integer'Image (Cur (P).Line) & ":" & Integer'Image (Cur (P).Col));
+                     end if;
+                  end;
+                  Next (P);
+               end loop;
                if Cur (P).Kind = T_Comment then
                   Next (P);
                end if;
@@ -14640,6 +14698,8 @@ package body HBNF_Grammar is
    begin
       Layout_Dir := To_Unbounded_String (Dir);
    end Set_Layout_Dir;
+
+   procedure Apply_Phrase (Rules : in out Rule_Vectors.Vector);
 
    function Parse_File (Path : String) return Rule_Vectors.Vector is
 
@@ -15120,6 +15180,7 @@ package body HBNF_Grammar is
          Resolve_Ups (Result, Up_Static);
          Expand_Params (Result);
          Fold_Pattern_Instances (Result);
+         Apply_Phrase (Result);
          Resolve_Ups (Result, Up_Dynamic);
          Check_Contexts (Result);
          Split_Mixed (Result);
@@ -15679,7 +15740,9 @@ package body HBNF_Grammar is
       function Rec (N : String; Depth : Natural) return Boolean is
          K : constant String := N & "#" & Natural'Image (Depth);
       begin
-         if Memo_Yes.Contains (K) then
+         if Phrase_Bases.Contains (N) then
+            return False;                   --  declared `phrase`: it skips white space, so no token
+         elsif Memo_Yes.Contains (K) then
             return True;
          elsif Memo_No.Contains (K) then
             return False;
@@ -15711,7 +15774,7 @@ package body HBNF_Grammar is
       begin
          if Wide_Memo_Yes.Contains (K) then
             return True;
-         elsif Wide_Memo_No.Contains (K) or else J = 0 or else Depth = 0 then
+         elsif Wide_Memo_No.Contains (K) or else J = 0 or else Depth = 0 or else Phrase_Bases.Contains (N) then
             return False;
          end if;
          declare
@@ -15851,7 +15914,7 @@ package body HBNF_Grammar is
             return Reach.Contains (N);
          end Scanned_Ws;
       begin
-         if not Scan_Look or else J = 0 or else Depth = 0 then
+         if not Scan_Look or else J = 0 or else Depth = 0 or else Phrase_Bases.Contains (N) then
             return False;
          elsif Adm_Yes.Contains (K) then
             return True;
@@ -15996,7 +16059,9 @@ package body HBNF_Grammar is
          end;
       end Rec_Raw;
    begin
-      if Plain_Yes.Contains (Key) then
+      if Phrase_Bases.Contains (Nm) then
+         return 0;                 --  declared `phrase`: it skips white space, so it is no token
+      elsif Plain_Yes.Contains (Key) then
          return (if Wide_Yes.Contains (Key) then 2 else 1);
       elsif Plain_No.Contains (Key) then
          return 0;
@@ -16038,6 +16103,125 @@ package body HBNF_Grammar is
    begin
       Scan_Look := On;
    end Set_Scan_Look;
+
+   --  `phrase NAME` and the plain-text rules with an option or a group (section 26, item 37).  A rule that is only plain
+   --  text (literals that are no keywords, ranges, rules that are one code point of a class) is a token: white space is not
+   --  skipped inside it.  One with an option, a group or a repetition of a group in it used to be a phrase rule, skipping
+   --  white space between its parts, for no reason a reader could see (`DIG "." DIG` refused `1 . 2`, `DIG [ "." DIG ]`
+   --  took it); now both are tokens.  `phrase NAME` says a rule skips white space after all.
+   procedure Apply_Phrase (Rules : in out Rule_Vectors.Vector) is
+      Reach : Path_Sets.Set;
+      Have  : Boolean := False;
+      Changed : Boolean := False;
+
+      function Reached (N : String) return Boolean is
+      begin
+         if not Have then
+            Reach := Ws_Reach (Rules);
+            Have := True;
+         end if;
+         return Reach.Contains (N);
+      end Reached;
+
+      function Plain_Text (Els : Element_Vectors.Vector; Depth : Natural; Has_Group : in out Boolean) return Boolean is
+      begin
+         if Depth = 0 then
+            return False;
+         end if;
+         for E of Els loop
+            case E.Kind is
+               when Char_Range | Alt | Negation =>
+                  null;
+               when Literal =>
+                  declare
+                     L : constant String := To_String (E.Lit);
+                  begin
+                     if Keywords_Apply and then L'Length > 0
+                       and then (L (L'First) in 'a' .. 'z' | 'A' .. 'Z'
+                                 or else (L (L'First) = '_' and then L'Length > 1))
+                     then
+                        return False;
+                     end if;
+                  end;
+               when Name =>
+                  if E.Args /= Null_Unbounded_String or else Is_Core_Name (To_String (E.Name))
+                    or else not Is_Char_Class (Rules, To_String (E.Name))
+                  then
+                     return False;
+                  end if;
+               when Group =>
+                  --  the group of a regular expression is not an option: `top = r"a+" "b"` is refused later, as a phrase rule
+                  if (for some S of Regex_Sites => S.Alt = E) then
+                     return False;
+                  end if;
+                  Has_Group := True;
+                  if not Plain_Text (E.Items, Depth - 1, Has_Group) then
+                     return False;
+                  end if;
+               when others =>
+                  return False;
+            end case;
+         end loop;
+         return True;
+      end Plain_Text;
+   begin
+      --  what `phrase` names must be a rule that skips white space and is parsed
+      for N of Phrase_Bases loop
+         declare
+            J  : constant Natural := Index_Of (Rules, N);
+            Where : constant String := (if Phrase_At.Contains (N) then Phrase_At.Element (N) & ": " else "");
+         begin
+            if J = 0 and then Phrase_Used.Contains (N) then
+               null;                              --  a hyperrule: its instances are what skip white space
+            elsif J = 0 then
+               Fail (Where & "`phrase`: no rule `" & N & "` in this grammar");
+            elsif Rules (J).Whitespace = Null_Unbounded_String then
+               Fail (Where & "`phrase " & N & "`: this file skips no white space (`whitespace none`), so there is nothing "
+                     & "to allow between the parts");
+            elsif Reached (N) then
+               Fail (Where & "`phrase " & N & "`: the whitespace rule is scanned, never parsed; it cannot be a phrase rule");
+            end if;
+         end;
+      end loop;
+      --  a plain-text rule with an option or a group is a token now
+      for J in 1 .. Natural (Rules.Length) loop
+         declare
+            R         : constant Rule := Rules (J);
+            Has_Group : Boolean := False;
+            N         : constant String := To_String (R.Name);
+         begin
+            if R.Whitespace /= Null_Unbounded_String and then not Phrase_Bases.Contains (N)
+              and then R.Jet_Code = Null_Unbounded_String and then R.Action_Code = Null_Unbounded_String
+              and then R.Left_Bases = 0 and then not R.Pattern.Is_Empty
+              and then not Reached (N)
+              and then Plain_Text (R.Pattern, 20, Has_Group) and then Has_Group
+            then
+               Rules (J).Whitespace := Null_Unbounded_String;
+               Changed := True;
+            end if;
+         end;
+      end loop;
+      --  `phrase` on a rule that is a phrase already says nothing: say so
+      for N of Phrase_Bases loop
+         declare
+            Has_Group : Boolean := False;
+            J : constant Natural := Index_Of (Rules, N);
+         begin
+            if J /= 0 and then not (Plain_Text (Rules (J).Pattern, 20, Has_Group)
+                                    and then Rules (J).Jet_Code = Null_Unbounded_String)
+            then
+               Warn_Once ("phrase:" & N, "", "`phrase " & N & "`: `" & N & "` is a phrase rule already");
+            end if;
+         end;
+      end loop;
+      if Changed or else not Phrase_Bases.Is_Empty then
+         Plain_Yes.Clear;
+         Plain_No.Clear;
+         Wide_Yes.Clear;
+         Text_Yes.Clear;
+         Text_No.Clear;
+      end if;
+   end Apply_Phrase;
 
    --  Does a rule, or any rule it reaches, skip whitespace between elements?
    function Skips_Whitespace
@@ -16169,6 +16353,7 @@ package body HBNF_Grammar is
                     or else Excepts.Contains (To_String (E.Name))
                     or else Length (E.Args) > 0
                     or else Length (Frame_Of (To_String (E.Name)).Slots) > 0
+                    or else Phrase_Bases.Contains (To_String (E.Name))     --  skips white space: not text
                     or else Typed (To_String (E.Name))
                   then
                      return True;
@@ -16242,6 +16427,7 @@ package body HBNF_Grammar is
       Result :=
         J > 0
         and then not Is_Core_Name (Nm)
+        and then not Phrase_Bases.Contains (Nm)
         and then not Excepts.Contains (Nm)      --  an exception has its own kind
         and then Length (Frame_Of (Nm).Slots) = 0
         and then not Literal_Only (Rules (J).Pattern)
@@ -16284,6 +16470,7 @@ package body HBNF_Grammar is
       return (Is_Token_Operand (Rules, Nm) or else Is_Text_Rule (Rules, Nm))
         and then not Is_Core_Name (Nm)
         and then J /= 0
+        and then not Phrase_Bases.Contains (Nm)      --  declared `phrase`: it skips white space, so no token
         and then Rules (J).Jet_Code = Null_Unbounded_String
         and then not Is_Char_Rule_Plain (Rules, Nm);
    end Is_Dfa_Token;

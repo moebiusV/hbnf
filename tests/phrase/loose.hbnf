@@ -1,0 +1,11 @@
+; The same rules named `phrase`: white space is skipped between their parts.
+prefix none
+whitespace ws
+phrase ver opt
+top = "a" ver ";" / "b" opt ";" / "c" rep ";"
+ver = DIG "." DIG
+opt = DIG [ "." DIG ]
+rep = DIG *( "." DIG )
+phrase rep
+DIG = 0x30..0x39
+ws  = *" "

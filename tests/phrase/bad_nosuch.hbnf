@@ -1,0 +1,5 @@
+prefix none
+whitespace ws
+phrase nosuch
+top = "a" ";"
+ws = *" "

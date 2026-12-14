@@ -1,0 +1,5 @@
+prefix none
+whitespace ws
+top = "a" ";"
+phrase ws
+ws = *" "

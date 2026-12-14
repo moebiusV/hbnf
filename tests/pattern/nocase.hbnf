@@ -1,7 +1,9 @@
 ; In a file whose literals ignore case a joined literal does too, and so do the literals of a
-; pattern argument; a join stays one literal, so no white space may come between its parts.
+; pattern argument; a join stays one literal, so no white space may come between its parts.  `phrases` is a phrase rule: blanks come between
+; its words, those of its argument too (a rule of only plain text is a token, and takes none).
 prefix none
 sensitivity string %i
+phrase phrases
 top = 1*( ( "go" end("if") / "size" phrases("size" "error") / "pre" suffixed("fix") ) ";" )
 end(K in "if" | "add") := [ "end-" + K ]
 phrases(W) := "on" W "do"

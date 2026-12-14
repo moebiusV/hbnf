@@ -1,0 +1,7 @@
+; `phrase` on a rule that names words is no news: a warning, not an error.
+prefix none
+whitespace ws
+top = "a" pair ";"
+pair = word word
+phrase pair
+ws = *" "

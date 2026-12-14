@@ -1,0 +1,6 @@
+prefix none
+whitespace none
+top = "a" ver ";"
+ver = DIG "." DIG
+phrase ver
+DIG = 0x30..0x39

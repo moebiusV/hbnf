@@ -1,0 +1,9 @@
+ok	a1.2;
+bad	a1 . 2;
+bad	a1. 2;
+ok	b1;
+ok	b1.2;
+bad	b1 . 2;
+ok	c1.2.3;
+bad	c1 . 2 . 3;
+ok	a 1.2 ;

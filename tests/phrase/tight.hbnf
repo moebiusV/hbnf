@@ -1,0 +1,10 @@
+; A rule of only plain text is a token: white space is not skipped inside it, with an option or a group in it as without one
+; (section 26, item 37).  `top` is a phrase rule: blanks may stand between its parts.
+prefix none
+whitespace ws
+top = "a" ver ";" / "b" opt ";" / "c" rep ";"
+ver = DIG "." DIG
+opt = DIG [ "." DIG ]
+rep = DIG *( "." DIG )
+DIG = 0x30..0x39
+ws  = *" "
