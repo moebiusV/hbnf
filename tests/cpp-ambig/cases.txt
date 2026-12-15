@@ -1,0 +1,28 @@
+paren-decl	class T { } ; T ( x ) ;
+call-expr	void f ( ) ; f ( 1 ) ;
+var-decl init-decl	int b ; class T { } ; T a ( b ) ;
+fn-decl	class T { } ; class U { } ; T a ( U ) ;
+ptr-decl	class T { } ; T * b ;
+var-decl var-decl mul-expr	int a ; int b ; a * b ;
+tvar-decl	template < class U > class A { } ; class B { } ; A < B > c ;
+var-decl var-decl var-decl cmp-expr	int a ; int b ; int c ; a < b > c ;
+tcall-expr	template < class U > void f ( ) ; class B { } ; f < B > ( 1 ) ;
+var-decl var-decl cmp-expr	int f ; int b ; f < b > ( 1 ) ;
+tvar-decl	template < class U > class A { } ; class B { } ; A < A < B > > c ;
+tvar-decl	template < class U > class A { } ; class B { } ; A < A < B >> c ;
+var-decl	namespace N { class T { } ; } N :: T x ;
+qcall-expr	namespace N { void f ( ) ; } N :: f ( 1 ) ;
+paren-decl	namespace N { class T { } ; } using namespace N ; T ( x ) ;
+var-decl assign-expr	class B { int m ; } ; class D : B { m = 1 ; } ;
+bad	x * y ;
+bad	T ( x ) ;
+bad	a < b > c ;
+bad	int a ; a ( 1 ) ;
+bad	namespace N { int a ; } N :: a ( 1 ) ;
+var-decl var-decl	namespace N { class T { } ; } namespace N { class U { } ; } N :: T x ; N :: U y ;
+var-decl	class C { int m ; void f ( ) { return m ; } } ;
+var-decl	class C { void f ( ) { return m ; } int m ; } ;
+var-decl	class A { class T { } ; } ; A :: T x ;
+var-decl paren-decl	class T { } ; int x ; T ( x ) ;
+bad	namespace N { class T { } ; } T x ;
+var-decl var-decl mul-expr	int a ; namespace N { int b ; a * a ; }

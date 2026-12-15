@@ -1,0 +1,16 @@
+; The shape that `--forks` does not retry: the type name `A` is a type, so `qtype` takes it, and `A :: T x ;` fails at `::` after it;
+; the next alternative of `qtype` would read `A :: T`.  With a `%bind` after `qtype` in its sequence (as every C++ declaration has, the
+; declarator being bound) no fork is made: the emitter forks only where no block follows (`Els (X).Kind /= Block`).
+prefix none
+whitespace ws
+context types
+context values
+tu       = *decl
+decl     = cls | var-decl
+cls      = "class" cname %bind types += cname "{" *decl "}" ";"
+var-decl = qtype vname %bind values += vname ";"
+qtype    = word in types | word "::" tname
+tname    = word
+vname    = word
+cname    = word
+ws       = *( " " | 0x0A )

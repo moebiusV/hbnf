@@ -1,0 +1,64 @@
+; The ambiguities of C++ that a name settles, as a slice of the grammar (Phase 2, item 1: what the engine still lacks for C++ before
+; GLR is built).  A statement that is a declaration or an expression depending on what a name is: `T(x);`, `T a(b);`, `a*b;`,
+; `a<b>c;`, `a<b>(c);`.  The readings are the rules named `...-decl` and `...-expr`; the names kept in the contexts types, templates and
+; funcs and values (declared in namespaces and classes, which are named scopes) choose among them, in the order the standard's rule gives
+; (anything that can be a declaration is one).  A name that is declared nowhere is refused, as the standard does.
+prefix none
+whitespace ws
+context types
+context templates
+context funcs
+context values
+
+tu     = *decl
+
+decl   = ns | cls | tmpl-class | tmpl-fn | using | fn-def | fn-proto
+       | fn-decl | init-decl | paren-decl | tvar-decl | var-decl | ptr-decl
+       | tcall-expr | cmp-expr | qcall-expr | call-expr | mul-expr | assign-expr
+
+; scopes
+ns     = "namespace" nsname as N "{" %scope(N) *decl "}"
+cls    = "class" cname as C %bind types += cname %scope(C) [ ":" bname as B %import B ] "{" *decl "}" ";"
+using  = "using" "namespace" nsname as U %import U ";"
+
+; templates: a class template, and a function template
+tmpl-class = "template" "<" "class" tpname ">" "class" cname %bind types += cname %bind templates += cname "{" "}" ";"
+tmpl-fn    = "template" "<" "class" tpname ">" "void" fname %bind templates += fname "(" ")" ";"
+
+; functions: a prototype, and a definition whose body names something (the body is read where it stands, as a name declared later in
+; its class is not yet known: C++ reads a member function's body after the class)
+fn-proto = "void" fname %bind funcs += fname "(" ")" ";"
+fn-def   = "void" fname %bind funcs += fname "(" ")" "{" "return" operand ";" "}"
+
+; T a(b);  b a type: a function declaration;  b a value: a variable with an initializer
+fn-decl    = qtype vname %bind values += vname "(" qtype ")" ";"
+init-decl  = qtype vname %bind values += vname "(" operand ")" ";"
+; T(x);  T a type: a declaration of x;  T a function: a call (call-expr)
+paren-decl = qtype "(" vname %bind values += vname ")" ";"
+; A<b> c;  A a template: a declaration of c;  otherwise comparisons (cmp-expr)
+tvar-decl  = tname in templates "<" targ ">" vname %bind values += vname ";"
+var-decl   = qtype vname %bind values += vname ";"
+; T * x;  T a type: a declaration of the pointer x;  a value: a product (mul-expr)
+ptr-decl   = qtype "*" vname %bind values += vname ";"
+
+tcall-expr = tname in templates "<" targ ">" "(" operand ")" ";"
+cmp-expr   = operand "<" operand ">" operand ";"
+qcall-expr = nsname as Q "::" fname in funcs within Q "(" operand ")" ";"
+call-expr  = fname in funcs "(" operand ")" ";"
+mul-expr   = operand "*" operand ";"
+assign-expr = vname in values "=" operand ";"
+
+targ   = tname in templates "<" targ ">" | qtype
+; the qualified name first: a class is a type and a scope, `A::T` begins with the type `A`, and the first alternative that matches is kept
+; (`--forks` would try the next one, but not where a block, a `%bind`, follows in the sequence: see the findings in PLAN.md)
+qtype  = "int" | nsname as Q "::" tname in types within Q | tname in types
+operand = vname in values | int | "(" operand ")"
+
+tname  = word
+vname  = word
+fname  = word
+cname  = word
+bname  = word
+nsname = word
+tpname = word
+ws     = *( " " | 0x0A )
