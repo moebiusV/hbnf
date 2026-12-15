@@ -1,0 +1,15 @@
+ok	d x p q ; u q ;
+bad	d x p q ; u p ;
+ok	d x w ;
+ok	d x p ;
+ok	d x w ; k x w ;
+ok	d x p q ; k x p q ;
+bad	d x p q ; k x p r ;
+bad	u s ;
+ok	d x p q ; d x p r ; u q ; u r ;
+bad	d x p q ; d x p r ; u p ;
+ok	n x p a { d x b ; u b ; }
+bad	n x p a { d x b ; } u b ;
+ok	n x p a { d x b ; } n x p a { u b ; }
+ok	m x p a { d x b ; } i a ;
+bad	m x p a { d x b ; } i p ;

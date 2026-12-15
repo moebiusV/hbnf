@@ -7,7 +7,7 @@
    is out of line. */
 typedef struct {
     const char *s; size_t n; unsigned hash; int prev; unsigned c;
-    unsigned char neg;                /* 0: add, 1: del (`-=`), 2: fact_str, 3: fact_inc{{#scopes}}, 4: an import{{/scopes}} */
+    unsigned char neg;                /* 0: add, 1: del (`-=`), 2: fact_str, 3: fact_inc{{#scopes}}, 4: an import, 5: a scope made{{/scopes}} */
 {{#scopes}}
     int scope, ref;                   /* the scope an entry belongs to; the scope an import makes visible */
 {{/scopes}}
@@ -52,6 +52,7 @@ static inline __attribute__((unused)) unsigned hbnf_chash(const char *s, size_t 
     return (unsigned)h;
 }
 {{#scopes}}
+static void hbnf_ctx_put2(unsigned c, const char *s, size_t n, unsigned char neg, unsigned h);
 static void hbnf_scope_clear(void) {
     int b;
     hbnf_sc.n = 1;                   /* node 0 is the global scope */
@@ -95,6 +96,8 @@ static __attribute__((unused)) unsigned hbnf_scope_enter(const char *s, size_t n
         hbnf_sc.e[r].parent = hbnf_sc.cur;  hbnf_sc.e[r].s = s;  hbnf_sc.e[r].n = n;  hbnf_sc.e[r].hash = h;
         hbnf_sc.e[r].next = hbnf_sc.bucket[h & 255];
         hbnf_sc.bucket[h & 255] = r;
+        hbnf_ctx_put2(HBNF_NCTX, "", 0, 5, (unsigned)r);      /* in the log, so that putting the mark back takes the scope away */
+        hbnf_cx.e[hbnf_cx.n - 1].ref = r;
     }
     hbnf_sc.cur = r;
     return prev;
@@ -267,6 +270,13 @@ static inline __attribute__((unused)) hbnf_mark_t hbnf_mark(void) {
 static void hbnf_reset_slow(unsigned to) {
     while (hbnf_cx.n > to) {
         hbnf_cx.n--;
+{{#scopes}}
+        if (hbnf_cx.e[hbnf_cx.n].neg == 5) {         /* a scope made by what is put back: the newest node, and gone */
+            int r = hbnf_cx.e[hbnf_cx.n].ref;
+            hbnf_sc.bucket[hbnf_sc.e[r].hash & 255] = hbnf_sc.e[r].next;
+            hbnf_sc.n--;
+        }
+{{/scopes}}
         hbnf_cx.bucket[hbnf_cx.e[hbnf_cx.n].c][hbnf_cx.e[hbnf_cx.n].hash & 255]
             = hbnf_cx.e[hbnf_cx.n].prev;
     }

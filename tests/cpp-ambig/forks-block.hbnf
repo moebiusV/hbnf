@@ -1,6 +1,7 @@
-; The shape that `--forks` does not retry: the type name `A` is a type, so `qtype` takes it, and `A :: T x ;` fails at `::` after it;
-; the next alternative of `qtype` would read `A :: T`.  With a `%bind` after `qtype` in its sequence (as every C++ declaration has, the
-; declarator being bound) no fork is made: the emitter forks only where no block follows (`Els (X).Kind /= Block`).
+; The shape that `--forks` did not retry: the type name `A` is a type, so `qtype` takes it, and `A :: T x ;` fails at `::` after it; the
+; next alternative of `qtype` reads `A :: T`.  With a `%bind` after `qtype` in its sequence (as every C++ declaration has, the declarator
+; being bound) no fork was made, since the emitter forked only where no block followed; it now forks through the blocks a mark can put back
+; (`Fork_Safe_Block` in hbnf_c.adb): `--forks` reads it, the plain parser does not.
 prefix none
 whitespace ws
 context types

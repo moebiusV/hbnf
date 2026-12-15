@@ -6006,6 +6006,15 @@ package body HBNF_C is
                          and then P (1).Kind in Name | Literal);
       end Fork_Capable;
 
+      --  A block after a forked rule that a retry can take back: it changes the context log, which the fork's mark puts back, or a
+      --  capture, which the retry sets again (`%bind`, `=> set += tag`, a fact, `%scope`, `%import`, `as`, a test of a name or a
+      --  value or a column, `$K`).  A block with code or a rewrite in it (`%action`, `%emit`, `%where { }`, `->`, `=>` a rewrite, a
+      --  switch of grammar, `%exit`) does things a mark does not undo: no fork where one follows.
+      function Fork_Safe_Block (E : Element_Access) return Boolean is
+        (E.Kind = Block
+         and then E.Op in B_As | B_Test | B_Not_Test | B_Bind | B_Scope | B_Import | B_Add | B_Remove
+                          | B_Fact | B_Fact_Inc | B_Fact_Test | B_Col_Test | B_Val_Test | B_Same);
+
       --  Alternatives I < J of the rule that can start alike (0, 0: none).
       procedure Fork_Pair (Idx : Natural; I, J : out Natural) is
          P  : constant Element_Vectors.Vector := Rules (Idx).Pattern;
@@ -6807,7 +6816,7 @@ package body HBNF_C is
                              and then not Is_Back (Owner, NM)
                              and then Is_Forked (Find (Alias_Target (Rules, NM)))
                              and then (for all X in K + 1 .. Last =>
-                                         Els (X).Kind /= Block);
+                                         Els (X).Kind /= Block or else Fork_Safe_Block (Els (X)));
                            Fid : constant String := Ctx_Img (Fork_Seq + 1);
                            Frees : U;
 

@@ -1,0 +1,17 @@
+; A fork resumes through the blocks that follow the rule it retries (Phase 2, item 1: `--forks` made no retry where a `%bind`, an `as`,
+; an `in` test or a `%scope` followed): the retry puts the context back as it was before the abandoned reading, so what that reading
+; bound, and the scope it opened, are gone.  `first` is "x", or "x" and a word: the first reading is kept until what follows fails.
+; (The letters that stand in the rules are keywords, so the names in the inputs are other letters.)
+prefix none
+whitespace ws
+context seen
+
+top  = *stmt
+stmt = "d" first word %bind seen += word ";"                   ; bound, and the `;` after it may fail
+     | "u" word in seen ";"                                    ; a use: the name must be bound
+     | "k" first word as W in seen ";"                         ; a test after the retried rule
+     | "n" first word as N "{" %scope(N) *stmt "}"             ; a named scope after it
+     | "m" first word as M %scope(M) "{" *stmt "}"             ; the scope is opened before the failure
+     | "i" word as I %import I ";"                             ; the scope must exist
+first = "x" | "x" word
+ws    = *( " " | 0x0A )

@@ -27,3 +27,6 @@ bad	try A { int x ; } use A :: x ;
 ok	try A { int x ; } !
 bad	try A { int x ; } ! use x ;
 ok	try A { int x ; } ! use A :: x ;
+bad	try A { int x ; } using namespace A ;
+ok	try A { int x ; } ! using namespace A ;
+bad	try A { int x ; } use A :: x ;
