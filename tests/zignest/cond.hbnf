@@ -1,0 +1,9 @@
+; The shape that made the Zig parser exponential in the depth of nesting (`§26/52`): a rule whose two alternatives begin with the same
+; nested construct, `cond = term "?" ... | term`, and which owns boxes (it is in a cycle through `term`).  Factored, `term` is read once at
+; each level; unfactored (as the Zig emitter did for a rule with boxes) it is read twice, so 2^depth.
+prefix none
+whitespace ws
+top  = cond ";"
+cond = term "?" cond ":" cond | term
+term = "(" cond ")" | "1"
+ws   = *" "

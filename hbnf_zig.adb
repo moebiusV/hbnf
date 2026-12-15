@@ -4193,10 +4193,11 @@ package body HBNF_Zig is
          end Img;
 
          --  Alternatives that begin alike read the shared elements once, then try their own rests in the
-         --  order written (HBNF_Lookahead.Factor; a run may hold runs).  (A rule that owns boxes frees them
-         --  with the reset, whole: it is not written out in parts.)
+         --  order written (HBNF_Lookahead.Factor; a run may hold runs).  A rule that owns boxes too: what a failed rest
+         --  boxed is freed one field at a time, the shared beginning stays (it used to be left unfactored, and a nested
+         --  construct was then read twice at each level: `§26/52`, 2^depth in JavaScript's `conditional`).
          Pl : constant HBNF_Lookahead.Plan :=
-           HBNF_Lookahead.Factor (Els, Enable => not Has_Back (Backs, Owner) and then not Has_Tree_Top (Els));
+           HBNF_Lookahead.Factor (Els, Enable => not Has_Tree_Top (Els));
 
          --  The fields a stretch of elements sets, for putting back what a failed alternative set.
          procedure Add_Fields (R : in out String_Vectors.Vector; V : Element_Vectors.Vector; F, L : Natural) is
@@ -4205,7 +4206,12 @@ package body HBNF_Zig is
                if V (K).Kind = Name then
                   if not Is_Hidden (To_String (V (K).Name)) then
                      declare
-                        X : constant Unbounded_String := To_Unbounded_String (Zig_Field (To_String (V (K).Name)));
+                        --  a field behind a pointer is written `F|rule` (the rule whose deinit frees it)
+                        Back : constant Natural := Back_Target (Backs, Owner, To_String (V (K).Name));
+                        X    : constant Unbounded_String :=
+                          To_Unbounded_String
+                            (Zig_Field (To_String (V (K).Name))
+                             & (if Back > 0 then "|" & Zig_Snake (To_String (Rules (Back).Name)) else ""));
                      begin
                         if not R.Contains (X) then
                            R.Append (X);
@@ -4300,8 +4306,18 @@ package body HBNF_Zig is
                            end if;
                         end loop;
                         for F of Fs loop
-                           Append (Buf, " " & Acc & To_String (F) & " = std.mem.zeroes(@TypeOf("
-                             & Acc & To_String (F) & "));");
+                           declare
+                              T : constant String := To_String (F);
+                              Bar : constant Natural := Ada.Strings.Fixed.Index (T, "|");
+                           begin
+                              if Bar > 0 then
+                                 --  boxed: free it, as the whole rule's deinit would, and clear it
+                                 Append (Buf, " if (" & Acc & T (T'First .. Bar - 1) & ") |c_| { deinit_" & T (Bar + 1 .. T'Last)
+                                   & "(c_, p.alloc); p.alloc.destroy(c_); } " & Acc & T (T'First .. Bar - 1) & " = null;");
+                              else
+                                 Append (Buf, " " & Acc & T & " = std.mem.zeroes(@TypeOf(" & Acc & T & "));");
+                              end if;
+                           end;
                         end loop;
                      end;
                      Append (Buf, LF);
