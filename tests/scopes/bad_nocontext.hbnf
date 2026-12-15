@@ -1,0 +1,5 @@
+prefix none
+whitespace ws
+top = name as N %scope(N) ";"
+name = word
+ws = *" "

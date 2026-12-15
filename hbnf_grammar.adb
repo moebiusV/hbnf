@@ -185,6 +185,7 @@ package body HBNF_Grammar is
    Epilogue_After_Line : Natural := 0;
    Context_Words   : Word_Vectors.Vector;
    Facts_Seen      : Boolean := False;     --  a fact or a template that reads one
+   Scopes_Seen     : Boolean := False;     --  a named scope: `%scope(N)`, `within N`, `%import N`
    Group_Depth     : Natural := 0;         --  how many groups and options the reader is inside
    Reread_Seen     : Boolean := False;     --  a rewrite, `=> template` or `=>> template`
   Rewind_Seen     : Boolean := False;     --  one that rewinds, `=>>`
@@ -980,6 +981,7 @@ package body HBNF_Grammar is
       Statements_On := False;
       Context_Words.Clear;
       Facts_Seen := False;
+      Scopes_Seen := False;
       Group_Depth := 0;
       Reread_Seen := False;
       Rewind_Seen := False;
@@ -2843,6 +2845,16 @@ package body HBNF_Grammar is
                      then
                         --  `g.rule in $R`: the rule reads the text kept as R, all of it (a bounded island)
                         Emit (T_Pct, "inside");
+                     elsif Hbnf_Notation and then Text (Start .. I - 1) = "within" and then Col > 1
+                       and then Operand_After (Text, I)
+                       and then Natural (Toks.Length) >= 2
+                       and then Toks.Last_Element.Kind = T_Name
+                       and then Toks (Toks.Last_Index - 1).Kind = T_Pct
+                       and then To_String (Toks (Toks.Last_Index - 1).Text) in "test" | "nottest" | "within"
+                     then
+                        --  `x in types within A within B`: the name is looked up in the scope A, then B inside it (named
+                        --  scopes, C only); a `within` anywhere else is an ordinary word
+                        Emit (T_Pct, "within");
                      elsif Hbnf_Notation and then Text (Start .. I - 1) = "in" and then Col > 1
                        and then Operand_After (Text, I)
                      then
@@ -5424,6 +5436,33 @@ package body HBNF_Grammar is
          Next (P);
       elsif W = "scope" then
          E.Op := B_Scope;
+         --  `%scope(N)`, the paren glued to the word: a scope with a name, whose names stay when it ends (named scopes, C only)
+         if Cur (P).Kind = T_LParen and then Cur (P).Line = T.Line
+           and then Cur (P).Col = T.Col + 1 + W'Length
+         then
+            Next (P);
+            if Cur (P).Kind /= T_Name then
+               raise Parse_Error with
+                 Where & "`%scope(` takes the tag that names the scope: `name as N ... %scope(N)`";
+            end if;
+            E.Path := Cur (P).Text;
+            Scopes_Seen := True;
+            Next (P);
+            if Cur (P).Kind /= T_RParen then
+               raise Parse_Error with Where & "`%scope(N` is closed by `)`";
+            end if;
+            Next (P);
+         end if;
+      elsif W = "import" then
+         --  `%import N`: the scope the tag N names is visible from the current one (named scopes, C only)
+         if Cur (P).Kind /= T_Name then
+            raise Parse_Error with
+              Where & "`%import` takes the tag that names a scope: `name as N ... %import N`";
+         end if;
+         E.Op := B_Import;
+         E.Ctx := Cur (P).Text;
+         Scopes_Seen := True;
+         Next (P);
       elsif W = "both" then
          --  `a intersect b`: b, a rule, matches exactly the text the element before matched
          declare
@@ -5597,6 +5636,18 @@ package body HBNF_Grammar is
          E.Op := (if W = "test" then B_Test else B_Not_Test);
          E.Ctx := Cur (P).Text;
          Next (P);
+         --  `x in types within A within B`: looked up in the scope named A, then B inside it; the tags, outermost first,
+         --  are kept in Path, separated by blanks (named scopes, C only)
+         while Cur (P).Kind = T_Pct and then To_String (Cur (P).Text) = "within" loop
+            Next (P);
+            if Cur (P).Kind /= T_Name then
+               raise Parse_Error with
+                 Where & "`within` takes the tag that names a scope: `x in types within N`, `N` kept with `as` before it";
+            end if;
+            E.Path := E.Path & (if Length (E.Path) > 0 then " " else "") & Cur (P).Text;
+            Scopes_Seen := True;
+            Next (P);
+         end loop;
       elsif W = "where" and then Cur (P).Kind = T_Name then
          declare
             Expr : constant String := To_String (Cur (P).Text);
@@ -5837,7 +5888,7 @@ package body HBNF_Grammar is
             P.Pos := P.Pos + 2;
          elsif Cur (P).Kind = T_Pct
            and then To_String (Cur (P).Text)
-                    in "test" | "nottest" | "bind" | "scope" | "where" | "exit" | "not" | "and" | "both" | "allof" | "anyof" | "someof" | "pick" | "pickfn"
+                    in "test" | "nottest" | "bind" | "scope" | "import" | "where" | "exit" | "not" | "and" | "both" | "allof" | "anyof" | "someof" | "pick" | "pickfn"
                        | "as" | "same" | "spaces" | "col" | "num" | "inside"
          then
             if V.Is_Empty and then To_String (Cur (P).Text) = "as" then
@@ -5848,7 +5899,55 @@ package body HBNF_Grammar is
             end if;
             declare
                Op : constant Element_Access := Parse_Context_Op (P);
+
+               --  The tags a named scope is written with (`%scope(N)`, `%import N`, `within N`) are kept with `as` earlier in this
+               --  alternative; a group, an option or a repetition is a sequence of its own, so an outer tag is not seen in it.
+               procedure Check_Scope_Tags is
+                  Tags : Unbounded_String;
+               begin
+                  if Op.Kind /= Block then
+                     return;
+                  elsif Op.Op = B_Scope then
+                     Tags := Op.Path;
+                  elsif Op.Op = B_Import then
+                     Tags := Op.Ctx;
+                  elsif Op.Op in B_Test | B_Not_Test then
+                     Tags := Op.Path;
+                  end if;
+                  declare
+                     Text  : constant String := To_String (Tags) & " ";
+                     Start : Positive := Text'First;
+                  begin
+                     for I in Text'Range loop
+                        if Text (I) = ' ' then
+                           if I > Start then
+                              declare
+                                 Tag   : constant String := Text (Start .. I - 1);
+                                 Found : Boolean := False;
+                              begin
+                                 for J in reverse V.First_Index .. V.Last_Index loop
+                                    exit when V (J).Kind = Alt;
+                                    if V (J).Kind = Block and then V (J).Op = B_As and then To_String (V (J).Ctx) = Tag then
+                                       Found := True;
+                                       exit;
+                                    end if;
+                                 end loop;
+                                 if not Found then
+                                    raise Parse_Error with
+                                      Integer'Image (Cur (P).Line) & ":" & Integer'Image (Cur (P).Col)
+                                      & ": no `as " & Tag & "` stands earlier in this alternative: a scope is named by a tag, "
+                                      & "`name as " & Tag & "` before it (a group, an option or a repetition is a sequence of "
+                                      & "its own, and does not see the tags outside it)";
+                                 end if;
+                              end;
+                           end if;
+                           Start := I + 1;
+                        end if;
+                     end loop;
+                  end;
+               end Check_Scope_Tags;
             begin
+               Check_Scope_Tags;
                if Op.Kind = Block and then Op.Op = B_Val_Test and then (V.Is_Empty or else V.Last_Element.Kind = Alt) then
                   raise Parse_Error with
                     Integer'Image (Cur (P).Line) & ":" & Integer'Image (Cur (P).Col)
@@ -13172,6 +13271,7 @@ package body HBNF_Grammar is
    --  Switch_Count the scopes (`include "f" as x`) in name order.
    function Uses_Switch return Boolean is (Switch_Seen);
    function Uses_Facts return Boolean is (Facts_Seen);
+   function Uses_Scopes return Boolean is (Scopes_Seen);
    function Uses_Reread return Boolean is (Reread_Seen);
    function Uses_Rewind return Boolean is (Rewind_Seen);
    function Uses_Continue return Boolean is (Continue_Seen);

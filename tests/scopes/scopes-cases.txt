@@ -1,0 +1,29 @@
+ok	int x ; use x ;
+bad	use x ;
+ok	absent x ;
+bad	int x ; absent x ;
+ok	namespace A { int x ; } absent x ;
+bad	namespace A { int x ; absent x ; }
+ok	namespace A { int x ; } use A :: x ;
+bad	namespace A { int x ; } use x ;
+ok	namespace A { int x ; } namespace A { int y ; } use A :: x ; use A :: y ;
+ok	namespace A { int x ; use x ; }
+ok	namespace A { int x ; } using namespace A ; use x ;
+bad	using namespace A ;
+ok	namespace A { namespace B { int f ; } } use A :: B :: f ;
+bad	namespace A { namespace B { int f ; } } use A :: f ;
+bad	namespace A { namespace B { int f ; } } namespace B { } use B :: f ;
+ok	namespace A { int x ; namespace B { use x ; } }
+ok	namespace A { int x ; } namespace B { using namespace A ; use x ; }
+bad	namespace A { int x ; } namespace B { use x ; }
+ok	class B { int m ; } ; class D : B { use m ; } ;
+bad	class B { int m ; } ; class D { use m ; } ;
+ok	class B { int m ; } ; class D : B { } ; use D :: m ;
+bad	class D : Missing { } ;
+ok	class B { int m ; } ; use B :: m ;
+bad	class B { int m ; } ; use m ;
+ok	try A { int x ; } use x ;
+bad	try A { int x ; } use A :: x ;
+ok	try A { int x ; } !
+bad	try A { int x ; } ! use x ;
+ok	try A { int x ; } ! use A :: x ;

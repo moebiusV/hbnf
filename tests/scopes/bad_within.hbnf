@@ -1,0 +1,6 @@
+prefix none
+whitespace ws
+context values
+top = name in values within Z ";"
+name = word
+ws = *" "

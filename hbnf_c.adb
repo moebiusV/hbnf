@@ -1030,10 +1030,18 @@ package body HBNF_C is
       for I in 1 .. Natural (Rules.Length) loop
          Walk (I, Rules (I).Pattern);
       end loop;
-      return To_String (Head)
-        & (if HBNF_Grammar.Uses_Facts then "#define HBNF_FACTS 1" & ASCII.LF else "")
-        & HBNF_Template.Get ("c_context") & ASCII.LF
-        & To_String (R);
+      declare
+         V : HBNF_Template.Context := HBNF_Template.View;
+      begin
+         --  the named scopes (`{{#scopes}}` in c_context) are in the text only when the grammar has one
+         if HBNF_Grammar.Uses_Scopes then
+            HBNF_Template.Put (V, "scopes", "1");
+         end if;
+         return To_String (Head)
+           & (if HBNF_Grammar.Uses_Facts then "#define HBNF_FACTS 1" & ASCII.LF else "")
+           & HBNF_Template.Render_File ("c_context", V) & ASCII.LF
+           & To_String (R);
+      end;
    end Context_Runtime;
 
    function Guard_Slot (K : Natural) return String is ("HF(" & Ctx_Img (K) & ")");
@@ -5477,7 +5485,7 @@ package body HBNF_C is
       function Pat_Binds (V : Element_Vectors.Vector) return Boolean is
       begin
          for E of V loop
-            if E.Kind = Block and then E.Op in B_Bind | B_Bind_Code | B_Scope | B_Add | B_Remove | B_Fact | B_Fact_Inc | B_Exit then
+            if E.Kind = Block and then E.Op in B_Bind | B_Bind_Code | B_Scope | B_Import | B_Add | B_Remove | B_Fact | B_Fact_Inc | B_Exit then
                return True;
             elsif E.Kind = Name then
                declare
@@ -6395,6 +6403,40 @@ package body HBNF_C is
          Tsid : constant String :=
            (if Tag_Sid /= Null_Unbounded_String then To_String (Tag_Sid) else Sid);
          Scopes : String_Vectors.Vector;
+         --  The marks of plain `%scope`s of this sequence stand in Scopes as they are; a named one, `%scope(N)`, as `!` and the
+         --  variable that holds the scope to go back to (it ends by going back, not by popping what was bound).
+         --  The scope a `within A B` names: A from the current scope outward, then B inside it (tags kept earlier in this alternative)
+         function Scope_Expr (Tags : String) return String is
+            R     : Unbounded_String;
+            Start : Positive := Tags'First;
+         begin
+            for I in Tags'First .. Tags'Last + 1 loop
+               if I > Tags'Last or else Tags (I) = ' ' then
+                  declare
+                     T : constant String := C_Ident_Lower (Tags (Start .. I - 1)) & "_" & Tsid;
+                     Arg : constant String := "p->text + cp_" & T & ", cl_" & T;
+                  begin
+                     if Length (R) = 0 then
+                        R := To_Unbounded_String ("hbnf_scope_look (" & Arg & ")");
+                     else
+                        R := To_Unbounded_String ("hbnf_scope_sub (" & To_String (R) & ", " & Arg & ")");
+                     end if;
+                  end;
+                  Start := I + 1;
+               end if;
+            end loop;
+            return To_String (R);
+         end Scope_Expr;
+
+         function Plain_Scope return String is
+         begin
+            for I in reverse 1 .. Natural (Scopes.Length) loop
+               if To_String (Scopes (I)) (1) /= '!' then
+                  return To_String (Scopes (I));
+               end if;
+            end loop;
+            return Active_Scope;
+         end Plain_Scope;
          Needs_Seg : constant Boolean := Seg_Var = "" and then
            (for some K in First .. Last =>
               Els (K).Kind = Block
@@ -6625,7 +6667,7 @@ package body HBNF_C is
                         end if;
                         Emit_Seq (Owner, Element_Vectors.To_Vector (M, 1), 1, 1, Acc, Buf, Fail, Ind & "  ", Ws,
                                   Seg_Var => Seg_Var, Alt_Tape => Alt_Tape,
-                                  Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
+                                  Active_Scope => Plain_Scope);
                         Append (Buf, Ind & "  { struct " & C_Name (NM) & "_s *q_; for (q_ = " & Acc & C_Field (NM)
                           & ".head; q_; q_ = q_->_link) cn" & Gid & "++; }" & LF);
                      end;
@@ -6677,7 +6719,7 @@ package body HBNF_C is
                                   & (if Snap then " memcpy (" & Node_Ptr & ", rb" & Sj & ", sizeof rb" & Sj & ");" else "")
                                   & " goto no" & Sj & "; }",
                                   Ind & "      ", Ws, Seg_Var => Seg_Var, Alt_Tape => Alt_Tape,
-                                  Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
+                                  Active_Scope => Plain_Scope);
                         --  a member that matched nothing (one that may be empty) is not taken: it would shut out a later one
                         Append (Buf, Ind & "      if (p->pos > sv" & Sj & ") { ao" & Gid & "[" & Img (J - 1) & "] = 1; an" & Gid & "++;"
                           & (if Cmb then "" else "  continue;") & " } }" & LF
@@ -6874,7 +6916,7 @@ package body HBNF_C is
                               Append (Buf, LF);
                               Emit_Seq (Owner, Els, K + 1, Last, Acc, Buf,
                                         "goto fkf" & Fid & ";", Ind & "  ", Ws,
-                                        Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
+                                        Active_Scope => Plain_Scope);
                               Append (Buf, Ind & "  goto fkd" & Fid & ";");
                               Append (Buf, LF);
                               Append (Buf, "fkf" & Fid & ":" & LF);
@@ -6922,7 +6964,7 @@ package body HBNF_C is
                   when Group =>
                      Emit_Seq (Owner, E.Items, 1, Natural (E.Items.Length),
                                Acc, Buf, Fail, Ind & "    ", Ws,
-                               Active_Scope => (if not Scopes.Is_Empty then To_String (Scopes.Last_Element) else Active_Scope));
+                               Active_Scope => Plain_Scope);
                   when Alt =>
                      null;
                   when Char_Range =>
@@ -6984,9 +7026,7 @@ package body HBNF_C is
                               Mode   : constant Natural := E.Id mod 4;
                               H_Id   : constant Natural := E.Id / 4;
                               Sc_Use : constant String :=
-                                (if not Scopes.Is_Empty then To_String (Scopes.Last_Element)
-                                 elsif Active_Scope /= "" then Active_Scope
-                                 else "");
+Plain_Scope;
                               NLk    : constant Natural := Natural (E.Look.Length);
                               Has_Fl : constant Boolean := (Mode /= 2 and then NLk >= 1) or else (Mode = 2 and then NLk >= 2);
                               function Cmp_C (Id : Natural) return String is
@@ -7176,12 +7216,16 @@ package body HBNF_C is
                            Append (Buf, Ind & "  if (" & (if E.Op = B_Test then "!" else "")
                              & (if To_String (E.Ctx) = "hidden"
                                 then "hbnf_hidden (p, st_, k_ - st_)) {"
+                                elsif E.Path /= Null_Unbounded_String then
+                                   "hbnf_ctx_has_in (CTX_" & C_Ident_Lower (To_String (E.Ctx)) & ", " & Scope_Expr (To_String (E.Path))
+                                   & ", p->text + st_, k_ - st_)) {"
                                 else "hbnf_ctx_has (CTX_" & C_Ident_Lower (To_String (E.Ctx))
                                      & ", p->text + st_, k_ - st_)) {"));
                            Append (Buf, LF);
                            Append (Buf, Ind & "      p->pos = st_; fail(p, ""a name "
                              & (if E.Op = B_Test then "in `" else "not in `") & To_String (E.Ctx)
-                             & "`"", 0, p->text + st_, 0); p->pos = k_; "
+                             & "`" & (if E.Path /= Null_Unbounded_String then " within `" & To_String (E.Path) & "`" else "")
+                             & """, 0, p->text + st_, 0); p->pos = k_; "
                              & Fail & " } }");
                            Append (Buf, LF);
                         when B_Both =>
@@ -7485,12 +7529,35 @@ package body HBNF_C is
                               Append (Buf, LF);
                            end;
                         when B_Scope =>
-                           Scopes.Append (To_Unbounded_String
-                             ("sc" & Sid & "_" & Ctx_Img (K)));
-                           Append (Buf, Ind & "hbnf_mark_t sc" & Sid & "_"
-                             & Ctx_Img (K) & ";  sc" & Sid & "_" & Ctx_Img (K)
-                             & " = hbnf_mark();");
+                           if E.Path /= Null_Unbounded_String then
+                              --  `%scope(N)`: the scope the tag N names is entered (made if it is new) and is the current one;
+                              --  what is bound in it stays after it, only the current scope goes back (named scopes)
+                              declare
+                                 T : constant String := C_Ident_Lower (To_String (E.Path)) & "_" & Tsid;
+                                 V : constant String := "scn" & Sid & "_" & Ctx_Img (K);
+                              begin
+                                 Scopes.Append (To_Unbounded_String ("!" & V));
+                                 Append (Buf, Ind & "unsigned " & V & ";  " & V & " = hbnf_scope_enter (p->text + cp_" & T
+                                   & ", cl_" & T & ");");
+                              end;
+                           else
+                              Scopes.Append (To_Unbounded_String
+                                ("sc" & Sid & "_" & Ctx_Img (K)));
+                              Append (Buf, Ind & "hbnf_mark_t sc" & Sid & "_"
+                                & Ctx_Img (K) & ";  sc" & Sid & "_" & Ctx_Img (K)
+                                & " = hbnf_mark();");
+                           end if;
                            Append (Buf, LF);
+                        when B_Import =>
+                           --  `%import N`: the scope the tag N names is visible from the current one; no such scope fails
+                           declare
+                              T : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
+                           begin
+                              Append (Buf, Ind & "if (!hbnf_scope_import (p->text + cp_" & T & ", cl_" & T & ")) { size_t at_ = p->pos; p->pos = cp_"
+                                & T & "; fail(p, ""a scope that was opened: `" & To_String (E.Ctx) & "`"", 0, p->text + cp_" & T
+                                & ", 0); p->pos = at_; " & Fail & " }");
+                              Append (Buf, LF);
+                           end;
                         when B_As =>
                            --  keep where the text of the element before began
                            --  and how long it is
@@ -7714,7 +7781,11 @@ package body HBNF_C is
          end if;
          --  What a `%scope` bound ends with the segment (preserving facts/counts on outer names).
          for I in reverse 1 .. Natural (Scopes.Length) loop
-            Append (Buf, Ind & "hbnf_scope_end (&" & To_String (Scopes (I)) & ");");
+            if To_String (Scopes (I)) (1) = '!' then
+               Append (Buf, Ind & "hbnf_scope_leave (" & To_String (Scopes (I)) (2 .. Length (Scopes (I))) & ");");
+            else
+               Append (Buf, Ind & "hbnf_scope_end (&" & To_String (Scopes (I)) & ");");
+            end if;
             Append (Buf, LF);
          end loop;
       end Emit_Seq;

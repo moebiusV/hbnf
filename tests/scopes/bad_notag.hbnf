@@ -1,0 +1,6 @@
+prefix none
+whitespace ws
+context values
+top = *( name as A %scope(B) )
+name = word
+ws = *" "

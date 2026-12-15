@@ -27,6 +27,7 @@
      - C++20/23 module directives (`export module`, `import <header>;`, `module;`).
      - `g++ -std=c++23` and `clang++ -std=c++23` predefined/`__cpp_*` tables.
 3. [ ] **Core Annex A Grammar & Scoped Lookup:**
+   - Engine: named scopes (`%scope(N)`, `x in types within N`, `%import N`) are built in C (`tests/scopes.sh`, 2026-12-12) for namespaces, `A::B::f`, `using namespace` and base classes; GLR is re-scoped against what they leave.
    - Express grammar using Annex A surface forms (`opt`, `X-seq`, `X-list`, `one of`, parameterised angle-bracket context `expr(angle)`).
    - Distinguish **type vs. template vs. concept vs. namespace vs. value** across namespaces, `using namespace`, class inheritance, out-of-line `Outer<T>::Inner::f()`, and C++20/23 "down with `typename`".
    - Handle operator overloading (`operator()`, `operator[]`, `operator new[]`, `operator delete[]`, `operator""_x`, `operator T*`, `operator<` vs. template argument list — surface forms already smoke-tested in `tests/operators.sh`, `R673`).

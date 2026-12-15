@@ -1,0 +1,28 @@
+; Named scopes (Phase 2, item 3), in the shape of C++ declarations: `%scope(N)` opens the scope the tag N names (made if it is new,
+; found again if it is not: `namespace A` twice is one scope), what is bound in it stays after it, `x in values within A` looks x up in
+; the scope A alone (and what it imports), `%import N` makes the scope N visible from the current one (`using namespace`, a base
+; class), and a plain `x in values` looks in the current scope, what it imports, then its parents.  A guess that gave up leaves nothing.
+prefix none
+whitespace ws
+context types
+context values
+
+unit  = *decl
+decl  = ns | cls | using | var | use | absent | try
+ns    = "namespace" name as N "{" %scope(N) *decl "}"
+cls   = "class" name as C %bind types += name %scope(C) [ ":" name as B %import B ] "{" *decl "}" ";"
+using = "using" "namespace" name as U %import U ";"
+var   = "int" name %bind values += name ";"
+use   = "use" name in values ";"
+      | "use" name as A "::" name in values within A ";"
+      | "use" name as A "::" name as B "::" name in values within A within B ";"
+
+absent = "absent" name not in values ";"
+
+; the first reading binds in the scope and then fails without its `!`; the second binds in the one that is current: the scope the first
+; opened and what it bound are gone with it
+try   = "try" name as N "{" %scope(N) *var "}" "!"
+      | "try" name "{" *var "}"
+
+name  = word
+ws    = *( " " | 0x0A )

@@ -209,6 +209,7 @@ package HBNF_Grammar is
                      --  (Path = "tag": Ctx is a tag bound by `as`, the text it kept names the grammar)
       B_Inside,      --  `g.rule in $R`: the rule (Look, first) reads the text kept as R (Ctx; Look, second, is the `$R`) and all of it; nothing is consumed
       B_Grammar_Is,  --  made by the reader where a switch target replaces a phrase rule: matches nothing, and holds only when the current grammar is one of those in Ctx (comma-separated included grammars; Path = "not": when it is none of them)
+      B_Import,      --  `%import N`: the scope named by the tag N (Ctx) is visible from the current one (`using namespace`, a base class)
       B_Val_Test);   --  `x where (v <= 65535)`: the number the element before matched (v), and the column it starts in (col), must satisfy the condition (Path: as written; Code: C text)
 
    --  True once a grammar has read `as` or `$K`: a back-reference, which the
@@ -231,6 +232,9 @@ package HBNF_Grammar is
    --  name the including grammar also has replace those while it is current.
    --  True once a grammar has a fact (`=> tag.attr = tag2`, or `tag.attr` in a template), or a rewrite (`=> template`).
    function Uses_Facts return Boolean;
+
+   --  True once a grammar has read a named scope: `%scope(N)`, `x in types within N`, `%import N` (C only).
+   function Uses_Scopes return Boolean;
    function Uses_Reread return Boolean;
    function Uses_Rewind return Boolean;     --  a rewrite that reads the text again from its start, `=>>`
    function Uses_Continue return Boolean;   --  a rewrite that goes on reading at the start of what it replaced, `=>`
