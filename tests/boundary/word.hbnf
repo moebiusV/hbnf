@@ -1,0 +1,8 @@
+; A grammar that names `word` has its keywords' own whole-word matching: unchanged by the boundary.
+prefix none
+whitespace ws
+sensitivity string %i
+top  = 1*stmt
+stmt = "new" name ";" | "id" ";"
+name = word
+ws   = *" "

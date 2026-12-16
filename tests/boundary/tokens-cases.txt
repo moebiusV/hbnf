@@ -1,0 +1,7 @@
+ok	1e5;
+ok	v12;
+ok	go;
+bad	gox;
+ok	12;
+ok	1e5; v12; go;
+bad	go1;

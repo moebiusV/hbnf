@@ -1,0 +1,18 @@
+ok	new x;
+ok	NEW x;
+bad	newx;
+bad	NEWx;
+ok	id;
+bad	idref;
+ok	ID;
+ok	in x;
+bad	inx;
+ok	out y;
+bad	outy;
+ok	run stopper;
+bad	run stop;
+bad	runx;
+ok	q abc;
+ok	qabc;
+ok	new x; id; in y;
+bad	new x; idq;

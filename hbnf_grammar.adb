@@ -18000,6 +18000,29 @@ package body HBNF_Grammar is
    function Keywords_Apply return Boolean is
      (Words_Used or else not Keyword_Words.Is_Empty);
 
+   function Boundary_Literal (Lit : String) return Boolean is
+     (not Keywords_Apply
+      and then Lit'Length > 1
+      and then Lit (Lit'First) in 'a' .. 'z' | 'A' .. 'Z' | '_');
+
+   function Uses_Boundary (Rules : Rule_Vectors.Vector) return Boolean is
+
+      function Has (V : Element_Vectors.Vector) return Boolean is
+      begin
+         for E of V loop
+            if (E.Kind = Literal and then Boundary_Literal (To_String (E.Lit)))
+              or else (E.Kind = Group and then Has (E.Items))
+              or else (E.Kind = Block and then Has (E.Look))
+            then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Has;
+   begin
+      return (for some R of Rules => R.Whitespace /= Null_Unbounded_String and then Has (R.Pattern));
+   end Uses_Boundary;
+
    function Jet_Body (Name : String; T : Target) return String is
    begin
       if T = C_Target or else not Jets.Contains (Name) then

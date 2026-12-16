@@ -736,4 +736,12 @@ package HBNF_Grammar is
    --  and `"v"` matches the `v` of `v1.a`.
    function Keywords_Apply return Boolean;
 
+   --  A literal of two or more characters that begins with a letter or `_`, in a grammar whose keywords do not apply (they match
+   --  whole words by their own rule): in a phrase rule it is a whole word, and matches only where no letter, digit or `_` follows
+   --  (`§26/34 & 51`).  A literal of one letter is a character (an alphabet).  The emitters add that the rule skips white space.
+   function Boundary_Literal (Lit : String) return Boolean;
+
+   --  Does any phrase rule of Rules hold such a literal?  (A backend writes its whole-word matchers when it does.)
+   function Uses_Boundary (Rules : Rule_Vectors.Vector) return Boolean;
+
 end HBNF_Grammar;

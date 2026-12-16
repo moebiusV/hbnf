@@ -1,0 +1,10 @@
+; A letter-led literal of a phrase rule is a whole word (`§26/34 & 51`, the author's option c): "new" does not read the front of `newx`.
+; In a rule of only letters (an enum), in a lookahead, with the case ignored; a literal of one letter is a character.
+prefix none
+whitespace ws
+sensitivity string %i
+top  = 1*stmt
+stmt = "new" name ";" | "id" ";" | dir name ";" | "run" !"stop" name ";" | "q" name ";"
+dir  = "in" | "out"
+name = 1*( 0x61..0x7A | 0x41..0x5A )
+ws   = *" "

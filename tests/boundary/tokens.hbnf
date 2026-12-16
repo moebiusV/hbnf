@@ -1,0 +1,10 @@
+; A rule of only text is a token: its literals stay their characters, in a grammar that skips white space elsewhere.
+; `1e5`, `v12` and a name with a glued letter read as before; the phrase rule's own literal `go` is a word.
+prefix none
+whitespace ws
+top  = 1*stmt
+stmt = num ";" | ver ";" | "go" ";"
+num  = 1*DIGIT [ "e" 1*DIGIT ]
+ver  = "v" 1*DIGIT
+DIGIT = 0x30..0x39
+ws   = *" "

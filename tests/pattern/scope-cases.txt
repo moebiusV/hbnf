@@ -1,8 +1,8 @@
-ok	gocat;
+ok	go cat;
 ok	go CATS ;
-ok	goundo;
+ok	go undo;
 ok	go UNDOED;
-ok	godo ; go cats;
-bad	gocatss;
-bad	goundoes;
+ok	go do ; go cats;
+bad	go catss;
+bad	go undoes;
 bad	go;

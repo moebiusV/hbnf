@@ -75,3 +75,6 @@ features    = "FEATURES" "MINIMIZE" feature("DATATAG") feature("OMITTAG") featur
 feature(F)  := F ( "YES" [ number ] | "NO" )
 yes-no      = "YES" | "NO"
 appinfo     = "APPINFO" ps ( "NONE" | literal )
+
+; SCOPE and DOCUMENT are separate words, though `scope` holds only text
+phrase scope

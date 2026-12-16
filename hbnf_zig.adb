@@ -3039,6 +3039,19 @@ package body HBNF_Zig is
                    or else HBNF_Grammar.Keyword_Table.Contains
                              (To_Unbounded_String (S))));
 
+      --  A letter-led literal of a phrase rule is a whole word (`§26/34 & 51`): see HBNF_Grammar.Boundary_Literal.
+      function Lit_Fn (Owner : Natural; No_Case : Boolean; Lit : String) return String is
+      begin
+         if Is_Keyword_Lit (Lit) then
+            return (if No_Case then "p.expect_word_nocase" else "p.expect_word");
+         elsif HBNF_Grammar.Boundary_Literal (Lit) and then Owner in 1 .. Natural (Rules.Length)
+           and then Rules (Owner).Whitespace /= Null_Unbounded_String
+         then
+            return (if No_Case then "p.expect_lit_nocase_b" else "p.expect_lit_b");
+         end if;
+         return (if No_Case then "p.expect_lit_nocase" else "p.expect_lit");
+      end Lit_Fn;
+
       --  The rule phrase rules skip between their elements, "" when none.
       function Whitespace_Rule_Name return String is
       begin
@@ -3440,12 +3453,7 @@ package body HBNF_Zig is
                      declare
                         Lit : constant String := To_String (E.Lit);
                      begin
-                        Append (Buf, Ind & Pref
-                          & (if E.No_Case and then Is_Keyword_Lit (Lit)
-                             then "p.expect_word_nocase"
-                             elsif E.No_Case then "p.expect_lit_nocase"
-                             elsif Is_Keyword_Lit (Lit) then "p.expect_word"
-                             else "p.expect_lit")
+                        Append (Buf, Ind & Pref & Lit_Fn (Owner, E.No_Case, Lit)
                           & "(""" & Zig_Escape (Lit) & """, ""`"
                           & Zig_Escape (Lit) & "`"")" & Cat & ";");
                         Append (Buf, LF);
@@ -4092,12 +4100,7 @@ package body HBNF_Zig is
                                        Lit : constant String := To_String (X.Lit);
                                     begin
                                        Append (Desc, "`" & Lit & "`");
-                                       Append (Buf, Ind & "    if (ok_) "
-                                         & (if X.No_Case and then Is_Keyword_Lit (Lit)
-                                            then "p.expect_word_nocase"
-                                            elsif X.No_Case then "p.expect_lit_nocase"
-                                            elsif Is_Keyword_Lit (Lit) then "p.expect_word"
-                                            else "p.expect_lit")
+                                       Append (Buf, Ind & "    if (ok_) " & Lit_Fn (Owner, X.No_Case, Lit)
                                          & "(""" & Zig_Escape (Lit) & """, ""`" & Zig_Escape (Lit)
                                          & "`"") catch { ok_ = false; };");
                                     end;
@@ -4850,7 +4853,9 @@ package body HBNF_Zig is
                      return "scan_word(p.text, p.pos, p.text.len) == " & NL
                        & " and " & Eq;
                   end if;
-                  return "p.pos + " & NL & " <= p.text.len and " & Eq;
+                  return "p.pos + " & NL & " <= p.text.len and " & Eq
+                    & (if HBNF_Grammar.Boundary_Literal (S) and then Rules (Idx).Whitespace /= Null_Unbounded_String
+                       then " and p.lit_end(" & NL & ")" else "");
                end Lit_At;
             begin
                for K in 1 .. Natural (P.Length) + 1 loop
@@ -5811,6 +5816,25 @@ package body HBNF_Zig is
          Put ("        return self.fail(want);");
          Put ("    }");
          Put ("");
+         if HBNF_Grammar.Uses_Boundary (Rules) then
+            --  a letter-led literal of a phrase rule is a whole word: no letter, digit or `_` follows it
+            Put ("    fn lit_end(self: *P, n: usize) bool {");
+            Put ("        if (self.pos + n >= self.text.len) return true;");
+            Put ("        const c = self.text[self.pos + n];");
+            Put ("        return !((c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or (c >= '0' and c <= '9') or c == '_');");
+            Put ("    }");
+            Put ("    fn expect_lit_b(self: *P, lit: []const u8, want: []const u8) ParseError!void {");
+            Put ("        if (self.pos + lit.len <= self.text.len");
+            Put ("            and std.mem.eql(u8, self.text[self.pos .. self.pos + lit.len], lit) and self.lit_end(lit.len)) { self.pos += lit.len; return; }");
+            Put ("        return self.fail(want);");
+            Put ("    }");
+            Put ("    fn expect_lit_nocase_b(self: *P, lit: []const u8, want: []const u8) ParseError!void {");
+            Put ("        if (self.pos + lit.len <= self.text.len");
+            Put ("            and std.ascii.eqlIgnoreCase(self.text[self.pos .. self.pos + lit.len], lit) and self.lit_end(lit.len)) { self.pos += lit.len; return; }");
+            Put ("        return self.fail(want);");
+            Put ("    }");
+            Put ("");
+         end if;
          --  The guards `/` sets where a union needs backtracking (first match
          --  wins, as RFC 3986 section 3.2.2 settles `host`).
          for G in 1 .. HBNF_Grammar.Guard_Count loop

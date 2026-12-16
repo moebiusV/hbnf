@@ -1,0 +1,5 @@
+; A grammar that skips no white space (an RFC's way): its rules are token rules, and a literal is its characters.
+prefix none
+whitespace none
+top  = "new" name ";" / "id" ";"
+name = 1*( 0x61..0x7A | 0x41..0x5A )

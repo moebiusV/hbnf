@@ -5470,6 +5470,58 @@ package body HBNF_C is
       function Is_Core (Name : String) return Boolean is
         (Scalar_C_Type (Name) /= "");
 
+      --  A letter-led literal of a phrase rule is a whole word (`§26/34 & 51`, the author's option c): it matches only where the next
+      --  character is not a letter, a digit or `_`, so `"new" name` does not read `newx`.  A token rule's literals stay their
+      --  characters (`"e" 1*DIGIT` reads `1e5`), and a grammar with keywords has its own whole-word matching (expect_word).
+      Bound_Used : Boolean := False;       --  a boundary matcher was chosen: its text is written with the others
+      Head_End   : Natural := 0;           --  where the runtime ends in the output, and the rule parsers begin
+
+      function Lit_Boundary (Owner : Natural; Lit : String) return Boolean is
+        (HBNF_Grammar.Boundary_Literal (Lit)       --  (a literal of one letter is a character: bech32's `"q" | "p" | ...`)
+         and then Owner in 1 .. N
+         and then Rules (Owner).Whitespace /= Null_Unbounded_String);
+
+      --  The matcher a literal of the rule Owner is read by.
+      function Lit_Fn (Owner : Natural; No_Case : Boolean; Lit : String) return String is
+      begin
+         if Is_Keyword_Lit (Lit) then
+            return (if No_Case then "expect_word_nocase" else "expect_word");
+         elsif Lit_Boundary (Owner, Lit) then
+            Bound_Used := True;
+            return (if No_Case then "expect_lit_nocase_b" else "expect_lit_b");
+         end if;
+         return (if No_Case then "expect_lit_nocase" else "expect_lit");
+      end Lit_Fn;
+
+      --  The whole-word matchers of a phrase rule's letter-led literals (`Lit_Fn`): written, in front of the rule parsers, only when one
+      --  was chosen.
+      function Bound_Helpers return String is
+         R : U;
+      begin
+            Append (R, "/* A letter-led literal of a phrase rule is a whole word: no letter, digit or `_` follows it. */" & LF);
+            Append (R, "static inline __attribute__((unused)) bool hbnf_lit_end(parser_t *p, size_t n) {" & LF);
+            Append (R, "    unsigned char c;" & LF);
+            Append (R, "    if (p->pos + n >= p->len) return true;" & LF);
+            Append (R, "    c = (unsigned char)p->text[p->pos + n];" & LF);
+            Append (R, "    return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_');" & LF);
+            Append (R, "}" & LF);
+            Append (R, "static inline __attribute__((unused)) bool expect_lit_b(parser_t *p, const char *lit, size_t lit_len) {" & LF);
+            Append (R, "    if (p->pos + lit_len <= p->len && memcmp(p->text + p->pos, lit, lit_len) == 0 && hbnf_lit_end(p, lit_len)) {" & LF);
+            Append (R, "        p->pos += lit_len; return true;" & LF);
+            Append (R, "    }" & LF);
+            Append (R, "    fail(p, lit, 1, p->pos < p->len ? p->text + p->pos : ""end of input"", p->pos < p->len ? 1 : 0);" & LF);
+            Append (R, "    return false;" & LF);
+            Append (R, "}" & LF);
+            Append (R, "static bool expect_lit_nocase_b(parser_t *p, const char *lit, size_t lit_len) {" & LF);
+            Append (R, "    if (p->pos + lit_len <= p->len && strncasecmp(p->text + p->pos, lit, lit_len) == 0 && hbnf_lit_end(p, lit_len)) {" & LF);
+            Append (R, "        p->pos += lit_len; return true;" & LF);
+            Append (R, "    }" & LF);
+            Append (R, "    fail(p, lit, 1, p->pos < p->len ? p->text + p->pos : ""end of input"", p->pos < p->len ? 1 : 0);" & LF);
+            Append (R, "    return false;" & LF);
+            Append (R, "}" & LF & LF);
+         return To_String (R);
+      end Bound_Helpers;
+
       --  The same fields Emit emits as pointers, so that here they are
       --  allocated and parsed through the pointer rather than written into.
       --  Two independent computations of one graph: Emit and Emit_Parser do
@@ -6770,12 +6822,7 @@ package body HBNF_C is
                   when Literal =>
                      declare
                         Lit : constant String := To_String (E.Lit);
-                        Fn  : constant String :=
-                          (if E.No_Case and then Is_Keyword_Lit (Lit)
-                           then "expect_word_nocase"
-                           elsif E.No_Case then "expect_lit_nocase"
-                           elsif Is_Keyword_Lit (Lit) then "expect_word"
-                           else "expect_lit");
+                        Fn  : constant String := Lit_Fn (Owner, E.No_Case, Lit);
                      begin
                         Ws_Skip;
                         Append (Buf, Ind & "if (!" & Fn & "(p, """
@@ -7429,15 +7476,7 @@ Plain_Scope;
                                           declare
                                              Lit : constant String :=
                                                To_String (X.Lit);
-                                             Fn  : constant String :=
-                                               (if X.No_Case
-                                                  and then Is_Keyword_Lit (Lit)
-                                                then "expect_word_nocase"
-                                                elsif X.No_Case
-                                                then "expect_lit_nocase"
-                                                elsif Is_Keyword_Lit (Lit)
-                                                then "expect_word"
-                                                else "expect_lit");
+                                             Fn  : constant String := Lit_Fn (Owner, X.No_Case, Lit);
                                           begin
                                              Append (Desc, "`" & Lit & "`");
                                              Append (Buf, Ind & "    if (ok_) ok_ = "
@@ -8922,11 +8961,7 @@ Plain_Scope;
                when Literal =>
                   declare
                      Lit : constant String := To_String (E.Lit);
-                     Fn  : constant String :=
-                       (if E.No_Case and then Is_Keyword_Lit (Lit) then "expect_word_nocase"
-                        elsif E.No_Case then "expect_lit_nocase"
-                        elsif Is_Keyword_Lit (Lit) then "expect_word"
-                        else "expect_lit");
+                     Fn  : constant String := Lit_Fn (Idx, E.No_Case, Lit);
                   begin
                      Skip;
                      Append (Buf, Ind & "if (!" & Fn & "(p, """ & C_Escape (Lit) & """, "
@@ -9861,7 +9896,13 @@ Plain_Scope;
                                             elsif Fn /= "" then "memcmp"
                                             else "strncmp")
                                 & "(p->text + p->pos, """
-                                & C_Escape (L) & """, " & Img (NL) & ") == 0) {");
+                                & C_Escape (L) & """, " & Img (NL) & ") == 0"
+                                & (if Fn = "" and then Lit_Boundary (Idx, L)
+                                   then " && hbnf_lit_end(p, " & Img (NL) & ")" else "")
+                                & ") {");
+                              if Fn = "" and then Lit_Boundary (Idx, L) then
+                                 Bound_Used := True;
+                              end if;
                               Append (Buf, LF);
                               Append (Buf, "        p->pos += " & Img (NL)
                                 & "; *out = " & C_Ident (NM) & "_"
@@ -10020,12 +10061,7 @@ Plain_Scope;
             --  — no character class anchors it — so it is read here.)
             declare
                L  : constant String := To_String (P (1).Lit);
-               Fn : constant String :=
-                 (if P (1).No_Case and then Is_Keyword_Lit (L)
-                  then "expect_word_nocase"
-                  elsif P (1).No_Case then "expect_lit_nocase"
-                  elsif Is_Keyword_Lit (L) then "expect_word"
-                  else "expect_lit");
+               Fn : constant String := Lit_Fn (Idx, P (1).No_Case, L);
             begin
                Append (Buf, "    size_t start = p->pos;");
                Append (Buf, LF);
@@ -11341,6 +11377,7 @@ Plain_Scope;
                & " for (i_ = 0; i_ < n_; i_++) { p->err_stk[i_] = "
                & "p->stk[i_]; p->err_stkpos[i_] = p->stkpos[i_]; }"
                & " p->err_depth = n_; }" & ASCII.LF))));
+      Head_End := Length (Res);
       end;
       Append (Res, LF);
       Append (Res, LF);
@@ -12749,6 +12786,10 @@ Append (Res, "static size_t scan_" & C_Name (NM)
 
       if HBNF_Grammar.Statements then
          Emit_Statement_Hooks (Res);
+      end if;
+
+      if Bound_Used then
+         Insert (Res, Head_End + 1, Bound_Helpers);
       end if;
 
       return (if HBNF_Grammar.Uses_Switch then Hook_Restores (To_String (Res)) else To_String (Res));

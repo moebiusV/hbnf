@@ -2097,6 +2097,19 @@ package body HBNF_Ada is
                    or else HBNF_Grammar.Keyword_Table.Contains
                              (To_Unbounded_String (S))));
 
+      --  A letter-led literal of a phrase rule is a whole word (`§26/34 & 51`): see HBNF_Grammar.Boundary_Literal.
+      function Lit_Fn (Owner : Natural; No_Case : Boolean; Lit : String) return String is
+      begin
+         if Is_Keyword_Lit (Lit) then
+            return (if No_Case then "Expect_Word_Nocase" else "Expect_Word");
+         elsif HBNF_Grammar.Boundary_Literal (Lit) and then Owner in 1 .. Natural (Rules.Length)
+           and then Rules (Owner).Whitespace /= Null_Unbounded_String
+         then
+            return (if No_Case then "Expect_Lit_Nocase_B" else "Expect_Lit_B");
+         end if;
+         return (if No_Case then "Expect_Lit_Nocase" else "Expect_Lit");
+      end Lit_Fn;
+
       --  The rule phrase rules skip between their elements, "" when none.
       function Whitespace_Rule_Name return String is
       begin
@@ -2672,12 +2685,7 @@ package body HBNF_Ada is
                            Append (Buf, Ind & "Skip_Ws (P);");
                            Append (Buf, LF);
                         end if;
-                        Append (Buf, Ind
-                          & (if E.No_Case and then Is_Keyword_Lit (Lit)
-                             then "Expect_Word_Nocase"
-                             elsif E.No_Case then "Expect_Lit_Nocase"
-                             elsif Is_Keyword_Lit (Lit) then "Expect_Word"
-                             else "Expect_Lit")
+                        Append (Buf, Ind & Lit_Fn (Owner, E.No_Case, Lit)
                           & " (P, """ & Ada_Escape (Lit) & """); " & Chk);
                         Append (Buf, LF);
                      end;
@@ -3516,12 +3524,7 @@ package body HBNF_Ada is
                                        Lit : constant String := To_String (X.Lit);
                                     begin
                                        Append (Desc, "`" & Lit & "`");
-                                       Append (Buf, Ind & "      if Ok then "
-                                         & (if X.No_Case and then Is_Keyword_Lit (Lit)
-                                            then "Expect_Word_Nocase"
-                                            elsif X.No_Case then "Expect_Lit_Nocase"
-                                            elsif Is_Keyword_Lit (Lit) then "Expect_Word"
-                                            else "Expect_Lit")
+                                       Append (Buf, Ind & "      if Ok then " & Lit_Fn (Owner, X.No_Case, Lit)
                                          & " (P, """ & Ada_Escape (Lit) & """);"
                                          & " if P.Failed then P.Failed := False; Ok := False; end if; end if;");
                                     end;
@@ -4087,7 +4090,9 @@ package body HBNF_Ada is
                return "Scan_Word (P.Text.all, P.Pos, Limit (P)) = " & NL
                  & " and then " & Eq;
             end if;
-            return "P.Pos + " & NL & " - 1 <= Limit (P) and then " & Eq;
+            return "P.Pos + " & NL & " - 1 <= Limit (P) and then " & Eq
+              & (if HBNF_Grammar.Boundary_Literal (S) and then Rules (Idx).Whitespace /= Null_Unbounded_String
+                 then " and then Lit_End (P, " & NL & ")" else "");
          end Lit_At;
       begin
          FA := To_Unbounded_String ("return R;");
@@ -6484,6 +6489,43 @@ package body HBNF_Ada is
          Kw_Fn       : U;
          V : HBNF_Template.Context := HBNF_Template.View;
       begin
+         if HBNF_Grammar.Uses_Boundary (Rules) then
+            --  a letter-led literal of a phrase rule is a whole word: no letter, digit or `_` follows it
+            Append (Nocase_Proc,
+              "   function Lit_End (P : Parser; N : Natural) return Boolean is" & LF
+              & "   begin" & LF
+              & "      if P.Pos + N > Limit (P) then" & LF
+              & "         return True;" & LF
+              & "      end if;" & LF
+              & "      return P.Text (P.Pos + N) not in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_';" & LF
+              & "   end Lit_End;" & LF & LF
+              & "   procedure Expect_Lit_B (P : in out Parser; Lit : String) is" & LF
+              & "   begin" & LF
+              & "      if P.Pos + Lit'Length - 1 <= Limit (P)" & LF
+              & "        and then P.Text (P.Pos .. P.Pos + Lit'Length - 1) = Lit" & LF
+              & "        and then Lit_End (P, Lit'Length)" & LF
+              & "      then" & LF
+              & "         P.Pos := P.Pos + Lit'Length;" & LF
+              & "      else" & LF
+              & "         Fail (P, ""`"" & Lit & ""`"");" & LF
+              & "      end if;" & LF
+              & "   end Expect_Lit_B;" & LF & LF);
+            if Has_No_Case (Rules) then
+               Append (Nocase_Proc,
+                 "   procedure Expect_Lit_Nocase_B (P : in out Parser; Lit : String) is" & LF
+                 & "   begin" & LF
+                 & "      if P.Pos + Lit'Length - 1 <= Limit (P)" & LF
+                 & "        and then Ada.Strings.Equal_Case_Insensitive" & LF
+                 & "                   (P.Text (P.Pos .. P.Pos + Lit'Length - 1), Lit)" & LF
+                 & "        and then Lit_End (P, Lit'Length)" & LF
+                 & "      then" & LF
+                 & "         P.Pos := P.Pos + Lit'Length;" & LF
+                 & "      else" & LF
+                 & "         Fail (P, ""`"" & Lit & ""`"");" & LF
+                 & "      end if;" & LF
+                 & "   end Expect_Lit_Nocase_B;" & LF & LF);
+            end if;
+         end if;
          if Has_No_Case (Rules) then
             Append (Nocase_Proc,
               "   procedure Expect_Word_Nocase (P : in out Parser; Lit : String) is" & LF

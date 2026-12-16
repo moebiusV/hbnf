@@ -1,0 +1,4 @@
+ok	new x;
+bad	newx;
+ok	id;
+bad	idref;

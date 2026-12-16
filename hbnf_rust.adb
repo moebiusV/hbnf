@@ -2833,6 +2833,19 @@ package body HBNF_Rust is
                    or else HBNF_Grammar.Keyword_Table.Contains
                              (To_Unbounded_String (S))));
 
+      --  A letter-led literal of a phrase rule is a whole word (`§26/34 & 51`): see HBNF_Grammar.Boundary_Literal.
+      function Lit_Fn (Owner : Natural; No_Case : Boolean; Lit : String) return String is
+      begin
+         if Is_Keyword_Lit (Lit) then
+            return (if No_Case then "p.expect_word_nocase" else "p.expect_word");
+         elsif HBNF_Grammar.Boundary_Literal (Lit) and then Owner in 1 .. N
+           and then Rules (Owner).Whitespace /= Null_Unbounded_String
+         then
+            return (if No_Case then "p.expect_lit_nocase_b" else "p.expect_lit_b");
+         end if;
+         return (if No_Case then "p.expect_lit_nocase" else "p.expect_lit");
+      end Lit_Fn;
+
       --  The rule phrase rules skip between their elements, "" when none.
       function Whitespace_Rule_Name return String is
       begin
@@ -3231,12 +3244,7 @@ package body HBNF_Rust is
                      declare
                         Lit : constant String := To_String (E.Lit);
                      begin
-                        Append (Buf, Ind
-                          & (if E.No_Case and then Is_Keyword_Lit (Lit)
-                             then "p.expect_word_nocase"
-                             elsif E.No_Case then "p.expect_lit_nocase"
-                             elsif Is_Keyword_Lit (Lit) then "p.expect_word"
-                             else "p.expect_lit")
+                        Append (Buf, Ind & Lit_Fn (Owner, E.No_Case, Lit)
                           & "(""" & Rust_Escape (Lit) & """)?;");
                         Append (Buf, LF);
                      end;
@@ -3791,11 +3799,7 @@ package body HBNF_Rust is
                                     begin
                                        Append (Desc, "`" & Lit & "`");
                                        Append (Buf, Ind & "    if ok_ { ok_ = "
-                                         & (if X.No_Case and then Is_Keyword_Lit (Lit)
-                                            then "p.expect_word_nocase"
-                                            elsif X.No_Case then "p.expect_lit_nocase"
-                                            elsif Is_Keyword_Lit (Lit) then "p.expect_word"
-                                            else "p.expect_lit")
+                                         & Lit_Fn (Owner, X.No_Case, Lit)
                                          & "(""" & Rust_Escape (Lit) & """).is_ok(); }");
                                     end;
                                  else
@@ -4501,7 +4505,9 @@ package body HBNF_Rust is
                      return "scan_word(" & B & ", p.pos, p.text.len()) == "
                        & NL & " && " & Eq;
                   end if;
-                  return "p.pos + " & NL & " <= p.text.len() && " & Eq;
+                  return "p.pos + " & NL & " <= p.text.len() && " & Eq
+                    & (if HBNF_Grammar.Boundary_Literal (S) and then Rules (Idx).Whitespace /= Null_Unbounded_String
+                       then " && p.lit_end(" & NL & ")" else "");
                end Lit_At;
             begin
                for K in 1 .. Natural (P.Length) + 1 loop
@@ -4971,6 +4977,28 @@ package body HBNF_Rust is
             Append (Nocase, LF);
             Append (Nocase, "    }");
             Append (Nocase, LF);
+         end if;
+         if HBNF_Grammar.Uses_Boundary (Rules) then
+            --  a letter-led literal of a phrase rule is a whole word: no letter, digit or `_` follows it
+            Append (Nocase, "    #[allow(dead_code)]" & LF);
+            Append (Nocase, "    fn lit_end(&self, n: usize) -> bool {" & LF);
+            Append (Nocase, "        match self.text.as_bytes().get(self.pos + n) { Some(c) => !(c.is_ascii_alphanumeric() || *c == b'_'), None => true }" & LF);
+            Append (Nocase, "    }" & LF);
+            Append (Nocase, "    #[allow(dead_code)]" & LF);
+            Append (Nocase, "    fn expect_lit_b(&mut self, lit: &str) -> Result<(), ParseError> {" & LF);
+            Append (Nocase, "        if self.text.as_bytes().get(self.pos..self.pos + lit.len()) == Some(lit.as_bytes()) && self.lit_end(lit.len()) {" & LF);
+            Append (Nocase, "            self.pos += lit.len();" & LF);
+            Append (Nocase, "            return Ok(());" & LF);
+            Append (Nocase, "        }" & LF);
+            Append (Nocase, "        Err(self.note(lit, true))" & LF);
+            Append (Nocase, "    }" & LF);
+            Append (Nocase, "    #[allow(dead_code)]" & LF);
+            Append (Nocase, "    fn expect_lit_nocase_b(&mut self, lit: &str) -> Result<(), ParseError> {" & LF);
+            Append (Nocase, "        if let Some(b) = self.text.as_bytes().get(self.pos..self.pos + lit.len()) {" & LF);
+            Append (Nocase, "            if b.eq_ignore_ascii_case(lit.as_bytes()) && self.lit_end(lit.len()) { self.pos += lit.len(); return Ok(()); }" & LF);
+            Append (Nocase, "        }" & LF);
+            Append (Nocase, "        Err(self.note(lit, true))" & LF);
+            Append (Nocase, "    }" & LF);
          end if;
          if HBNF_Grammar.Uses_Switch then
             --  one loop for each grammar; the current one is chosen where the white space is skipped
