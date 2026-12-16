@@ -1,0 +1,58 @@
+pragma Ada_2022;
+
+--  Copyright (c) 2026 David Walther
+--
+--  Permission to use, copy, modify, and/or distribute this software for any
+--  purpose with or without fee is hereby granted, provided that the above
+--  copyright notice and this permission notice appear in all copies.
+
+with Ada.Containers.Vectors;
+with Ada.Strings.Unbounded;
+with HBNF_Grammar;
+
+--  HBNF_IR: the Tier-1 Parser IR (roadmap Phase 3.1; grammars/irops.hbnf is its grammar, hbnf-ir(5) its description).
+--
+--  A parser, as the code generators build it, is a tree of operations: a rule, a sequence, a choice, a literal, a call of another rule,
+--  and so on.  This unit holds that tree and prints it as S-expressions, `(op atom... (child)...)`, which is the one text form every later
+--  stage (layouts/, languages/) reads.  An atom is a symbol (`stmt`, `nocase`) or a quoted string (`"new"`); a node is its operation,
+--  its atoms and its children, and nothing else, so a rewrite grammar can match on any part of it.
+--
+--  Step 1 (this unit): the tree, its printer, and `Dump`, which makes the tree of a grammar's rules as they are read, with no
+--  optimisation decided yet.  The C generator does not use it until the later steps move its decisions here.
+package HBNF_IR is
+
+   subtype U is Ada.Strings.Unbounded.Unbounded_String;
+
+   --  An atom: a symbol (printed as written) or a string (printed quoted, with the escapes of irops.hbnf).
+   type Atom is record
+      Text   : U;
+      Quoted : Boolean := False;
+   end record;
+
+   package Atom_Vectors is new Ada.Containers.Vectors (Positive, Atom);
+
+   type Node;
+   type Node_Access is access Node;
+   package Node_Vectors is new Ada.Containers.Vectors (Positive, Node_Access);
+
+   type Node is record
+      Op    : U;
+      Atoms : Atom_Vectors.Vector;
+      Kids  : Node_Vectors.Vector;
+   end record;
+
+   --  Building.
+   function Make (Op : String) return Node_Access;
+   procedure Sym (N : Node_Access; Text : String);
+   procedure Str (N : Node_Access; Text : String);
+   procedure Num (N : Node_Access; Value : Integer);
+   procedure Add (N : Node_Access; Kid : Node_Access);
+
+   --  The text form: one node per line when it has children, indented by two for each level; a node with atoms only stays on its line.
+   function Image (N : Node_Access) return String;
+
+   --  The tree of a grammar's rules: `(program (rule NAME ...)...)`, each rule's pattern as `seq`, `choice`, `lit`, `call` and the rest, with a
+   --  repeat written `(repeat MIN MAX x)` (MAX `inf` when unbounded) and an option `(opt x)`.
+   function Dump (Rules : HBNF_Grammar.Rule_Vectors.Vector) return Node_Access;
+
+end HBNF_IR;

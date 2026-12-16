@@ -19,6 +19,7 @@ with HBNF_Shape;
 with HBNF_Compilable;
 with HBNF_Tree_Sitter;
 with HBNF_C;
+with HBNF_IR;
 with HBNF_Rust;
 with HBNF_Zig;
 with HBNF_Ada;
@@ -65,6 +66,8 @@ procedure Hbnf is
    end Lap;
 
    Backend      : Unbounded_String := To_Unbounded_String ("c");
+   Ir_Dump      : Boolean := False;
+   --  --backend=ir: the grammar is prepared and checked as for C (the IR carries what C does), and the Parser IR is printed in place of the C.
    Package_Name : Unbounded_String := To_Unbounded_String ("Schema");
    Schema_Path  : Unbounded_String;
    Template_Dir : Unbounded_String;
@@ -185,7 +188,7 @@ procedure Hbnf is
    procedure Usage is
    begin
       Ada.Text_IO.Put_Line
-        ("usage: hbnf <schema.hbnf> --backend=c|rust|zig|ada|tree-sitter [--package=NAME] [--root=RULE] [--dialect=NAME]"
+        ("usage: hbnf <schema.hbnf> --backend=c|rust|zig|ada|tree-sitter|ir [--package=NAME] [--root=RULE] [--dialect=NAME]"
          & " [--abnf] [--ebnf] [--prefix=NAME_]"
          & " [--layout=ast|tape|tailq|rb|NAME] [--layouts=DIR] [--templates=DIR]"
          & " [--idref] [--ast] [--ast-tools] [--paths] [--spans] [--parents] [--writer] [--compare]"
@@ -236,6 +239,10 @@ begin
             return;
          elsif A'Length >= 10 and then A (1 .. 10) = "--backend=" then
             Backend := To_Unbounded_String (A (11 .. A'Last));
+            if To_String (Backend) = "ir" then
+               Ir_Dump := True;
+               Backend := To_Unbounded_String ("c");
+            end if;
          elsif A'Length >= 10 and then A (1 .. 10) = "--package=" then
             Package_Name := To_Unbounded_String (A (11 .. A'Last));
          elsif A'Length >= 7 and then A (1 .. 7) = "--root=" then
@@ -462,6 +469,12 @@ begin
          end if;
          HBNF_C.Set_Views (not Cannot and then not No_Views);
       end;
+      if Ir_Dump and then not HBNF_Grammar.Wire_Rules.Is_Empty then
+         --  a grammar with bit fields: its rules as read (the wire emitters take the bit rules from them)
+         Ada.Text_IO.Put
+           (HBNF_IR.Image (HBNF_IR.Dump (Parsed)));
+         return;
+      end if;
       if HBNF_Grammar.Wire_Root then
          if To_String (Backend) not in "c" | "rust" | "zig" | "ada" then
             Ada.Text_IO.Put_Line
@@ -719,6 +732,9 @@ begin
                Ada.Text_IO.Close (F);
             end;
          end if;
+      elsif B = "c" and then Ir_Dump then
+         --  the Parser IR of the rules (hbnf-ir(5)), as S-expressions
+         Put (HBNF_IR.Image (HBNF_IR.Dump (Rules)));
       elsif B = "c" then
          Lap ("grammar read");
          Put (HBNF_C.Emit (Rules, Idref));

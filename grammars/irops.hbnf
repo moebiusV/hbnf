@@ -1,0 +1,31 @@
+; irops.hbnf -- the text form of the Tier-1 Parser IR (hbnf_ir.adb, hbnf-ir(5), `hbnf G --backend=ir`).
+;
+; The IR is a tree of operations printed as S-expressions: `(op atom... (child)...)`.  An atom is a symbol or a string; a node is an
+; operation word, its atoms, then its children, and nothing else, so that a rewrite grammar (layouts/, languages/) can match on any part of it.
+;
+;   (rule stmt phrase ws
+;     (choice
+;       (seq (lit "new" nocase) (call name) (lit ";"))
+;       (seq (lit "id" nocase) (lit ";"))))
+;
+; A symbol is made of the printable characters other than blanks, parentheses, the double quote, the semicolon and the backslash; those
+; and the control characters are written `\xHH` (and the empty symbol `\e`).  A string is in double quotes, with `\"` `\\` `\n` `\t` `\r`
+; and `\xHH` for what cannot stand as it is; bytes of 0x80 and over stand as they are.  Blanks and line ends between the parts are free.
+;
+; hbnf is Ada and reads this form with the C of this parser (ir/hbnf-ir.c, committed so that building needs no hbnf); regenerate it with
+;
+;   sh scripts/gen-ir.sh
+prefix none
+whitespace ws
+
+
+top     = node
+node    = "(" op *value *node ")"
+op      = sym
+value   = sym | string
+sym     = 1*symchar
+symchar = 0x21 | 0x23..0x27 | 0x2A..0x3A | 0x3C..0x5B | 0x5D..0x7E | 0x80..0x10FFFF | 0x5C ( "x" HEX HEX | "e" )
+string  = 0x22 *strchar 0x22
+strchar = ~( 0x22 | 0x5C ) | 0x5C ( 0x22 | 0x5C | "n" | "t" | "r" | "x" HEX HEX )
+HEX     = 0x30..0x39 | 0x41..0x46 | 0x61..0x66
+ws      = *( " " | 0x0A | 0x0D | 0x09 )

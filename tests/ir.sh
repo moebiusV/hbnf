@@ -1,0 +1,41 @@
+#!/bin/sh
+# The Parser IR (roadmap Phase 3.1; hbnf_ir.adb, grammars/irops.hbnf, hbnf-ir(5)): `hbnf G --backend=ir` prints the tree of a grammar's rules as
+# S-expressions.  Here: ir/hbnf-ir.c in the tree is what grammars/irops.hbnf makes; every grammar of the repository that hbnf accepts dumps an
+# IR text that the reader generated from irops.hbnf accepts; the text is the same on a second run; and a text with a fault is refused.
+#   HBNF=/path/to/hbnf sh tests/ir.sh      (default ./hbnf)
+set -u
+cd "$(dirname "$0")/.."
+export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
+CLI=${HBNF:-./hbnf}
+W=$(mktemp -d)
+trap 'rm -rf "$W"' EXIT
+fail=0; n=0
+HBNF=$CLI sh scripts/gen-ir.sh "$W/gen" > /dev/null 2>&1 && cmp -s "$W/gen/hbnf-ir.c" ir/hbnf-ir.c || { echo "ir: FAIL (ir/hbnf-ir.c is not what grammars/irops.hbnf makes: sh scripts/gen-ir.sh)"; fail=1; }
+root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' ir/hbnf-ir.c)
+cat ir/hbnf-ir.c corpus/c/check.c > "$W/m.c"
+cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/m.c" -o "$W/chk" > "$W/cc.out" 2>&1 || { echo "ir: FAIL (the reader does not compile)"; head -5 "$W/cc.out"; exit 1; }
+ok=0; refused=0
+for g in tests/*/*.hbnf grammars/*.hbnf grammars/*/*.hbnf corpus/*/*.hbnf corpus/*/*/*.hbnf; do
+	"$CLI" "$g" --backend=ir > "$W/a.ir" 2> /dev/null || { refused=$((refused + 1)); continue; }
+	n=$((n + 1))
+	"$W/chk" "$W/a.ir" > "$W/chk.out" 2>&1 || { echo "ir: FAIL ($g: its IR is refused: $(cut -c1-200 "$W/chk.out" | head -1))"; fail=1; continue; }
+	ok=$((ok + 1))
+done
+[ $ok -ge 250 ] || { echo "ir: FAIL (only $ok grammars dumped; the repository has more than 250)"; fail=1; }
+"$CLI" tests/boundary/words.hbnf --backend=ir > "$W/b1.ir" 2> /dev/null; "$CLI" tests/boundary/words.hbnf --backend=ir > "$W/b2.ir" 2> /dev/null
+cmp -s "$W/b1.ir" "$W/b2.ir" && [ -s "$W/b1.ir" ] || { echo "ir: FAIL (the dump is not the same twice)"; fail=1; }
+# texts with a fault are refused
+t() {
+	n=$((n + 1))
+	printf '%s' "$2" > "$W/t.ir"
+	if "$W/chk" "$W/t.ir" > /dev/null 2>&1; then echo "ir: FAIL ($1 is accepted)"; fail=1; fi
+}
+t "an open node" '(a (b)'
+t "a node after the end" '(a) (b)'
+t "an atom after a child" '(a (b) c)'
+t "an unclosed string" '(a "x)'
+t "a bad escape" '(a "\q")'
+t "a bare atom" 'a'
+t "no operation" '()'
+[ $fail = 0 ] || exit 1
+echo "ir: OK ($ok grammars dump IR the reader accepts; $refused refused by hbnf as bad grammars; the faulty texts refused)"

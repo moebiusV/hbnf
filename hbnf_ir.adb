@@ -1,0 +1,313 @@
+pragma Ada_2022;
+
+--  Copyright (c) 2026 David Walther
+--
+--  Permission to use, copy, modify, and/or distribute this software for any
+--  purpose with or without fee is hereby granted, provided that the above
+--  copyright notice and this permission notice appear in all copies.
+
+with Ada.Characters.Latin_1;
+with HBNF_Wire;
+
+package body HBNF_IR is
+
+   use Ada.Strings.Unbounded;
+   use HBNF_Grammar;
+
+   LF : constant Character := Ada.Characters.Latin_1.LF;
+
+   function Img (N : Integer) return String is
+      S : constant String := Integer'Image (N);
+   begin
+      return (if S (S'First) = ' ' then S (S'First + 1 .. S'Last) else S);
+   end Img;
+
+   function Make (Op : String) return Node_Access is
+   begin
+      return new Node'(Op => To_Unbounded_String (Op), others => <>);
+   end Make;
+
+   procedure Sym (N : Node_Access; Text : String) is
+   begin
+      N.Atoms.Append (Atom'(Text => To_Unbounded_String (Text), Quoted => False));
+   end Sym;
+
+   procedure Str (N : Node_Access; Text : String) is
+   begin
+      N.Atoms.Append (Atom'(Text => To_Unbounded_String (Text), Quoted => True));
+   end Str;
+
+   procedure Num (N : Node_Access; Value : Integer) is
+   begin
+      Sym (N, Img (Value));
+   end Num;
+
+   procedure Add (N : Node_Access; Kid : Node_Access) is
+   begin
+      N.Kids.Append (Kid);
+   end Add;
+
+   --  A string as irops.hbnf reads it: `"` and `\` and the control characters escaped, bytes of 0x80 and over as they are.
+   function Quote (S : String) return String is
+      Hex : constant String := "0123456789abcdef";
+      R   : Unbounded_String := To_Unbounded_String ("""");
+   begin
+      for C of S loop
+         case C is
+            when '"'            => Append (R, "\""");
+            when '\'            => Append (R, "\\");
+            when LF             => Append (R, "\n");
+            when Ada.Characters.Latin_1.HT => Append (R, "\t");
+            when Ada.Characters.Latin_1.CR => Append (R, "\r");
+            when Character'Val (0) .. Character'Val (8) | Character'Val (11) | Character'Val (12)
+               | Character'Val (14) .. Character'Val (31) | Character'Val (127) =>
+               Append (R, "\x" & Hex (Character'Pos (C) / 16 + 1) & Hex (Character'Pos (C) mod 16 + 1));
+            when others         => Append (R, C);
+         end case;
+      end loop;
+      Append (R, '"');
+      return To_String (R);
+   end Quote;
+
+   procedure Put (N : Node_Access; Depth : Natural; Buf : in out Unbounded_String) is
+      Pad : constant String (1 .. 2 * Depth) := (others => ' ');
+   begin
+      Append (Buf, Pad & "(" & To_String (N.Op));
+      for A of N.Atoms loop
+         Append (Buf, ' ' & (if A.Quoted then Quote (To_String (A.Text)) else To_String (A.Text)));
+      end loop;
+      if N.Kids.Is_Empty then
+         Append (Buf, ")");
+      else
+         for K of N.Kids loop
+            Append (Buf, LF);
+            Put (K, Depth + 1, Buf);
+         end loop;
+         Append (Buf, ")");
+      end if;
+   end Put;
+
+   function Image (N : Node_Access) return String is
+      Buf : Unbounded_String;
+   begin
+      Put (N, 0, Buf);
+      Append (Buf, LF);
+      return To_String (Buf);
+   end Image;
+
+   ------------------------------------------------------------------------
+   --  Dump
+   ------------------------------------------------------------------------
+
+   --  A name as a symbol: the characters irops.hbnf allows in one; anything else (a rule can be named almost anything) is `\x`-escaped.
+   function Symbol (S : String) return String is
+      Hex : constant String := "0123456789abcdef";
+      R   : Unbounded_String;
+   begin
+      if S = "" then
+         return "\e";
+      end if;
+      for C of S loop
+         if C in '!' | '#' .. '''  | '*' .. ':' | '<' .. '[' | ']' .. '~' or else Character'Pos (C) >= 128 then
+            Append (R, C);
+         else
+            Append (R, "\x" & Hex (Character'Pos (C) / 16 + 1) & Hex (Character'Pos (C) mod 16 + 1));
+         end if;
+      end loop;
+      return To_String (R);
+   end Symbol;
+
+   function Elements (Els : Element_Vectors.Vector; Owner_Ws : Boolean) return Node_Access;
+
+   --  A Block_Op as a word: `B_Not_Test` is `not-test`.
+   function Op_Word (Op : Block_Op) return String is
+      S : String := Block_Op'Image (Op);
+   begin
+      for C of S loop
+         if C = '_' then
+            C := '-';
+         elsif C in 'A' .. 'Z' then
+            C := Character'Val (Character'Pos (C) + 32);
+         end if;
+      end loop;
+      return S (S'First + 2 .. S'Last);   --  without `b-`
+   end Op_Word;
+
+   --  One element, with its repeat count.
+   function Element (E : Element_Access; Owner_Ws : Boolean) return Node_Access is
+      Core : Node_Access;
+   begin
+      case E.Kind is
+         when Literal =>
+            Core := Make ("lit");
+            Str (Core, To_String (E.Lit));
+            if E.No_Case then
+               Sym (Core, "nocase");
+            end if;
+            if E.Has_Value then
+               Sym (Core, "value");
+               Num (Core, E.Value);
+            end if;
+         when Name =>
+            Core := Make ("call");
+            Sym (Core, Symbol (To_String (E.Name)));
+            if E.Fold then
+               Sym (Core, "fold");
+            end if;
+            if E.Args /= Null_Unbounded_String then
+               Str (Core, To_String (E.Args));
+            end if;
+         when Group =>
+            Core := Elements (E.Items, Owner_Ws);
+         when Char_Range =>
+            Core := Make ("range");
+            Num (Core, E.Lo);
+            Num (Core, E.Hi);
+         when Negation =>
+            Core := Make ("not-in");
+            Add (Core, Elements (E.Operand, Owner_Ws));
+         when Alt =>
+            Core := Make ("alt");   --  never reached: Elements splits on Alt
+         when Bit_Field =>
+            Core := Make ("bits");
+            Sym (Core, HBNF_Wire.Item_Kind'Image (E.F_Kind));
+            if E.F_Name /= Null_Unbounded_String then
+               Sym (Core, Symbol (To_String (E.F_Name)));
+            end if;
+            Num (Core, E.F_Bits);
+            if E.F_Expr /= Null_Unbounded_String then
+               Str (Core, To_String (E.F_Expr));
+            end if;
+            if E.F_Ref /= Null_Unbounded_String then
+               Sym (Core, "of");
+               Sym (Core, Symbol (To_String (E.F_Ref)));
+            end if;
+            if not E.F_Alts.Is_Empty then
+               Add (Core, Elements (E.F_Alts, Owner_Ws));
+            end if;
+         when Block =>
+            Core := Make ("block");
+            Sym (Core, Op_Word (E.Op));
+            if E.Ctx /= Null_Unbounded_String then
+               Sym (Core, "ctx");
+               Str (Core, To_String (E.Ctx));
+            end if;
+            if E.Path /= Null_Unbounded_String then
+               Sym (Core, "path");
+               Str (Core, To_String (E.Path));
+            end if;
+            if E.Id /= 0 then
+               Sym (Core, "id");
+               Num (Core, E.Id);
+            end if;
+            if E.Code /= Null_Unbounded_String then
+               Sym (Core, "code");
+               Str (Core, To_String (E.Code));
+            end if;
+            if not E.Look.Is_Empty then
+               Add (Core, Elements (E.Look, Owner_Ws));
+            end if;
+      end case;
+      if E.Kind in Alt | Block then
+         return Core;
+      elsif E.Min = 0 and then E.Max = 1 then
+         declare
+            O : constant Node_Access := Make ("opt");
+         begin
+            Add (O, Core);
+            return O;
+         end;
+      elsif E.Min /= 1 or else E.Max /= 1 then
+         declare
+            R : constant Node_Access := Make ("repeat");
+         begin
+            Num (R, E.Min);
+            if E.Max < 0 then
+               Sym (R, "inf");
+            else
+               Num (R, E.Max);
+            end if;
+            Add (R, Core);
+            return R;
+         end;
+      end if;
+      return Core;
+   end Element;
+
+   --  A flat list with `Alt` splits: a `choice` of `seq`s, or one `seq`.
+   function Elements (Els : Element_Vectors.Vector; Owner_Ws : Boolean) return Node_Access is
+      Alts : Node_Vectors.Vector;
+      Cur  : Node_Access := Make ("seq");
+      Union : Boolean := False;
+   begin
+      for E of Els loop
+         if E.Kind = Alt then
+            if E.Union then
+               Union := True;
+            end if;
+            if E.Guard /= 0 then
+               Sym (Cur, "guard");
+               Num (Cur, E.Guard);
+            end if;
+            Alts.Append (Cur);
+            Cur := Make ("seq");
+         else
+            Add (Cur, Element (E, Owner_Ws));
+         end if;
+      end loop;
+      if Alts.Is_Empty then
+         return Cur;
+      end if;
+      Alts.Append (Cur);
+      declare
+         C : constant Node_Access := Make (if Union then "union" else "choice");
+      begin
+         for A of Alts loop
+            Add (C, A);
+         end loop;
+         return C;
+      end;
+   end Elements;
+
+   function Dump (Rules : Rule_Vectors.Vector) return Node_Access is
+      Prog : constant Node_Access := Make ("program");
+   begin
+      for R of Rules loop
+         declare
+            N : constant Node_Access := Make ("rule");
+         begin
+            Sym (N, Symbol (To_String (R.Name)));
+            if R.Whitespace /= Null_Unbounded_String then
+               Sym (N, "phrase");
+               Sym (N, Symbol (To_String (R.Whitespace)));
+            end if;
+            if R.Left_Bases /= 0 then
+               Sym (N, "left-bases");
+               Num (N, R.Left_Bases);
+            end if;
+            if R.Jet_Code /= Null_Unbounded_String then
+               declare
+                  J : constant Node_Access := Make ("native");
+               begin
+                  Sym (J, "c");
+                  Str (J, To_String (R.Jet_Code));
+                  Add (N, J);
+               end;
+            else
+               Add (N, Elements (R.Pattern, R.Whitespace /= Null_Unbounded_String));
+            end if;
+            if R.Action_Code /= Null_Unbounded_String then
+               declare
+                  A : constant Node_Access := Make ("action");
+               begin
+                  Str (A, To_String (R.Action_Code));
+                  Add (N, A);
+               end;
+            end if;
+            Add (Prog, N);
+         end;
+      end loop;
+      return Prog;
+   end Dump;
+
+end HBNF_IR;
