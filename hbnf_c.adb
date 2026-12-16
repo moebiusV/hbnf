@@ -5,6 +5,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with HBNF_IR.C;
 with HBNF_Template;
 with HBNF_Wire;
 with HBNF_Compilable;
@@ -747,43 +748,6 @@ package body HBNF_C is
       end loop;
       return To_String (R);
    end Suffix_Idents;
-
-   --  Every `p->pos = name;` becomes HBNF_SETPOS(p, name): where the parser goes back, the
-   --  switches it passed are undone (the macro is in Switch_Support).
-   function Hook_Restores (S : String) return String is
-      R   : Unbounded_String;
-      I   : Natural := S'First;
-      Pat : constant String := "p->pos = ";
-      function Is_Id (C : Character) return Boolean is
-        (C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_');
-   begin
-      while I <= S'Last loop
-         if I + Pat'Length <= S'Last and then S (I .. I + Pat'Length - 1) = Pat
-           and then (I = S'First or else not Is_Id (S (I - 1)))
-         then
-            declare
-               J : Natural := I + Pat'Length;
-            begin
-               while J <= S'Last and then Is_Id (S (J)) loop
-                  J := J + 1;
-               end loop;
-               if J > I + Pat'Length and then J <= S'Last and then S (J) = ';'
-                 and then S (I + Pat'Length) not in '0' .. '9'
-               then
-                  Append (R, "HBNF_SETPOS(p, " & S (I + Pat'Length .. J - 1) & ");");
-                  I := J + 1;
-               else
-                  Append (R, S (I));
-                  I := I + 1;
-               end if;
-            end;
-         else
-            Append (R, S (I));
-            I := I + 1;
-         end if;
-      end loop;
-      return To_String (R);
-   end Hook_Restores;
 
    function Switch_Field return String is
      (if not HBNF_Grammar.Uses_Switch then ""
@@ -5495,33 +5459,6 @@ package body HBNF_C is
 
       --  The whole-word matchers of a phrase rule's letter-led literals (`Lit_Fn`): written, in front of the rule parsers, only when one
       --  was chosen.
-      function Bound_Helpers return String is
-         R : U;
-      begin
-            Append (R, "/* A letter-led literal of a phrase rule is a whole word: no letter, digit or `_` follows it. */" & LF);
-            Append (R, "static inline __attribute__((unused)) bool hbnf_lit_end(parser_t *p, size_t n) {" & LF);
-            Append (R, "    unsigned char c;" & LF);
-            Append (R, "    if (p->pos + n >= p->len) return true;" & LF);
-            Append (R, "    c = (unsigned char)p->text[p->pos + n];" & LF);
-            Append (R, "    return !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_');" & LF);
-            Append (R, "}" & LF);
-            Append (R, "static inline __attribute__((unused)) bool expect_lit_b(parser_t *p, const char *lit, size_t lit_len) {" & LF);
-            Append (R, "    if (p->pos + lit_len <= p->len && memcmp(p->text + p->pos, lit, lit_len) == 0 && hbnf_lit_end(p, lit_len)) {" & LF);
-            Append (R, "        p->pos += lit_len; return true;" & LF);
-            Append (R, "    }" & LF);
-            Append (R, "    fail(p, lit, 1, p->pos < p->len ? p->text + p->pos : ""end of input"", p->pos < p->len ? 1 : 0);" & LF);
-            Append (R, "    return false;" & LF);
-            Append (R, "}" & LF);
-            Append (R, "static bool expect_lit_nocase_b(parser_t *p, const char *lit, size_t lit_len) {" & LF);
-            Append (R, "    if (p->pos + lit_len <= p->len && strncasecmp(p->text + p->pos, lit, lit_len) == 0 && hbnf_lit_end(p, lit_len)) {" & LF);
-            Append (R, "        p->pos += lit_len; return true;" & LF);
-            Append (R, "    }" & LF);
-            Append (R, "    fail(p, lit, 1, p->pos < p->len ? p->text + p->pos : ""end of input"", p->pos < p->len ? 1 : 0);" & LF);
-            Append (R, "    return false;" & LF);
-            Append (R, "}" & LF & LF);
-         return To_String (R);
-      end Bound_Helpers;
-
       --  The same fields Emit emits as pointers, so that here they are
       --  allocated and parsed through the pointer rather than written into.
       --  Two independent computations of one graph: Emit and Emit_Parser do
@@ -12788,11 +12725,40 @@ Append (Res, "static size_t scan_" & C_Name (NM)
          Emit_Statement_Hooks (Res);
       end if;
 
-      if Bound_Used then
-         Insert (Res, Head_End + 1, Bound_Helpers);
-      end if;
-
-      return (if HBNF_Grammar.Uses_Switch then Hook_Restores (To_String (Res)) else To_String (Res));
+      --  What was written is a program of the Parser IR (hbnf_ir-c.ads): the text of the runtime and the rules, the helpers a literal
+      --  that is a whole word needs after the runtime, and, where the grammar switches, the way the parser goes back to a position.
+      declare
+         Whole : constant String := To_String (Res);
+         Prog  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("program");
+         procedure Text (S : String) is
+            T : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+         begin
+            HBNF_IR.Str (T, S);
+            HBNF_IR.Add (Prog, T);
+         end Text;
+      begin
+         if Bound_Used then
+            Text (Whole (Whole'First .. Whole'First + Head_End - 1));
+            declare
+               H : constant HBNF_IR.Node_Access := HBNF_IR.Make ("helpers");
+            begin
+               HBNF_IR.Sym (H, "bound");
+               HBNF_IR.Add (Prog, H);
+            end;
+            Text (Whole (Whole'First + Head_End .. Whole'Last));
+         else
+            Text (Whole);
+         end if;
+         if HBNF_Grammar.Uses_Switch then
+            declare
+               R : constant HBNF_IR.Node_Access := HBNF_IR.Make ("hook-restores");
+            begin
+               HBNF_IR.Add (R, Prog);
+               return HBNF_IR.C.Lower (R);
+            end;
+         end if;
+         return HBNF_IR.C.Lower (Prog);
+      end;
    end Emit_Parser;
 
    function Emit_Lexer (Rules : Rule_Vectors.Vector) return String is

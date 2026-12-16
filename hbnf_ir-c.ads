@@ -1,0 +1,23 @@
+pragma Ada_2022;
+
+--  Copyright (c) 2026 David Walther
+--
+--  Permission to use, copy, modify, and/or distribute this software for any
+--  purpose with or without fee is hereby granted, provided that the above
+--  copyright notice and this permission notice appear in all copies.
+
+--  HBNF_IR.C: the lowering of the Parser IR to C (roadmap Phase 3.1, step 2).  Every text of C that the C generator makes comes through
+--  `Lower`: a program of nodes that it prints in order.  The operations so far:
+--
+--    (program NODE...)       the nodes, one after the other
+--    (text "C")              the C as it is: what the generator has not yet turned into operations (step 2 leaves nearly all of it so)
+--    (helpers bound)         the helpers a literal that is a whole word needs (hbnf_lit_end, expect_lit_b, expect_lit_nocase_b)
+--    (hook-restores NODE)    the node's C where every `p->pos = name;` is HBNF_SETPOS(p, name), so that going back to a position undoes
+--                            the switches of grammar passed since (a grammar that switches)
+--
+--  An operation it does not know is Program_Error: the lowering never prints what it does not understand.
+package HBNF_IR.C is
+
+   function Lower (N : Node_Access) return String;
+
+end HBNF_IR.C;
