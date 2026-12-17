@@ -6836,53 +6836,36 @@ package body HBNF_C is
                               declare
                                  T : constant String := Out_Type (Find (NM));
                               begin
-                              Append (Buf, Ind & "{ " & T (T'First .. T'Last - 5) & " h_; memset(&h_, 0, sizeof h_); "
-                                & "if (!" & Rule_Call
-                                    (To_String (Rules (Owner).Name), E,
-                                     "parse_rule_" & C_Name (NM) & "(p, &h_)")
-                                & ") { " & Fail & " } }");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("call-scratch",
+                                [+Ind, +T (T'First .. T'Last - 5),
+                                 +Rule_Call (To_String (Rules (Owner).Name), E, "parse_rule_" & C_Name (NM) & "(p, &h_)"),
+                                 +Fail]));
                               end;
                            elsif Forked then
                               Fork_Seq := Fork_Seq + 1;
                               Collect (Els, K, Last);
-                              Append (Buf, Ind & "{ size_t fk" & Fid
-                                & " = 0, fu" & Fid & " = 0, fsv" & Fid
-                                & " = p->pos;"
-                                & (if Ctx_On
-                                   then "  hbnf_mark_t fm" & Fid
-                                        & " = hbnf_mark();" else ""));
-                              Append (Buf, LF);
-                              Append (Buf, "fork" & Fid & ":" & LF);
-                              Append (Buf, Ind & "  p->pos = fsv" & Fid
-                                & ";  hbnf_fork_start = fk" & Fid & ";");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  if (!parse_rule_" & C_Name (NM)
-                                & "(p, &" & Acc & C_Field (NM) & ")) { "
-                                & Fail & " }");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  fu" & Fid
-                                & " = hbnf_fork_used;");
-                              Append (Buf, LF);
-                              Emit_Seq (Owner, Els, K + 1, Last, Acc, Buf,
-                                        "goto fkf" & Fid & ";", Ind & "  ", Ws,
-                                        Active_Scope => Plain_Scope);
-                              Append (Buf, Ind & "  goto fkd" & Fid & ";");
-                              Append (Buf, LF);
-                              Append (Buf, "fkf" & Fid & ":" & LF);
-                              Append (Buf, Ind & "  free_" & C_Name (Alias_Target (Rules, NM))
-                                & "(&" & Acc & C_Field (NM) & ");  memset(&"
-                                & Acc & C_Field (NM) & ", 0, sizeof " & Acc
-                                & C_Field (NM) & ");" & LF);
-                              Append (Buf, Frees);
-                              if Ctx_On then
-                                 Append (Buf, Ind & "  hbnf_reset (&fm" & Fid
-                                   & ");" & LF);
-                              end if;
-                              Append (Buf, Ind & "  fk" & Fid & " = fu" & Fid
-                                & ";  goto fork" & Fid & ";" & LF);
-                              Append (Buf, "fkd" & Fid & ": ;" & LF);
-                              Append (Buf, Ind & "}" & LF);
+                              declare
+                                 Rest : U;
+                                 Fk   : HBNF_IR.Node_Access;
+                                 RN   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("rest");
+                                 T    : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+                              begin
+                                 Emit_Seq (Owner, Els, K + 1, Last, Acc, Rest,
+                                           "goto fkf" & Fid & ";", Ind & "  ", Ws,
+                                           Active_Scope => Plain_Scope);
+                                 --  a forked rule followed by more of this sequence is tried again, with its next alternative, when the
+                                 --  rest fails: the rest is the child, the retry after it
+                                 Fk := HBNF_IR.Make ("fork",
+                                   [+Ind, +Fid, +C_Name (NM), +(Acc & C_Field (NM)), +Fail,
+                                    +C_Name (Alias_Target (Rules, NM)), +To_String (Frees)]);
+                                 if Ctx_On then
+                                    HBNF_IR.Sym (Fk, "ctx");
+                                 end if;
+                                 HBNF_IR.Str (T, To_String (Rest));
+                                 HBNF_IR.Add (RN, T);
+                                 HBNF_IR.Add (Fk, RN);
+                                 Emit_Op (Fk);
+                              end;
                               Stop := True;
                            else
                            --  A back-edge field is a pointer: allocate the
@@ -6891,23 +6874,17 @@ package body HBNF_C is
                            --  by-value case there is no `&` -- and the `&`
                            --  literal in c_seq_ref is why this is a second
                            --  template rather than a hole.
-                           Append (Buf, Fill
-                             ((if Is_Back (Owner, NM)
-                               then (if Compact_On then "c_seq_ref_cptr"
-                                     else "c_seq_ref_ptr")
-                               else "c_seq_ref"),
-                              (H ("ind", Ind),
-                               H ("call", Rule_Call
-                                 (To_String (Rules (Owner).Name), E,
-                                  "parse_rule_" & C_Name (NM)
-                                  & (if Is_Back (Owner, NM)
-                                     then (if Compact_On then "(p, &t_)"
-                                           else "(p, " & Acc & C_Field (NM) & ")")
-                                     else "(p, &" & Acc & C_Field (NM) & ")"))),
-                               H ("acc", Acc),
-                               H ("field", C_Field (NM)),
-                               H ("fail", Fail))));
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("call-rule",
+                             [+(if Is_Back (Owner, NM) then (if Compact_On then "c_seq_ref_cptr" else "c_seq_ref_ptr")
+                                else "c_seq_ref"),
+                              +Ind,
+                              +Rule_Call
+                                (To_String (Rules (Owner).Name), E,
+                                 "parse_rule_" & C_Name (NM)
+                                 & (if Is_Back (Owner, NM)
+                                    then (if Compact_On then "(p, &t_)" else "(p, " & Acc & C_Field (NM) & ")")
+                                    else "(p, &" & Acc & C_Field (NM) & ")")),
+                              +Acc, +C_Field (NM), +Fail]));
                            end if;
                         end;
                      end if;

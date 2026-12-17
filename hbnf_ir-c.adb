@@ -548,6 +548,10 @@ package body HBNF_IR.C is
    --    (expect "IND" "MATCHER" "LITERAL" "FAIL")              the literal, or the action FAIL
    --    (read-scalar "IND" "SCANNER" "REJECT" "WHAT" "FAIL" "STORE")   a core scalar scanned in place and stored
    --    (scan-skip "IND" "SCANNER" "NAME" "FAIL" "empty-ok"|"")        a hidden token: run by its scanner, nothing kept
+   --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
+   --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
+   --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
+   --                       a forked rule followed by more of the sequence: when the rest fails it is read again with its next alternative
    function Lower_Element (N : Node_Access) return String is
       LF  : constant Character := Ada.Characters.Latin_1.LF;
       Op  : constant String := To_String (N.Op);
@@ -565,6 +569,47 @@ package body HBNF_IR.C is
       elsif Op = "read-scalar" then
          return A (1) & "{ size_t n = " & A (2) & "(p->text, p->pos, p->len); if (!n" & A (3) & ") { fail(p, """ & A (4)
            & """, 0, p->text + p->pos, 0); " & A (5) & " } " & A (6) & "; p->pos += n; }" & LF;
+      elsif Op = "call-rule" then
+         declare
+            V : HBNF_Template.Context := HBNF_Template.View;
+         begin
+            HBNF_Template.Put (V, "ind", A (2));
+            HBNF_Template.Put (V, "call", A (3));
+            HBNF_Template.Put (V, "acc", A (4));
+            HBNF_Template.Put (V, "field", A (5));
+            HBNF_Template.Put (V, "fail", A (6));
+            return HBNF_Template.Render_File (A (1), V) & LF;
+         end;
+      elsif Op = "call-scratch" then
+         return A (1) & "{ " & A (2) & " h_; memset(&h_, 0, sizeof h_); if (!" & A (3) & ") { " & A (4) & " } }" & LF;
+      elsif Op = "fork" then
+         declare
+            Ind  : constant String := A (1);
+            Fid  : constant String := A (2);
+            Af   : constant String := A (4);
+            Ctx  : Boolean := False;
+         begin
+            for K in 8 .. Natural (N.Atoms.Length) loop
+               if A (K) = "ctx" then
+                  Ctx := True;
+               end if;
+            end loop;
+            return Ind & "{ size_t fk" & Fid & " = 0, fu" & Fid & " = 0, fsv" & Fid & " = p->pos;"
+              & (if Ctx then "  hbnf_mark_t fm" & Fid & " = hbnf_mark();" else "") & LF
+              & "fork" & Fid & ":" & LF
+              & Ind & "  p->pos = fsv" & Fid & ";  hbnf_fork_start = fk" & Fid & ";" & LF
+              & Ind & "  if (!parse_rule_" & A (3) & "(p, &" & Af & ")) { " & A (5) & " }" & LF
+              & Ind & "  fu" & Fid & " = hbnf_fork_used;" & LF
+              & Lower (N.Kids.First_Element.Kids.First_Element)
+              & Ind & "  goto fkd" & Fid & ";" & LF
+              & "fkf" & Fid & ":" & LF
+              & Ind & "  free_" & A (6) & "(&" & Af & ");  memset(&" & Af & ", 0, sizeof " & Af & ");" & LF
+              & A (7)
+              & (if Ctx then Ind & "  hbnf_reset (&fm" & Fid & ");" & LF else "")
+              & Ind & "  fk" & Fid & " = fu" & Fid & ";  goto fork" & Fid & ";" & LF
+              & "fkd" & Fid & ": ;" & LF
+              & Ind & "}" & LF;
+         end;
       elsif Op = "scan-skip" then
          return A (1) & "{ size_t n_ = " & A (2) & "(p->text, p->pos, p->len);"
            & (if A (5) = "empty-ok" then "" else " if (!n_) { fail(p, """ & A (3) & """, 0, p->text + p->pos, 0); " & A (4) & " }")
@@ -616,7 +661,7 @@ package body HBNF_IR.C is
          return Lower_Alias (N);
       elsif Op in "union-body" | "literal-body" then
          return Lower_Scalar (N);
-      elsif Op in "skip-ws" | "expect" | "read-scalar" | "scan-skip" then
+      elsif Op in "skip-ws" | "expect" | "read-scalar" | "scan-skip" | "call-rule" | "call-scratch" | "fork" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
