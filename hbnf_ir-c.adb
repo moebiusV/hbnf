@@ -313,6 +313,43 @@ package body HBNF_IR.C is
       end;
    end Lower_Alias;
 
+   --  `(union-body "NAME" (read-core ..) | (read-rule ..)...)` and `(literal-body "MATCHER" "LITERAL" "MAKER")`: a rule that is a scalar union
+   --  (the first branch that reads gives the value) or one literal (matched, its text is the value).
+   function Lower_Scalar (N : Node_Access) return String is
+      LF : constant Character := Ada.Characters.Latin_1.LF;
+      R  : Unbounded_String;
+      function Img (X : Natural) return String is
+         S : constant String := Natural'Image (X);
+      begin
+         return S (S'First + 1 .. S'Last);
+      end Img;
+   begin
+      if To_String (N.Op) = "literal-body" then
+         declare
+            Fn : constant String := To_String (N.Atoms (1).Text);
+            L  : constant String := To_String (N.Atoms (2).Text);
+            Mk : constant String := To_String (N.Atoms (3).Text);
+         begin
+            return "    size_t start = p->pos;" & LF
+              & "    if (!" & Fn & "(p, """ & C_Escape (L) & """, " & Img (L'Length) & ")) return false;" & LF
+              & "    *out = " & Mk & "(p->text + start, " & Img (L'Length) & ");" & LF
+              & "    return true;" & LF;
+         end;
+      end if;
+      for A of N.Kids loop
+         if To_String (A.Op) = "read-core" then
+            Append (R, "    { size_t n = " & To_String (A.Atoms (1).Text) & "(p->text, p->pos, p->len); if (n"
+              & To_String (A.Atoms (2).Text) & ") { *out = " & To_String (A.Atoms (3).Text)
+              & "; p->pos += n; return true; } }" & LF);
+         else
+            Append (R, "    if (parse_rule_" & To_String (A.Atoms (1).Text) & "(p, out)) return true;" & LF);
+         end if;
+      end loop;
+      Append (R, "    fail(p, ""a " & To_String (N.Atoms (1).Text) & """, 0, p->text + p->pos, 0);" & LF);
+      Append (R, "    return false;" & LF);
+      return To_String (R);
+   end Lower_Scalar;
+
    --  `(scan-body "SCANNER" "VALUE" "WHAT" [empty-ok])`: the body of a rule that is a scanner (templates c_rule_jet, c_rule_scan_opt).
    function Lower_Scan_Body (N : Node_Access) return String is
       V : HBNF_Template.Context := HBNF_Template.View;
@@ -354,6 +391,8 @@ package body HBNF_IR.C is
          return Bound_Helpers;
       elsif Op in "alias-core" | "alias-ref" | "except-body" then
          return Lower_Alias (N);
+      elsif Op in "union-body" | "literal-body" then
+         return Lower_Scalar (N);
       elsif Op = "enum-body" then
          return Lower_Enum_Body (N);
       elsif Op = "scan-body" then

@@ -22,6 +22,8 @@ pragma Ada_2022;
 --    (alias-core "SCANNER" "REJECT" "WHAT" "VALUE")   a rule that is a core scalar: scanned in place
 --    (alias-ref "CALL")                              a rule that is one other rule: its call
 --    (except-body "A" "B" "DECL" "FREE-B" "FREE-A" "C-A" "C-B")   `X = A - B`: A, unless B matches exactly the text A matched
+--    (union-body "NAME" (read-core "SCANNER" "GUARD" "VALUE") | (read-rule "CNAME") ...)   a scalar union: the first branch that reads
+--    (literal-body "MATCHER" "LITERAL" "MAKER")   a rule that is one literal: matched, its text is the value
 --    (hook-restores NODE)    the node's C where every `p->pos = name;` is HBNF_SETPOS(p, name), so that going back to a position undoes
 --                            the switches of grammar passed since (a grammar that switches)
 --

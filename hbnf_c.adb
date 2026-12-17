@@ -9624,6 +9624,49 @@ Plain_Scope;
             end;
             return B;
          end if;
+         if not (Natural (P.Length) = 1 and then (P (1).Min /= 1 or else P (1).Max /= 1)) and then Scalar_Union_Type (P) /= "" then
+            --  A scalar union (`str | word`, `ipv4 | ipv6`): each branch is tried as a single scalar read, and the first that matches
+            --  yields the value.  `(union-body "NAME" (read-core "SCANNER" "GUARD" "VALUE") | (read-rule "CNAME") ...)`.
+            declare
+               St : Natural := 1;
+            begin
+               B := HBNF_IR.Make ("union-body");
+               HBNF_IR.Str (B, NM);
+               for K in 1 .. Natural (P.Length) + 1 loop
+                  if K > Natural (P.Length) or else P (K).Kind = Alt then
+                     if St <= K - 1 then
+                        declare
+                           E : constant Element_Access := P (St);
+                           A : HBNF_IR.Node_Access;
+                        begin
+                           if E.Kind = Name and then Is_Core (To_String (E.Name)) then
+                              A := HBNF_IR.Make ("read-core");
+                              HBNF_IR.Str (A, Scalar_Scan_Fn (Rules, To_String (E.Name)));
+                              HBNF_IR.Str (A, Scalar_Guard (To_String (E.Name), "n"));
+                              HBNF_IR.Str (A, Scalar_Value (To_String (E.Name), "n"));
+                              HBNF_IR.Add (B, A);
+                           elsif E.Kind = Name then
+                              A := HBNF_IR.Make ("read-rule");
+                              HBNF_IR.Str (A, C_Name (To_String (E.Name)));
+                              HBNF_IR.Add (B, A);
+                           end if;
+                        end;
+                     end if;
+                     St := K + 1;
+                  end if;
+               end loop;
+            end;
+            return B;
+         end if;
+         if Natural (P.Length) = 1 and then P (1).Kind = Literal and then P (1).Min = 1 and then P (1).Max = 1 then
+            --  A scalar that is a single literal (`ne = "!="`): match it and yield its text, as a char rule would.
+            --  `(literal-body "MATCHER" "LITERAL" "MAKER")`.
+            B := HBNF_IR.Make ("literal-body");
+            HBNF_IR.Str (B, Lit_Fn (Idx, P (1).No_Case, To_String (P (1).Lit)));
+            HBNF_IR.Str (B, To_String (P (1).Lit));
+            HBNF_IR.Str (B, (if Views_On then "hbnf_mkstr" else "hbnf_str_append"));
+            return B;
+         end if;
          return null;
       end Simple_Body;
 
@@ -9867,63 +9910,9 @@ Plain_Scope;
          elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
             null;   --  an operation of the IR (Simple_Body)
          elsif SU /= "" then
-            --  A scalar union (str | word, ipv4 | ipv6): try each branch as a
-            --  single scalar read; the first that matches yields the value.
-            declare
-               St : Natural := 1;
-            begin
-               for K in 1 .. Natural (P.Length) + 1 loop
-                  if K > Natural (P.Length) or else P (K).Kind = Alt then
-                     if St <= K - 1 then
-                        declare
-                           E : constant Element_Access := P (St);
-                        begin
-                           if E.Kind = Name
-                             and then Is_Core (To_String (E.Name))
-                           then
-                              Append (Buf, "    { size_t n = "
-                                & Scalar_Scan_Fn (Rules, To_String (E.Name))
-                                & "(p->text, p->pos, p->len); if (n"
-                                & Scalar_Guard (To_String (E.Name), "n")
-                                & ") { *out = "
-                                & Scalar_Value (To_String (E.Name), "n")
-                                & "; p->pos += n; return true; } }");
-                              Append (Buf, LF);
-                           elsif E.Kind = Name then
-                              Append (Buf, "    if (parse_rule_"
-                                & C_Name (To_String (E.Name)) & "(p, out)) return true;");
-                              Append (Buf, LF);
-                           end if;
-                        end;
-                     end if;
-                     St := K + 1;
-                  end if;
-               end loop;
-            end;
-            Append (Buf, "    fail(p, ""a " & NM & """, 0, p->text + p->pos, 0);");
-            Append (Buf, LF);
-            Append (Buf, "    return false;");
-            Append (Buf, LF);
+            null;   --  an operation of the IR (Simple_Body)
          elsif Natural (P.Length) = 1 and then P (1).Kind = Literal then
-            --  A scalar that is a single literal (`ne = "!="`): match it and
-            --  yield its text, as a char rule would.  (Not a char rule itself
-            --  — no character class anchors it — so it is read here.)
-            declare
-               L  : constant String := To_String (P (1).Lit);
-               Fn : constant String := Lit_Fn (Idx, P (1).No_Case, L);
-            begin
-               Append (Buf, "    size_t start = p->pos;");
-               Append (Buf, LF);
-               Append (Buf, "    if (!" & Fn & "(p, """ & C_Escape (L)
-                 & """, " & Img (L'Length) & ")) return false;");
-               Append (Buf, LF);
-               Append (Buf, "    *out = "
-                 & (if Views_On then "hbnf_mkstr(p->text + start, " & Img (L'Length) & ");"
-                    else "hbnf_str_append(p->text + start, " & Img (L'Length) & ");"));
-               Append (Buf, LF);
-               Append (Buf, "    return true;");
-               Append (Buf, LF);
-            end;
+            null;   --  an operation of the IR (Simple_Body)
          elsif Has_Alt (P) then
             --  A struct alternation: try each branch with backtracking.
             declare
