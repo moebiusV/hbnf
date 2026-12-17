@@ -12,6 +12,9 @@ pragma Ada_2022;
 --    (program NODE...)       the nodes, one after the other
 --    (text "C")              the C as it is: what the generator has not yet turned into operations (step 2 leaves nearly all of it so)
 --    (helpers bound)         the helpers a literal that is a whole word needs (hbnf_lit_end, expect_lit_b, expect_lit_nocase_b)
+--    (rule-parser NAME "TYPE" INDEX FLAG... [(loud NODE)] NODE)
+--                            a rule's parse function, `parse_rule_NAME` around `parse_body_NAME`, whose C is the last node; FLAGs: valued,
+--                            ctx, token, cycle, continue (see Lower_Rule_Parser in the body)
 --    (hook-restores NODE)    the node's C where every `p->pos = name;` is HBNF_SETPOS(p, name), so that going back to a position undoes
 --                            the switches of grammar passed since (a grammar that switches)
 --

@@ -77,6 +77,93 @@ package body HBNF_IR.C is
       return To_String (R);
    end Bound_Helpers;
 
+   --  A rule's parse function: the checked entry `parse_rule_NAME` (depth, the path of rules, the contexts put back on failure) around
+   --  `parse_body_NAME`, whose text is the node's last child.  `(rule-parser NAME "TYPE" INDEX FLAG... [(loud (text ..))] (text ..))`;
+   --  the flags: valued (it runs emits: a loud and a quiet body), ctx (it can bind: contexts put back), token (a scanner: the first pass
+   --  goes straight to the body), cycle (the rules of a cycle go back to it: the stack is guarded), continue (a rewrite that goes on reading
+   --  is made by the outermost rule that began where its text began).
+   function Lower_Rule_Parser (N : Node_Access) return String is
+      LF      : constant Character := Ada.Characters.Latin_1.LF;
+      Name    : constant String := To_String (N.Atoms (1).Text);
+      Typ     : constant String := To_String (N.Atoms (2).Text);
+      Idx     : constant String := To_String (N.Atoms (3).Text);
+      Valued, Ctx, Token, Cycle, Continue : Boolean := False;
+      Loud_Text, Body_Text : Unbounded_String;
+      R       : Unbounded_String;
+      Params  : constant String := "(parser_t *p, " & Typ & ")";
+   begin
+      for K in 4 .. Natural (N.Atoms.Length) loop
+         declare
+            F : constant String := To_String (N.Atoms (K).Text);
+         begin
+            if F = "valued" then
+               Valued := True;
+            elsif F = "ctx" then
+               Ctx := True;
+            elsif F = "token" then
+               Token := True;
+            elsif F = "cycle" then
+               Cycle := True;
+            elsif F = "continue" then
+               Continue := True;
+            else
+               raise Program_Error with "HBNF_IR.C.Lower: rule-parser: a flag it does not know: " & F;
+            end if;
+         end;
+      end loop;
+      for K of N.Kids loop
+         if To_String (K.Op) = "loud" then
+            Loud_Text := To_Unbounded_String (Lower (K.Kids.First_Element));
+         else
+            Body_Text := To_Unbounded_String (Lower (K));
+         end if;
+      end loop;
+      if Valued then
+         Append (R, "static bool parse_loud_" & Name & Params & " {" & LF & To_String (Loud_Text) & "}" & LF & LF);
+      end if;
+      Append (R, "static bool parse_body_" & Name & Params & ";" & LF
+        & "static bool (parse_rule_" & Name & ")" & Params & " {" & LF
+        & "    bool ok_;" & LF
+        & (if Ctx then "    hbnf_mark_t m_;  m_ = hbnf_mark();" & LF else "")
+        & (if Token then "    if (p->quiet) return parse_body_" & Name & "(p, out);" & LF else "")
+        & "    if (p->depth >= HBNF_MAX_DEPTH) {"
+        & " fail (p, ""shallower nesting"", 0,"
+        & " p->text + p->pos, p->pos < p->len ? 1 : 0);"
+        & " return false; }" & LF
+        & "    if (!p->quiet && p->depth < 24) { p->stk[p->depth] = "
+        & " " & Idx & "; p->stkpos[p->depth] = p->pos; }" & LF
+        & "    p->depth++;" & LF
+        & "    ok_ = " & (if Valued then "parse_loud_" else "parse_body_") & Name & "(p, out);" & LF
+        & "    p->depth--;" & LF
+        & (if Ctx then "    if (!ok_) hbnf_reset (&m_);" & LF else "")
+        & "    return ok_;" & LF & "}" & LF
+        & (if Cycle then "static bool" else "static inline bool")
+        & (if Continue then " parse_core_" else " parse_body_") & Name & Params & " {" & LF
+        & (if Cycle
+           then (if Valued then "    HBNF_STACK_GUARD(p);" & LF else "    if (p->quiet) HBNF_STACK_GUARD(p);" & LF)
+           else ""));
+      Append (R, Body_Text);
+      Append (R, "}" & LF & "#undef r" & LF & LF);
+      if Continue then
+         --  a rewrite that goes on reading is made by the outermost rule that began where its text began: it reads the new text from
+         --  there, from its first alternative (what failed in the rules below it was only the old text)
+         Append (R, "static bool parse_body_" & Name & Params & " {" & LF
+           & "    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;" & LF
+           & "    if (d < 4096) hbnf_rs[d] = s0;" & LF
+           & "    hbnf_rd++;" & LF
+           & "    for (;;) {" & LF
+           & "        ok = parse_core_" & Name & "(p, out);" & LF
+           & "        if (!hbnf_rr) break;" & LF
+           & "        ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */" & LF
+           & "        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;" & LF
+           & "        hbnf_rr_apply(p);  p->pos = s0;" & LF
+           & "    }" & LF
+           & "    hbnf_rd--;" & LF
+           & "    return ok;" & LF & "}" & LF & LF);
+      end if;
+      return To_String (R);
+   end Lower_Rule_Parser;
+
    function Lower (N : Node_Access) return String is
       Op : constant String := To_String (N.Op);
    begin
@@ -95,6 +182,8 @@ package body HBNF_IR.C is
         and then To_String (N.Atoms.First_Element.Text) = "bound"
       then
          return Bound_Helpers;
+      elsif Op = "rule-parser" and then Natural (N.Atoms.Length) >= 3 then
+         return Lower_Rule_Parser (N);
       elsif Op = "hook-restores" and then Natural (N.Kids.Length) = 1 then
          return Hook_Restores (Lower (N.Kids.First_Element));
       end if;

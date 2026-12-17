@@ -15,6 +15,7 @@ with HBNF_Lookahead;
 package body HBNF_C is
 
    use Ada.Strings.Unbounded;
+   use type HBNF_IR.Node_Access;
    use HBNF_Grammar;
    use HBNF_Compilable;
    use HBNF_Shape;
@@ -5438,7 +5439,6 @@ package body HBNF_C is
       --  character is not a letter, a digit or `_`, so `"new" name` does not read `newx`.  A token rule's literals stay their
       --  characters (`"e" 1*DIGIT` reads `1e5`), and a grammar with keywords has its own whole-word matching (expect_word).
       Bound_Used : Boolean := False;       --  a boundary matcher was chosen: its text is written with the others
-      Head_End   : Natural := 0;           --  where the runtime ends in the output, and the rule parsers begin
 
       function Lit_Boundary (Owner : Natural; Lit : String) return Boolean is
         (HBNF_Grammar.Boundary_Literal (Lit)       --  (a literal of one letter is a character: bech32's `"q" | "p" | ...`)
@@ -10284,6 +10284,22 @@ Plain_Scope;
 
       Res : U;
 
+      --  What is made is a program of the Parser IR (hbnf_ir-c.ads): text not yet turned into operations is collected in Res, and
+      --  Flush_Text puts it into the program, as a `text` node, before an operation is added.
+      Prog         : constant HBNF_IR.Node_Access := HBNF_IR.Make ("program");
+      Helpers_Node : HBNF_IR.Node_Access;   --  where the helpers of whole-word literals go, if any were used
+
+      procedure Flush_Text is
+         T : HBNF_IR.Node_Access;
+      begin
+         if Length (Res) > 0 then
+            T := HBNF_IR.Make ("text");
+            HBNF_IR.Str (T, To_String (Res));
+            HBNF_IR.Add (Prog, T);
+            Res := Null_Unbounded_String;
+         end if;
+      end Flush_Text;
+
       --  True when a repetition's DNF is a flat ASCII character class: every
       --  branch is a single code-point range below 0x80.  Such a class can be
       --  matched as raw bytes (a multi-byte UTF-8 lead byte is >= 0x80 and so
@@ -11314,7 +11330,10 @@ Plain_Scope;
                & " for (i_ = 0; i_ < n_; i_++) { p->err_stk[i_] = "
                & "p->stk[i_]; p->err_stkpos[i_] = p->stkpos[i_]; }"
                & " p->err_depth = n_; }" & ASCII.LF))));
-      Head_End := Length (Res);
+      Flush_Text;
+      Helpers_Node := HBNF_IR.Make ("helpers");
+      HBNF_IR.Sym (Helpers_Node, "bound");
+      HBNF_IR.Add (Prog, Helpers_Node);
       end;
       Append (Res, LF);
       Append (Res, LF);
@@ -11637,76 +11656,56 @@ Plain_Scope;
                   --  A rule that runs emits has two bodies: the quiet one, the first pass, which is
                   --  all the emits and none of the bookkeeping, and the loud one, which a pass that
                   --  reads a failure again takes, which records what each alternative wanted.
-                  if Valued then
-                     Append (Res, "static bool parse_loud_" & C_Name (NM)
-                       & "(parser_t *p, " & Out_Type (I) & ") {" & LF);
-                     Emit_Valued (I, Res, False);
-                     Append (Res, "}" & LF & LF);
-                  end if;
-                  if Wrap_Ctx or else True then
-                     Append (Res, "static bool parse_body_" & C_Name (NM)
-                       & "(parser_t *p, " & Out_Type (I) & ");" & LF
-                       & "static bool (parse_rule_" & C_Name (NM)
-                       & ")(parser_t *p, " & Out_Type (I) & ") {" & LF
-                       & "    bool ok_;" & LF
-                       & (if Wrap_Ctx
-                          then "    hbnf_mark_t m_;  m_ = hbnf_mark();" & LF
-                          else "")
-                       --  A token cannot nest, and the path of rules is only read when a parse
-                       --  has failed and is read again, so the first pass goes straight to it.
-                       & (if Is_Char_Rule (Rules, NM) or else R.Jet_Code /= Null_Unbounded_String
-                          then "    if (p->quiet) return parse_body_" & C_Name (NM) & "(p, out);" & LF
-                          else "")
-                       & "    if (p->depth >= HBNF_MAX_DEPTH) {"
-                       & " fail (p, ""shallower nesting"", 0,"
-                       & " p->text + p->pos, p->pos < p->len ? 1 : 0);"
-                       & " return false; }" & LF
-                       & "    if (!p->quiet && p->depth < 24) { p->stk[p->depth] = "
-                       & Natural'Image (I) & "; p->stkpos[p->depth] = p->pos; }"
-                       & LF
-                       & "    p->depth++;" & LF
-                       & "    ok_ = " & (if Valued then "parse_loud_" else "parse_body_")
-                       & C_Name (NM) & "(p, out);" & LF
-                       & "    p->depth--;" & LF
-                       & (if Wrap_Ctx
-                          then "    if (!ok_) hbnf_reset (&m_);" & LF else "")
-                       & "    return ok_;" & LF & "}" & LF
-                       & (if Cycle_Target (I) then "static bool" else "static inline bool")
-                       & (if HBNF_Grammar.Uses_Continue then " parse_core_" else " parse_body_") & C_Name (NM)
-                       & "(parser_t *p, " & Out_Type (I) & ") {" & LF
-                       & (if Cycle_Target (I)
-                          then (if Valued then "    HBNF_STACK_GUARD(p);" & LF
-                                else "    if (p->quiet) HBNF_STACK_GUARD(p);" & LF)
-                          else ""));
-                  else
-                     Append (Res, Fill ("c_rule_head",
-                       (H ("name", C_Name (NM)),
-                        H ("type", Out_Type (I)))));
-                     Append (Res, LF);
-                  end if;
+                  Flush_Text;
+                  declare
+                     Rn        : constant HBNF_IR.Node_Access := HBNF_IR.Make ("rule-parser");
+                     Body_Text : U;
+                  begin
+                     HBNF_IR.Sym (Rn, C_Name (NM));
+                     HBNF_IR.Str (Rn, Out_Type (I));
+                     HBNF_IR.Num (Rn, I);
+                     if Valued then
+                        HBNF_IR.Sym (Rn, "valued");
+                     end if;
+                     if Wrap_Ctx then
+                        HBNF_IR.Sym (Rn, "ctx");
+                     end if;
+                     --  A token cannot nest, and the path of rules is only read when a parse has failed and is read again, so the
+                     --  first pass goes straight to it.
+                     if Is_Char_Rule (Rules, NM) or else R.Jet_Code /= Null_Unbounded_String then
+                        HBNF_IR.Sym (Rn, "token");
+                     end if;
+                     if Cycle_Target (I) then
+                        HBNF_IR.Sym (Rn, "cycle");
+                     end if;
+                     if HBNF_Grammar.Uses_Continue then
+                        HBNF_IR.Sym (Rn, "continue");
+                     end if;
+                     --  A rule that runs emits has two bodies: the quiet one, the first pass, which is all the emits and none of the
+                     --  bookkeeping, and the loud one, which a pass that reads a failure again takes, which records what each
+                     --  alternative wanted.
+                     if Valued then
+                        declare
+                           Loud_Text : U;
+                           Loud      : constant HBNF_IR.Node_Access := HBNF_IR.Make ("loud");
+                           T         : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+                        begin
+                           Emit_Valued (I, Loud_Text, False);
+                           HBNF_IR.Str (T, To_String (Loud_Text));
+                           HBNF_IR.Add (Loud, T);
+                           HBNF_IR.Add (Rn, Loud);
+                        end;
+                     end if;
+                     Emit_Rule_Parser (I, Body_Text);
+                     declare
+                        T : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+                     begin
+                        HBNF_IR.Str (T, To_String (Body_Text));
+                        HBNF_IR.Add (Rn, T);
+                     end;
+                     HBNF_IR.Add (Prog, Rn);
+                  end;
                end;
-               Emit_Rule_Parser (I, Res);
-               Append (Res, "}");
-               Append (Res, LF);
-               Append (Res, "#undef r" & LF);
-               Append (Res, LF);
-               if HBNF_Grammar.Uses_Continue then
-                  --  a rewrite that goes on reading is made by the outermost rule that began where its text began: it reads the
-                  --  new text from there, from its first alternative (what failed in the rules below it was only the old text)
-                  Append (Res, "static bool parse_body_" & C_Name (NM) & "(parser_t *p, " & Out_Type (I) & ") {" & LF
-                    & "    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;" & LF
-                    & "    if (d < 4096) hbnf_rs[d] = s0;" & LF
-                    & "    hbnf_rd++;" & LF
-                    & "    for (;;) {" & LF
-                    & "        ok = parse_core_" & C_Name (NM) & "(p, out);" & LF
-                    & "        if (!hbnf_rr) break;" & LF
-                    & "        ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */" & LF
-                    & "        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;" & LF
-                    & "        hbnf_rr_apply(p);  p->pos = s0;" & LF
-                    & "    }" & LF
-                    & "    hbnf_rd--;" & LF
-                    & "    return ok;" & LF & "}" & LF & LF);
-               end if;
             end if;
          end;
       end loop;
@@ -12727,38 +12726,25 @@ Append (Res, "static size_t scan_" & C_Name (NM)
 
       --  What was written is a program of the Parser IR (hbnf_ir-c.ads): the text of the runtime and the rules, the helpers a literal
       --  that is a whole word needs after the runtime, and, where the grammar switches, the way the parser goes back to a position.
-      declare
-         Whole : constant String := To_String (Res);
-         Prog  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("program");
-         procedure Text (S : String) is
-            T : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+      Flush_Text;
+      if not Bound_Used then
+         --  nothing chose a whole-word matcher: its helpers are not wanted
+         for K in 1 .. Natural (Prog.Kids.Length) loop
+            if Prog.Kids (K) = Helpers_Node then
+               Prog.Kids.Delete (K);
+               exit;
+            end if;
+         end loop;
+      end if;
+      if HBNF_Grammar.Uses_Switch then
+         declare
+            R : constant HBNF_IR.Node_Access := HBNF_IR.Make ("hook-restores");
          begin
-            HBNF_IR.Str (T, S);
-            HBNF_IR.Add (Prog, T);
-         end Text;
-      begin
-         if Bound_Used then
-            Text (Whole (Whole'First .. Whole'First + Head_End - 1));
-            declare
-               H : constant HBNF_IR.Node_Access := HBNF_IR.Make ("helpers");
-            begin
-               HBNF_IR.Sym (H, "bound");
-               HBNF_IR.Add (Prog, H);
-            end;
-            Text (Whole (Whole'First + Head_End .. Whole'Last));
-         else
-            Text (Whole);
-         end if;
-         if HBNF_Grammar.Uses_Switch then
-            declare
-               R : constant HBNF_IR.Node_Access := HBNF_IR.Make ("hook-restores");
-            begin
-               HBNF_IR.Add (R, Prog);
-               return HBNF_IR.C.Lower (R);
-            end;
-         end if;
-         return HBNF_IR.C.Lower (Prog);
-      end;
+            HBNF_IR.Add (R, Prog);
+            return HBNF_IR.C.Lower (R);
+         end;
+      end if;
+      return HBNF_IR.C.Lower (Prog);
    end Emit_Parser;
 
    function Emit_Lexer (Rules : Rule_Vectors.Vector) return String is
