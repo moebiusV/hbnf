@@ -350,6 +350,198 @@ package body HBNF_IR.C is
       return To_String (R);
    end Lower_Scalar;
 
+   --  `(list-rule "CN" "NAME" FLAG... (limits MIN MAX) (names "NODE" "LISTTYPE" "TAG") (layout "INIT" "APPEND" "FIRST" "NEXT" "RELINK")
+   --  [(span-start "C")] [(deferrals (text ..))] (entry NODE) [(converts (text ..))] [(action (text ..))])`: the body of a rule that is a list.
+   --  Each iteration takes a node from the arena before it is known to succeed, and the iteration that ends the list does not keep it:
+   --  where the arena stood is noted, and it goes back there if the last iteration was not kept.
+   function Lower_List_Rule (N : Node_Access) return String is
+      LF      : constant Character := Ada.Characters.Latin_1.LF;
+      CN      : constant String := To_String (N.Atoms (1).Text);
+      Keeps_Tail, Root, Bounded, Nullable, Ctx, Spans, Alloc_Mark, Skip_Ws, Listops : Boolean := False;
+      Min_Count, Max_Count : Integer := 0;
+      Node_T, List_T, Tag, Init, App, First, Next, Relink, Span, Defer, Conv, Act : Unbounded_String;
+      Entry_Node : Node_Access;
+      R : Unbounded_String;
+      function Img (X : Integer) return String is
+         S : constant String := Integer'Image (X);
+      begin
+         return (if X >= 0 then S (S'First + 1 .. S'Last) else S);
+      end Img;
+      function Text_Of (K : Node_Access) return Unbounded_String is
+        (To_Unbounded_String (Lower (K.Kids.First_Element)));
+   begin
+      for K in 3 .. Natural (N.Atoms.Length) loop
+         declare
+            F : constant String := To_String (N.Atoms (K).Text);
+         begin
+            if F = "keeps-tail" then
+               Keeps_Tail := True;
+            elsif F = "root" then
+               Root := True;
+            elsif F = "bounded" then
+               Bounded := True;
+            elsif F = "nullable" then
+               Nullable := True;
+            elsif F = "ctx" then
+               Ctx := True;
+            elsif F = "spans" then
+               Spans := True;
+            elsif F = "alloc-mark" then
+               Alloc_Mark := True;
+            elsif F = "skip-ws" then
+               Skip_Ws := True;
+            elsif F = "listops" then
+               Listops := True;
+            else
+               raise Program_Error with "HBNF_IR.C.Lower: list-rule: a flag it does not know: " & F;
+            end if;
+         end;
+      end loop;
+      for K of N.Kids loop
+         declare
+            Op : constant String := To_String (K.Op);
+         begin
+            if Op = "limits" then
+               Min_Count := Integer'Value (To_String (K.Atoms (1).Text));
+               Max_Count := Integer'Value (To_String (K.Atoms (2).Text));
+            elsif Op = "names" then
+               Node_T := K.Atoms (1).Text;
+               List_T := K.Atoms (2).Text;
+               Tag := K.Atoms (3).Text;
+            elsif Op = "layout" then
+               Init := K.Atoms (1).Text;
+               App := K.Atoms (2).Text;
+               First := K.Atoms (3).Text;
+               Next := K.Atoms (4).Text;
+               Relink := K.Atoms (5).Text;
+            elsif Op = "span-start" then
+               Span := K.Atoms (1).Text;
+            elsif Op = "deferrals" then
+               Defer := Text_Of (K);
+            elsif Op = "entry" then
+               Entry_Node := K.Kids.First_Element;
+            elsif Op = "converts" then
+               Conv := Text_Of (K);
+            elsif Op = "action" then
+               Act := Text_Of (K);
+            else
+               raise Program_Error with "HBNF_IR.C.Lower: list-rule: a part it does not know: " & Op;
+            end if;
+         end;
+      end loop;
+      Append (R, "    struct " & To_String (List_T) & " head;" & LF);
+      if Keeps_Tail then
+         Append (R, "    " & To_String (Init) & LF);
+      else
+         --  the list is built with a tail of its own, and stored with its head alone
+         Append (R, "    struct " & To_String (Tag) & " *bh_ = NULL, **bt_ = &bh_;" & LF);
+      end if;
+      --  Repetition bounds: only a bounded rule pays for the count.
+      if Bounded then
+         Append (R, "    size_t count = 0;" & LF);
+      end if;
+      if Min_Count > 0 then
+         Append (R, "    size_t start = p->pos;" & LF);
+      end if;
+      Append (R, "    hbnf_chunk *ac_ = NULL; size_t au_ = 0; int open_ = 0;" & LF);
+      --  The loop stops at the end of the text, unless what it repeats can match nothing: then an iteration there is still one
+      --  (`1*x` over an empty `x` is satisfied by no input at all).
+      declare
+         At_End : constant String := (if Nullable then "" else "p->pos < p->len");
+      begin
+         if Max_Count >= 0 then
+            Append (R, "    while (" & (if At_End = "" then "" else At_End & " && ") & "count < " & Img (Max_Count) & ") {");
+         else
+            Append (R, "    while (" & (if At_End = "" then "1" else At_End) & ") {");
+         end if;
+      end;
+      Append (R, LF);
+      Append (R, "        ac_ = hbnf_arena; au_ = ac_ ? ac_->used : 0; open_ = 1;" & LF);
+      Append (R, "        " & To_String (Node_T) & " *nn = (" & To_String (Node_T) & " *)hbnf_alloc(sizeof(*nn));" & LF);
+      Append (R, "        if (!nn) hbnf_oom();" & LF);
+      Append (R, "        size_t save = p->pos;");
+      if Alloc_Mark then
+         --  (the node of the iteration was taken above the mark: it stays)
+         Append (R, " hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();");
+      end if;
+      if Ctx then
+         Append (R, LF & "        hbnf_mark_t lm_;  lm_ = hbnf_mark();");
+      end if;
+      if Spans then
+         Append (R, LF & "        " & To_String (Span));
+      end if;
+      Append (R, LF);
+      --  Only the two template paths skip here; the alternation paths lead with it themselves or hoist it over the branches, so
+      --  emitting it for them too left two skip_ws calls in a row.
+      if Skip_Ws then
+         Append (R, "        skip_ws(p);" & LF);
+      end if;
+      Append (R, Defer);
+      declare
+         Op : constant String := To_String (Entry_Node.Op);
+         V  : HBNF_Template.Context := HBNF_Template.View;
+      begin
+         if Op = "read-core-entry" then
+            HBNF_Template.Put (V, "scan", To_String (Entry_Node.Atoms (1).Text));
+            HBNF_Template.Put (V, "reject", To_String (Entry_Node.Atoms (2).Text));
+            HBNF_Template.Put (V, "field", To_String (Entry_Node.Atoms (3).Text));
+            HBNF_Template.Put (V, "expr", To_String (Entry_Node.Atoms (4).Text));
+            HBNF_Template.Put (V, "desc", To_String (Entry_Node.Atoms (5).Text));
+            Append (R, HBNF_Template.Render_File ("c_rule_list_core", V) & LF);
+         elsif Op = "read-rule-entry" then
+            HBNF_Template.Put (V, "call", To_String (Entry_Node.Atoms (1).Text));
+            Append (R, HBNF_Template.Render_File ("c_rule_list_name", V) & LF);
+         else
+            Append (R, Lower (Entry_Node));
+         end if;
+      end;
+      Append (R, "        " & (if Ctx then "hbnf_reset (&lm_); " else "") & "p->pos = save; break;" & LF);
+      Append (R, "have:" & LF);
+      if Spans then
+         Append (R, "        nn->_end = p->pos;" & LF);
+      end if;
+      Append (R, Conv);
+      Append (R, Act);
+      if Keeps_Tail then
+         Append (R, "        " & To_String (App));
+      else
+         Append (R, "        *bt_ = nn; bt_ = &(nn)->_link;");
+      end if;
+      Append (R, LF);
+      Append (R, "        open_ = 0;" & LF);
+      if Bounded then
+         Append (R, "        count++;" & LF);
+      end if;
+      --  What is repeated can match nothing: an iteration that did not advance would match the same nothing again, forever.
+      if Nullable then
+         Append (R, "        if (p->pos == save) break;" & LF);
+      end if;
+      Append (R, "    }" & LF);
+      --  (the arena hands out memory it cleared once, so what goes back is cleared again)
+      Append (R, "    if (open_ && ac_ && hbnf_arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }" & LF);
+      if Min_Count > 0 then
+         --  The root's free_ also frees the arena, which the error message still reads: free just the nodes there.
+         if Root then
+            Append (R, "    if (count < " & Img (Min_Count) & ") { " & To_String (Node_T) & " *dn = " & To_String (First)
+              & ", *dx; while (dn) { dx = " & To_String (Next) & "; free_" & CN & "_fields(dn); dn = dx; }"
+              & " p->pos = start; return false; }");
+         else
+            Append (R, "    if (count < " & Img (Min_Count) & ") { "
+              & (if Keeps_Tail then "" else "head.head = bh_; ")
+              & "free_" & CN & "(&head); p->pos = start; return false; }");
+         end if;
+         Append (R, LF);
+      end if;
+      if Keeps_Tail then
+         --  the head is copied out, and an empty list's tail pointed into the copy's frame
+         Append (R, "    *out = head; " & (if Listops then "" else To_String (Relink) & " ") & "return true;");
+      else
+         Append (R, "    head.head = bh_; *out = head; return true;");
+      end if;
+      Append (R, LF);
+      return To_String (R);
+   end Lower_List_Rule;
+
    --  `(scan-body "SCANNER" "VALUE" "WHAT" [empty-ok])`: the body of a rule that is a scanner (templates c_rule_jet, c_rule_scan_opt).
    function Lower_Scan_Body (N : Node_Access) return String is
       V : HBNF_Template.Context := HBNF_Template.View;
@@ -393,6 +585,8 @@ package body HBNF_IR.C is
          return Lower_Alias (N);
       elsif Op in "union-body" | "literal-body" then
          return Lower_Scalar (N);
+      elsif Op = "list-rule" then
+         return Lower_List_Rule (N);
       elsif Op = "enum-body" then
          return Lower_Enum_Body (N);
       elsif Op = "scan-body" then

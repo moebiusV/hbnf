@@ -24,6 +24,8 @@ pragma Ada_2022;
 --    (except-body "A" "B" "DECL" "FREE-B" "FREE-A" "C-A" "C-B")   `X = A - B`: A, unless B matches exactly the text A matched
 --    (union-body "NAME" (read-core "SCANNER" "GUARD" "VALUE") | (read-rule "CNAME") ...)   a scalar union: the first branch that reads
 --    (literal-body "MATCHER" "LITERAL" "MAKER")   a rule that is one literal: matched, its text is the value
+--    (list-rule "CN" "NAME" FLAG... (limits MIN MAX) (names ..) (layout ..) [(span-start ..)] [(deferrals ..)] (entry NODE) [(converts ..)]
+--               [(action ..)])   the body of a rule that is a list: the loop, the node taken from the arena, the count, what a failed list frees
 --    (hook-restores NODE)    the node's C where every `p->pos = name;` is HBNF_SETPOS(p, name), so that going back to a position undoes
 --                            the switches of grammar passed since (a grammar that switches)
 --

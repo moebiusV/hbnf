@@ -9670,6 +9670,197 @@ Plain_Scope;
          return null;
       end Simple_Body;
 
+      --  The body of a rule that is a list: `(list-rule "CN" "NAME" FLAG... (limits MIN MAX) (names "NODE" "LISTTYPE" "TAG")
+      --  (layout "INIT" "APPEND" "FIRST" "NEXT" "RELINK") [(span-start "C")] [(deferrals (text ..))] (entry ..) [(converts (text ..))]
+      --  [(action (text ..))])`.  The flags: keeps-tail (the list layout keeps a tail), root (the first rule: a failed list frees only the
+      --  nodes, the arena stays for the error message), bounded (the repetition is counted), nullable (what is repeated can match nothing),
+      --  ctx (the iteration puts the contexts back), spans (it records where it ends), alloc-mark (it marks the arena), skip-ws (it skips
+      --  white space first), listops (the grammar's layout writes its own list operations).  What the list layout writes (the head, the
+      --  append, the walk) is given as the C it makes: the layout stage (Phase 3.2) will make it from the IR's list operations.
+      function List_Body (Idx : Natural) return HBNF_IR.Node_Access is
+         R  : constant Rule := Rules (Idx);
+         P  : constant Element_Vectors.Vector := R.Pattern;
+         NM : constant String := To_String (R.Name);
+         CN : constant String := C_Name (NM);
+         Ws : constant Boolean := R.Whitespace /= Null_Unbounded_String;
+         E  : constant Element_Access := P (1);
+         --  With `statements` the root list is read one statement at a time, and a statement is one entry, as each of parse.y's
+         --  `grammar : grammar entry '\n'` productions is.
+         Max : constant Integer := (if Idx = 1 and then HBNF_Grammar.Statements then 1 else E.Max);
+         Bounded : constant Boolean := E.Min > 0 or else Max >= 0;
+         Nums : constant String_Vectors.Vector :=
+           (if E.Kind = Group then Numeric_Fields (E.Items) else String_Vectors.Empty_Vector);
+         B  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("list-rule");
+         Layout : constant HBNF_IR.Node_Access := HBNF_IR.Make ("layout");
+         Ctx_Marks : constant Boolean := Ctx_On and then Rule_Binds (Idx);
+
+         procedure Child_Text (Tag : String; Text : String) is
+            K : constant HBNF_IR.Node_Access := HBNF_IR.Make (Tag);
+            T : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+         begin
+            HBNF_IR.Str (T, Text);
+            HBNF_IR.Add (K, T);
+            HBNF_IR.Add (B, K);
+         end Child_Text;
+      begin
+         HBNF_IR.Str (B, CN);
+         HBNF_IR.Str (B, NM);
+         if Keeps_Tail (NM) then
+            HBNF_IR.Sym (B, "keeps-tail");
+         end if;
+         if Idx = 1 then
+            HBNF_IR.Sym (B, "root");
+         end if;
+         if Bounded then
+            HBNF_IR.Sym (B, "bounded");
+         end if;
+         if Repeated_Body_Nullable (Rules, E) then
+            HBNF_IR.Sym (B, "nullable");
+         end if;
+         if Ctx_Marks then
+            HBNF_IR.Sym (B, "ctx");
+         end if;
+         if Spans_On then
+            HBNF_IR.Sym (B, "spans");
+         end if;
+         if E.Kind /= Name and then May_Alloc (Idx) then
+            HBNF_IR.Sym (B, "alloc-mark");
+         end if;
+         if Ws and then E.Kind = Name then
+            HBNF_IR.Sym (B, "skip-ws");
+         end if;
+         if Has_Listops then
+            HBNF_IR.Sym (B, "listops");
+         end if;
+         declare
+            L : constant HBNF_IR.Node_Access := HBNF_IR.Make ("limits");
+            N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("names");
+         begin
+            HBNF_IR.Num (L, E.Min);
+            HBNF_IR.Num (L, Max);
+            HBNF_IR.Add (B, L);
+            HBNF_IR.Str (N, C_Type_Name (NM));
+            HBNF_IR.Str (N, Pfx & C_Name (NM) & "_list");
+            HBNF_IR.Str (N, Pfx & C_Tag (NM));
+            HBNF_IR.Add (B, N);
+         end;
+         --  the list layout's C: the head, the append, and what a failed list walks to free its nodes
+         HBNF_IR.Str (Layout, (if Keeps_Tail (NM) then L_Init ("&head", Rule => NM) else ""));
+         HBNF_IR.Str (Layout, (if Keeps_Tail (NM) then L_Append ("&head", "nn", Rule => NM) else ""));
+         HBNF_IR.Str (Layout, (if Idx = 1 and then E.Min > 0 then L_First ("&head", Rule => NM) else ""));
+         HBNF_IR.Str (Layout, (if Idx = 1 and then E.Min > 0 then L_Next ("dn", Rule => NM) else ""));
+         HBNF_IR.Str (Layout, (if Keeps_Tail (NM) and then not Has_Listops then L_Relink ("out", Rule => NM) else ""));
+         HBNF_IR.Add (B, Layout);
+         if Spans_On then
+            declare
+               K : constant HBNF_IR.Node_Access := HBNF_IR.Make ("span-start");
+            begin
+               HBNF_IR.Str (K, Span_Start (Ws, "nn->", "save"));
+               HBNF_IR.Add (B, K);
+            end;
+         end if;
+         declare
+            Def : U;
+         begin
+            Emit_Number_Deferrals (Nums, Def, "        ");
+            if Length (Def) > 0 then
+               Child_Text ("deferrals", To_String (Def));
+            end if;
+         end;
+         declare
+            Ent : constant HBNF_IR.Node_Access := HBNF_IR.Make ("entry");
+         begin
+            if E.Kind = Name and then Is_Core (To_String (E.Name)) then
+               --  A list of a core type (`1*word`): scan it in place; there is no parse_rule_ function for a core type.
+               declare
+                  EN : constant String := To_String (E.Name);
+                  K  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("read-core-entry");
+               begin
+                  HBNF_IR.Str (K, Scalar_Scan_Fn (Rules, EN));
+                  HBNF_IR.Str (K, Scalar_Reject (EN, "n"));
+                  HBNF_IR.Str (K, C_Field (EN));
+                  HBNF_IR.Str (K, Scalar_Value (EN, "n"));
+                  HBNF_IR.Str (K, Core_Desc (EN));
+                  HBNF_IR.Add (Ent, K);
+               end;
+            elsif E.Kind = Name then
+               declare
+                  K : constant HBNF_IR.Node_Access := HBNF_IR.Make ("read-rule-entry");
+               begin
+                  HBNF_IR.Str (K, Rule_Call
+                    (To_String (R.Name), E,
+                     "parse_rule_" & C_Name (To_String (E.Name)) & "(p, &nn->" & C_Field (To_String (E.Name)) & ")"));
+                  HBNF_IR.Add (Ent, K);
+               end;
+            else
+               declare
+                  Alt : U;
+                  T   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+               begin
+                  if R.Left_Bases > 0 then
+                     --  Left recursion, as a loop: the first entry is a base, each later one a tail.  A tail sets its kind; the
+                     --  base's stays 0, <CN>_BASE.
+                     declare
+                        Tags   : constant String_Vectors.Vector := List_Tags (R);
+                        Free   : constant String := "free_" & CN & "_fields(nn)";
+                        Clears : constant String := Num_Clears (Nums);
+                     begin
+                        Append (Alt, "        if (count == 0) {");
+                        Append (Alt, LF);
+                        Emit_Alternation
+                          (Idx, Base_Branches (R), "nn->", Free, Clears, "have", "",
+                           Alt, "            ", Label => "base_", Ws => Ws,
+                           Alts => Alt_Idents (CN, Base_Branches (R)),
+                           Unwind => May_Alloc (Idx));
+                        Append (Alt, "            "
+                          & (if Ctx_Marks then "hbnf_reset (&lm_); " else "")
+                          & "p->pos = save; break;");
+                        Append (Alt, LF);
+                        Append (Alt, "        }");
+                        Append (Alt, LF);
+                        Emit_Alternation
+                          (Idx, Tail_Branches (R), "nn->", Free, Clears, "have",
+                           (if Tags.Is_Empty then "" else C_Ident (CN)),
+                           Alt, "        ", Ws => Ws,
+                           Alts => Alt_Idents
+                             (CN, Tail_Branches (R),
+                              Natural (Alt_Labels (Base_Branches (R)).Length) + 1),
+                           Unwind => May_Alloc (Idx));
+                     end;
+                  else
+                     declare
+                        Tags : constant String_Vectors.Vector := Leading_Tags (E.Items);
+                     begin
+                        Emit_Alternation
+                          (Idx, E.Items, "nn->",
+                           "free_" & CN & "_fields(nn)", Num_Clears (Nums),
+                           "have",
+                           (if Tags.Is_Empty then "" else C_Ident (CN)),
+                           Alt, "        ", Ws => Ws,
+                           Alts => Rule_Alts (R, True),
+                           Unwind => May_Alloc (Idx));
+                     end;
+                  end if;
+                  HBNF_IR.Str (T, To_String (Alt));
+                  HBNF_IR.Add (Ent, T);
+               end;
+            end if;
+            HBNF_IR.Add (B, Ent);
+         end;
+         declare
+            Conv : U;
+         begin
+            Emit_Number_Converts (Nums, "nn->", True, Conv, "        ");
+            if Length (Conv) > 0 then
+               Child_Text ("converts", To_String (Conv));
+            end if;
+         end;
+         if R.Action_Code /= Null_Unbounded_String then
+            Child_Text ("action", Fill ("c_rule_line", (H ("ind", "        "), H ("acc", "nn->"))));
+         end if;
+         return B;
+      end List_Body;
+
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
          R  : constant Rule := Rules (Idx);
          P  : constant Element_Vectors.Vector := R.Pattern;
@@ -9687,224 +9878,7 @@ Plain_Scope;
          end if;
          --  A scanner action and a character-level rule are operations of the IR (Simple_Body); they never come here.
          if Is_List then
-            declare
-               E : constant Element_Access := P (1);
-               --  With `statements` the root list is read one statement at
-               --  a time, and a statement is one entry, as each of parse.y's
-               --  `grammar : grammar entry '\n'` productions is.
-               Max : constant Integer :=
-                 (if Idx = 1 and then HBNF_Grammar.Statements then 1
-                  else E.Max);
-               Bounded : constant Boolean := E.Min > 0 or else Max >= 0;
-               Nums : constant String_Vectors.Vector :=
-                 (if E.Kind = Group then Numeric_Fields (E.Items)
-                  else String_Vectors.Empty_Vector);
-            begin
-               Append (Buf, "    struct " & Pfx & C_Name (NM) & "_list head;");
-               Append (Buf, LF);
-               if Keeps_Tail (NM) then
-                  Append (Buf, "    " & L_Init ("&head", Rule => NM));
-               else
-                  --  the list is built with a tail of its own, and stored with its head alone
-                  Append (Buf, "    struct " & Pfx & C_Tag (NM) & " *bh_ = NULL, **bt_ = &bh_;");
-               end if;
-               Append (Buf, LF);
-               --  Repetition bounds: only a bounded rule pays for the count.
-               if Bounded then
-                  Append (Buf, "    size_t count = 0;");
-                  Append (Buf, LF);
-               end if;
-               if E.Min > 0 then
-                  Append (Buf, "    size_t start = p->pos;");
-                  Append (Buf, LF);
-               end if;
-               --  The node of an iteration is taken from the arena before the iteration is known to succeed,
-               --  and the iteration that ends the list does not: its node, and whatever it read into it, is
-               --  garbage that the arena would keep for the life of the tree.  Where the arena stood is
-               --  noted, and it goes back there if the last iteration was not kept.
-               Append (Buf, "    hbnf_chunk *ac_ = NULL; size_t au_ = 0; int open_ = 0;");
-               Append (Buf, LF);
-               --  The loop stops at the end of the text, unless what it repeats
-               --  can match nothing: then an iteration there is still one
-               --  (`1*x` over an empty `x` is satisfied by no input at all).
-               declare
-                  At_End : constant String :=
-                    (if Repeated_Body_Nullable (Rules, E) then ""
-                     else "p->pos < p->len");
-               begin
-                  if Max >= 0 then
-                     Append (Buf, "    while ("
-                       & (if At_End = "" then "" else At_End & " && ")
-                       & "count < " & Img (Natural (Max)) & ") {");
-                  else
-                     Append (Buf, "    while ("
-                       & (if At_End = "" then "1" else At_End) & ") {");
-                  end if;
-               end;
-               Append (Buf, LF);
-               Append (Buf, "        ac_ = hbnf_arena; au_ = ac_ ? ac_->used : 0; open_ = 1;");
-               Append (Buf, LF);
-               Append (Buf, "        " & C_Type_Name (NM) & " *nn ="
-                 & " (" & C_Type_Name (NM) & " *)hbnf_alloc(sizeof(*nn));");
-               Append (Buf, LF);
-               Append (Buf, "        if (!nn) hbnf_oom();");
-               Append (Buf, LF);
-               Append (Buf, "        size_t save = p->pos;");
-               if E.Kind /= Name and then May_Alloc (Idx) then
-                  --  (the node of the iteration was taken above the mark: it stays)
-                  Append (Buf, " hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();");
-               end if;
-               if Ctx_On and then Rule_Binds (Idx) then
-                  Append (Buf, LF);
-                  Append (Buf, "        hbnf_mark_t lm_;  lm_ = hbnf_mark();");
-               end if;
-               if Spans_On then
-                  Append (Buf, LF);
-                  Append (Buf, "        " & Span_Start (Ws, "nn->", "save"));
-               end if;
-               Append (Buf, LF);
-               --  Only the two template paths below need the skip here; the
-               --  Emit_Alternation paths lead with it themselves (Emit_Seq)
-               --  or hoist it over the branches (Emit_Linear), so emitting
-               --  it for them too left two skip_ws calls in a row.
-               if Ws and then E.Kind = Name then
-                  Append (Buf, "        skip_ws(p);");
-                  Append (Buf, LF);
-               end if;
-               Emit_Number_Deferrals (Nums, Buf, "        ");
-               if E.Kind = Name and then Is_Core (To_String (E.Name)) then
-                  --  A list of a core type (`1*word`): scan it in place;
-                  --  there is no parse_rule_ function for a core type.
-                  declare
-                     NM : constant String := To_String (E.Name);
-                  begin
-                     Append (Buf, Fill ("c_rule_list_core",
-                       (H ("scan", Scalar_Scan_Fn (Rules, NM)),
-                        H ("reject", Scalar_Reject (NM, "n")),
-                        H ("field", C_Field (NM)),
-                        H ("expr", Scalar_Value (NM, "n")),
-                        H ("desc", Core_Desc (NM)))));
-                  end;
-                  Append (Buf, LF);
-               elsif E.Kind = Name then
-                  Append (Buf, Fill ("c_rule_list_name",
-                    (1 => H ("call", Rule_Call
-                       (To_String (R.Name), E,
-                        "parse_rule_" & C_Name (To_String (E.Name))
-                        & "(p, &nn->" & C_Field (To_String (E.Name)) & ")")))));
-                  Append (Buf, LF);
-               elsif R.Left_Bases > 0 then
-                  --  Left recursion, as a loop: the first entry is a base,
-                  --  each later one a tail.  A tail sets its kind; the
-                  --  base's stays 0, <CN>_BASE.
-                  declare
-                     Tags : constant String_Vectors.Vector := List_Tags (R);
-                     Free : constant String := "free_" & CN & "_fields(nn)";
-                     Clears : constant String := Num_Clears (Nums);
-                  begin
-                     Append (Buf, "        if (count == 0) {");
-                     Append (Buf, LF);
-                     Emit_Alternation
-                       (Idx, Base_Branches (R), "nn->", Free, Clears, "have", "",
-                        Buf, "            ", Label => "base_", Ws => Ws,
-                        Alts => Alt_Idents (CN, Base_Branches (R)),
-                        Unwind => May_Alloc (Idx));
-                     Append (Buf, "            "
-                       & (if Ctx_On and then Rule_Binds (Idx) then "hbnf_reset (&lm_); " else "")
-                       & "p->pos = save; break;");
-                     Append (Buf, LF);
-                     Append (Buf, "        }");
-                     Append (Buf, LF);
-                     Emit_Alternation
-                       (Idx, Tail_Branches (R), "nn->", Free, Clears, "have",
-                        (if Tags.Is_Empty then "" else C_Ident (CN)),
-                        Buf, "        ", Ws => Ws,
-                        Alts => Alt_Idents
-                          (CN, Tail_Branches (R),
-                           Natural (Alt_Labels (Base_Branches (R)).Length) + 1),
-                        Unwind => May_Alloc (Idx));
-                  end;
-               else
-                  declare
-                     Tags : constant String_Vectors.Vector :=
-                       Leading_Tags (E.Items);
-                  begin
-                     Emit_Alternation
-                       (Idx, E.Items, "nn->",
-                        "free_" & CN & "_fields(nn)", Num_Clears (Nums),
-                        "have",
-                        (if Tags.Is_Empty then "" else C_Ident (CN)),
-                        Buf, "        ", Ws => Ws,
-                        Alts => Rule_Alts (R, True),
-                        Unwind => May_Alloc (Idx));
-                  end;
-               end if;
-               Append (Buf, "        "
-                 & (if Ctx_On and then Rule_Binds (Idx) then "hbnf_reset (&lm_); " else "")
-                 & "p->pos = save; break;");
-               Append (Buf, LF);
-               Append (Buf, "have:");
-               Append (Buf, LF);
-               if Spans_On then
-                  Append (Buf, "        nn->_end = p->pos;");
-                  Append (Buf, LF);
-               end if;
-               Emit_Number_Converts (Nums, "nn->", True, Buf, "        ");
-               if R.Action_Code /= Null_Unbounded_String then
-                  Append (Buf, Fill ("c_rule_line",
-                    (H ("ind", "        "),
-                     H ("acc", "nn->"))));
-                  Append (Buf, LF);
-               end if;
-               if Keeps_Tail (NM) then
-                  Append (Buf, "        " & L_Append ("&head", "nn", Rule => NM));
-               else
-                  Append (Buf, "        *bt_ = nn; bt_ = &(nn)->_link;");
-               end if;
-               Append (Buf, LF);
-               Append (Buf, "        open_ = 0;");
-               Append (Buf, LF);
-               if Bounded then
-                  Append (Buf, "        count++;");
-                  Append (Buf, LF);
-               end if;
-               --  What is repeated can match nothing: an iteration that did
-               --  not advance would match the same nothing again, forever.
-               if Repeated_Body_Nullable (Rules, E) then
-                  Append (Buf, "        if (p->pos == save) break;");
-                  Append (Buf, LF);
-               end if;
-               Append (Buf, "    }");
-               Append (Buf, LF);
-               --  (the arena hands out memory it cleared once, so what goes back is cleared again)
-               Append (Buf, "    if (open_ && ac_ && hbnf_arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }");
-               Append (Buf, LF);
-               if E.Min > 0 then
-                  --  The root's free_ also frees the arena, which the
-                  --  error message still reads: free just the nodes there.
-                  if Idx = 1 then
-                     Append (Buf, "    if (count < " & Img (E.Min) & ") { "
-                       & C_Type_Name (NM) & " *dn = " & L_First ("&head", Rule => NM)
-                       & ", *dx; while (dn) { dx = " & L_Next ("dn", Rule => NM)
-                       & "; free_" & CN & "_fields(dn); dn = dx; }"
-                       & " p->pos = start; return false; }");
-                  else
-                     Append (Buf, "    if (count < " & Img (E.Min) & ") { "
-                       & (if Keeps_Tail (NM) then "" else "head.head = bh_; ")
-                       & "free_" & CN & "(&head); p->pos = start; return false; }");
-                  end if;
-                  Append (Buf, LF);
-               end if;
-               if Keeps_Tail (NM) then
-                  --  the head is copied out, and an empty list's tail pointed into the copy's frame
-                  Append (Buf, "    *out = head; "
-                    & (if Has_Listops then "" else L_Relink ("out", Rule => NM) & " ")
-                    & "return true;");
-               else
-                  Append (Buf, "    head.head = bh_; *out = head; return true;");
-               end if;
-               Append (Buf, LF);
-            end;
+            null;   --  an operation of the IR (List_Body)
          elsif Is_Enum then
             null;   --  an operation of the IR (Simple_Body)
          elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
@@ -11598,7 +11572,13 @@ Plain_Scope;
                         end;
                      end if;
                      declare
-                        Simple : constant HBNF_IR.Node_Access := Simple_Body (I);
+                        Simple : constant HBNF_IR.Node_Access :=
+                          (if Emit_Value_Type (R) = "" and then R.Jet_Code = Null_Unbounded_String
+                             and then not Is_Char_Rule (Rules, NM)
+                             and then Natural (R.Pattern.Length) = 1
+                             and then (R.Pattern (1).Min /= 1 or else R.Pattern (1).Max /= 1)
+                           then List_Body (I)
+                           else Simple_Body (I));
                      begin
                         if Simple /= null then
                            HBNF_IR.Add (Rn, Simple);
