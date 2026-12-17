@@ -254,6 +254,65 @@ package body HBNF_IR.C is
       return To_String (R);
    end Lower_Enum_Body;
 
+   --  `(alias-core "SCANNER" "REJECT" "WHAT" "VALUE")`, `(alias-ref "CALL")` and `(except-body "A" "B" "DECL" "FREE-B" "FREE-A" "C-A" "C-B")`: a rule that is
+   --  one other rule: a core scalar scanned in place, the rule called, or the rule `A` that must not match what the rule `B` matches.
+   function Lower_Alias (N : Node_Access) return String is
+      LF  : constant Character := Ada.Characters.Latin_1.LF;
+      Op  : constant String := To_String (N.Op);
+      function At_Atom (K : Positive) return String is (To_String (N.Atoms (K).Text));
+   begin
+      if Op = "alias-ref" then
+         return "    return " & At_Atom (1) & ";" & LF;
+      elsif Op = "alias-core" then
+         declare
+            V : HBNF_Template.Context := HBNF_Template.View;
+         begin
+            HBNF_Template.Put (V, "scan", At_Atom (1));
+            HBNF_Template.Put (V, "reject", At_Atom (2));
+            HBNF_Template.Put (V, "desc", At_Atom (3));
+            HBNF_Template.Put (V, "expr", At_Atom (4));
+            return HBNF_Template.Render_File ("c_rule_alias_core", V) & LF;
+         end;
+      end if;
+      --  except-body: parse A; then try B on exactly the text A matched (the input ends where A did, and B must end there too);
+      --  if it does, the rule does not match.
+      declare
+         A      : constant String := At_Atom (1);
+         B      : constant String := At_Atom (2);
+         Decl   : constant String := At_Atom (3);
+         Free_B : constant String := At_Atom (4);
+         Free_A : constant String := At_Atom (5);
+         CA     : constant String := At_Atom (6);
+         CB     : constant String := At_Atom (7);
+         R      : Unbounded_String;
+      begin
+         Append (R, "    size_t save = p->pos;" & LF);
+         Append (R, "    if (!parse_rule_" & CA & "(p, out)) return false;" & LF);
+         Append (R, "    {" & LF);
+         Append (R, "        size_t end = p->pos;" & LF);
+         Append (R, "        " & Decl & " tmp; parser_t keep = *p; bool ok, same;" & LF);
+         Append (R, "        memset(&tmp, 0, sizeof tmp);" & LF);
+         Append (R, "        p->pos = save; p->len = end;" & LF);
+         Append (R, "        ok = parse_rule_" & CB & "(p, &tmp);" & LF);
+         Append (R, "        same = ok && p->pos == end;" & LF);
+         if Free_B /= "" then
+            Append (R, "        if (ok) { " & Free_B & " }" & LF);
+         end if;
+         Append (R, "        *p = keep;" & LF);
+         Append (R, "        if (same) {" & LF);
+         if Free_A /= "" then
+            Append (R, "            " & Free_A & LF);
+         end if;
+         Append (R, "            p->pos = save;" & LF);
+         Append (R, "            fail(p, ""`" & A & "` that is not `" & B & """, 0, p->text + save, 0);" & LF);
+         Append (R, "            return false;" & LF);
+         Append (R, "        }" & LF);
+         Append (R, "    }" & LF);
+         Append (R, "    return true;" & LF);
+         return To_String (R);
+      end;
+   end Lower_Alias;
+
    --  `(scan-body "SCANNER" "VALUE" "WHAT" [empty-ok])`: the body of a rule that is a scanner (templates c_rule_jet, c_rule_scan_opt).
    function Lower_Scan_Body (N : Node_Access) return String is
       V : HBNF_Template.Context := HBNF_Template.View;
@@ -293,6 +352,8 @@ package body HBNF_IR.C is
         and then To_String (N.Atoms.First_Element.Text) = "bound"
       then
          return Bound_Helpers;
+      elsif Op in "alias-core" | "alias-ref" | "except-body" then
+         return Lower_Alias (N);
       elsif Op = "enum-body" then
          return Lower_Enum_Body (N);
       elsif Op = "scan-body" then
