@@ -6907,10 +6907,8 @@ package body HBNF_C is
                            declare
                               T : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
                            begin
-                              Append (Buf, Ind & "hbnf_ctx_" & (if E.Op = B_Add then "add" else "del")
-                                & " (CTX_" & C_Ident_Lower (To_String (E.Path)) & ", p->text + cp_" & T
-                                & ", cl_" & T & ");");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("ctx-change",
+                                [+Ind, +(if E.Op = B_Add then "add" else "del"), +C_Ident_Lower (To_String (E.Path)), +T]));
                            end;
                         when B_Fact =>
                            --  `=> tag.attr = tag2`: the text kept as tag2 is the attribute `attr` of the name kept as tag
@@ -6918,17 +6916,14 @@ package body HBNF_C is
                               T1 : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
                               T2 : constant String := C_Ident_Lower (To_String (E.Code)) & "_" & Tsid;
                            begin
-                              Append (Buf, Ind & "hbnf_fact_put (CTX_" & C_Ident_Lower (To_String (E.Path))
-                                & ", p->text + cp_" & T1 & ", cl_" & T1 & ", p->text + cp_" & T2 & ", cl_" & T2 & ");");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("fact-put", [+Ind, +C_Ident_Lower (To_String (E.Path)), +T1, +T2]));
                            end;
                         when B_Fact_Inc =>
                            declare
                               T1 : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
                            begin
-                              Append (Buf, Ind & "hbnf_fact_inc (CTX_" & C_Ident_Lower (To_String (E.Path))
-                                & ", p->text + cp_" & T1 & ", cl_" & T1 & ", " & To_String (E.Code) & "LL);");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("fact-inc",
+                                [+Ind, +C_Ident_Lower (To_String (E.Path)), +T1, +To_String (E.Code)]));
                            end;
                         when B_Fact_Test =>
                            declare
@@ -6942,11 +6937,9 @@ package body HBNF_C is
                                     when 4 => ">",
                                     when others => ">=");
                            begin
-                              Append (Buf, Ind & "if (!(hbnf_fact_count (CTX_" & C_Ident_Lower (To_String (E.Path))
-                                & ", p->text + cp_" & T1 & ", cl_" & T1 & ") " & OpS & " " & To_String (E.Code)
-                                & "LL)) { fail(p, ""a valid " & To_String (Rules (Owner).Name)
-                                & """, 0, p->text + p->pos, 0); " & Fail & " }");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("fact-test",
+                                [+Ind, +C_Ident_Lower (To_String (E.Path)), +T1, +OpS, +To_String (E.Code),
+                                 +To_String (Rules (Owner).Name), +Fail]));
                            end;
                         when B_Exit =>
                            declare
@@ -7116,45 +7109,32 @@ Plain_Scope;
                            end;
                         when B_Switch =>
                            if E.Path = Null_Unbounded_String then
-                              Append (Buf, Ind & "hbnf_push(p, "
-                                & Img (HBNF_Grammar.Switch_Index (To_String (E.Ctx))) & ");");
+                              Emit_Op (HBNF_IR.Make ("grammar-push",
+                                [+Ind, +Img (HBNF_Grammar.Switch_Index (To_String (E.Ctx)))]));
                            else
                               declare
                                  T : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
                               begin
-                                 Append (Buf, Ind & "{ int g_ = hbnf_grammar_named(p->text + cp_" & T
-                                   & ", cl_" & T & ");");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  if (g_ < 0) { size_t at_ = p->pos; p->pos = cp_" & T
-                                   & "; fail(p, ""a grammar: " & C_Escape (Switch_Names)
-                                   & """, 0, p->text + cp_" & T & ", cl_" & T
-                                   & "); p->pos = at_; " & Fail & " }");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  hbnf_push(p, g_); }");
+                                 Emit_Op (HBNF_IR.Make ("grammar-named", [+Ind, +T, +Switch_Names, +Fail]));
                               end;
                            end if;
-                           Append (Buf, LF);
                         when B_Action =>
                            null;  --  lifted to a rule of its own before emission
                         when B_Test | B_Not_Test =>
-                           Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_"
-                             & Ctx_Img (Base_Of (K))));
-                           Append (Buf, LF);
-                           Append (Buf, Ind & "  if (" & (if E.Op = B_Test then "!" else "")
-                             & (if To_String (E.Ctx) = "hidden"
+                           Emit_Op (HBNF_IR.Make ("ctx-test",
+                             [+Ind,
+                              +Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))),
+                              +(if E.Op = B_Test then "!" else ""),
+                              +(if To_String (E.Ctx) = "hidden"
                                 then "hbnf_hidden (p, st_, k_ - st_)) {"
                                 elsif E.Path /= Null_Unbounded_String then
                                    "hbnf_ctx_has_in (CTX_" & C_Ident_Lower (To_String (E.Ctx)) & ", " & Scope_Expr (To_String (E.Path))
                                    & ", p->text + st_, k_ - st_)) {"
                                 else "hbnf_ctx_has (CTX_" & C_Ident_Lower (To_String (E.Ctx))
-                                     & ", p->text + st_, k_ - st_)) {"));
-                           Append (Buf, LF);
-                           Append (Buf, Ind & "      p->pos = st_; fail(p, ""a name "
-                             & (if E.Op = B_Test then "in `" else "not in `") & To_String (E.Ctx)
-                             & "`" & (if E.Path /= Null_Unbounded_String then " within `" & To_String (E.Path) & "`" else "")
-                             & """, 0, p->text + st_, 0); p->pos = k_; "
-                             & Fail & " } }");
-                           Append (Buf, LF);
+                                     & ", p->text + st_, k_ - st_)) {"),
+                              +("a name " & (if E.Op = B_Test then "in `" else "not in `") & To_String (E.Ctx)
+                                & "`" & (if E.Path /= Null_Unbounded_String then " within `" & To_String (E.Path) & "`" else "")),
+                              +Fail]));
                         when B_Both =>
                            --  `a intersect b` (CONTEXTS section 29, Q2): b, a rule, is read over exactly the text a matched
                            --  and must end where a ended

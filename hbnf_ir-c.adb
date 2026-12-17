@@ -548,6 +548,13 @@ package body HBNF_IR.C is
    --    (expect "IND" "MATCHER" "LITERAL" "FAIL")              the literal, or the action FAIL
    --    (read-scalar "IND" "SCANNER" "REJECT" "WHAT" "FAIL" "STORE")   a core scalar scanned in place and stored
    --    (scan-skip "IND" "SCANNER" "NAME" "FAIL" "empty-ok"|"")        a hidden token: run by its scanner, nothing kept
+   --    (ctx-change "IND" "add"|"del" "CTXID" "TAG")                  the text kept as TAG is added to, or taken out of, a context
+   --    (fact-put "IND" "CTXID" "TAG" "TAG2")                         the text kept as TAG2 is the attribute of the name kept as TAG
+   --    (fact-inc "IND" "CTXID" "TAG" "DELTA")                        add a signed integer to a numeric attribute of the name
+   --    (fact-test "IND" "CTXID" "TAG" "CMP" "K" "RULE" "FAIL")       a comparison of a numeric attribute with a number, or FAIL
+   --    (grammar-push "IND" "INDEX")                                  an included grammar becomes the current one
+   --    (grammar-named "IND" "TAG" "NAMES" "FAIL")                    the grammar is named by the text kept as TAG
+   --    (ctx-test "IND" "SPAN" "NEG" "TEST" "WHAT" "FAIL")            the text just matched is (not) in a context, or FAIL
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -569,6 +576,27 @@ package body HBNF_IR.C is
       elsif Op = "read-scalar" then
          return A (1) & "{ size_t n = " & A (2) & "(p->text, p->pos, p->len); if (!n" & A (3) & ") { fail(p, """ & A (4)
            & """, 0, p->text + p->pos, 0); " & A (5) & " } " & A (6) & "; p->pos += n; }" & LF;
+      elsif Op = "ctx-change" then
+         return A (1) & "hbnf_ctx_" & A (2) & " (CTX_" & A (3) & ", p->text + cp_" & A (4) & ", cl_" & A (4) & ");" & LF;
+      elsif Op = "fact-put" then
+         return A (1) & "hbnf_fact_put (CTX_" & A (2) & ", p->text + cp_" & A (3) & ", cl_" & A (3) & ", p->text + cp_" & A (4)
+           & ", cl_" & A (4) & ");" & LF;
+      elsif Op = "fact-inc" then
+         return A (1) & "hbnf_fact_inc (CTX_" & A (2) & ", p->text + cp_" & A (3) & ", cl_" & A (3) & ", " & A (4) & "LL);" & LF;
+      elsif Op = "fact-test" then
+         return A (1) & "if (!(hbnf_fact_count (CTX_" & A (2) & ", p->text + cp_" & A (3) & ", cl_" & A (3) & ") " & A (4) & " " & A (5)
+           & "LL)) { fail(p, ""a valid " & A (6) & """, 0, p->text + p->pos, 0); " & A (7) & " }" & LF;
+      elsif Op = "grammar-push" then
+         return A (1) & "hbnf_push(p, " & A (2) & ");" & LF;
+      elsif Op = "grammar-named" then
+         return A (1) & "{ int g_ = hbnf_grammar_named(p->text + cp_" & A (2) & ", cl_" & A (2) & ");" & LF
+           & A (1) & "  if (g_ < 0) { size_t at_ = p->pos; p->pos = cp_" & A (2) & "; fail(p, ""a grammar: " & C_Escape (A (3))
+           & """, 0, p->text + cp_" & A (2) & ", cl_" & A (2) & "); p->pos = at_; " & A (4) & " }" & LF
+           & A (1) & "  hbnf_push(p, g_); }" & LF;
+      elsif Op = "ctx-test" then
+         return A (1) & "{ " & A (2) & LF
+           & A (1) & "  if (" & A (3) & A (4) & LF
+           & A (1) & "      p->pos = st_; fail(p, """ & A (5) & """, 0, p->text + st_, 0); p->pos = k_; " & A (6) & " } }" & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -661,7 +689,8 @@ package body HBNF_IR.C is
          return Lower_Alias (N);
       elsif Op in "union-body" | "literal-body" then
          return Lower_Scalar (N);
-      elsif Op in "skip-ws" | "expect" | "read-scalar" | "scan-skip" | "call-rule" | "call-scratch" | "fork" then
+      elsif Op in "skip-ws" | "expect" | "read-scalar" | "scan-skip" | "call-rule" | "call-scratch" | "fork"
+        | "ctx-change" | "fact-put" | "fact-inc" | "fact-test" | "grammar-push" | "grammar-named" | "ctx-test" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
