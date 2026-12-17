@@ -16,6 +16,7 @@ package body HBNF_C is
 
    use Ada.Strings.Unbounded;
    use type HBNF_IR.Node_Access;
+   function "+" (S : String) return HBNF_IR.U renames HBNF_IR."+";
    use HBNF_Grammar;
    use HBNF_Compilable;
    use HBNF_Shape;
@@ -6354,11 +6355,16 @@ package body HBNF_C is
          At_First : Boolean := True;
          Stop     : Boolean := False;    --  a retry block took the rest
          Skip_To  : Natural := 0;        --  the members of an `all of ( ... )` that its marker has written
+         --  An element of the sequence is an operation of the IR, lowered where it stands: its text goes on Buf.
+         procedure Emit_Op (N : HBNF_IR.Node_Access) is
+         begin
+            Append (Buf, HBNF_IR.C.Lower (N));
+         end Emit_Op;
+
          procedure Ws_Skip is
          begin
             if Ws and then (Lead_Ws or else not At_First) then
-               Append (Buf, Ind & "skip_ws(p);");
-               Append (Buf, LF);
+               Emit_Op (HBNF_IR.Make ("skip-ws", [+Ind]));
             end if;
          end Ws_Skip;
 
@@ -6731,10 +6737,7 @@ package body HBNF_C is
                         Fn  : constant String := Lit_Fn (Owner, E.No_Case, Lit);
                      begin
                         Ws_Skip;
-                        Append (Buf, Ind & "if (!" & Fn & "(p, """
-                          & C_Escape (Lit) & """, " & Img (Lit'Length)
-                          & ")) { " & Fail & " }");
-                        Append (Buf, LF);
+                        Emit_Op (HBNF_IR.Make ("expect", [+Ind, +Fn, +Lit, +Fail]));
                      end;
                   when Name =>
                      if Is_Core (To_String (E.Name)) then
@@ -6742,20 +6745,10 @@ package body HBNF_C is
                            NM : constant String := To_String (E.Name);
                         begin
                            Ws_Skip;
-                           Append (Buf, Ind & "{ size_t n = "
-                             & Scalar_Scan_Fn (Rules, NM)
-                             & "(p->text, p->pos, p->len); if (!n"
-                             & Scalar_Reject (NM, "n")
-                             & ") { fail(p, """ & Core_Desc (NM)
-                             & """, 0, p->text + p->pos, 0); " & Fail & " } ");
-                           if Is_Number (NM) then
-                              Append (Buf, "num_" & C_Field (NM)
-                                & " = p->text + p->pos; p->pos += n; }");
-                           else
-                              Append (Buf, Acc & C_Field (NM) & " = "
-                                & Scalar_Value (NM, "n") & "; p->pos += n; }");
-                           end if;
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("read-scalar",
+                             [+Ind, +Scalar_Scan_Fn (Rules, NM), +Scalar_Reject (NM, "n"), +Core_Desc (NM), +Fail,
+                              +(if Is_Number (NM) then "num_" & C_Field (NM) & " = p->text + p->pos"
+                                else Acc & C_Field (NM) & " = " & Scalar_Value (NM, "n"))]));
                         end;
                      else
                         declare
@@ -6835,13 +6828,8 @@ package body HBNF_C is
                                     and then Rules (J).Pattern (1).Min = 0)
                                    or else Null_Flags (J);
                               begin
-                                 Append (Buf, Ind & "{ size_t n_ = " & Rule_Scanner (Rules, NM)
-                                   & "(p->text, p->pos, p->len);"
-                                   & (if Opt then ""
-                                      else " if (!n_) { fail(p, """ & NM & """, 0, p->text + p->pos, 0); "
-                                           & Fail & " }")
-                                   & " p->pos += n_; }");
-                                 Append (Buf, LF);
+                                 Emit_Op (HBNF_IR.Make ("scan-skip",
+                                   [+Ind, +Rule_Scanner (Rules, NM), +NM, +Fail, +(if Opt then "empty-ok" else "")]));
                               end;
                            elsif Is_Hidden (NM) then
                               --  Matched into a scratch value: the tree has no field for it.

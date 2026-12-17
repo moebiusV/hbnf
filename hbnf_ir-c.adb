@@ -542,6 +542,37 @@ package body HBNF_IR.C is
       return To_String (R);
    end Lower_List_Rule;
 
+   --  The operations of a sequence's elements.  Each has the indentation it stands at as its first atom (until the structure of
+   --  the sequences is in the IR, where the lowering will make it).
+   --    (skip-ws "IND")                                        skip the white space of the grammar
+   --    (expect "IND" "MATCHER" "LITERAL" "FAIL")              the literal, or the action FAIL
+   --    (read-scalar "IND" "SCANNER" "REJECT" "WHAT" "FAIL" "STORE")   a core scalar scanned in place and stored
+   --    (scan-skip "IND" "SCANNER" "NAME" "FAIL" "empty-ok"|"")        a hidden token: run by its scanner, nothing kept
+   function Lower_Element (N : Node_Access) return String is
+      LF  : constant Character := Ada.Characters.Latin_1.LF;
+      Op  : constant String := To_String (N.Op);
+      function A (K : Positive) return String is (To_String (N.Atoms (K).Text));
+      function Img (X : Natural) return String is
+         S : constant String := Natural'Image (X);
+      begin
+         return S (S'First + 1 .. S'Last);
+      end Img;
+   begin
+      if Op = "skip-ws" then
+         return A (1) & "skip_ws(p);" & LF;
+      elsif Op = "expect" then
+         return A (1) & "if (!" & A (2) & "(p, """ & C_Escape (A (3)) & """, " & Img (A (3)'Length) & ")) { " & A (4) & " }" & LF;
+      elsif Op = "read-scalar" then
+         return A (1) & "{ size_t n = " & A (2) & "(p->text, p->pos, p->len); if (!n" & A (3) & ") { fail(p, """ & A (4)
+           & """, 0, p->text + p->pos, 0); " & A (5) & " } " & A (6) & "; p->pos += n; }" & LF;
+      elsif Op = "scan-skip" then
+         return A (1) & "{ size_t n_ = " & A (2) & "(p->text, p->pos, p->len);"
+           & (if A (5) = "empty-ok" then "" else " if (!n_) { fail(p, """ & A (3) & """, 0, p->text + p->pos, 0); " & A (4) & " }")
+           & " p->pos += n_; }" & LF;
+      end if;
+      raise Program_Error with "HBNF_IR.C.Lower: an element operation it does not know: " & Op;
+   end Lower_Element;
+
    --  `(scan-body "SCANNER" "VALUE" "WHAT" [empty-ok])`: the body of a rule that is a scanner (templates c_rule_jet, c_rule_scan_opt).
    function Lower_Scan_Body (N : Node_Access) return String is
       V : HBNF_Template.Context := HBNF_Template.View;
@@ -585,6 +616,8 @@ package body HBNF_IR.C is
          return Lower_Alias (N);
       elsif Op in "union-body" | "literal-body" then
          return Lower_Scalar (N);
+      elsif Op in "skip-ws" | "expect" | "read-scalar" | "scan-skip" then
+         return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
       elsif Op = "enum-body" then

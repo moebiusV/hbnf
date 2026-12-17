@@ -43,6 +43,11 @@ package HBNF_IR is
 
    --  Building.
    function Make (Op : String) return Node_Access;
+
+   --  A node whose atoms are all strings: `Make ("expect", [+Ind, +Fn, +Lit])`.
+   function "+" (S : String) return U renames Ada.Strings.Unbounded.To_Unbounded_String;
+   type Strings is array (Positive range <>) of U;
+   function Make (Op : String; Atoms : Strings) return Node_Access;
    procedure Sym (N : Node_Access; Text : String);
    procedure Str (N : Node_Access; Text : String);
    procedure Num (N : Node_Access; Value : Integer);
