@@ -555,6 +555,11 @@ package body HBNF_IR.C is
    --    (grammar-push "IND" "INDEX")                                  an included grammar becomes the current one
    --    (grammar-named "IND" "TAG" "NAMES" "FAIL")                    the grammar is named by the text kept as TAG
    --    (ctx-test "IND" "SPAN" "NEG" "TEST" "WHAT" "FAIL")            the text just matched is (not) in a context, or FAIL
+   --    (in-words "IND" "SPAN" "FAIL" (word "memcmp"|"strncasecmp" "LITERAL" | rule "TYPE" "CALL")...)   `x in ( "a" r )`
+   --    (intersect "IND" "SPAN" "TYPE" "CALL" "RULE" "FAIL")           the text just matched is also read whole by a rule
+   --    (inside "IND" "TYPE" "START" "LENGTH" "CALL" "TAG" "FAIL")      a rule reads the text kept as TAG; nothing is consumed
+   --    (bind-field "IND" "view"|"text" "PATH" "CTXID")                 the text of a field is added to a context
+   --    (bind-code "IND" "SPAN" "ID" "NODE")                            the code of a `%bind { }` is run on the text just matched
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -597,6 +602,58 @@ package body HBNF_IR.C is
          return A (1) & "{ " & A (2) & LF
            & A (1) & "  if (" & A (3) & A (4) & LF
            & A (1) & "      p->pos = st_; fail(p, """ & A (5) & """, 0, p->text + st_, 0); p->pos = k_; " & A (6) & " } }" & LF;
+      elsif Op = "in-words" then
+         declare
+            Ind : constant String := A (1);
+            R   : Unbounded_String := To_Unbounded_String (Ind & "{ " & A (2) & "  int in_ = 0;" & LF);
+         begin
+            for W of N.Kids loop
+               if To_String (W.Op) = "word" then
+                  declare
+                     L : constant String := To_String (W.Atoms (2).Text);
+                  begin
+                     Append (R, Ind & "  if (!in_ && k_ - st_ == " & Img (L'Length) & " && " & To_String (W.Atoms (1).Text)
+                       & " (p->text + st_, """ & C_Escape (L) & """, " & Img (L'Length) & ") == 0) in_ = 1;" & LF);
+                  end;
+               else
+                  Append (R, Ind & "  if (!in_) { " & To_String (W.Atoms (1).Text) & " h_;  parser_t sb_ = *p;"
+                    & "  memset(&h_, 0, sizeof h_);  sb_.pos = st_;  sb_.len = k_;" & LF
+                    & Ind & "    if (" & To_String (W.Atoms (2).Text) & " && sb_.pos == k_) in_ = 1; }" & LF);
+               end if;
+            end loop;
+            Append (R, Ind & "  if (!in_) { p->pos = st_; fail(p, ""one of the words written"", 0, p->text + st_, 0); p->pos = k_; "
+              & A (3) & " } }" & LF);
+            return To_String (R);
+         end;
+      elsif Op = "intersect" then
+         return A (1) & "{ " & A (2) & LF
+           & A (1) & "  " & A (3) & " h_;  parser_t sb_ = *p;  memset(&h_, 0, sizeof h_);  sb_.pos = st_;  sb_.len = k_;" & LF
+           & A (1) & "  if (!" & A (4) & " || sb_.pos != k_) {" & LF
+           & A (1) & "      p->pos = st_; fail(p, ""text that is also `" & A (5) & "`"", 0, p->text + st_, 0); p->pos = k_; "
+           & A (6) & " } }" & LF;
+      elsif Op = "inside" then
+         return A (1) & "{ " & A (2) & " h_;  parser_t sb_ = *p;  size_t be_ = " & A (3) & " + " & A (4) & ";  int ok_;" & LF
+           & A (1) & "  memset(&h_, 0, sizeof h_);  sb_.pos = " & A (3) & ";  sb_.len = be_;" & LF
+           & A (1) & "  ok_ = " & A (5) & ";" & LF
+           & A (1) & "  if (!ok_ || sb_.pos != be_) {" & LF
+           & A (1) & "    if (!p->quiet) {" & LF
+           & A (1) & "      if (!ok_ && sb_.err_pos != (size_t)-1) { p->err_pos = sb_.err_pos;"
+           & " p->err_expected = sb_.err_expected; p->err_found = sb_.err_found;"
+           & " p->err_found_len = sb_.err_found_len; p->err_is_lit = sb_.err_is_lit;"
+           & " memcpy(p->alt_exp, sb_.alt_exp, sizeof p->alt_exp);"
+           & " memcpy(p->alt_lit, sb_.alt_lit, sizeof p->alt_lit);"
+           & " p->alt_n = sb_.alt_n; p->alt_more = sb_.alt_more; }" & LF
+           & A (1) & "      else { size_t at_ = p->pos; p->pos = sb_.pos; fail(p, ""the end of the text kept as `" & A (6)
+           & "`"", 0, p->text + sb_.pos, 0); p->pos = at_; }" & LF
+           & A (1) & "    }" & LF
+           & A (1) & "    " & A (7) & " } }" & LF;
+      elsif Op = "bind-field" then
+         if A (2) = "view" then
+            return A (1) & "{ hbnf_str v_ = " & A (3) & "; if (v_) hbnf_ctx_add (CTX_" & A (4) & ", hbnf_sp (v_), hbnf_sn (v_)); }" & LF;
+         end if;
+         return A (1) & "{ const char *v_ = " & A (3) & "; if (v_) hbnf_ctx_add (CTX_" & A (4) & ", v_, strlen (v_)); }" & LF;
+      elsif Op = "bind-code" then
+         return A (1) & "{ " & A (2) & "bindc_" & A (3) & " (p, p->text + st_, k_ - st_, " & A (4) & "); }" & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -690,7 +747,7 @@ package body HBNF_IR.C is
       elsif Op in "union-body" | "literal-body" then
          return Lower_Scalar (N);
       elsif Op in "skip-ws" | "expect" | "read-scalar" | "scan-skip" | "call-rule" | "call-scratch" | "fork"
-        | "ctx-change" | "fact-put" | "fact-inc" | "fact-test" | "grammar-push" | "grammar-named" | "ctx-test" then
+        | "ctx-change" | "fact-put" | "fact-inc" | "fact-test" | "grammar-push" | "grammar-named" | "ctx-test" | "in-words" | "intersect" | "inside" | "bind-field" | "bind-code" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);

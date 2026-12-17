@@ -7141,50 +7141,37 @@ Plain_Scope;
                            if E.Look.First_Element.Kind = Group then
                               --  `x in ( "a" "b" )`: the text x matched is one of the written literals, or is read whole by
                               --  one of the written rules
-                              Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))) & "  int in_ = 0;");
-                              Append (Buf, LF);
-                              for X of E.Look.First_Element.Items loop
-                                 if X.Kind = Literal then
-                                    Append (Buf, Ind & "  if (!in_ && k_ - st_ == " & Img (Length (X.Lit)) & " && "
-                                      & (if X.No_Case then "strncasecmp (p->text + st_, """ else "memcmp (p->text + st_, """)
-                                      & C_Escape (To_String (X.Lit)) & """, " & Img (Length (X.Lit)) & ") == 0) in_ = 1;");
-                                    Append (Buf, LF);
-                                 elsif X.Kind = Name then
-                                    declare
-                                       NM : constant String := To_String (X.Name);
-                                       T  : constant String := Out_Type (Find (NM));
-                                    begin
-                                       Append (Buf, Ind & "  if (!in_) { " & T (T'First .. T'Last - 5) & " h_;  parser_t sb_ = *p;"
-                                         & "  memset(&h_, 0, sizeof h_);  sb_.pos = st_;  sb_.len = k_;");
-                                       Append (Buf, LF);
-                                       Append (Buf, Ind & "    if (" & Rule_Call (To_String (Rules (Owner).Name), X,
-                                                                                 "parse_rule_" & C_Name (NM) & "(&sb_, &h_)")
-                                         & " && sb_.pos == k_) in_ = 1; }");
-                                       Append (Buf, LF);
-                                    end;
-                                 end if;
-                              end loop;
-                              Append (Buf, Ind & "  if (!in_) { p->pos = st_; fail(p, ""one of the words written"", 0, p->text + st_, 0); p->pos = k_; "
-                                & Fail & " } }");
-                              Append (Buf, LF);
+                              declare
+                                 Ops : constant HBNF_IR.Node_Access :=
+                                   HBNF_IR.Make ("in-words", [+Ind, +Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), +Fail]);
+                              begin
+                                 for X of E.Look.First_Element.Items loop
+                                    if X.Kind = Literal then
+                                       HBNF_IR.Add (Ops, HBNF_IR.Make ("word",
+                                         [+(if X.No_Case then "strncasecmp" else "memcmp"), +To_String (X.Lit)]));
+                                    elsif X.Kind = Name then
+                                       declare
+                                          NM : constant String := To_String (X.Name);
+                                          T  : constant String := Out_Type (Find (NM));
+                                       begin
+                                          HBNF_IR.Add (Ops, HBNF_IR.Make ("rule",
+                                            [+T (T'First .. T'Last - 5),
+                                             +Rule_Call (To_String (Rules (Owner).Name), X, "parse_rule_" & C_Name (NM) & "(&sb_, &h_)")]));
+                                       end;
+                                    end if;
+                                 end loop;
+                                 Emit_Op (Ops);
+                              end;
                            else
                            declare
                               X  : constant Element_Access := E.Look.First_Element;
                               NM : constant String := To_String (X.Name);
                               T  : constant String := Out_Type (Find (NM));
                            begin
-                              Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))));
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  " & T (T'First .. T'Last - 5) & " h_;  parser_t sb_ = *p;"
-                                & "  memset(&h_, 0, sizeof h_);  sb_.pos = st_;  sb_.len = k_;");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  if (!" & Rule_Call (To_String (Rules (Owner).Name), X,
-                                                                        "parse_rule_" & C_Name (NM) & "(&sb_, &h_)")
-                                & " || sb_.pos != k_) {");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "      p->pos = st_; fail(p, ""text that is also `" & NM & "`"", 0, p->text + st_, 0); p->pos = k_; "
-                                & Fail & " } }");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("intersect",
+                                [+Ind, +Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), +T (T'First .. T'Last - 5),
+                                 +Rule_Call (To_String (Rules (Owner).Name), X, "parse_rule_" & C_Name (NM) & "(&sb_, &h_)"),
+                                 +NM, +Fail]));
                            end;
                            end if;
                         when B_Inside =>
@@ -7203,55 +7190,18 @@ Plain_Scope;
                                 (if Up then "(size_t)" & Up_Slot_Img (Rd, 'l')
                                  else "cl_" & C_Ident_Lower (To_String (Rd.Ctx)) & "_" & Tsid);
                            begin
-                              Append (Buf, Ind & "{ " & T (T'First .. T'Last - 5) & " h_;  parser_t sb_ = *p;  size_t be_ = "
-                                & Cp & " + " & Cl & ";  int ok_;");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  memset(&h_, 0, sizeof h_);  sb_.pos = " & Cp & ";  sb_.len = be_;");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  ok_ = " & Rule_Call (To_String (Rules (Owner).Name), X,
-                                                                       "parse_rule_" & C_Name (NM) & "(&sb_, &h_)") & ";");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  if (!ok_ || sb_.pos != be_) {");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "    if (!p->quiet) {");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "      if (!ok_ && sb_.err_pos != (size_t)-1) { p->err_pos = sb_.err_pos;"
-                                & " p->err_expected = sb_.err_expected; p->err_found = sb_.err_found;"
-                                & " p->err_found_len = sb_.err_found_len; p->err_is_lit = sb_.err_is_lit;"
-                                & " memcpy(p->alt_exp, sb_.alt_exp, sizeof p->alt_exp);"
-                                & " memcpy(p->alt_lit, sb_.alt_lit, sizeof p->alt_lit);"
-                                & " p->alt_n = sb_.alt_n; p->alt_more = sb_.alt_more; }");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "      else { size_t at_ = p->pos; p->pos = sb_.pos; fail(p, ""the end of the text kept as `"
-                                & To_String (E.Ctx) & "`"", 0, p->text + sb_.pos, 0); p->pos = at_; }");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "    }");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "    " & Fail & " } }");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("inside",
+                                [+Ind, +T (T'First .. T'Last - 5), +Cp, +Cl,
+                                 +Rule_Call (To_String (Rules (Owner).Name), X, "parse_rule_" & C_Name (NM) & "(&sb_, &h_)"),
+                                 +To_String (E.Ctx), +Fail]));
                            end;
                         when B_Bind =>
-                           if Views_On then
-                              --  the field is a slice of the input: its text is what is kept
-                              Append (Buf, Ind & "{ hbnf_str v_ = "
-                                & Path_C (To_String (E.Path)) & "; if (v_) "
-                                & "hbnf_ctx_add (CTX_"
-                                & C_Ident_Lower (To_String (E.Ctx))
-                                & ", hbnf_sp (v_), hbnf_sn (v_)); }");
-                           else
-                              Append (Buf, Ind & "{ const char *v_ = "
-                                & Path_C (To_String (E.Path)) & "; if (v_) "
-                                & "hbnf_ctx_add (CTX_"
-                                & C_Ident_Lower (To_String (E.Ctx))
-                                & ", v_, strlen (v_)); }");
-                           end if;
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("bind-field",
+                             [+Ind, +(if Views_On then "view" else "text"), +Path_C (To_String (E.Path)),
+                              +C_Ident_Lower (To_String (E.Ctx))]));
                         when B_Bind_Code =>
-                           Append (Buf, Ind & "{ " & Span_Of (Seg)
-                             & "bindc_" & Ctx_Img (E.Id)
-                             & " (p, p->text + st_, k_ - st_, " & Node_Ptr
-                             & "); }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("bind-code",
+                             [+Ind, +Span_Of (Seg), +Ctx_Img (E.Id), +Node_Ptr]));
                         when B_Not | B_And =>
                            --  A test that consumes nothing: run x on a copy
                            --  of the parser, then go on from the copy's
