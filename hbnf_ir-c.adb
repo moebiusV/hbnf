@@ -165,6 +165,95 @@ package body HBNF_IR.C is
       return To_String (R);
    end Lower_Rule_Parser;
 
+   function C_Escape (S : String) return String is
+      Buf : U;
+      Oct : constant String := "01234567";
+   begin
+      for C of S loop
+         case C is
+            when '\' => Append (Buf, "\\");
+            when '"' => Append (Buf, "\""");
+            when others =>
+               case Character'Pos (C) is
+                  when 7  => Append (Buf, "\a");
+                  when 8  => Append (Buf, "\b");
+                  when 9  => Append (Buf, "\t");
+                  when 10 => Append (Buf, "\n");
+                  when 11 => Append (Buf, "\v");
+                  when 12 => Append (Buf, "\f");
+                  when 13 => Append (Buf, "\r");
+                  when 32 .. 126 => Append (Buf, C);
+                  when others =>
+                     declare
+                        V : constant Natural := Character'Pos (C);
+                     begin
+                        Append (Buf, "\");
+                        Append (Buf, Oct (V / 64 + 1));
+                        Append (Buf, Oct ((V / 8) mod 8 + 1));
+                        Append (Buf, Oct (V mod 8 + 1));
+                     end;
+               end case;
+         end case;
+      end loop;
+      return To_String (Buf);
+   end C_Escape;
+
+   --  `(enum-body "NAME" (alt "LITERAL" "VALUE" [nocase] [word "SCANNER"] [bound])...)`: the body of a rule that is a set of literals.
+   function Lower_Enum_Body (N : Node_Access) return String is
+      LF     : constant Character := Ada.Characters.Latin_1.LF;
+      R      : Unbounded_String;
+      Branch : Natural := 0;
+      Wants  : Unbounded_String;
+      function Img (X : Natural) return String is
+         S : constant String := Natural'Image (X);
+      begin
+         return S (S'First + 1 .. S'Last);
+      end Img;
+   begin
+      Append (R, "    if (p->pos >= p->len) { fail(p, ""a " & To_String (N.Atoms (1).Text) & """, 0, ""end of input"", 0); return false; }" & LF);
+      for A of N.Kids loop
+         declare
+            L      : constant String := To_String (A.Atoms (1).Text);
+            NL     : constant String := Img (L'Length);
+            Nocase : Boolean := False;
+            Bound  : Boolean := False;
+            Word   : Unbounded_String;
+         begin
+            for K in 3 .. Natural (A.Atoms.Length) loop
+               declare
+                  F : constant String := To_String (A.Atoms (K).Text);
+               begin
+                  if F = "nocase" then
+                     Nocase := True;
+                  elsif F = "bound" then
+                     Bound := True;
+                  elsif F = "word" then
+                     Word := A.Atoms (K + 1).Text;
+                  end if;
+               end;
+            end loop;
+            Append (R, (if Branch = 0 then "    if (" else "    else if ("));
+            if Word /= Null_Unbounded_String then
+               Append (R, "HBNF_WORD_AT(p, " & To_String (Word) & ") == " & NL & " && ");
+            else
+               Append (R, "p->pos + " & NL & " <= p->len && ");
+            end if;
+            Append (R, (if Nocase then "strncasecmp" elsif Word /= Null_Unbounded_String then "memcmp" else "strncmp")
+              & "(p->text + p->pos, """ & C_Escape (L) & """, " & NL & ") == 0"
+              & (if Bound and then Word = Null_Unbounded_String then " && hbnf_lit_end(p, " & NL & ")" else "")
+              & ") {" & LF);
+            Append (R, "        p->pos += " & NL & "; *out = " & To_String (A.Atoms (2).Text) & "; return true; }" & LF);
+            if Branch > 0 then
+               Append (Wants, " or ");
+            end if;
+            Append (Wants, "`" & C_Escape (L) & "`");
+            Branch := Branch + 1;
+         end;
+      end loop;
+      Append (R, "    else { fail(p, """ & To_String (Wants) & """, 0, p->text + p->pos, 0); return false; }" & LF);
+      return To_String (R);
+   end Lower_Enum_Body;
+
    --  `(scan-body "SCANNER" "VALUE" "WHAT" [empty-ok])`: the body of a rule that is a scanner (templates c_rule_jet, c_rule_scan_opt).
    function Lower_Scan_Body (N : Node_Access) return String is
       V : HBNF_Template.Context := HBNF_Template.View;
@@ -204,6 +293,8 @@ package body HBNF_IR.C is
         and then To_String (N.Atoms.First_Element.Text) = "bound"
       then
          return Bound_Helpers;
+      elsif Op = "enum-body" then
+         return Lower_Enum_Body (N);
       elsif Op = "scan-body" then
          return Lower_Scan_Body (N);
       elsif Op = "rule-parser" and then Natural (N.Atoms.Length) >= 3 then

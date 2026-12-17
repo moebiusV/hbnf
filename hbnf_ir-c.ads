@@ -17,6 +17,8 @@ pragma Ada_2022;
 --                            ctx, token, cycle, continue (see Lower_Rule_Parser in the body)
 --    (scan-body "SCANNER" "VALUE" "WHAT" [empty-ok])
 --                            the body of a rule that is a scanner: run it at the position, yield the text; empty-ok: it may match nothing
+--    (enum-body "NAME" (alt "LITERAL" "VALUE" [nocase] [word "SCANNER"] [bound])...)
+--                            the body of a rule that is a set of literals: the first alternative that matches at the position gives its value
 --    (hook-restores NODE)    the node's C where every `p->pos = name;` is HBNF_SETPOS(p, name), so that going back to a position undoes
 --                            the switches of grammar passed since (a grammar that switches)
 --
@@ -24,5 +26,9 @@ pragma Ada_2022;
 package HBNF_IR.C is
 
    function Lower (N : Node_Access) return String;
+
+   --  A string as the inside of a C string literal: backslash and the double quote escaped, the named controls short, other bytes
+   --  outside 32 .. 126 as three octal digits (C's `\x` is greedy over the hex digits that follow; `\NNN` is exactly three).
+   function C_Escape (S : String) return String;
 
 end HBNF_IR.C;

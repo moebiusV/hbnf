@@ -141,38 +141,7 @@ package body HBNF_C is
    --  forms, and any other non-printable byte becomes a 3-digit octal escape
    --  (C's `\x` is greedy over the following hex digits; `\NNN` is exactly
    --  three, so it can never swallow what comes after).
-   function C_Escape (S : String) return String is
-      Buf : U;
-      Oct : constant String := "01234567";
-   begin
-      for C of S loop
-         case C is
-            when '\' => Append (Buf, "\\");
-            when '"' => Append (Buf, "\""");
-            when others =>
-               case Character'Pos (C) is
-                  when 7  => Append (Buf, "\a");
-                  when 8  => Append (Buf, "\b");
-                  when 9  => Append (Buf, "\t");
-                  when 10 => Append (Buf, "\n");
-                  when 11 => Append (Buf, "\v");
-                  when 12 => Append (Buf, "\f");
-                  when 13 => Append (Buf, "\r");
-                  when 32 .. 126 => Append (Buf, C);
-                  when others =>
-                     declare
-                        V : constant Natural := Character'Pos (C);
-                     begin
-                        Append (Buf, "\");
-                        Append (Buf, Oct (V / 64 + 1));
-                        Append (Buf, Oct ((V / 8) mod 8 + 1));
-                        Append (Buf, Oct (V mod 8 + 1));
-                     end;
-               end case;
-         end case;
-      end loop;
-      return To_String (Buf);
-   end C_Escape;
+   function C_Escape (S : String) return String renames HBNF_IR.C.C_Escape;
 
    --  The C list container.  A grammar or layout may override each operation in a
    --  `layout_ops { <op> { … } }` block: raw C with @name@ (the head's
@@ -9550,6 +9519,59 @@ Plain_Scope;
             end if;
             return B;
          end if;
+         if not (Natural (P.Length) = 1 and then (P (1).Min /= 1 or else P (1).Max /= 1)) and then Is_Pure_Literal_Alt (P) then
+            --  An enum: each alternative is a literal, matched at the position, a keyword by the `word` scanner (so `in` never matches
+            --  `input`), a letter-led literal of a phrase rule as a whole word, any other by its bytes.
+            --  `(enum-body "NAME" (alt "LITERAL" "VALUE" [nocase] [word "SCANNER"] [bound])...)`.
+            declare
+               Lits : String_Vectors.Vector;
+               St   : Natural := 1;
+            begin
+               for K in 1 .. Natural (P.Length) + 1 loop
+                  if K > Natural (P.Length) or else P (K).Kind = Alt then
+                     if St <= K - 1 and then P (St).Kind = Literal then
+                        Lits.Append (P (St).Lit);
+                     end if;
+                     St := K + 1;
+                  end if;
+               end loop;
+               declare
+                  Names  : constant String_Vectors.Vector := Enum_Names (Lits);
+                  Branch : Natural := 0;
+               begin
+                  B := HBNF_IR.Make ("enum-body");
+                  HBNF_IR.Str (B, C_Name (NM));
+                  St := 1;
+                  for K in 1 .. Natural (P.Length) + 1 loop
+                     if K > Natural (P.Length) or else P (K).Kind = Alt then
+                        if St <= K - 1 and then P (St).Kind = Literal then
+                           declare
+                              L : constant String := To_String (P (St).Lit);
+                              A : constant HBNF_IR.Node_Access := HBNF_IR.Make ("alt");
+                           begin
+                              HBNF_IR.Str (A, L);
+                              HBNF_IR.Str (A, C_Ident (NM) & "_" & To_String (Names (Branch + 1)));
+                              if P (St).No_Case then
+                                 HBNF_IR.Sym (A, "nocase");
+                              end if;
+                              if Is_Keyword_Lit (L) then
+                                 HBNF_IR.Sym (A, "word");
+                                 HBNF_IR.Str (A, Word_Scanner (Rules));
+                              elsif Lit_Boundary (Idx, L) then
+                                 HBNF_IR.Sym (A, "bound");
+                                 Bound_Used := True;
+                              end if;
+                              HBNF_IR.Add (B, A);
+                              Branch := Branch + 1;
+                           end;
+                        end if;
+                        St := K + 1;
+                     end if;
+                  end loop;
+               end;
+            end;
+            return B;
+         end if;
          return null;
       end Simple_Body;
 
@@ -9789,99 +9811,7 @@ Plain_Scope;
                Append (Buf, LF);
             end;
          elsif Is_Enum then
-            declare
-               Lits  : String_Vectors.Vector;
-               Names : String_Vectors.Vector;
-            begin
-               --  Collect each alternative's literal, in order, for naming.
-               declare
-                  St : Natural := 1;
-               begin
-                  for K in 1 .. Natural (P.Length) + 1 loop
-                     if K > Natural (P.Length) or else P (K).Kind = Alt then
-                        if St <= K - 1 and then P (St).Kind = Literal then
-                           Lits.Append (P (St).Lit);
-                        end if;
-                        St := K + 1;
-                     end if;
-                  end loop;
-               end;
-               Names := Enum_Names (Lits);
-
-               --  Each alternative matches its literal at pos: a keyword by the
-               --  `word` scanner (so `in` never matches `input`), any other
-               --  literal by its bytes.
-               Append (Buf, "    if (p->pos >= p->len) { fail(p, ""a " & CN
-                 & """, 0, ""end of input"", 0); return false; }");
-               Append (Buf, LF);
-               declare
-                  St     : Natural := 1;
-                  Branch : Natural := 0;
-               begin
-                  for K in 1 .. Natural (P.Length) + 1 loop
-                     if K > Natural (P.Length) or else P (K).Kind = Alt then
-                        if St <= K - 1 and then P (St).Kind = Literal then
-                           declare
-                              L  : constant String := To_String (P (St).Lit);
-                              NL : constant Natural := L'Length;
-                              Fn : constant String :=
-                                (if Is_Keyword_Lit (L) then Word_Scanner (Rules)
-                                 else "");
-                           begin
-                              Append (Buf, (if Branch = 0 then "    if ("
-                                            else "    else if ("));
-                              if Fn /= "" then
-                                 Append (Buf, "HBNF_WORD_AT(p, " & Fn & ") == "
-                                   & Img (NL) & " && ");
-                              else
-                                 Append (Buf, "p->pos + " & Img (NL)
-                                   & " <= p->len && ");
-                              end if;
-                              Append (Buf, (if P (St).No_Case then "strncasecmp"
-                                            elsif Fn /= "" then "memcmp"
-                                            else "strncmp")
-                                & "(p->text + p->pos, """
-                                & C_Escape (L) & """, " & Img (NL) & ") == 0"
-                                & (if Fn = "" and then Lit_Boundary (Idx, L)
-                                   then " && hbnf_lit_end(p, " & Img (NL) & ")" else "")
-                                & ") {");
-                              if Fn = "" and then Lit_Boundary (Idx, L) then
-                                 Bound_Used := True;
-                              end if;
-                              Append (Buf, LF);
-                              Append (Buf, "        p->pos += " & Img (NL)
-                                & "; *out = " & C_Ident (NM) & "_"
-                                & To_String (Names (Branch + 1))
-                                & "; return true; }");
-                              Append (Buf, LF);
-                              Branch := Branch + 1;
-                           end;
-                        end if;
-                        St := K + 1;
-                     end if;
-                  end loop;
-               end;
-               Append (Buf, "    else { fail(p, """);
-               declare
-                  St     : Natural := 1;
-                  First  : Boolean := True;
-               begin
-                  for K in 1 .. Natural (P.Length) + 1 loop
-                     if K > Natural (P.Length) or else P (K).Kind = Alt then
-                        if St <= K - 1 and then P (St).Kind = Literal then
-                           if not First then
-                              Append (Buf, " or ");
-                           end if;
-                           Append (Buf, "`" & C_Escape (To_String (P (St).Lit)) & "`");
-                           First := False;
-                        end if;
-                        St := K + 1;
-                     end if;
-                  end loop;
-               end;
-               Append (Buf, """, 0, p->text + p->pos, 0); return false; }");
-               Append (Buf, LF);
-            end;
+            null;   --  an operation of the IR (Simple_Body)
          elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
             --  A scalar alias: scan a core scalar, or delegate to the rule.
             if Is_Core (To_String (P (1).Name)) then
