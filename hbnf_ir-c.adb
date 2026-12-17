@@ -7,6 +7,7 @@ pragma Ada_2022;
 --  copyright notice and this permission notice appear in all copies.
 
 with Ada.Characters.Latin_1;
+with HBNF_Template;
 
 package body HBNF_IR.C is
 
@@ -164,6 +165,27 @@ package body HBNF_IR.C is
       return To_String (R);
    end Lower_Rule_Parser;
 
+   --  `(scan-body "SCANNER" "VALUE" "WHAT" [empty-ok])`: the body of a rule that is a scanner (templates c_rule_jet, c_rule_scan_opt).
+   function Lower_Scan_Body (N : Node_Access) return String is
+      V : HBNF_Template.Context := HBNF_Template.View;
+      Empty_Ok : Boolean := False;
+   begin
+      if Natural (N.Atoms.Length) < 3 then
+         raise Program_Error with "HBNF_IR.C.Lower: scan-body wants a scanner, a value and a name";
+      end if;
+      for K in 4 .. Natural (N.Atoms.Length) loop
+         if To_String (N.Atoms (K).Text) = "empty-ok" then
+            Empty_Ok := True;
+         else
+            raise Program_Error with "HBNF_IR.C.Lower: scan-body: a flag it does not know: " & To_String (N.Atoms (K).Text);
+         end if;
+      end loop;
+      HBNF_Template.Put (V, "scan", To_String (N.Atoms (1).Text));
+      HBNF_Template.Put (V, "val", To_String (N.Atoms (2).Text));
+      HBNF_Template.Put (V, "desc", To_String (N.Atoms (3).Text));
+      return HBNF_Template.Render_File ((if Empty_Ok then "c_rule_scan_opt" else "c_rule_jet"), V) & Ada.Characters.Latin_1.LF;
+   end Lower_Scan_Body;
+
    function Lower (N : Node_Access) return String is
       Op : constant String := To_String (N.Op);
    begin
@@ -182,6 +204,8 @@ package body HBNF_IR.C is
         and then To_String (N.Atoms.First_Element.Text) = "bound"
       then
          return Bound_Helpers;
+      elsif Op = "scan-body" then
+         return Lower_Scan_Body (N);
       elsif Op = "rule-parser" and then Natural (N.Atoms.Length) >= 3 then
          return Lower_Rule_Parser (N);
       elsif Op = "hook-restores" and then Natural (N.Kids.Length) = 1 then

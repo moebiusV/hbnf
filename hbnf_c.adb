@@ -9517,6 +9517,42 @@ Plain_Scope;
          end;
       end Emit_Ladder;
 
+      --  The body of a rule that is a scanner: a hand-written one (`%scan{ }`, a jet) or a rule of characters.  It runs the scanner at the
+      --  position and yields the matched text; as an operation, `(scan-body "SCANNER" "VALUE" "WHAT" [empty-ok])`.  A scanner that matches
+      --  nothing fails the rule, unless the rule is a single `*X`: a run that may be empty (`*LF`) matches the empty string, and the
+      --  phrase rule that named it goes on (empty-ok).  null for any other rule.
+      function Simple_Body (Idx : Natural) return HBNF_IR.Node_Access is
+         R  : constant Rule := Rules (Idx);
+         P  : constant Element_Vectors.Vector := R.Pattern;
+         NM : constant String := To_String (R.Name);
+         B  : HBNF_IR.Node_Access;
+      begin
+         if Emit_Value_Type (R) /= "" then
+            return null;
+         end if;
+         if R.Jet_Code /= Null_Unbounded_String then
+            B := HBNF_IR.Make ("scan-body");
+            HBNF_IR.Str (B, "jet_" & C_Name (NM));
+            HBNF_IR.Str (B, (if Views_On then "hbnf_mkstr(p->text + p->pos, n)" else "hbnf_str_append(p->text + p->pos, n)"));
+            HBNF_IR.Str (B, "a " & NM);
+            return B;
+         end if;
+         if Is_Char_Rule (Rules, NM) then
+            B := HBNF_IR.Make ("scan-body");
+            HBNF_IR.Str (B, Rule_Scanner (Rules, NM));
+            --  A hidden rule is matched and keeps nothing: its value is the empty string, which costs no allocation.
+            HBNF_IR.Str (B, (if Is_Hidden (NM) then (if Views_On then "(hbnf_str)0" else """""")
+                             elsif Views_On then "hbnf_mkstr(p->text + p->pos, n)"
+                             else "hbnf_str_append(p->text + p->pos, n)"));
+            HBNF_IR.Str (B, NM);
+            if (Natural (P.Length) = 1 and then P (1).Min = 0) or else Null_Flags (Idx) then
+               HBNF_IR.Sym (B, "empty-ok");
+            end if;
+            return B;
+         end if;
+         return null;
+      end Simple_Body;
+
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
          R  : constant Rule := Rules (Idx);
          P  : constant Element_Vectors.Vector := R.Pattern;
@@ -9532,35 +9568,7 @@ Plain_Scope;
             Emit_Valued (Idx, Buf, True);
             return;
          end if;
-         if R.Jet_Code /= Null_Unbounded_String then
-            --  A scanner action: run its hand-written scanner and yield the matched text.
-            Append (Buf, Fill ("c_rule_jet",
-              (H ("scan", "jet_" & C_Name (NM)),
-               H ("val", (if Views_On then "hbnf_mkstr(p->text + p->pos, n)"
-                          else "hbnf_str_append(p->text + p->pos, n)")),
-               H ("desc", "a " & NM))));
-            Append (Buf, LF);
-            return;
-         end if;
-         if Is_Char_Rule (Rules, NM) then
-            --  A character-level rule: run its scanner and yield the text.
-            --  A scanner that matches nothing fails the rule, unless the rule
-            --  is a single `*X`: a run that may be empty (`*LF`) matches the
-            --  empty string, and the phrase rule that named it goes on.
-            Append (Buf, Fill
-              ((if (Natural (P.Length) = 1 and then P (1).Min = 0)
-                   or else Null_Flags (Idx)
-                then "c_rule_scan_opt" else "c_rule_jet"),
-               (H ("scan", Rule_Scanner (Rules, NM)),
-                --  A hidden rule is matched and keeps nothing: its value is the
-                --  empty string, which costs no allocation.
-                H ("val", (if Is_Hidden (NM) then (if Views_On then "(hbnf_str)0" else """""")
-                           elsif Views_On then "hbnf_mkstr(p->text + p->pos, n)"
-                           else "hbnf_str_append(p->text + p->pos, n)")),
-                H ("desc", NM))));
-            Append (Buf, LF);
-            return;
-         end if;
+         --  A scanner action and a character-level rule are operations of the IR (Simple_Body); they never come here.
          if Is_List then
             declare
                E : constant Element_Access := P (1);
@@ -11696,12 +11704,20 @@ Plain_Scope;
                            HBNF_IR.Add (Rn, Loud);
                         end;
                      end if;
-                     Emit_Rule_Parser (I, Body_Text);
                      declare
-                        T : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+                        Simple : constant HBNF_IR.Node_Access := Simple_Body (I);
                      begin
-                        HBNF_IR.Str (T, To_String (Body_Text));
-                        HBNF_IR.Add (Rn, T);
+                        if Simple /= null then
+                           HBNF_IR.Add (Rn, Simple);
+                        else
+                           Emit_Rule_Parser (I, Body_Text);
+                           declare
+                              T : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+                           begin
+                              HBNF_IR.Str (T, To_String (Body_Text));
+                              HBNF_IR.Add (Rn, T);
+                           end;
+                        end if;
                      end;
                      HBNF_IR.Add (Prog, Rn);
                   end;
