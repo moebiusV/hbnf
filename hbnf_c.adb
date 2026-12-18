@@ -7386,46 +7386,31 @@ Plain_Scope;
                                  V : constant String := "scn" & Sid & "_" & Ctx_Img (K);
                               begin
                                  Scopes.Append (To_Unbounded_String ("!" & V));
-                                 Append (Buf, Ind & "unsigned " & V & ";  " & V & " = hbnf_scope_enter (p->text + cp_" & T
-                                   & ", cl_" & T & ");");
+                                 Emit_Op (HBNF_IR.Make ("scope-enter", [+Ind, +V, +T]));
                               end;
                            else
                               Scopes.Append (To_Unbounded_String
                                 ("sc" & Sid & "_" & Ctx_Img (K)));
-                              Append (Buf, Ind & "hbnf_mark_t sc" & Sid & "_"
-                                & Ctx_Img (K) & ";  sc" & Sid & "_" & Ctx_Img (K)
-                                & " = hbnf_mark();");
+                              Emit_Op (HBNF_IR.Make ("scope-mark", [+Ind, +("sc" & Sid & "_" & Ctx_Img (K))]));
                            end if;
-                           Append (Buf, LF);
                         when B_Import =>
                            --  `%import N`: the scope the tag N names is visible from the current one; no such scope fails
                            declare
                               T : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
                            begin
-                              Append (Buf, Ind & "if (!hbnf_scope_import (p->text + cp_" & T & ", cl_" & T & ")) { size_t at_ = p->pos; p->pos = cp_"
-                                & T & "; fail(p, ""a scope that was opened: `" & To_String (E.Ctx) & "`"", 0, p->text + cp_" & T
-                                & ", 0); p->pos = at_; " & Fail & " }");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("scope-import", [+Ind, +T, +To_String (E.Ctx), +Fail]));
                            end;
                         when B_As =>
                            --  keep where the text of the element before began
                            --  and how long it is
                            if E.Id /= 1 or else Local_Reader (To_String (E.Ctx)) then
-                              Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_"
-                                & Ctx_Img (Base_Of (K))) & "cp_"
-                                & C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid
-                                & " = st_;  cl_"
-                                & C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid
-                                & " = k_ - st_; }");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("keep-span",
+                                [+Ind, +Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), +(C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid)]));
                            end if;
                            if E.Id = 1 then
                               --  read by a rule of its own: kept in the frame too
-                              Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_"
-                                & Ctx_Img (Base_Of (K))) & "(void) k_; "
-                                & Up_Slot_Img (E, 'p') & " = (long)st_; "
-                                & Up_Slot_Img (E, 'l') & " = (long)(k_ - st_); }");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("keep-frame",
+                                [+Ind, +Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), +Up_Slot_Img (E, 'p'), +Up_Slot_Img (E, 'l')]));
                            end if;
                         when B_Same =>
                            if not HBNF_Grammar.Is_Blanks_Capture (Rules, To_String (E.Ctx)) then
@@ -7504,32 +7489,22 @@ Plain_Scope;
                            end if;
                         when B_Guard =>
                            --  the clause of a rule with numeric parameters applies
-                           Append (Buf, Ind & "if (!" & HBNF_Grammar.Render_Guard
-                             (To_String (E.Ctx), Guard_Slot'Access,
-                              "&&", "||", "!", "==", ">=", "<=")
-                             & ") { fail(p, ""a number the rule takes"", 0, p->text + p->pos, 0); "
-                             & Fail & " }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("guard",
+                             [+Ind,
+                              +HBNF_Grammar.Render_Guard (To_String (E.Ctx), Guard_Slot'Access, "&&", "||", "!", "==", ">=", "<="),
+                              +Fail]));
                         when B_Spaces =>
                            --  exactly that many spaces
-                           Append (Buf, Ind & "{ long n_ = "
-                             & Frame_Expr (To_String (Rules (Owner).Name),
-                                           To_String (E.Ctx))
-                             & "; long i_ = 0; while (i_ < n_ && p->pos + (size_t)i_ < p->len"
-                             & " && p->text[p->pos + (size_t)i_] == ' ') i_++;"
-                             & " if (i_ != n_) { fail(p, ""the indentation"", 0, p->text + p->pos, 0); "
-                             & Fail & " } p->pos += (size_t)n_; }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("spaces",
+                             [+Ind, +Frame_Expr (To_String (Rules (Owner).Name), To_String (E.Ctx)), +Fail]));
                         when B_Bol =>
                            --  the position is the start of a line; nothing is consumed
                            --  a grammar that rewrites its text asks where the place stood in the text the user wrote (a directive that a macro
                            --  expanded to nothing was not at the start of its line: `EMPTY # define X`)
-                           Append (Buf, Ind & (if HBNF_Grammar.Uses_Reread
-                                               then "if (!hbnf_orig_bol(p->text + p->pos)) "
-                                               else "if (!(p->pos == 0 || p->text[p->pos - 1] == '\n')) ")
-                             & "{ fail(p, ""the beginning of a line"", 0, p->text + p->pos, 0); "
-                             & Fail & " }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("bol",
+                             [+Ind, +(if HBNF_Grammar.Uses_Reread then "if (!hbnf_orig_bol(p->text + p->pos)) "
+                                      else "if (!(p->pos == 0 || p->text[p->pos - 1] == '\n')) "),
+                              +Fail]));
                         when B_Grammar_Is =>
                            --  a phrase rule the grammar in force replaces (or does not): the alternative is read only for the
                            --  grammars it is written for; nothing is consumed and nothing is recorded as expected

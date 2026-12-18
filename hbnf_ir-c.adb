@@ -560,6 +560,14 @@ package body HBNF_IR.C is
    --    (inside "IND" "TYPE" "START" "LENGTH" "CALL" "TAG" "FAIL")      a rule reads the text kept as TAG; nothing is consumed
    --    (bind-field "IND" "view"|"text" "PATH" "CTXID")                 the text of a field is added to a context
    --    (bind-code "IND" "SPAN" "ID" "NODE")                            the code of a `%bind { }` is run on the text just matched
+   --    (scope-enter "IND" "VAR" "TAG")                               a named scope is entered; VAR holds the scope to go back to
+   --    (scope-mark "IND" "VAR")                                      a plain scope: where to go back to
+   --    (scope-import "IND" "TAG" "NAME" "FAIL")                      the scope the tag names becomes visible, or FAIL
+   --    (keep-span "IND" "SPAN" "TAG")                                keep where the text of the element before began and its length
+   --    (keep-frame "IND" "SPAN" "POS" "LEN")                         the same, in the frame of a rule that reads it
+   --    (guard "IND" "COND" "FAIL")                                   the clause of a rule with numeric parameters applies, or FAIL
+   --    (spaces "IND" "COUNT" "FAIL")                                 exactly that many spaces
+   --    (bol "IND" "TEST" "FAIL")                                     the position is the start of a line; TEST is the C `if (..) `
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -654,6 +662,26 @@ package body HBNF_IR.C is
          return A (1) & "{ const char *v_ = " & A (3) & "; if (v_) hbnf_ctx_add (CTX_" & A (4) & ", v_, strlen (v_)); }" & LF;
       elsif Op = "bind-code" then
          return A (1) & "{ " & A (2) & "bindc_" & A (3) & " (p, p->text + st_, k_ - st_, " & A (4) & "); }" & LF;
+      elsif Op = "scope-enter" then
+         return A (1) & "unsigned " & A (2) & ";  " & A (2) & " = hbnf_scope_enter (p->text + cp_" & A (3) & ", cl_" & A (3) & ");" & LF;
+      elsif Op = "scope-mark" then
+         return A (1) & "hbnf_mark_t " & A (2) & ";  " & A (2) & " = hbnf_mark();" & LF;
+      elsif Op = "scope-import" then
+         return A (1) & "if (!hbnf_scope_import (p->text + cp_" & A (2) & ", cl_" & A (2) & ")) { size_t at_ = p->pos; p->pos = cp_"
+           & A (2) & "; fail(p, ""a scope that was opened: `" & A (3) & "`"", 0, p->text + cp_" & A (2)
+           & ", 0); p->pos = at_; " & A (4) & " }" & LF;
+      elsif Op = "keep-span" then
+         return A (1) & "{ " & A (2) & "cp_" & A (3) & " = st_;  cl_" & A (3) & " = k_ - st_; }" & LF;
+      elsif Op = "keep-frame" then
+         return A (1) & "{ " & A (2) & "(void) k_; " & A (3) & " = (long)st_; " & A (4) & " = (long)(k_ - st_); }" & LF;
+      elsif Op = "guard" then
+         return A (1) & "if (!" & A (2) & ") { fail(p, ""a number the rule takes"", 0, p->text + p->pos, 0); " & A (3) & " }" & LF;
+      elsif Op = "spaces" then
+         return A (1) & "{ long n_ = " & A (2) & "; long i_ = 0; while (i_ < n_ && p->pos + (size_t)i_ < p->len"
+           & " && p->text[p->pos + (size_t)i_] == ' ') i_++; if (i_ != n_) { fail(p, ""the indentation"", 0, p->text + p->pos, 0); "
+           & A (3) & " } p->pos += (size_t)n_; }" & LF;
+      elsif Op = "bol" then
+         return A (1) & A (2) & "{ fail(p, ""the beginning of a line"", 0, p->text + p->pos, 0); " & A (3) & " }" & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -747,7 +775,8 @@ package body HBNF_IR.C is
       elsif Op in "union-body" | "literal-body" then
          return Lower_Scalar (N);
       elsif Op in "skip-ws" | "expect" | "read-scalar" | "scan-skip" | "call-rule" | "call-scratch" | "fork"
-        | "ctx-change" | "fact-put" | "fact-inc" | "fact-test" | "grammar-push" | "grammar-named" | "ctx-test" | "in-words" | "intersect" | "inside" | "bind-field" | "bind-code" then
+        | "ctx-change" | "fact-put" | "fact-inc" | "fact-test" | "grammar-push" | "grammar-named" | "ctx-test" | "in-words" | "intersect" | "inside" | "bind-field" | "bind-code"
+        | "scope-enter" | "scope-mark" | "scope-import" | "keep-span" | "keep-frame" | "guard" | "spaces" | "bol" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
