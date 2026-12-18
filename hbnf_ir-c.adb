@@ -592,6 +592,17 @@ package body HBNF_IR.C is
    --    (declare-start "IND" "VAR")         VAR = where the segment (or the element) began
    --    (declare-before "IND" "B" "A") (set-after "IND" "A")   where the position stood before and after a self-skipping element
    --    (restore "IND" "STMT")              put the position back when the element before skipped nothing
+   --    (alt-reset "IND" "CX" "FREE" "CLEARS" "unwind"|"" (zero "FIELD")...)   what a failed branch leaves is put back: contexts, position, fields
+   --    (alt-mark "IND" "CX")  (alt-hoist "IND")                    the context mark taken where the alternation began; the white space skipped once for all branches
+   --    (alt-resume "IND" "LABEL" "NB")                            a retry of a forked rule goes on at the branch after the one it used
+   --    (alt-dispatch "IND" "LABEL" (to "BRANCH" "BYTE"...)...)    a quiet parse goes straight to the first branch that can begin with the next byte
+   --    (alt-tag "IND" "ACC" "VALUE")  (alt-kind "IND" "ACC" "PREFIX" "TAG")   which branch matched, and the keyword tag of the branch
+   --    (alt-goto "IND" "LABEL")  (alt-label "LABEL" "empty"|"")  (alt-void "IND" "CX")   a branch is taken; where a failed one goes; the mark kept
+   --    (run-declare "IND" "ID" "unwind"|"" "binds"|"")  (run-save ..)   the place a shared beginning of branches ended, to come back to
+   --    (run-back "LABEL" "IND" "ID" "binds"|"" "CLEARS" "unwind"|"" (zero "FIELD")...)   a branch of a run failed: back to just after the shared part
+   --    (alt-guard "IND" "LABEL" "TARGET" "TABLE1" "TABLE2")      the byte tables that rule a branch out before it is tried
+   --    (alt-first-wins "IND" "ws"|"" "GUARD" "LABEL")            a branch is taken only if the next code point can follow the choice
+   --    (alt-fork-used "IND" "N")                                 which branch a forked rule was read with
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -922,6 +933,110 @@ package body HBNF_IR.C is
          return A (1) & A (2) & " = p->pos;" & LF;
       elsif Op = "restore" then
          return A (1) & A (2) & LF;
+      elsif Op = "alt-reset" then
+         declare
+            R : Unbounded_String;
+         begin
+            if A (2) /= "" then
+               Append (R, A (1) & "hbnf_reset (&" & A (2) & ");" & LF);
+            end if;
+            Append (R, A (1) & "p->pos = save; " & A (3));
+            for Z of N.Kids loop
+               Append (R, "; memset(&" & To_String (Z.Atoms (1).Text) & ", 0, sizeof " & To_String (Z.Atoms (1).Text) & ")");
+            end loop;
+            Append (R, A (4) & ";");
+            if A (5) = "unwind" then
+               Append (R, " hbnf_arena_back(am_);");
+            end if;
+            Append (R, LF);
+            return To_String (R);
+         end;
+      elsif Op = "alt-mark" then
+         return A (1) & "hbnf_mark_t " & A (2) & ";  " & A (2) & " = hbnf_mark();" & LF;
+      elsif Op = "alt-hoist" then
+         return A (1) & "skip_ws(p);" & LF & A (1) & "save = p->pos;" & LF;
+      elsif Op = "alt-resume" then
+         declare
+            NB : constant Natural := Natural'Value (A (3));
+            R  : Unbounded_String :=
+              To_Unbounded_String (A (1) & "{ size_t fs_ = hbnf_fork_start;  hbnf_fork_start = 0;" & LF & A (1) & "  switch (fs_) { case 0: break;");
+         begin
+            for B in 1 .. NB - 1 loop
+               Append (R, " case " & Img (B) & ": goto " & A (2) & "alt_fail_" & Img (B) & ";");
+            end loop;
+            Append (R, " default: goto " & A (2) & "alt_fail_" & Img (NB) & "; } }" & LF);
+            return To_String (R);
+         end;
+      elsif Op = "alt-dispatch" then
+         declare
+            I : constant String := A (1);
+            R : Unbounded_String :=
+              To_Unbounded_String (I & "if (p->quiet && p->pos < p->len) {" & LF & I & "    switch ((unsigned char)p->text[p->pos]) {" & LF);
+         begin
+            for T of N.Kids loop
+               for K in 2 .. Natural (T.Atoms.Length) loop
+                  Append (R, I & "    case " & To_String (T.Atoms (K).Text) & ":" & LF);
+               end loop;
+               Append (R, I & "        goto " & A (2) & "alt_entry_" & To_String (T.Atoms (1).Text) & ";" & LF);
+            end loop;
+            Append (R, I & "    }" & LF & I & "}" & LF);
+            return To_String (R);
+         end;
+      elsif Op = "alt-tag" then
+         return A (1) & A (2) & "_alt = " & A (3) & ";" & LF;
+      elsif Op = "alt-kind" then
+         return A (1) & A (2) & "kind = " & A (3) & "_" & A (4) & ";" & LF;
+      elsif Op = "alt-goto" then
+         return A (1) & "goto " & A (2) & ";" & LF;
+      elsif Op = "alt-label" then
+         return A (1) & (if A (2) = "empty" then ": ;" else ":") & LF;
+      elsif Op = "alt-void" then
+         return A (1) & "(void) " & A (2) & ";" & LF;
+      elsif Op = "run-declare" then
+         return A (1) & "size_t pf_" & A (2) & "_;  pf_" & A (2) & "_ = 0;" & LF
+           & (if A (3) = "unwind" then A (1) & "hbnf_amark_t pa_" & A (2) & "_ __attribute__((unused));" & LF else "")
+           & (if A (4) = "binds" then A (1) & "hbnf_mark_t cm_" & A (2) & "_;" & LF else "");
+      elsif Op = "run-save" then
+         return A (1) & "pf_" & A (2) & "_ = p->pos;" & (if A (3) = "unwind" then " pa_" & A (2) & "_ = hbnf_amark();" else "") & LF
+           & (if A (4) = "binds" then A (1) & "cm_" & A (2) & "_ = hbnf_mark();" & LF else "");
+      elsif Op = "run-back" then
+         declare
+            R : Unbounded_String := To_Unbounded_String (A (1) & ":" & LF & A (2) & "p->pos = pf_" & A (3) & "_;");
+         begin
+            if A (4) = "binds" then
+               Append (R, " hbnf_reset (&cm_" & A (3) & "_);");
+            end if;
+            for Z of N.Kids loop
+               Append (R, " memset(&" & To_String (Z.Atoms (1).Text) & ", 0, sizeof " & To_String (Z.Atoms (1).Text) & ");");
+            end loop;
+            Append (R, A (5) & ";");
+            if A (6) = "unwind" then
+               Append (R, " hbnf_arena_back(pa_" & A (3) & "_);");
+            end if;
+            Append (R, LF);
+            return To_String (R);
+         end;
+      elsif Op = "alt-guard" then
+         declare
+            L1 : constant String := A (2);
+            R  : Unbounded_String := To_Unbounded_String (A (1) & "if (p->quiet && p->pos < p->len) {");
+         begin
+            if A (4) /= "" then
+               Append (R, " static const unsigned char gb" & L1 & "_[256] = {" & A (4) & "}; if (!gb" & L1
+                 & "_[(unsigned char)p->text[p->pos]]) goto " & A (3) & ";");
+            end if;
+            if A (5) /= "" then
+               Append (R, " static const unsigned char gc" & L1 & "_[256] = {" & A (5) & "}; if (p->pos + 1 < p->len && !gc" & L1
+                 & "_[(unsigned char)p->text[p->pos + 1]]) goto " & A (3) & ";");
+            end if;
+            Append (R, " }" & LF);
+            return To_String (R);
+         end;
+      elsif Op = "alt-first-wins" then
+         return A (1) & "{ size_t g_sv = p->pos;" & (if A (2) = "ws" then " skip_ws(p);" else "")
+           & " bool g_ok = guard_" & A (3) & "(p); p->pos = g_sv; if (!g_ok) goto " & A (4) & "; }" & LF;
+      elsif Op = "alt-fork-used" then
+         return A (1) & "hbnf_fork_used = " & A (2) & ";" & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1019,7 +1134,10 @@ package body HBNF_IR.C is
         | "scope-enter" | "scope-mark" | "scope-import" | "keep-span" | "keep-frame" | "guard" | "spaces" | "bol"
         | "grammar-is" | "eol" | "col-test" | "col" | "num" | "val-test" | "where" | "scope-leave"
         | "exit-scope" | "reread" | "tree" | "same-up-open" | "same-up-close" | "same-front" | "same-text" | "pick-repeat" | "any-order" | "lookahead"
-        | "declare-span" | "declare-start" | "declare-before" | "set-after" | "restore" then
+        | "declare-span" | "declare-start" | "declare-before" | "set-after" | "restore"
+        | "alt-reset" | "alt-mark" | "alt-hoist" | "alt-resume" | "alt-dispatch"
+        | "alt-tag" | "alt-kind" | "alt-goto" | "alt-label" | "alt-void" | "run-declare" | "run-save" | "run-back" | "alt-guard"
+        | "alt-first-wins" | "alt-fork-used" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);

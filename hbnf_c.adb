@@ -7683,6 +7683,12 @@ Plain_Scope;
          Flat : String_Vectors.Vector;
          Offs : Natural_Vectors.Vector;
 
+         --  The lines of an alternation are operations of the IR, lowered where they stand.
+         procedure Emit_Op (Node : HBNF_IR.Node_Access) is
+         begin
+            Append (Buf, HBNF_IR.C.Lower (Node));
+         end Emit_Op;
+
          function Img (X : Natural) return String is
             S : constant String := Natural'Image (X);
          begin
@@ -7961,34 +7967,27 @@ Plain_Scope;
                Lits_Only : constant Boolean :=
                  PSt <= PEn and then (for all I in PSt .. PEn => Els (I).Kind = Literal);
             begin
-               if Ctx_On and then Rule_Binds (Owner) and then not Lits_Only then
-                  Append (Buf, Ind & "hbnf_reset (&" & To_String (Cx) & ");");
-                  Append (Buf, LF);
-               end if;
-               Append (Buf, Ind & "p->pos = save; " & (if Lits_Only then "" else Free));
-               --  Free releases what the failed branch set, and the fields
-               --  are then zeroed so a later branch (or the caller, on a
-               --  branch that matched) never sees them, and a later
-               --  Free never releases them twice.  It is the failed
-               --  branch's fields that are dirty, not the next one's.
                declare
+                  Rn : constant HBNF_IR.Node_Access :=
+                    HBNF_IR.Make ("alt-reset",
+                      [+Ind,
+                       +(if Ctx_On and then Rule_Binds (Owner) and then not Lits_Only then To_String (Cx) else ""),
+                       +(if Lits_Only then "" else Free), +Clears, +(if Unwind and then not Lits_Only then "unwind" else "")]);
+                  --  Free releases what the failed branch set, and the fields
+                  --  are then zeroed so a later branch (or the caller, on a
+                  --  branch that matched) never sees them, and a later
+                  --  Free never releases them twice.  It is the failed
+                  --  branch's fields that are dirty, not the next one's.
                   Fs : constant String_Vectors.Vector :=
                     Written_Fields (Els, PSt, PEn,
                       Kind_Prefix /= "" and then PSt <= PEn
                         and then Els (PSt).Kind = Literal);
                begin
                   for F of Fs loop
-                     Append (Buf, "; memset(&" & Acc & To_String (F)
-                       & ", 0, sizeof " & Acc & To_String (F) & ")");
+                     HBNF_IR.Add (Rn, HBNF_IR.Make ("zero", [+(Acc & To_String (F))]));
                   end loop;
+                  Emit_Op (Rn);
                end;
-               Append (Buf, Clears);
-               Append (Buf, ";");
-               if Unwind and then not Lits_Only then
-                  --  everything the branch took from the arena is garbage now
-                  Append (Buf, " hbnf_arena_back(am_);");
-               end if;
-               Append (Buf, LF);
             end Emit_Reset;
          begin
             if not Fork and then not (for some E of Els =>
@@ -8000,15 +7999,10 @@ Plain_Scope;
             if Ctx_On and then Rule_Binds (Owner) then
                Ctx_Seq := Ctx_Seq + 1;
                Cx := To_Unbounded_String ("hm" & Ctx_Img (Ctx_Seq) & "_");
-               Append (Buf, Ind & "hbnf_mark_t " & To_String (Cx) & ";  "
-                 & To_String (Cx) & " = hbnf_mark();");
-               Append (Buf, LF);
+               Emit_Op (HBNF_IR.Make ("alt-mark", [+Ind, +To_String (Cx)]));
             end if;
             if Hoist then
-               Append (Buf, Ind & "skip_ws(p);");
-               Append (Buf, LF);
-               Append (Buf, Ind & "save = p->pos;");
-               Append (Buf, LF);
+               Emit_Op (HBNF_IR.Make ("alt-hoist", [+Ind]));
             end if;
 
             if Fork then
@@ -8022,17 +8016,7 @@ Plain_Scope;
                         NB := NB + 1;
                      end if;
                   end loop;
-                  Append (Buf, Ind & "{ size_t fs_ = hbnf_fork_start;  "
-                    & "hbnf_fork_start = 0;");
-                  Append (Buf, LF);
-                  Append (Buf, Ind & "  switch (fs_) { case 0: break;");
-                  for B in 1 .. NB - 1 loop
-                     Append (Buf, " case " & Img (B) & ": goto " & Label
-                       & "alt_fail_" & Img (B) & ";");
-                  end loop;
-                  Append (Buf, " default: goto " & Label & "alt_fail_"
-                    & Img (NB) & "; } }");
-                  Append (Buf, LF);
+                  Emit_Op (HBNF_IR.Make ("alt-resume", [+Ind, +Label, +Img (NB)]));
                end;
             end if;
 
@@ -8041,32 +8025,25 @@ Plain_Scope;
                --  Only while the parse is quiet (the first pass of parse_text): a parse
                --  that fails is read again with the failures recorded and every branch
                --  tried in turn, so the error says everything that could have stood.
-               Append (Buf, Ind & "if (p->quiet && p->pos < p->len) {");
-               Append (Buf, LF);
-               Append (Buf, Ind & "    switch ((unsigned char)p->text[p->pos]) {");
-               Append (Buf, LF);
-               for X in 2 .. NBr loop
-                  declare
-                     Any : Boolean := False;
-                  begin
-                     for B in 0 .. 255 loop
-                        if Dsp (B) = X then
-                           Append (Buf, Ind & "    case " & Img (B) & ":");
-                           Append (Buf, LF);
-                           Any := True;
+               declare
+                  Dn : constant HBNF_IR.Node_Access := HBNF_IR.Make ("alt-dispatch", [+Ind, +Label]);
+               begin
+                  for X in 2 .. NBr loop
+                     declare
+                        Cn : constant HBNF_IR.Node_Access := HBNF_IR.Make ("to", [+Img (X)]);
+                     begin
+                        for B in 0 .. 255 loop
+                           if Dsp (B) = X then
+                              HBNF_IR.Str (Cn, Img (B));
+                           end if;
+                        end loop;
+                        if Natural (Cn.Atoms.Length) > 1 then
+                           HBNF_IR.Add (Dn, Cn);
                         end if;
-                     end loop;
-                     if Any then
-                        Append (Buf, Ind & "        goto "
-                          & Label & "alt_entry_" & Img (X) & ";");
-                        Append (Buf, LF);
-                     end if;
-                  end;
-               end loop;
-               Append (Buf, Ind & "    }");
-               Append (Buf, LF);
-               Append (Buf, Ind & "}");
-               Append (Buf, LF);
+                     end;
+                  end loop;
+                  Emit_Op (Dn);
+               end;
             end if;
 
             declare
@@ -8113,21 +8090,15 @@ Plain_Scope;
                        and then Natural (Alts.Length) >= Br
                        and then not Ends_With_Tree (Els, Nd.First, Nd.Last)
                      then
-                        Append (Buf, Ind & Acc & "_alt = " & To_String (Alts (Br)) & ";");
-                        Append (Buf, LF);
+                        Emit_Op (HBNF_IR.Make ("alt-tag", [+Ind, +Acc, +To_String (Alts (Br))]));
                      end if;
                      if Kind_Prefix /= "" and then Bs (Br).First <= Bs (Br).Last
                        and then Els (Bs (Br).First).Kind = Literal
                      then
-                        Append (Buf, Fill ("c_alt_kind",
-                          (H ("ind", Ind),
-                           H ("acc", Acc),
-                           H ("prefix", Kind_Prefix),
-                           H ("tag", Tag_Name (Leading_Tags (Els), Els (Bs (Br).First).Lit)))));
-                        Append (Buf, LF);
+                        Emit_Op (HBNF_IR.Make ("alt-kind",
+                          [+Ind, +Acc, +Kind_Prefix, +Tag_Name (Leading_Tags (Els), Els (Bs (Br).First).Lit)]));
                      end if;
-                     Append (Buf, Ind & "goto " & Ok & ";");
-                     Append (Buf, LF);
+                     Emit_Op (HBNF_IR.Make ("alt-goto", [+Ind, +Ok]));
                   end;
                   return;
                end if;
@@ -8135,27 +8106,12 @@ Plain_Scope;
                declare
                   Id : constant String := Label & "r" & Img (Run_Seq);
                begin
-                  Append (Buf, Ind & "size_t pf_" & Id & "_;  pf_" & Id & "_ = 0;");
-                  Append (Buf, LF);
-                  if Unwind then
-                     Append (Buf, Ind & "hbnf_amark_t pa_" & Id & "_ __attribute__((unused));");
-                     Append (Buf, LF);
-                  end if;
-                  if Binds then
-                     Append (Buf, Ind & "hbnf_mark_t cm_" & Id & "_;");
-                     Append (Buf, LF);
-                  end if;
+                  Emit_Op (HBNF_IR.Make ("run-declare",
+                    [+Ind, +Id, +(if Unwind then "unwind" else ""), +(if Binds then "binds" else "")]));
                   Emit_Seq (Owner, Els, Nd.First, Nd.Last, Acc, Buf, Failg, Ind, Ws,
                             Lead_Ws => not (Top and then Hoist));
-                  Append (Buf, Ind & "pf_" & Id & "_ = p->pos;");
-                  if Unwind then
-                     Append (Buf, " pa_" & Id & "_ = hbnf_amark();");
-                  end if;
-                  Append (Buf, LF);
-                  if Binds then
-                     Append (Buf, Ind & "cm_" & Id & "_ = hbnf_mark();");
-                     Append (Buf, LF);
-                  end if;
+                  Emit_Op (HBNF_IR.Make ("run-save",
+                    [+Ind, +Id, +(if Unwind then "unwind" else ""), +(if Binds then "binds" else "")]));
                   declare
                      Q : Natural := 0;
                      NK : constant Natural := Natural (Nd.Kids.Length);
@@ -8169,36 +8125,26 @@ Plain_Scope;
                            begin
                               Emit_Node (Kid, "goto " & Fl & ";");
                               --  this kid's rest failed: back to just after the shared part
-                              Append (Buf, Fl & ":");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "p->pos = pf_" & Id & "_;");
-                              if Binds then
-                                 Append (Buf, " hbnf_reset (&cm_" & Id & "_);");
-                              end if;
-                              HBNF_Lookahead.Unit_Ranges (Pl, Kid, Rs);
-                              --  (the kid's own shared part too: it is set again by the next kid's)
                               declare
+                                 Rb   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("run-back",
+                                   [+Fl, +Ind, +Id, +(if Binds then "binds" else ""), +Clears, +(if Unwind then "unwind" else "")]);
                                  Done : String_Vectors.Vector;
                               begin
+                                 HBNF_Lookahead.Unit_Ranges (Pl, Kid, Rs);
+                                 --  (the kid's own shared part too: it is set again by the next kid's)
                                  for Rg of Rs loop
                                     if Rg.First <= Rg.Last then
                                        for F of Written_Fields (Els, Rg.First, Rg.Last, False) loop
                                           if not Done.Contains (F) then
                                              Done.Append (F);
-                                             Append (Buf, " memset(&" & Acc & To_String (F) & ", 0, sizeof "
-                                               & Acc & To_String (F) & ");");
+                                             HBNF_IR.Add (Rb, HBNF_IR.Make ("zero", [+(Acc & To_String (F))]));
                                           end if;
                                        end loop;
                                     end if;
                                  end loop;
+                                 --  this kid's rest failed: back to just after the shared part
+                                 Emit_Op (Rb);
                               end;
-                              Append (Buf, Clears);
-                              Append (Buf, ";");
-                              if Unwind then
-                                 --  what the kid took after the shared part is garbage; the shared part stays
-                                 Append (Buf, " hbnf_arena_back(pa_" & Id & "_);");
-                              end if;
-                              Append (Buf, LF);
                            end;
                         else
                            Emit_Node (Kid, Failg);
@@ -8219,8 +8165,7 @@ Plain_Scope;
                      if Disp and then Entry_Used (LBr) then
                         --  The dispatch target: after the reset, so a branch
                         --  reached by the switch starts with a clean struct.
-                        Append (Buf, Label & "alt_entry_" & Img (LBr) & ": ;");
-                        Append (Buf, LF);
+                        Emit_Op (HBNF_IR.Make ("alt-label", [+(Label & "alt_entry_" & Img (LBr)), +"empty"]));
                      end if;
                   end if;
                   --  a run of branches with a shared beginning is written out once
@@ -8232,12 +8177,10 @@ Plain_Scope;
                         Last : constant Natural := LBr + HBNF_Lookahead.Leaves (Pl, U) - 1;
                      begin
                         Emit_Node (U, "goto " & Label & "alt_fail_" & Img (Last) & ";", Top => True);
-                        Append (Buf, Label & "alt_fail_" & Img (Last) & ":");
-                        Append (Buf, LF);
+                        Emit_Op (HBNF_IR.Make ("alt-label", [+(Label & "alt_fail_" & Img (Last)), +""]));
                         if Ctx_On and then Rule_Binds (Owner) then
                            --  the mark taken where the alternation began is for the branch after the run, if there is one
-                           Append (Buf, Ind & "(void) " & To_String (Cx) & ";");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("alt-void", [+Ind, +To_String (Cx)]));
                         end if;
                         PSt := Bs (Last).First;
                         PEn := Bs (Last).Last;
@@ -8247,8 +8190,7 @@ Plain_Scope;
                      end;
                   end if;
                   if Disp and then Skip_Used (LBr) then
-                     Append (Buf, Label & "alt_skip_" & Img (LBr) & ": ;");
-                     Append (Buf, LF);
+                     Emit_Op (HBNF_IR.Make ("alt-label", [+(Label & "alt_skip_" & Img (LBr)), +"empty"]));
                   end if;
                   if Skip_Until >= K then
                      null;                    --  the run covers this branch
@@ -8265,19 +8207,9 @@ Plain_Scope;
                            if LBr < NBr then
                               Skip_Used (LBr + 1) := True;
                            end if;
-                           Append (Buf, Ind & "if (p->quiet && p->pos < p->len) {");
-                           if H1 then
-                              Append (Buf, " static const unsigned char gb" & Label & Img (LBr)
-                                & "_[256] = {" & Table_Text (G1) & "}; if (!gb" & Label & Img (LBr)
-                                & "_[(unsigned char)p->text[p->pos]]) goto " & Target & ";");
-                           end if;
-                           if H2 then
-                              Append (Buf, " static const unsigned char gc" & Label & Img (LBr)
-                                & "_[256] = {" & Table_Text (G2) & "}; if (p->pos + 1 < p->len && !gc" & Label
-                                & Img (LBr) & "_[(unsigned char)p->text[p->pos + 1]]) goto " & Target & ";");
-                           end if;
-                           Append (Buf, " }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("alt-guard",
+                             [+Ind, +(Label & Img (LBr)), +Target,
+                              +(if H1 then Table_Text (G1) else ""), +(if H2 then Table_Text (G2) else "")]));
                         end if;
                      end;
                   end if;
@@ -8288,40 +8220,26 @@ Plain_Scope;
                     and then Natural (Alts.Length) >= LBr
                     and then not Ends_With_Tree (Els, LSt, K - 1)
                   then
-                     Append (Buf, Ind & Acc & "_alt = "
-                       & To_String (Alts (LBr)) & ";");
-                     Append (Buf, LF);
+                     Emit_Op (HBNF_IR.Make ("alt-tag", [+Ind, +Acc, +To_String (Alts (LBr))]));
                   end if;
                   if Kind_Prefix /= "" and then LSt <= K - 1
                     and then Els (LSt).Kind = Literal
                   then
-                     Append (Buf, Fill ("c_alt_kind",
-                       (H ("ind", Ind),
-                        H ("acc", Acc),
-                        H ("prefix", Kind_Prefix),
-                        H ("tag",
-                          Tag_Name (Leading_Tags (Els), Els (LSt).Lit)))));
-                     Append (Buf, LF);
+                     Emit_Op (HBNF_IR.Make ("alt-kind",
+                       [+Ind, +Acc, +Kind_Prefix, +Tag_Name (Leading_Tags (Els), Els (LSt).Lit)]));
                   end if;
                   --  First match wins: this branch is taken only if the next
                   --  code point can follow the choice.
                   if K <= N and then Els (K).Kind = Alt and then Els (K).Guard /= 0
                   then
-                     Append (Buf, Ind & "{ size_t g_sv = p->pos;"
-                       & (if Ws then " skip_ws(p);" else "")
-                       & " bool g_ok = guard_" & Img (Els (K).Guard)
-                       & "(p); p->pos = g_sv; if (!g_ok) goto " & Label
-                       & "alt_fail_" & Img (LBr) & "; }");
-                     Append (Buf, LF);
+                     Emit_Op (HBNF_IR.Make ("alt-first-wins",
+                       [+Ind, +(if Ws then "ws" else ""), +Img (Els (K).Guard), +(Label & "alt_fail_" & Img (LBr))]));
                   end if;
                   if Fork then
-                     Append (Buf, Ind & "hbnf_fork_used = " & Img (LBr) & ";");
-                     Append (Buf, LF);
+                     Emit_Op (HBNF_IR.Make ("alt-fork-used", [+Ind, +Img (LBr)]));
                   end if;
-                  Append (Buf, Ind & "goto " & Ok & ";");
-                  Append (Buf, LF);
-                  Append (Buf, Label & "alt_fail_" & Img (LBr) & ":");
-                  Append (Buf, LF);
+                  Emit_Op (HBNF_IR.Make ("alt-goto", [+Ind, +Ok]));
+                  Emit_Op (HBNF_IR.Make ("alt-label", [+(Label & "alt_fail_" & Img (LBr)), +""]));
                   PSt := LSt;
                   PEn := K - 1;
                   LSt := K + 1;
