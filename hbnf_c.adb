@@ -6597,23 +6597,16 @@ package body HBNF_C is
             if Els (K).Kind = Block and then Els (K).Op = B_As
               and then (Els (K).Id /= 1 or else Local_Reader (To_String (Els (K).Ctx)))
             then
-               Append (Buf, Ind & "size_t cp_"
-                 & C_Ident_Lower (To_String (Els (K).Ctx)) & "_" & Tsid
-                 & ", cl_" & C_Ident_Lower (To_String (Els (K).Ctx)) & "_"
-                 & Tsid & ";  cp_" & C_Ident_Lower (To_String (Els (K).Ctx)) & "_" & Tsid
-                 & " = 0;  cl_" & C_Ident_Lower (To_String (Els (K).Ctx)) & "_" & Tsid & " = 0;");
-               Append (Buf, LF);
+               Emit_Op (HBNF_IR.Make ("declare-span", [+Ind, +(C_Ident_Lower (To_String (Els (K).Ctx)) & "_" & Tsid)]));
             end if;
          end loop;
          if Needs_Seg then
-            Append (Buf, Ind & "size_t " & Seg & ";  " & Seg & " = p->pos;");
-            Append (Buf, LF);
+            Emit_Op (HBNF_IR.Make ("declare-start", [+Ind, +Seg]));
          end if;
          for K in First .. Last loop
             exit when Stop;
             if Length (Pend) > 0 then
-               Append (Buf, Ind & To_String (Pend));
-               Append (Buf, LF);
+               Emit_Op (HBNF_IR.Make ("restore", [+Ind, +To_String (Pend)]));
                Pend := Null_Unbounded_String;
             end if;
             if K <= Skip_To then
@@ -6732,9 +6725,7 @@ package body HBNF_C is
                   if Is_Blanks_El (Els (K)) then
                      Append (Raw_Es, " es" & Sid & "_" & Ctx_Img (K) & " ");
                   end if;
-                  Append (Buf, Ind & "size_t es" & Sid & "_" & Ctx_Img (K)
-                    & ";  es" & Sid & "_" & Ctx_Img (K) & " = p->pos;");
-                  Append (Buf, LF);
+                  Emit_Op (HBNF_IR.Make ("declare-start", [+Ind, +("es" & Sid & "_" & Ctx_Img (K))]));
                end if;
                case E.Kind is
                   when Literal =>
@@ -6809,12 +6800,9 @@ package body HBNF_C is
                         begin
                            if Self_Skipping (E, K) then
                               --  declared bare and set after: C++ refuses a jump past an initialised one
-                              Append (Buf, Ind & "size_t sb" & Sid & "_" & Ctx_Img (K) & ", sa" & Sid & "_"
-                                & Ctx_Img (K) & ";  sb" & Sid & "_" & Ctx_Img (K) & " = p->pos;");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("declare-before", [+Ind, +("sb" & Sid & "_" & Ctx_Img (K)), +("sa" & Sid & "_" & Ctx_Img (K))]));
                               Ws_Skip;
-                              Append (Buf, Ind & "sa" & Sid & "_" & Ctx_Img (K) & " = p->pos;");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("set-after", [+Ind, +("sa" & Sid & "_" & Ctx_Img (K))]));
                               Pend := To_Unbounded_String
                                 ("if (p->pos == sa" & Sid & "_" & Ctx_Img (K) & ") p->pos = sb" & Sid & "_"
                                  & Ctx_Img (K) & ";");
@@ -7438,8 +7426,7 @@ Plain_Scope;
             end if;
          end loop;
          if Length (Pend) > 0 then
-            Append (Buf, Ind & To_String (Pend));
-            Append (Buf, LF);
+            Emit_Op (HBNF_IR.Make ("restore", [+Ind, +To_String (Pend)]));
             Pend := Null_Unbounded_String;
          end if;
          --  What a `%scope` bound ends with the segment (preserving facts/counts on outer names).

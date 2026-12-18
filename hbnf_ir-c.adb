@@ -588,6 +588,10 @@ package body HBNF_IR.C is
    --    (lookahead "IND" "not"|"and" "ws"|"" "DESC" "FAIL" CHILD...)   `!x`, `&x`: x is run on a copy of the parser and nothing is consumed; a child is
    --       (branch-open) | (skip) | (lit "MATCHER" "LITERAL") | (scan "SCANNER") | (rule-rollback "TYPE" "SAVE" "CNAME" "RESTORE")
    --       | (rule-phrase "TYPE" "CNAME" "ctx"|"" "FREE") | (branch-close)
+   --    (declare-span "IND" "TAGID")        the place and length of a kept text, both 0
+   --    (declare-start "IND" "VAR")         VAR = where the segment (or the element) began
+   --    (declare-before "IND" "B" "A") (set-after "IND" "A")   where the position stood before and after a self-skipping element
+   --    (restore "IND" "STMT")              put the position back when the element before skipped nothing
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -908,6 +912,16 @@ package body HBNF_IR.C is
             end if;
             return To_String (R);
          end;
+      elsif Op = "declare-span" then
+         return A (1) & "size_t cp_" & A (2) & ", cl_" & A (2) & ";  cp_" & A (2) & " = 0;  cl_" & A (2) & " = 0;" & LF;
+      elsif Op = "declare-start" then
+         return A (1) & "size_t " & A (2) & ";  " & A (2) & " = p->pos;" & LF;
+      elsif Op = "declare-before" then
+         return A (1) & "size_t " & A (2) & ", " & A (3) & ";  " & A (2) & " = p->pos;" & LF;
+      elsif Op = "set-after" then
+         return A (1) & A (2) & " = p->pos;" & LF;
+      elsif Op = "restore" then
+         return A (1) & A (2) & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1004,7 +1018,8 @@ package body HBNF_IR.C is
         | "ctx-change" | "fact-put" | "fact-inc" | "fact-test" | "grammar-push" | "grammar-named" | "ctx-test" | "in-words" | "intersect" | "inside" | "bind-field" | "bind-code"
         | "scope-enter" | "scope-mark" | "scope-import" | "keep-span" | "keep-frame" | "guard" | "spaces" | "bol"
         | "grammar-is" | "eol" | "col-test" | "col" | "num" | "val-test" | "where" | "scope-leave"
-        | "exit-scope" | "reread" | "tree" | "same-up-open" | "same-up-close" | "same-front" | "same-text" | "pick-repeat" | "any-order" | "lookahead" then
+        | "exit-scope" | "reread" | "tree" | "same-up-open" | "same-up-close" | "same-front" | "same-text" | "pick-repeat" | "any-order" | "lookahead"
+        | "declare-span" | "declare-start" | "declare-before" | "set-after" | "restore" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
