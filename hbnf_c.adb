@@ -6627,26 +6627,34 @@ package body HBNF_C is
                   PMin : constant Natural := HBNF_Grammar.Pick_Min (Els (K));
                   PMax : constant Natural := HBNF_Grammar.Pick_Max (Els (K));
                begin
-                  Append (Buf, Ind & "{ size_t cn" & Gid & " = 0;" & LF);
-                  for J in 1 .. N loop
-                     declare
-                        M  : constant Element_Access := Els (K + J);
-                        NM : constant String := (if M.Kind = Name then To_String (M.Name) else "");
-                     begin
-                        if M.Kind /= Name or else Find (NM) = 0 or else Analyze (Rules, Find (NM)).Kind /= List then
-                           raise Parse_Error with
-                             "rule `" & To_String (Rules (Owner).Name)
-                             & "` has `choose ... with replacement`, whose members must be rules that have a structure here (a member that is only text cannot be counted)";
-                        end if;
-                        Emit_Seq (Owner, Element_Vectors.To_Vector (M, 1), 1, 1, Acc, Buf, Fail, Ind & "  ", Ws,
-                                  Seg_Var => Seg_Var, Alt_Tape => Alt_Tape,
-                                  Active_Scope => Plain_Scope);
-                        Append (Buf, Ind & "  { struct " & C_Name (NM) & "_s *q_; for (q_ = " & Acc & C_Field (NM)
-                          & ".head; q_; q_ = q_->_link) cn" & Gid & "++; }" & LF);
-                     end;
-                  end loop;
-                  Append (Buf, Ind & "  if (cn" & Gid & " < " & Img (PMin) & " || cn" & Gid & " > " & Img (PMax) & ") { " & Fail & " }" & LF
-                    & Ind & "}" & LF);
+                  declare
+                     Pn : constant HBNF_IR.Node_Access :=
+                       HBNF_IR.Make ("pick-repeat", [+Ind, +Gid, +Img (PMin), +Img (PMax), +Fail]);
+                  begin
+                     for J in 1 .. N loop
+                        declare
+                           M  : constant Element_Access := Els (K + J);
+                           NM : constant String := (if M.Kind = Name then To_String (M.Name) else "");
+                           Mb : U;
+                           Mn : HBNF_IR.Node_Access;
+                           Tn : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+                        begin
+                           if M.Kind /= Name or else Find (NM) = 0 or else Analyze (Rules, Find (NM)).Kind /= List then
+                              raise Parse_Error with
+                                "rule `" & To_String (Rules (Owner).Name)
+                                & "` has `choose ... with replacement`, whose members must be rules that have a structure here (a member that is only text cannot be counted)";
+                           end if;
+                           Emit_Seq (Owner, Element_Vectors.To_Vector (M, 1), 1, 1, Acc, Mb, Fail, Ind & "  ", Ws,
+                                     Seg_Var => Seg_Var, Alt_Tape => Alt_Tape,
+                                     Active_Scope => Plain_Scope);
+                           Mn := HBNF_IR.Make ("member", [+C_Name (NM), +(Acc & C_Field (NM))]);
+                           HBNF_IR.Str (Tn, To_String (Mb));
+                           HBNF_IR.Add (Mn, Tn);
+                           HBNF_IR.Add (Pn, Mn);
+                        end;
+                     end loop;
+                     Emit_Op (Pn);
+                  end;
                   Skip_To := K + N;
                   At_First := False;
                end;
@@ -6665,53 +6673,51 @@ package body HBNF_C is
                   PMin : constant Natural := HBNF_Grammar.Pick_Min (Els (K));
                   PMax : constant Natural := HBNF_Grammar.Pick_Max (Els (K));
                begin
-                  Append (Buf, Ind & "{ unsigned char ao" & Gid & "[" & Img (N) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
-                  if not Cmb then
-                     Append (Buf, Ind & "  for (;;) {" & LF);
+                  declare
+                     An : constant HBNF_IR.Node_Access := HBNF_IR.Make ("any-order", [+Ind, +Gid, +Img (N), +(if Cmb then "choose" else "")]);
+                     Pre : constant String := (if not Cmb and then Pk /= ' ' then "if (an" & Gid & " >= " & Img (PMax) & ") break;" else "");
+                     Check : U;
+                  begin
+                     for J in 1 .. N loop
+                        declare
+                           Mem : constant Element_Access := new HBNF_Grammar.Element'(Els (K + J).all);
+                           Sj  : constant String := Gid & "_" & Img (J);
+                           Snap : constant Boolean := Node_Ptr /= "0";   --  a node to give back when the member does not match
+                           Mb  : U;
+                           Mn  : HBNF_IR.Node_Access;
+                           Tn  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+                        begin
+                           if Ada.Strings.Unbounded.Element (Els (K).Path, J) = '1' then
+                              Req := Req + 1;
+                              Append (Req_C, (if Length (Req_C) = 0 then "" else " && ") & "ao" & Gid & "[" & Img (J - 1) & "]");
+                           end if;
+                           Emit_Seq (Owner, Element_Vectors.To_Vector (Mem, 1), 1, 1, Acc, Mb,
+                                     "{ p->pos = sv" & Sj & ";"
+                                     & (if Snap then " memcpy (" & Node_Ptr & ", rb" & Sj & ", sizeof rb" & Sj & ");" else "")
+                                     & " goto no" & Sj & "; }",
+                                     Ind & "      ", Ws, Seg_Var => Seg_Var, Alt_Tape => Alt_Tape,
+                                     Active_Scope => Plain_Scope);
+                           Mn := HBNF_IR.Make ("member",
+                             [+Sj, +(if Cmb then "an" & Gid & " < " & Img (PMax) else "!ao" & Gid & "[" & Img (J - 1) & "]"),
+                              +(if Snap then Node_Ptr else ""), +Img (J - 1)]);
+                           HBNF_IR.Str (Tn, To_String (Mb));
+                           HBNF_IR.Add (Mn, Tn);
+                           HBNF_IR.Add (An, Mn);
+                        end;
+                     end loop;
                      if Pk /= ' ' then
-                        Append (Buf, Ind & "    if (an" & Gid & " >= " & Img (PMax) & ") break;" & LF);
-                     end if;
-                  end if;
-                  for J in 1 .. N loop
-                     declare
-                        Mem : constant Element_Access := new HBNF_Grammar.Element'(Els (K + J).all);
-                        Sj  : constant String := Gid & "_" & Img (J);
-                        Snap : constant Boolean := Node_Ptr /= "0";   --  a node to give back when the member does not match
-                     begin
-                        if Ada.Strings.Unbounded.Element (Els (K).Path, J) = '1' then
-                           Req := Req + 1;
-                           Append (Req_C, (if Length (Req_C) = 0 then "" else " && ") & "ao" & Gid & "[" & Img (J - 1) & "]");
+                        if PMin > 0 then
+                           Check := To_Unbounded_String ("if (an" & Gid & " < " & Img (PMin) & ") { " & Fail & " }");
                         end if;
-                        Append (Buf, Ind & "    if (" & (if Cmb then "an" & Gid & " < " & Img (PMax)
-                                                   else "!ao" & Gid & "[" & Img (J - 1) & "]")
-                          & ") { size_t sv" & Sj & " = p->pos;"
-                          & (if Snap then "  unsigned char rb" & Sj & "[sizeof *(" & Node_Ptr & ")];  memcpy (rb" & Sj & ", "
-                                          & Node_Ptr & ", sizeof rb" & Sj & ");" else "") & LF);
-                        Emit_Seq (Owner, Element_Vectors.To_Vector (Mem, 1), 1, 1, Acc, Buf,
-                                  "{ p->pos = sv" & Sj & ";"
-                                  & (if Snap then " memcpy (" & Node_Ptr & ", rb" & Sj & ", sizeof rb" & Sj & ");" else "")
-                                  & " goto no" & Sj & "; }",
-                                  Ind & "      ", Ws, Seg_Var => Seg_Var, Alt_Tape => Alt_Tape,
-                                  Active_Scope => Plain_Scope);
-                        --  a member that matched nothing (one that may be empty) is not taken: it would shut out a later one
-                        Append (Buf, Ind & "      if (p->pos > sv" & Sj & ") { ao" & Gid & "[" & Img (J - 1) & "] = 1; an" & Gid & "++;"
-                          & (if Cmb then "" else "  continue;") & " } }" & LF
-                          & Ind & "    no" & Sj & ": ;" & LF);
-                     end;
-                  end loop;
-                  if not Cmb then
-                     Append (Buf, Ind & "    break;" & LF & Ind & "  }" & LF);
-                  end if;
-                  if Pk /= ' ' then
-                     if PMin > 0 then
-                        Append (Buf, Ind & "  if (an" & Gid & " < " & Img (PMin) & ") { " & Fail & " }" & LF);
+                     elsif Req > 0 then
+                        Check := To_Unbounded_String ("if (!(" & To_String (Req_C) & ")) { " & Fail & " }");
+                     elsif Els (K).Code /= Null_Unbounded_String then
+                        Check := To_Unbounded_String ("if (!an" & Gid & ") { " & Fail & " }");   --  `any of`: not none
                      end if;
-                  elsif Req > 0 then
-                     Append (Buf, Ind & "  if (!(" & To_String (Req_C) & ")) { " & Fail & " }" & LF);
-                  elsif Els (K).Code /= Null_Unbounded_String then
-                     Append (Buf, Ind & "  if (!an" & Gid & ") { " & Fail & " }" & LF);   --  `any of`: not none
-                  end if;
-                  Append (Buf, Ind & "}" & LF);
+                     HBNF_IR.Str (An, Pre);
+                     HBNF_IR.Str (An, To_String (Check));
+                     Emit_Op (An);
+                  end;
                   Skip_To := K + N;
                   At_First := False;
                end;

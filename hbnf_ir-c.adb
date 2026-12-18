@@ -582,6 +582,9 @@ package body HBNF_IR.C is
    --    (same-up-open "IND" "POS" "LEN") (same-up-close "IND")        the text to repeat is read through the frame
    --    (same-front "IND" "word"|"plain" "WORDSCAN" "FRONT" "POS" "LEN" "CMP" "TAG" "FAIL")   a front, then the text kept as TAG
    --    (same-text "IND" "POS" "LEN" "CMP" "TAG" "FAIL")              the text kept as TAG again
+   --    (pick-repeat "IND" "GID" "MIN" "MAX" "FAIL" (member "CNAME" "ACCFIELD" (text ..))...)   `choose n with replacement`: each list rule as often as it comes, counted
+   --    (any-order "IND" "GID" "N" "choose"|"" "PRE" "CHECK" (member "SJ" "COND" "NODE" "INDEX" (text ..))...)
+   --                       `all of ( .. )`, `choose`, `permute`: the members not yet taken are tried; PRE is the cap test of a pass, CHECK what must hold at the end
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -793,6 +796,58 @@ package body HBNF_IR.C is
          return A (1) & "if (p->pos + " & A (3) & " > p->len || " & A (4) & " (p->text + p->pos, p->text + " & A (2) & ", " & A (3)
            & ")) { fail(p, ""the same text again, `" & A (5) & "`"", 0, p->text + p->pos, 0); " & A (6) & " }" & LF
            & A (1) & "p->pos += " & A (3) & ";" & LF;
+      elsif Op = "pick-repeat" then
+         declare
+            I   : constant String := A (1);
+            Gid : constant String := A (2);
+            R   : Unbounded_String := To_Unbounded_String (I & "{ size_t cn" & Gid & " = 0;" & LF);
+         begin
+            for M of N.Kids loop
+               Append (R, To_String (M.Kids.First_Element.Atoms (1).Text));
+               Append (R, I & "  { struct " & To_String (M.Atoms (1).Text) & "_s *q_; for (q_ = " & To_String (M.Atoms (2).Text)
+                 & ".head; q_; q_ = q_->_link) cn" & Gid & "++; }" & LF);
+            end loop;
+            Append (R, I & "  if (cn" & Gid & " < " & A (3) & " || cn" & Gid & " > " & A (4) & ") { " & A (5) & " }" & LF
+              & I & "}" & LF);
+            return To_String (R);
+         end;
+      elsif Op = "any-order" then
+         declare
+            I   : constant String := A (1);
+            Gid : constant String := A (2);
+            Cmb : constant Boolean := A (4) = "choose";
+            R   : Unbounded_String :=
+              To_Unbounded_String (I & "{ unsigned char ao" & Gid & "[" & A (3) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
+         begin
+            if not Cmb then
+               Append (R, I & "  for (;;) {" & LF);
+               if A (5) /= "" then
+                  Append (R, I & "    " & A (5) & LF);
+               end if;
+            end if;
+            for M of N.Kids loop
+               declare
+                  Sj : constant String := To_String (M.Atoms (1).Text);
+                  Nd : constant String := To_String (M.Atoms (3).Text);
+               begin
+                  Append (R, I & "    if (" & To_String (M.Atoms (2).Text) & ") { size_t sv" & Sj & " = p->pos;"
+                    & (if Nd /= "" then "  unsigned char rb" & Sj & "[sizeof *(" & Nd & ")];  memcpy (rb" & Sj & ", " & Nd
+                       & ", sizeof rb" & Sj & ");" else "") & LF);
+                  Append (R, To_String (M.Kids.First_Element.Atoms (1).Text));
+                  Append (R, I & "      if (p->pos > sv" & Sj & ") { ao" & Gid & "[" & To_String (M.Atoms (4).Text) & "] = 1; an" & Gid & "++;"
+                    & (if Cmb then "" else "  continue;") & " } }" & LF
+                    & I & "    no" & Sj & ": ;" & LF);
+               end;
+            end loop;
+            if not Cmb then
+               Append (R, I & "    break;" & LF & I & "  }" & LF);
+            end if;
+            if A (6) /= "" then
+               Append (R, I & "  " & A (6) & LF);
+            end if;
+            Append (R, I & "}" & LF);
+            return To_String (R);
+         end;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -889,7 +944,7 @@ package body HBNF_IR.C is
         | "ctx-change" | "fact-put" | "fact-inc" | "fact-test" | "grammar-push" | "grammar-named" | "ctx-test" | "in-words" | "intersect" | "inside" | "bind-field" | "bind-code"
         | "scope-enter" | "scope-mark" | "scope-import" | "keep-span" | "keep-frame" | "guard" | "spaces" | "bol"
         | "grammar-is" | "eol" | "col-test" | "col" | "num" | "val-test" | "where" | "scope-leave"
-        | "exit-scope" | "reread" | "tree" | "same-up-open" | "same-up-close" | "same-front" | "same-text" then
+        | "exit-scope" | "reread" | "tree" | "same-up-open" | "same-up-close" | "same-front" | "same-text" | "pick-repeat" | "any-order" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
