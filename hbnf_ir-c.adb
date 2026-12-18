@@ -585,6 +585,9 @@ package body HBNF_IR.C is
    --    (pick-repeat "IND" "GID" "MIN" "MAX" "FAIL" (member "CNAME" "ACCFIELD" (text ..))...)   `choose n with replacement`: each list rule as often as it comes, counted
    --    (any-order "IND" "GID" "N" "choose"|"" "PRE" "CHECK" (member "SJ" "COND" "NODE" "INDEX" (text ..))...)
    --                       `all of ( .. )`, `choose`, `permute`: the members not yet taken are tried; PRE is the cap test of a pass, CHECK what must hold at the end
+   --    (lookahead "IND" "not"|"and" "ws"|"" "DESC" "FAIL" CHILD...)   `!x`, `&x`: x is run on a copy of the parser and nothing is consumed; a child is
+   --       (branch-open) | (skip) | (lit "MATCHER" "LITERAL") | (scan "SCANNER") | (rule-rollback "TYPE" "SAVE" "CNAME" "RESTORE")
+   --       | (rule-phrase "TYPE" "CNAME" "ctx"|"" "FREE") | (branch-close)
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -848,6 +851,63 @@ package body HBNF_IR.C is
             Append (R, I & "}" & LF);
             return To_String (R);
          end;
+      elsif Op = "lookahead" then
+         declare
+            I   : constant String := A (1);
+            Ws  : constant Boolean := A (3) = "ws";
+            R   : Unbounded_String;
+         begin
+            Append (R, I & "{ parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;  size_t h_;" & LF
+              & I & "  if (!p->quiet) sv_ = *p; else sv_.pos = 0;" & LF);
+            if Ws then
+               Append (R, I & "  skip_ws(p);" & LF
+                 & I & "  { size_t hs_[2] = { sp_, p->pos };  int ps_;" & LF
+                 & I & "  for (ps_ = 0; ps_ < 2 && !hit_; ps_++) {" & LF
+                 & I & "  if (ps_ && hs_[1] == sp_) break;" & LF
+                 & I & "  h_ = hs_[ps_];" & LF);
+            else
+               Append (R, I & "  h_ = p->pos;" & LF);
+            end if;
+            for C of N.Kids loop
+               declare
+                  Cop : constant String := To_String (C.Op);
+                  function B (K : Positive) return String is (To_String (C.Atoms (K).Text));
+               begin
+                  if Cop = "branch-open" then
+                     Append (R, I & "  if (!hit_) { int ok_ = 1; size_t n_ = 0;  p->pos = h_;" & LF);
+                  elsif Cop = "branch-close" then
+                     Append (R, I & "    (void)n_;  if (ok_) hit_ = 1; }" & LF);
+                  elsif Cop = "skip" then
+                     Append (R, I & "    if (ok_) skip_ws(p);" & LF);
+                  elsif Cop = "lit" then
+                     Append (R, I & "    if (ok_) ok_ = " & B (1) & "(p, """ & C_Escape (B (2)) & """, " & Img (B (2)'Length) & ");" & LF);
+                  elsif Cop = "scan" then
+                     Append (R, I & "    if (ok_) { n_ = " & B (1) & "(p->text, p->pos, p->len); if (n_) p->pos += n_; else ok_ = 0; }" & LF);
+                  elsif Cop = "rule-rollback" then
+                     Append (R, I & "    if (ok_) { " & B (1) & " t_; memset(&t_, 0, sizeof t_); " & B (2) & "ok_ = parse_rule_" & B (3)
+                       & "(p, &t_); " & B (4) & "(void)n_; }" & LF);
+                  elsif Cop = "rule-phrase" then
+                     Append (R, I & "    if (ok_) { " & B (1) & " t_; memset(&t_, 0, sizeof t_); hbnf_chunk *lc_ = hbnf_arena;"
+                       & " size_t lu_ = lc_ ? lc_->used : 0;" & (if B (3) = "ctx" then " hbnf_mark_t cx_ = hbnf_mark();" else "")
+                       & " ok_ = parse_rule_" & B (2) & "(p, &t_);" & (if B (4) /= "" then " " & B (4) & "(&t_);" else "")
+                       & " if (lc_ && hbnf_arena == lc_) { memset(lc_->data + lu_, 0, lc_->used - lu_); lc_->used = lu_; }"
+                       & (if B (3) = "ctx" then " hbnf_reset (&cx_);" else "") & " (void)n_; }" & LF);
+                  else
+                     raise Program_Error with "HBNF_IR.C.Lower: a lookahead child it does not know: " & Cop;
+                  end if;
+               end;
+            end loop;
+            if Ws then
+               Append (R, I & "  } }" & LF);
+            end if;
+            Append (R, I & "  if (p->quiet) p->pos = sp_; else *p = sv_;" & LF);
+            if A (2) = "not" then
+               Append (R, I & "  if (hit_) { fail(p, ""something other than " & A (4) & """, 0, p->text + p->pos, 0); " & A (5) & " } }" & LF);
+            else
+               Append (R, I & "  if (!hit_) { fail(p, """ & A (4) & """, 1, p->text + p->pos, 0); " & A (5) & " } }" & LF);
+            end if;
+            return To_String (R);
+         end;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -944,7 +1004,7 @@ package body HBNF_IR.C is
         | "ctx-change" | "fact-put" | "fact-inc" | "fact-test" | "grammar-push" | "grammar-named" | "ctx-test" | "in-words" | "intersect" | "inside" | "bind-field" | "bind-code"
         | "scope-enter" | "scope-mark" | "scope-import" | "keep-span" | "keep-frame" | "guard" | "spaces" | "bol"
         | "grammar-is" | "eol" | "col-test" | "col" | "num" | "val-test" | "where" | "scope-leave"
-        | "exit-scope" | "reread" | "tree" | "same-up-open" | "same-up-close" | "same-front" | "same-text" | "pick-repeat" | "any-order" then
+        | "exit-scope" | "reread" | "tree" | "same-up-open" | "same-up-close" | "same-front" | "same-text" | "pick-repeat" | "any-order" | "lookahead" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);

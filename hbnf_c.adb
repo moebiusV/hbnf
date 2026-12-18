@@ -7182,33 +7182,13 @@ Plain_Scope;
                            --  start (a failure inside it leaves no trace).
                            declare
                               Desc : U;
+                              Look : HBNF_IR.Node_Access;
                               Br   : Natural := 0;
                               First_El : Boolean;
                            begin
                               --  The first pass keeps no failures, so only the position needs
                               --  putting back; the second keeps them and puts all of the parser back.
-                              Append (Buf, Ind & "{ parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;"
-                                & "  size_t h_;");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  if (!p->quiet) sv_ = *p; else sv_.pos = 0;");
-                              Append (Buf, LF);
-                              if Ws then
-                                 --  Tested where the element before ended, then, if blanks stood
-                                 --  there, after them: `&nl` sees a line end that the white space
-                                 --  would have eaten, `!x` is false if x is there at either place.
-                                 Append (Buf, Ind & "  skip_ws(p);");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  { size_t hs_[2] = { sp_, p->pos };  int ps_;");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  for (ps_ = 0; ps_ < 2 && !hit_; ps_++) {");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  if (ps_ && hs_[1] == sp_) break;");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  h_ = hs_[ps_];");
-                              else
-                                 Append (Buf, Ind & "  h_ = p->pos;");
-                              end if;
-                              Append (Buf, LF);
+                              Look := HBNF_IR.Make ("lookahead", [+Ind, +(if E.Op = B_Not then "not" else "and"), +(if Ws then "ws" else "")]);
                               First_El := True;
                               Br := 1;
                               declare
@@ -7216,9 +7196,7 @@ Plain_Scope;
 
                                  procedure Open_Branch is
                                  begin
-                                    Append (Buf, Ind & "  if (!hit_) { int ok_ = 1; "
-                                      & "size_t n_ = 0;  p->pos = h_;");
-                                    Append (Buf, LF);
+                                    HBNF_IR.Add (Look, HBNF_IR.Make ("branch-open"));
                                     Opened := True;
                                     First_El := True;
                                  end Open_Branch;
@@ -7226,9 +7204,7 @@ Plain_Scope;
                                  procedure Close_Branch is
                                  begin
                                     if Opened then
-                                       Append (Buf, Ind & "    (void)n_;  if (ok_) "
-                                         & "hit_ = 1; }");
-                                       Append (Buf, LF);
+                                       HBNF_IR.Add (Look, HBNF_IR.Make ("branch-close"));
                                        Opened := False;
                                     end if;
                                  end Close_Branch;
@@ -7243,8 +7219,7 @@ Plain_Scope;
                                           Open_Branch;
                                        end if;
                                        if not First_El and then Ws then
-                                          Append (Buf, Ind & "    if (ok_) skip_ws(p);");
-                                          Append (Buf, LF);
+                                          HBNF_IR.Add (Look, HBNF_IR.Make ("skip"));
                                        end if;
                                        First_El := False;
                                        if X.Kind = Literal then
@@ -7254,9 +7229,7 @@ Plain_Scope;
                                              Fn  : constant String := Lit_Fn (Owner, X.No_Case, Lit);
                                           begin
                                              Append (Desc, "`" & Lit & "`");
-                                             Append (Buf, Ind & "    if (ok_) ok_ = "
-                                               & Fn & "(p, """ & C_Escape (Lit)
-                                               & """, " & Img (Lit'Length) & ");");
+                                             HBNF_IR.Add (Look, HBNF_IR.Make ("lit", [+Fn, +Lit]));
                                           end;
                                        else
                                           declare
@@ -7272,10 +7245,7 @@ Plain_Scope;
                                           begin
                                              Append (Desc, NM);
                                              if Scan /= "" then
-                                                Append (Buf, Ind & "    if (ok_) { n_ = "
-                                                  & Scan & "(p->text, p->pos, "
-                                                  & "p->len); if (n_) p->pos += n_; "
-                                                  & "else ok_ = 0; }");
+                                                HBNF_IR.Add (Look, HBNF_IR.Make ("scan", [+Scan]));
                                              elsif J /= 0 and then Emit_Value_Type (Rules (J)) /= ""
                                                and then HBNF_Grammar.Rollback_State /= ""
                                              then
@@ -7290,10 +7260,8 @@ Plain_Scope;
                                                         & Img (Q) & "_ = " & To_String (Rbs (Q)) & "; ");
                                                       Append (Rs, To_String (Rbs (Q)) & " = rbl" & Img (Q) & "_; ");
                                                    end loop;
-                                                   Append (Buf, Ind & "    if (ok_) { " & Emit_Value_Type (Rules (J))
-                                                     & " t_; memset(&t_, 0, sizeof t_); " & To_String (Sv)
-                                                     & "ok_ = parse_rule_" & C_Name (NM) & "(p, &t_); "
-                                                     & To_String (Rs) & "(void)n_; }");
+                                                   HBNF_IR.Add (Look, HBNF_IR.Make ("rule-rollback",
+                                                     [+Emit_Value_Type (Rules (J)), +To_String (Sv), +C_Name (NM), +To_String (Rs)]));
                                                 end;
                                              elsif J = 0 or else Emit_Value_Type (Rules (J)) /= "" then
                                                 raise Parse_Error with
@@ -7308,48 +7276,24 @@ Plain_Scope;
                                                    K : constant Class_Kind := Analyze (Rules, J).Kind;
                                                    T : constant String := Alias_Target (Rules, NM);
                                                 begin
-                                                   Append (Buf, Ind & "    if (ok_) { " & C_Type_Name (NM)
-                                                     & " t_; memset(&t_, 0, sizeof t_); hbnf_chunk *lc_ = hbnf_arena;"
-                                                     & " size_t lu_ = lc_ ? lc_->used : 0;"
-                                                     & (if Ctx_On then " hbnf_mark_t cx_ = hbnf_mark();" else "")
-                                                     & " ok_ = parse_rule_" & C_Name (NM) & "(p, &t_);"
-                                                     & (if K in Struct | List and then Find (T) /= 0
-                                                        then " free_" & C_Name (T)
+                                                   HBNF_IR.Add (Look, HBNF_IR.Make ("rule-phrase",
+                                                     [+C_Type_Name (NM), +C_Name (NM),
+                                                      +(if Ctx_On then "ctx" else ""),
+                                                      +(if K in Struct | List and then Find (T) /= 0
+                                                        then "free_" & C_Name (T)
                                                              & (if Find (T) = 1 and then K = List then "_nodes" else "")
-                                                             & "(&t_);"
-                                                        else "")
-                                                     & " if (lc_ && hbnf_arena == lc_) { memset(lc_->data + lu_, 0,"
-                                                     & " lc_->used - lu_); lc_->used = lu_; }"
-                                                     & (if Ctx_On then " hbnf_reset (&cx_);" else "")
-                                                     & " (void)n_; }");
+                                                        else "")]));
                                                 end;
                                              end if;
                                           end;
                                        end if;
-                                       Append (Buf, LF);
                                     end if;
                                  end loop;
                                  Close_Branch;
                               end;
-                              if Ws then
-                                 Append (Buf, Ind & "  } }");
-                                 Append (Buf, LF);
-                              end if;
-                              Append (Buf, Ind & "  if (p->quiet) p->pos = sp_; else *p = sv_;");
-                              Append (Buf, LF);
-                              if E.Op = B_Not then
-                                 Append (Buf, Ind & "  if (hit_) { fail(p, "
-                                   & """something other than "
-                                   & C_Escape (To_String (Desc))
-                                   & """, 0, p->text + p->pos, 0); " & Fail
-                                   & " } }");
-                              else
-                                 Append (Buf, Ind & "  if (!hit_) { fail(p, """
-                                   & C_Escape (To_String (Desc))
-                                   & """, 1, p->text + p->pos, 0); " & Fail
-                                   & " } }");
-                              end if;
-                              Append (Buf, LF);
+                              HBNF_IR.Str (Look, C_Escape (To_String (Desc)));
+                              HBNF_IR.Str (Look, Fail);
+                              Emit_Op (Look);
                            end;
                         when B_Scope =>
                            if E.Path /= Null_Unbounded_String then
