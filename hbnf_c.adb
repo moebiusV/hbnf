@@ -7526,68 +7526,32 @@ Plain_Scope;
                                     end;
                                  end if;
                               end loop;
-                              Append (Buf, Ind & "if (" & (if E.Path = Null_Unbounded_String then "!(" else "(")
-                                & To_String (Cond) & ")) { " & Fail & " }");
-                              Append (Buf, LF);
+                              Emit_Op (HBNF_IR.Make ("grammar-is",
+                                [+Ind, +(if E.Path = Null_Unbounded_String then "!(" else "("), +To_String (Cond), +Fail]));
                            end;
                         when B_Eol =>
                            --  a line feed, a carriage return or the end of the input follows
-                           Append (Buf, Ind & "if (!(p->pos >= p->len || p->text[p->pos] == '\n' "
-                             & "|| p->text[p->pos] == '\r')) "
-                             & "{ fail(p, ""the end of a line"", 0, p->text + p->pos, 0); "
-                             & Fail & " }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("eol", [+Ind, +Fail]));
                         when B_Col_Test =>
                            --  `x where (col = 6)`: a test of the column at this position
-                           Append (Buf, Ind & "{ size_t b_ = p->pos; long c_ = 0; "
-                             & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
-                             & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } "
-                             & "if (!(" & To_String (E.Code) & ")) { fail(p, ""a column where `"
-                             & To_String (E.Path) & "`"", 0, p->text + p->pos, 0); " & Fail & " } }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("col-test", [+Ind, +To_String (E.Code), +To_String (E.Path), +Fail]));
                         when B_Col =>
                            --  the column: the code points since the line began
-                           Append (Buf, Ind & "{ size_t b_ = p->pos; long c_ = 0; "
-                             & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
-                             & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } HF("
-                             & Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of
-                                 (To_String (Rules (Owner).Name), To_String (E.Ctx))))
-                             & ") = c_; }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("col",
+                             [+Ind, +Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of (To_String (Rules (Owner).Name), To_String (E.Ctx))))]));
                         when B_Num =>
                            --  the number the element before matched
-                           Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_"
-                             & Ctx_Img (Base_Of (K))) & "long v_ = 0; size_t q_; "
-                             & "for (q_ = st_; q_ < k_; q_++) v_ = v_ * 10 + (p->text[q_] - '0'); HF("
-                             & Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of
-                                 (To_String (Rules (Owner).Name), To_String (E.Ctx))))
-                             & ") = v_; }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("num",
+                             [+Ind, +Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))),
+                              +Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of (To_String (Rules (Owner).Name), To_String (E.Ctx))))]));
                         when B_Val_Test =>
                            --  `x where (v <= 65535)`: the number the element before matched (a sign and digits), and the column it
                            --  starts in, tested; a value that does not satisfy it fails where the element began
-                           Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K)))
-                             & "long v_ = 0, c_ = 0; size_t q_ = st_, b_ = st_; int n_ = 0; "
-                             & "if (q_ < k_ && p->text[q_] == '-') { n_ = 1; q_++; } "
-                             & "for (; q_ < k_ && p->text[q_] >= '0' && p->text[q_] <= '9'; q_++) v_ = v_ * 10 + (p->text[q_] - '0'); "
-                             & "if (n_) v_ = -v_; "
-                             & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
-                             & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } (void) v_; (void) c_; "
-                             & "if (!(" & To_String (E.Code) & ")) { p->pos = st_; fail(p, ""a value where `"
-                             & To_String (E.Path) & "`"", 0, p->text + st_, 0); p->pos = k_; " & Fail & " } }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("val-test",
+                             [+Ind, +Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), +To_String (E.Code), +To_String (E.Path), +Fail]));
                         when B_Where =>
-                           Append (Buf, Ind & "{ " & Span_Of (Seg));
-                           Append (Buf, LF);
-                           Append (Buf, Ind & "  if (!where_" & Ctx_Img (E.Id)
-                             & " (p, p->text + st_, k_ - st_, " & Node_Ptr
-                             & ")) {");
-                           Append (Buf, LF);
-                           Append (Buf, Ind & "      p->pos = st_; fail(p, ""a "
-                             & "valid " & To_String (Rules (Owner).Name)
-                             & """, 0, p->text + st_, 0); p->pos = k_; "
-                             & Fail & " } }");
-                           Append (Buf, LF);
+                           Emit_Op (HBNF_IR.Make ("where",
+                             [+Ind, +Span_Of (Seg), +Ctx_Img (E.Id), +Node_Ptr, +To_String (Rules (Owner).Name), +Fail]));
                      end case;
                   when Bit_Field =>
                      null;     --  a rule with bit fields never reaches here (Split_Wire)
@@ -7605,12 +7569,10 @@ Plain_Scope;
          end if;
          --  What a `%scope` bound ends with the segment (preserving facts/counts on outer names).
          for I in reverse 1 .. Natural (Scopes.Length) loop
-            if To_String (Scopes (I)) (1) = '!' then
-               Append (Buf, Ind & "hbnf_scope_leave (" & To_String (Scopes (I)) (2 .. Length (Scopes (I))) & ");");
-            else
-               Append (Buf, Ind & "hbnf_scope_end (&" & To_String (Scopes (I)) & ");");
-            end if;
-            Append (Buf, LF);
+            Emit_Op (HBNF_IR.Make ("scope-leave",
+              [+Ind, +(if To_String (Scopes (I)) (1) = '!' then "leave" else "end"),
+               +(if To_String (Scopes (I)) (1) = '!' then To_String (Scopes (I)) (2 .. Length (Scopes (I)))
+                 else To_String (Scopes (I)))]));
          end loop;
       end Emit_Seq;
 

@@ -568,6 +568,14 @@ package body HBNF_IR.C is
    --    (guard "IND" "COND" "FAIL")                                   the clause of a rule with numeric parameters applies, or FAIL
    --    (spaces "IND" "COUNT" "FAIL")                                 exactly that many spaces
    --    (bol "IND" "TEST" "FAIL")                                     the position is the start of a line; TEST is the C `if (..) `
+   --    (grammar-is "IND" "!("|"(" "COND" "FAIL")                     the grammar in force is (not) one of those written
+   --    (eol "IND" "FAIL")                                            a line feed, a carriage return or the end of the input follows
+   --    (col-test "IND" "COND" "WHAT" "FAIL")                         a test of the column at this position
+   --    (col "IND" "SLOT")                                            the column is kept in a slot of the frame
+   --    (num "IND" "SPAN" "SLOT")                                     the number the element before matched is kept in a slot
+   --    (val-test "IND" "SPAN" "COND" "WHAT" "FAIL")                  the number the element before matched, and its column, tested
+   --    (where "IND" "SPAN" "ID" "NODE" "RULE" "FAIL")                the code of a `%where { }` is run on the text just matched
+   --    (scope-leave "IND" "leave"|"end" "VAR")                       what a scope bound ends with its segment
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -682,6 +690,38 @@ package body HBNF_IR.C is
            & A (3) & " } p->pos += (size_t)n_; }" & LF;
       elsif Op = "bol" then
          return A (1) & A (2) & "{ fail(p, ""the beginning of a line"", 0, p->text + p->pos, 0); " & A (3) & " }" & LF;
+      elsif Op = "grammar-is" then
+         return A (1) & "if (" & A (2) & A (3) & ")) { " & A (4) & " }" & LF;
+      elsif Op = "eol" then
+         return A (1) & "if (!(p->pos >= p->len || p->text[p->pos] == '\n' || p->text[p->pos] == '\r')) "
+           & "{ fail(p, ""the end of a line"", 0, p->text + p->pos, 0); " & A (2) & " }" & LF;
+      elsif Op = "col-test" then
+         return A (1) & "{ size_t b_ = p->pos; long c_ = 0; "
+           & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
+           & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } "
+           & "if (!(" & A (2) & ")) { fail(p, ""a column where `" & A (3) & "`"", 0, p->text + p->pos, 0); " & A (4) & " } }" & LF;
+      elsif Op = "col" then
+         return A (1) & "{ size_t b_ = p->pos; long c_ = 0; "
+           & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
+           & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } HF(" & A (2) & ") = c_; }" & LF;
+      elsif Op = "num" then
+         return A (1) & "{ " & A (2) & "long v_ = 0; size_t q_; "
+           & "for (q_ = st_; q_ < k_; q_++) v_ = v_ * 10 + (p->text[q_] - '0'); HF(" & A (3) & ") = v_; }" & LF;
+      elsif Op = "val-test" then
+         return A (1) & "{ " & A (2) & "long v_ = 0, c_ = 0; size_t q_ = st_, b_ = st_; int n_ = 0; "
+           & "if (q_ < k_ && p->text[q_] == '-') { n_ = 1; q_++; } "
+           & "for (; q_ < k_ && p->text[q_] >= '0' && p->text[q_] <= '9'; q_++) v_ = v_ * 10 + (p->text[q_] - '0'); "
+           & "if (n_) v_ = -v_; "
+           & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
+           & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } (void) v_; (void) c_; "
+           & "if (!(" & A (3) & ")) { p->pos = st_; fail(p, ""a value where `" & A (4) & "`"", 0, p->text + st_, 0); p->pos = k_; "
+           & A (5) & " } }" & LF;
+      elsif Op = "where" then
+         return A (1) & "{ " & A (2) & LF
+           & A (1) & "  if (!where_" & A (3) & " (p, p->text + st_, k_ - st_, " & A (4) & ")) {" & LF
+           & A (1) & "      p->pos = st_; fail(p, ""a valid " & A (5) & """, 0, p->text + st_, 0); p->pos = k_; " & A (6) & " } }" & LF;
+      elsif Op = "scope-leave" then
+         return A (1) & (if A (2) = "leave" then "hbnf_scope_leave (" & A (3) & ");" else "hbnf_scope_end (&" & A (3) & ");") & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -776,7 +816,8 @@ package body HBNF_IR.C is
          return Lower_Scalar (N);
       elsif Op in "skip-ws" | "expect" | "read-scalar" | "scan-skip" | "call-rule" | "call-scratch" | "fork"
         | "ctx-change" | "fact-put" | "fact-inc" | "fact-test" | "grammar-push" | "grammar-named" | "ctx-test" | "in-words" | "intersect" | "inside" | "bind-field" | "bind-code"
-        | "scope-enter" | "scope-mark" | "scope-import" | "keep-span" | "keep-frame" | "guard" | "spaces" | "bol" then
+        | "scope-enter" | "scope-mark" | "scope-import" | "keep-span" | "keep-frame" | "guard" | "spaces" | "bol"
+        | "grammar-is" | "eol" | "col-test" | "col" | "num" | "val-test" | "where" | "scope-leave" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
