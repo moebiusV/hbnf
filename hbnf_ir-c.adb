@@ -576,6 +576,12 @@ package body HBNF_IR.C is
    --    (val-test "IND" "SPAN" "COND" "WHAT" "FAIL")                  the number the element before matched, and its column, tested
    --    (where "IND" "SPAN" "ID" "NODE" "RULE" "FAIL")                the code of a `%where { }` is run on the text just matched
    --    (scope-leave "IND" "leave"|"end" "VAR")                       what a scope bound ends with its segment
+   --    (exit-scope "IND" "DECL" "CTXID" "MARK" "FILTER" "MODE")      each name bound in the scope: filter it, then run the exit code or test its count
+   --    (reread "IND" "SPAN" "FAIL" "TEMPLATE" "FACT" "HIDE" "RULE" "0"|"1")  `=> template`: the match is replaced and the parse starts again
+   --    (tree "IND" "TEMPLATE" "BACK" "RULE" "FAIL" "tape"|"")        `-> template`: the tree of the rule is as if the template had matched
+   --    (same-up-open "IND" "POS" "LEN") (same-up-close "IND")        the text to repeat is read through the frame
+   --    (same-front "IND" "word"|"plain" "WORDSCAN" "FRONT" "POS" "LEN" "CMP" "TAG" "FAIL")   a front, then the text kept as TAG
+   --    (same-text "IND" "POS" "LEN" "CMP" "TAG" "FAIL")              the text kept as TAG again
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -722,6 +728,71 @@ package body HBNF_IR.C is
            & A (1) & "      p->pos = st_; fail(p, ""a valid " & A (5) & """, 0, p->text + st_, 0); p->pos = k_; " & A (6) & " } }" & LF;
       elsif Op = "scope-leave" then
          return A (1) & (if A (2) = "leave" then "hbnf_scope_leave (" & A (3) & ");" else "hbnf_scope_end (&" & A (3) & ");") & LF;
+      elsif Op = "exit-scope" then
+         return A (1) & "{ " & A (2) & "hbnf_name_t *ex_ns_ = 0; size_t ex_n_ = hbnf_scope_names (CTX_" & A (3) & ", &" & A (4)
+           & ", &ex_ns_); size_t ex_i_;" & LF
+           & A (1) & "  for (ex_i_ = 0; ex_i_ < ex_n_; ex_i_++) {" & LF
+           & (if A (5) /= "" then A (1) & A (5) & LF else "")
+           & A (1) & A (6) & LF
+           & A (1) & "  }" & LF
+           & A (1) & "  free (ex_ns_);" & LF
+           & A (1) & "}" & LF;
+      elsif Op = "reread" then
+         return A (1) & "{ " & A (2) & "hbnf_sb sb_ = { 0, 0, 0 };" & LF
+           & A (1) & "  if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK"
+           & ")) { fail(p, ""a rewrite that ends"", 0, p->text + st_, 0); " & A (3) & " }" & LF
+           & A (4)
+           & (if A (5) /= "" then A (1) & A (5) & LF else "")
+           & (if A (6) /= "" then A (1) & A (6) & LF else "")
+           & A (1) & "  if (!hbnf_rr) hbnf_rr_len0 = p->len;  hbnf_reread (st_, k_, &sb_, """ & A (7) & """, "
+           & (if A (8) = "1" then "0" else "1") & ");  p->len = p->pos;   /* nothing more can match: "
+           & (if A (8) = "1" then "the parse is read again from its start" else "the rule that began here reads it again") & " */" & LF
+           & A (1) & "  " & A (3) & " }" & LF;
+      elsif Op = "tree" then
+         declare
+            Tape : constant Boolean := A (6) = "tape";
+            I    : constant String := A (1);
+         begin
+            return I & "{ hbnf_sb sb_ = { 0, 0, 0 };" & LF
+              & A (2)
+              & I & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);" & LF
+              & I & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);  t_[sb_.n] = 0;  free (sb_.s);" & LF
+              & I & "    sp_.text = t_;  sp_.len = sb_.n;  sp_.pos = 0;  sp_.err_pos = (size_t)-1;" & LF
+              & I & "    if (hbnf_td >= HBNF_MAX_TREE_DEPTH) { fail(p, ""a rewrite that ends"", 0, p->text + p->pos, 0); " & A (5) & " }" & LF
+              & (if A (3) /= "" then I & A (3) & LF else "")
+              & I & "    { int ok_;" & (if Tape then "  const char *ib_ = tape_ibase;  tape_ibase = t_;" else "")
+              & "  hbnf_td++;  ok_ = parse_rule_" & A (4) & " (&sp_, out) && sp_.pos == sp_.len;  hbnf_td--;"
+              & (if Tape then "  tape_ibase = ib_;" else "") & LF
+              & I & "      if (!ok_) { fail(p, ""a tree that is as `" & A (4) & "`"", 0, p->text + p->pos, 0); " & A (5) & " } }" & LF
+              & (if Tape then I & "    return true;" & LF else "")
+              & I & "  }" & LF
+              & I & "}" & LF;
+         end;
+      elsif Op = "same-up-open" then
+         return A (1) & "{ size_t upp_ = (size_t)" & A (2) & ", upl_ = (size_t)" & A (3) & ";" & LF;
+      elsif Op = "same-up-close" then
+         return A (1) & "}" & LF;
+      elsif Op = "same-front" then
+         declare
+            I    : constant String := A (1);
+            PL   : constant String := Img (A (4)'Length);
+            Bad  : constant String := "fail(p, ""`" & C_Escape (A (4)) & "` and the text kept as `" & A (8)
+              & "`"", 0, p->text + p->pos, 0); " & A (9);
+         begin
+            if A (2) = "word" then
+               return I & "{ size_t n_ = HBNF_WORD_AT(p, " & A (3) & ");" & LF
+                 & I & "  if (n_ != " & PL & " + " & A (6) & " || " & A (7) & " (p->text + p->pos, """ & C_Escape (A (4)) & """, " & PL
+                 & ") || " & A (7) & " (p->text + p->pos + " & PL & ", p->text + " & A (5) & ", " & A (6) & ")) { " & Bad & " }" & LF
+                 & I & "  p->pos += n_; }" & LF;
+            end if;
+            return I & "if (p->pos + " & PL & " + " & A (6) & " > p->len || " & A (7) & " (p->text + p->pos, """ & C_Escape (A (4))
+              & """, " & PL & ") || " & A (7) & " (p->text + p->pos + " & PL & ", p->text + " & A (5) & ", " & A (6) & ")) { " & Bad & " }" & LF
+              & I & "p->pos += " & PL & " + " & A (6) & ";" & LF;
+         end;
+      elsif Op = "same-text" then
+         return A (1) & "if (p->pos + " & A (3) & " > p->len || " & A (4) & " (p->text + p->pos, p->text + " & A (2) & ", " & A (3)
+           & ")) { fail(p, ""the same text again, `" & A (5) & "`"", 0, p->text + p->pos, 0); " & A (6) & " }" & LF
+           & A (1) & "p->pos += " & A (3) & ";" & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -817,7 +888,8 @@ package body HBNF_IR.C is
       elsif Op in "skip-ws" | "expect" | "read-scalar" | "scan-skip" | "call-rule" | "call-scratch" | "fork"
         | "ctx-change" | "fact-put" | "fact-inc" | "fact-test" | "grammar-push" | "grammar-named" | "ctx-test" | "in-words" | "intersect" | "inside" | "bind-field" | "bind-code"
         | "scope-enter" | "scope-mark" | "scope-import" | "keep-span" | "keep-frame" | "guard" | "spaces" | "bol"
-        | "grammar-is" | "eol" | "col-test" | "col" | "num" | "val-test" | "where" | "scope-leave" then
+        | "grammar-is" | "eol" | "col-test" | "col" | "num" | "val-test" | "where" | "scope-leave"
+        | "exit-scope" | "reread" | "tree" | "same-up-open" | "same-up-close" | "same-front" | "same-text" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
