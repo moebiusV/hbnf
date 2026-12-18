@@ -8261,10 +8261,7 @@ Plain_Scope;
         (Nums : String_Vectors.Vector; Buf : in out U; Ind : String) is
       begin
          for N of Nums loop
-            Append (Buf, Fill ("c_num_defer",
-              (H ("ind", Ind),
-               H ("field", C_Field (To_String (N))))));
-            Append (Buf, LF);
+            Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("num-defer", [+Ind, +C_Field (To_String (N))])));
          end loop;
       end Emit_Number_Deferrals;
 
@@ -8276,16 +8273,10 @@ Plain_Scope;
             declare
                F : constant String := C_Field (To_String (N));
             begin
-               Append (Buf, Fill ("c_num_convert",
-                 (H ("ind", Ind),
-                  H ("check",
-                    (if Check then "if (num_" & F & ") " else "")),
-                  H ("acc", Acc),
-                  H ("field", F),
-                  H ("convert",
-                    Scalar_Convert (To_String (N), "num_" & F)))));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("num-convert",
+                 [+Ind, +(if Check then "if (num_" & F & ") " else ""), +Acc, +F,
+                  +Scalar_Convert (To_String (N), "num_" & F)])));
             end;
-            Append (Buf, LF);
          end loop;
       end Emit_Number_Converts;
 
@@ -9504,20 +9495,11 @@ Plain_Scope;
             declare
                Nums : constant String_Vectors.Vector := Numeric_Fields (P);
             begin
-               Append (Buf, "    size_t save = p->pos;");
-               Append (Buf, LF);
-               if May_Alloc (Idx) then
-                  Append (Buf, "    hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();");
-                  Append (Buf, LF);
-               end if;
                --  The rule fills its caller's output directly: callers hand over a cleared
                --  value, and a rule that fails clears what it wrote.  No local copy, no
                --  clearing of it, no copying it out.
-               Append (Buf, LF & "#define r (*out)" & LF);
-               if Spans_On then
-                  Append (Buf, "    " & Span_Start (Ws, "r.", "save"));
-                  Append (Buf, LF);
-               end if;
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("rule-open",
+                 [+(if May_Alloc (Idx) then "arena" else ""), +(if Spans_On then Span_Start (Ws, "r.", "save") else "")])));
                Emit_Number_Deferrals (Nums, Buf, "    ");
                Emit_Alternation (Idx, P, "r.",
                                  "free_" & CN & "_fields(&r)", Num_Clears (Nums),
@@ -9530,45 +9512,20 @@ Plain_Scope;
                --  The last branch failed: free what it built (a list it
                --  had filled before a later token failed), as each
                --  earlier branch's failure does.
-               Append (Buf, "    p->pos = save; free_" & CN
-                 & "_fields(&r); memset(&r, 0, sizeof r); "
-                 & (if May_Alloc (Idx) then "hbnf_arena_back(am_); " else "") & "return false;");
-               Append (Buf, LF);
-               Append (Buf, "ok:");
-               Append (Buf, LF);
-               if Spans_On then
-                  Append (Buf, "    r._end = p->pos;");
-                  Append (Buf, LF);
-               end if;
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("rule-fail", [+CN, +(if May_Alloc (Idx) then "arena" else "")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("rule-ok", [+(if Spans_On then "span" else "")])));
                Emit_Number_Converts (Nums, "r.", True, Buf, "    ");
-               if R.Action_Code /= Null_Unbounded_String then
-                  Append (Buf, Fill ("c_rule_line",
-                    (H ("ind", "    "),
-                     H ("acc", "r."))));
-                  Append (Buf, LF);
-               end if;
-               Append (Buf, "    return true;");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("rule-return",
+                 [+(if R.Action_Code /= Null_Unbounded_String then "line" else "")])));
             end;
          else
             --  A struct sequence: match literals and references in order.
             declare
                Nums : constant String_Vectors.Vector := Numeric_Fields (P);
             begin
-               Append (Buf, "    size_t save = p->pos;");
-               Append (Buf, LF);
-               if May_Alloc (Idx) then
-                  Append (Buf, "    hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();");
-                  Append (Buf, LF);
-               end if;
-               --  The rule fills its caller's output directly: callers hand over a cleared
-               --  value, and a rule that fails clears what it wrote.  No local copy, no
-               --  clearing of it, no copying it out.
-               Append (Buf, LF & "#define r (*out)" & LF);
-               if Spans_On and then Analyze (Rules, Idx).Kind = Struct then
-                  Append (Buf, "    " & Span_Start (Ws, "r.", "save"));
-                  Append (Buf, LF);
-               end if;
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("rule-open",
+                 [+(if May_Alloc (Idx) then "arena" else ""),
+                  +(if Spans_On and then Analyze (Rules, Idx).Kind = Struct then Span_Start (Ws, "r.", "save") else "")])));
                Emit_Number_Deferrals (Nums, Buf, "    ");
                if Nums.Is_Empty then
                   Emit_Ladder (Idx, Ws, CN, Buf);
@@ -9585,19 +9542,11 @@ Plain_Scope;
                          & (if May_Alloc (Idx) then "hbnf_arena_back(am_); " else "")
                          & "p->pos = save; return false;",
                          Ws => Ws);
-               if Spans_On and then Analyze (Rules, Idx).Kind = Struct then
-                  Append (Buf, "    r._end = p->pos;");
-                  Append (Buf, LF);
-               end if;
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("rule-ok-tail",
+                 [+(if Spans_On and then Analyze (Rules, Idx).Kind = Struct then "span" else "")])));
                Emit_Number_Converts (Nums, "r.", False, Buf, "    ");
-               if R.Action_Code /= Null_Unbounded_String then
-                  Append (Buf, Fill ("c_rule_line",
-                    (H ("ind", "    "),
-                     H ("acc", "r."))));
-                  Append (Buf, LF);
-               end if;
-               Append (Buf, "    return true;");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("rule-return",
+                 [+(if R.Action_Code /= Null_Unbounded_String then "line" else "")])));
             end;
          end if;
       end Emit_Rule_Parser;

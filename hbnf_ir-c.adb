@@ -603,6 +603,11 @@ package body HBNF_IR.C is
    --    (alt-guard "IND" "LABEL" "TARGET" "TABLE1" "TABLE2")      the byte tables that rule a branch out before it is tried
    --    (alt-first-wins "IND" "ws"|"" "GUARD" "LABEL")            a branch is taken only if the next code point can follow the choice
    --    (alt-fork-used "IND" "N")                                 which branch a forked rule was read with
+   --    (num-defer "IND" "FIELD")  (num-convert "IND" "CHECK" "ACC" "FIELD" "CONVERT")   a number is read as text, and converted where the branch commits
+   --    (rule-open "arena"|"" "SPANSTART")      the head of a struct rule's body: where it began, the arena mark, `r`, the span start
+   --    (rule-fail "CNAME" "arena"|"")           the last branch failed: free what it built
+   --    (rule-ok "span"|"")  (rule-ok-tail "span"|"")   the label a matching branch goes to, with the end of the span; the end of the span alone
+   --    (rule-return "line"|"")                  the action's line number, and the return
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -1037,6 +1042,25 @@ package body HBNF_IR.C is
            & " bool g_ok = guard_" & A (3) & "(p); p->pos = g_sv; if (!g_ok) goto " & A (4) & "; }" & LF;
       elsif Op = "alt-fork-used" then
          return A (1) & "hbnf_fork_used = " & A (2) & ";" & LF;
+      elsif Op = "num-defer" then
+         return A (1) & "const char *num_" & A (2) & " = NULL;" & LF;
+      elsif Op = "num-convert" then
+         return A (1) & A (2) & A (3) & A (4) & " = " & A (5) & ";" & LF;
+      elsif Op = "rule-open" then
+         return "    size_t save = p->pos;" & LF
+           & (if A (1) = "arena" then "    hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();" & LF else "")
+           & LF & "#define r (*out)" & LF
+           & (if A (2) /= "" then "    " & A (2) & LF else "");
+      elsif Op = "rule-fail" then
+         return "    p->pos = save; free_" & A (1) & "_fields(&r); memset(&r, 0, sizeof r); "
+           & (if A (2) = "arena" then "hbnf_arena_back(am_); " else "") & "return false;" & LF;
+      elsif Op = "rule-ok" then
+         return "ok:" & LF & (if A (1) = "span" then "    r._end = p->pos;" & LF else "");
+      elsif Op = "rule-ok-tail" then
+         return (if A (1) = "span" then "    r._end = p->pos;" & LF else "");
+      elsif Op = "rule-return" then
+         return (if A (1) = "line" then "    { size_t _l, _c; line_col(p, save, &_l, &_c); r._line = _l; }" & LF else "")
+           & "    return true;" & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1137,7 +1161,8 @@ package body HBNF_IR.C is
         | "declare-span" | "declare-start" | "declare-before" | "set-after" | "restore"
         | "alt-reset" | "alt-mark" | "alt-hoist" | "alt-resume" | "alt-dispatch"
         | "alt-tag" | "alt-kind" | "alt-goto" | "alt-label" | "alt-void" | "run-declare" | "run-save" | "run-back" | "alt-guard"
-        | "alt-first-wins" | "alt-fork-used" then
+        | "alt-first-wins" | "alt-fork-used"
+        | "num-defer" | "num-convert" | "rule-open" | "rule-fail" | "rule-ok" | "rule-ok-tail" | "rule-return" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
