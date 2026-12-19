@@ -8435,10 +8435,8 @@ Plain_Scope;
                         --  A variable the emit code names starts at zero, so an alternative that
                         --  did not run leaves it empty; one it never names is only a place for
                         --  the call to put its value.
-                        Append (Buf, "    " & C_Type_Of (Rules, N) & " " & C_Field (N) & ";"
-                          & (if Mentioned (C_Field (N)) or else Needs_Clear (N)
-                             then "  memset(&" & C_Field (N) & ", 0, sizeof " & C_Field (N) & ");"
-                             else "") & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-local",
+                          [+C_Type_Of (Rules, N), +C_Field (N), +(if Mentioned (C_Field (N)) or else Needs_Clear (N) then "clear" else "")])));
                      end if;
                   end;
                end if;
@@ -8796,20 +8794,21 @@ Plain_Scope;
                      Cur_Alt_Tape := To_Unbounded_String ("rba" & Id & "_" & Img (K));
                   end if;
                end loop;
-               Append (Buf, Ind & "{ size_t as" & Id & " = p->pos;  " & Save ("a" & Id) & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-open", [+Ind, +Id, +Save ("a" & Id)])));
                if Dispatch then
-                  if Ws and then not Skip_Done then
-                     Append (Buf, Ind & "  skip_ws(p);" & LF);
-                  end if;
-                  Append (Buf, Ind & "  switch (p->pos < p->len ? (unsigned char)p->text[p->pos] : 256) {" & LF);
-                  for K in Sets'Range loop
-                     for Q in 1 .. HBNF_Lookahead.Range_Count (Sets (K)) loop
-                        for Ch in HBNF_Lookahead.Range_Lo (Sets (K), Q) .. HBNF_Lookahead.Range_Hi (Sets (K), Q) loop
-                           Append (Buf, Ind & "  case " & Img (Ch) & ": goto br" & Id & "_" & Img (K) & ";" & LF);
+                  declare
+                     Sw : constant HBNF_IR.Node_Access :=
+                       HBNF_IR.Make ("v-switch", [+Ind, +Id, +Fail, +(if Ws and then not Skip_Done then "ws" else "")]);
+                  begin
+                     for K in Sets'Range loop
+                        for Q in 1 .. HBNF_Lookahead.Range_Count (Sets (K)) loop
+                           for Ch in HBNF_Lookahead.Range_Lo (Sets (K), Q) .. HBNF_Lookahead.Range_Hi (Sets (K), Q) loop
+                              HBNF_IR.Add (Sw, HBNF_IR.Make ("case", [+Img (Ch), +Img (K)]));
+                           end loop;
                         end loop;
                      end loop;
-                  end loop;
-                  Append (Buf, Ind & "  default: " & Fail & LF & Ind & "  }" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (Sw));
+                  end;
                end if;
                declare
                   --  Alternatives that begin alike read the shared elements once, then try their own rests
@@ -8823,12 +8822,12 @@ Plain_Scope;
                      Nd : constant HBNF_Lookahead.Unit := Pl.Units (Un);
                   begin
                      if Nd.Kind in HBNF_Lookahead.Leaf then
-                        Append (Buf, Ind2 & "{" & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-block-open", [+Ind2])));
                         Skip_Done := Dispatch;
                         Seq_Range (V, Nd.First, Nd.Last, Failg, Ind2 & "  ");
                         Skip_Done := False;
-                        Append (Buf, Ind2 & "  goto done" & Id & ";" & LF);
-                        Append (Buf, Ind2 & "}" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-goto-done", [+Ind2, +Id])));
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-block-close", [+Ind2])));
                         return;
                      end if;
                      Pn := Pn + 1;
@@ -8839,22 +8838,22 @@ Plain_Scope;
                         NK : constant Natural := Natural (Nd.Kids.Length);
                         Mine : constant Natural := Pn;
                      begin
-                        Append (Buf, Ind2 & "{" & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-block-open", [+Ind2])));
                         Seq_Range (V, Nd.First, Nd.Last, Failg, Ind2 & "  ");
                         Ln := Last_Name;
-                        Append (Buf, Ind2 & "  size_t " & Pf & " = p->pos;  " & Save ("p" & Id & "_" & Img (Mine)) & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-run-save", [+Ind2, +Pf, +Save ("p" & Id & "_" & Img (Mine))])));
                         for Kid of Nd.Kids loop
                            Q := Q + 1;
                            Last_Name := Ln;
                            if Q < NK then
                               Node (Kid, "goto pn" & Id & "_" & Img (Mine) & "_" & Img (Q) & ";", Ind2 & "  ");
-                              Append (Buf, Ind2 & "  pn" & Id & "_" & Img (Mine) & "_" & Img (Q) & ": p->pos = " & Pf & "; "
-                                & Restore ("p" & Id & "_" & Img (Mine)) & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-run-back",
+                                [+Ind2, +("pn" & Id & "_" & Img (Mine) & "_" & Img (Q)), +Pf, +Restore ("p" & Id & "_" & Img (Mine))])));
                            else
                               Node (Kid, Failg, Ind2 & "  ");
                            end if;
                         end loop;
-                        Append (Buf, Ind2 & "}" & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-block-close", [+Ind2])));
                      end;
                   end Node;
                begin
@@ -8865,26 +8864,26 @@ Plain_Scope;
                         Next : constant String := "goto alt" & Id & "_" & Img (N) & ";";
                      begin
                         if Dispatch then
-                           Append (Buf, Ind & "  br" & Id & "_" & Img (N) & ": ;" & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-label", [+Ind, +("br" & Id & "_" & Img (N)), +""])));
                         end if;
                         Node (Tn, (if Last or else Dispatch then Fail else Next), Ind & "  ");
                         if not Last and then not Dispatch then
-                           Append (Buf, Ind & "  alt" & Id & "_" & Img (N) & ": p->pos = as"
-                             & Id & "; " & Restore ("a" & Id) & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-label",
+                             [+Ind, +("alt" & Id & "_" & Img (N)), +("p->pos = as" & Id & "; " & Restore ("a" & Id))])));
                         end if;
                      end;
                   end loop;
                end;
-               Append (Buf, Ind & "  done" & Id & ": ;" & LF & Ind & "}" & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-close", [+Ind, +Id])));
                Cur_Alt_Tape := Saved_Alt_Tape;
             end;
          end Gen;
       begin
-         Append (Buf, "    size_t start_ = p->pos;" & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-start", [+""])));
          Locals (R.Pattern);
          Gen (R.Pattern, 1, Natural (R.Pattern.Length),
               "p->pos = start_; return false;", "    ");
-         Append (Buf, "    return true;" & LF);
+Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-end", [+""])));
       end Emit_Valued;
 
       --  ---- ladders of binary operators ----

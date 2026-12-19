@@ -616,6 +616,13 @@ package body HBNF_IR.C is
    --    (emit-code "IND" "CODE")            the code of an `%emit`, in a block of its own
    --    (repeat-open "IND" "ID" "SAVE" "MAX"|"")  (repeat-guard "IND" "ID" "ws"|"" "TABLE")  (repeat-close "IND" "ID" "MIN"|"" "FAIL")
    --                                        an element as often as its bounds say (valued rules); the guard is the table of bytes it can begin with
+   --    (v-start "") (v-end "")                         the start of a valued rule's body, and its return
+   --    (v-local "TYPE" "FIELD" "clear"|"")             a local that stands for a field; cleared when the emit code names it
+   --    (v-open "IND" "ID" "SAVE") (v-close "IND" "ID")   an alternation: where it began, and the label the branches go to when done
+   --    (v-switch "IND" "ID" "FAIL" "ws"|"" (case "BYTE" "BRANCH")...)   the next byte picks the branch
+   --    (v-block-open "IND") (v-block-close "IND") (v-goto-done "IND" "ID")   a branch
+   --    (v-run-save "IND" "NAME" "SAVE") (v-run-back "IND" "LABEL" "NAME" "RESTORE")   a shared beginning of branches, and back to just after it
+   --    (v-label "IND" "LABEL" "STMT")                  a label, with the statement that follows it ("" for an empty one)
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -1119,6 +1126,40 @@ package body HBNF_IR.C is
          return A (1) & "size_t " & A (2) & " = p->pos;" & LF;
       elsif Op = "scope-open" then
          return A (1) & "hbnf_mark_t " & A (2) & " = hbnf_mark();" & LF;
+      elsif Op = "v-start" then
+         return "    size_t start_ = p->pos;" & LF;
+      elsif Op = "v-end" then
+         return "    return true;" & LF;
+      elsif Op = "v-local" then
+         return "    " & A (1) & " " & A (2) & ";" & (if A (3) = "clear" then "  memset(&" & A (2) & ", 0, sizeof " & A (2) & ");" else "") & LF;
+      elsif Op = "v-open" then
+         return A (1) & "{ size_t as" & A (2) & " = p->pos;  " & A (3) & LF;
+      elsif Op = "v-close" then
+         return A (1) & "  done" & A (2) & ": ;" & LF & A (1) & "}" & LF;
+      elsif Op = "v-switch" then
+         declare
+            I : constant String := A (1);
+            R : Unbounded_String := To_Unbounded_String ((if A (4) = "ws" then I & "  skip_ws(p);" & LF else "")
+              & I & "  switch (p->pos < p->len ? (unsigned char)p->text[p->pos] : 256) {" & LF);
+         begin
+            for C of N.Kids loop
+               Append (R, I & "  case " & To_String (C.Atoms (1).Text) & ": goto br" & A (2) & "_" & To_String (C.Atoms (2).Text) & ";" & LF);
+            end loop;
+            Append (R, I & "  default: " & A (3) & LF & I & "  }" & LF);
+            return To_String (R);
+         end;
+      elsif Op = "v-block-open" then
+         return A (1) & "{" & LF;
+      elsif Op = "v-block-close" then
+         return A (1) & "}" & LF;
+      elsif Op = "v-goto-done" then
+         return A (1) & "  goto done" & A (2) & ";" & LF;
+      elsif Op = "v-run-save" then
+         return A (1) & "  size_t " & A (2) & " = p->pos;  " & A (3) & LF;
+      elsif Op = "v-run-back" then
+         return A (1) & "  " & A (2) & ": p->pos = " & A (3) & "; " & A (4) & LF;
+      elsif Op = "v-label" then
+         return A (1) & "  " & A (2) & ": " & (if A (3) = "" then ";" else A (3)) & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1221,7 +1262,9 @@ package body HBNF_IR.C is
         | "alt-tag" | "alt-kind" | "alt-goto" | "alt-label" | "alt-void" | "run-declare" | "run-save" | "run-back" | "alt-guard"
         | "alt-first-wins" | "alt-fork-used"
         | "num-defer" | "num-convert" | "rule-open" | "rule-fail" | "rule-ok" | "rule-ok-tail" | "rule-return" | "ladder" | "scan-keep" | "call-plain" | "byte-range" | "emit-code"
-        | "repeat-open" | "repeat-guard" | "repeat-close" | "scope-open" | "declare-init" then
+        | "repeat-open" | "repeat-guard" | "repeat-close" | "scope-open" | "declare-init"
+        | "v-start" | "v-end" | "v-local" | "v-open" | "v-close" | "v-switch" | "v-block-open" | "v-block-close" | "v-goto-done"
+        | "v-run-save" | "v-run-back" | "v-label" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
