@@ -608,6 +608,7 @@ package body HBNF_IR.C is
    --    (rule-fail "CNAME" "arena"|"")           the last branch failed: free what it built
    --    (rule-ok "span"|"")  (rule-ok-tail "span"|"")   the label a matching branch goes to, with the end of the span; the end of the span alone
    --    (rule-return "line"|"")                  the action's line number, and the return
+   --    (ladder "LEVELS" "ws"|"" "LO" "HI" "FAIL" "OPERAND" (level "CALL")...)   a chain of single-level rules: one look past the first operand, then each level
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -1061,6 +1062,25 @@ package body HBNF_IR.C is
       elsif Op = "rule-return" then
          return (if A (1) = "line" then "    { size_t _l, _c; line_col(p, save, &_l, &_c); r._line = _l; }" & LF else "")
            & "    return true;" & LF;
+      elsif Op = "ladder" then
+         declare
+            M    : constant Natural := Natural'Value (A (1));
+            Skip : constant String := (if A (2) = "ws" then "        skip_ws(p);" & LF else "");
+            R    : Unbounded_String :=
+              To_Unbounded_String ("    /* a ladder of " & A (1) & " level" & (if M = 1 then "" else "s")
+                & ": one look past the first operand */" & LF & "    if (p->quiet) {" & LF & Skip
+                & "        if (!" & A (6) & ") " & A (5) & LF & Skip
+                & "        if (p->pos >= p->len) return true;" & LF
+                & "        { unsigned b_ = (unsigned char)p->text[p->pos];" & LF
+                & "          if (b_ >= 128 || !(((b_ < 64 ? 0x" & A (3) & "ULL : 0x" & A (4)
+                & "ULL) >> (b_ & 63)) & 1ULL)) return true; }" & LF);
+         begin
+            for L of N.Kids loop
+               Append (R, Skip & "        if (!" & To_String (L.Atoms (1).Text) & ") " & A (5) & LF);
+            end loop;
+            Append (R, "        return true;" & LF & "    }" & LF);
+            return To_String (R);
+         end;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1162,7 +1182,7 @@ package body HBNF_IR.C is
         | "alt-reset" | "alt-mark" | "alt-hoist" | "alt-resume" | "alt-dispatch"
         | "alt-tag" | "alt-kind" | "alt-goto" | "alt-label" | "alt-void" | "run-declare" | "run-save" | "run-back" | "alt-guard"
         | "alt-first-wins" | "alt-fork-used"
-        | "num-defer" | "num-convert" | "rule-open" | "rule-fail" | "rule-ok" | "rule-ok-tail" | "rule-return" then
+        | "num-defer" | "num-convert" | "rule-open" | "rule-fail" | "rule-ok" | "rule-ok-tail" | "rule-return" | "ladder" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);

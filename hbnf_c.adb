@@ -9067,25 +9067,21 @@ Plain_Scope;
             Hi : constant String := Hex16 (Bits (64 .. 127));
             Skip : constant String := (if Ws then "        skip_ws(p);" & LF else "");
          begin
-            Append (Buf, "    /* a ladder of " & Img (M) & " level" & (if M = 1 then "" else "s")
-              & ": one look past the first operand */" & LF);
-            Append (Buf, "    if (p->quiet) {" & LF);
-            Append (Buf, Skip);
-            Append (Buf, "        if (!parse_rule_" & C_Name (To_String (Rules (Opd).Name)) & "(p, &"
-              & To_String (Path (M)) & "." & C_Field (To_String (Rules (Opd).Name)) & ")) " & Fail & LF);
-            Append (Buf, Skip);
-            Append (Buf, "        if (p->pos >= p->len) return true;" & LF);
-            Append (Buf, "        { unsigned b_ = (unsigned char)p->text[p->pos];" & LF);
-            Append (Buf, "          if (b_ >= 128 || !(((b_ < 64 ? 0x" & Lo & "ULL : 0x" & Hi
-              & "ULL) >> (b_ & 63)) & 1ULL)) return true; }" & LF);
-            for K in reverse 1 .. M loop
-               Append (Buf, Skip);
-               Append (Buf, "        if (!parse_rule_" & C_Name (To_String (Rules (Level (C (K)).List).Name))
-                 & "(p, &" & To_String (Path (K)) & "."
-                 & C_Field (To_String (Rules (Level (C (K)).List).Name)) & ")) " & Fail & LF);
-            end loop;
-            Append (Buf, "        return true;" & LF);
-            Append (Buf, "    }" & LF);
+            declare
+               Ld : constant HBNF_IR.Node_Access :=
+                 HBNF_IR.Make ("ladder",
+                   [+Img (M), +(if Ws then "ws" else ""), +Lo, +Hi, +Fail,
+                    +("parse_rule_" & C_Name (To_String (Rules (Opd).Name)) & "(p, &"
+                      & To_String (Path (M)) & "." & C_Field (To_String (Rules (Opd).Name)) & ")")]);
+            begin
+               --  one level a child, the innermost first
+               for K in reverse 1 .. M loop
+                  HBNF_IR.Add (Ld, HBNF_IR.Make ("level",
+                    [+("parse_rule_" & C_Name (To_String (Rules (Level (C (K)).List).Name))
+                       & "(p, &" & To_String (Path (K)) & "." & C_Field (To_String (Rules (Level (C (K)).List).Name)) & ")")]));
+               end loop;
+               Append (Buf, HBNF_IR.C.Lower (Ld));
+            end;
          end;
       end Emit_Ladder;
 
