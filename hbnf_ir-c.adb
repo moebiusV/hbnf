@@ -583,13 +583,14 @@ package body HBNF_IR.C is
    --    (same-front "IND" "word"|"plain" "WORDSCAN" "FRONT" "POS" "LEN" "CMP" "TAG" "FAIL")   a front, then the text kept as TAG
    --    (same-text "IND" "POS" "LEN" "CMP" "TAG" "FAIL")              the text kept as TAG again
    --    (pick-repeat "IND" "GID" "MIN" "MAX" "FAIL" (member "CNAME" "ACCFIELD" (text ..))...)   `choose n with replacement`: each list rule as often as it comes, counted
-   --    (any-order "IND" "GID" "N" "choose"|"" "PRE" "CHECK" (member "SJ" "COND" "NODE" "INDEX" (text ..))...)
+   --    (any-order "IND" "GID" "N" "choose"|"" "PRE" "CHECK" (member "SJ" "COND" "HEAD" "INDEX" (text ..))...)
    --                       `all of ( .. )`, `choose`, `permute`: the members not yet taken are tried; PRE is the cap test of a pass, CHECK what must hold at the end
    --    (lookahead "IND" "not"|"and" "ws"|"" "DESC" "FAIL" CHILD...)   `!x`, `&x`: x is run on a copy of the parser and nothing is consumed; a child is
    --       (branch-open) | (skip) | (lit "MATCHER" "LITERAL") | (scan "SCANNER") | (rule-rollback "TYPE" "SAVE" "CNAME" "RESTORE")
    --       | (rule-phrase "TYPE" "CNAME" "ctx"|"" "FREE") | (branch-close)
    --    (declare-span "IND" "TAGID")        the place and length of a kept text, both 0
    --    (declare-start "IND" "VAR")         VAR = where the segment (or the element) began
+   --    (declare-init "IND" "VAR")          the same, in one statement (valued rules)  (scope-open "IND" "VAR")  where the scope to end began
    --    (declare-before "IND" "B" "A") (set-after "IND" "A")   where the position stood before and after a self-skipping element
    --    (restore "IND" "STMT")              put the position back when the element before skipped nothing
    --    (alt-reset "IND" "CX" "FREE" "CLEARS" "unwind"|"" (zero "FIELD")...)   what a failed branch leaves is put back: contexts, position, fields
@@ -609,6 +610,12 @@ package body HBNF_IR.C is
    --    (rule-ok "span"|"")  (rule-ok-tail "span"|"")   the label a matching branch goes to, with the end of the span; the end of the span alone
    --    (rule-return "line"|"")                  the action's line number, and the return
    --    (ladder "LEVELS" "ws"|"" "LO" "HI" "FAIL" "OPERAND" (level "CALL")...)   a chain of single-level rules: one look past the first operand, then each level
+   --    (scan-keep "IND" "SCANNER" "NAME" "FAIL" "empty-ok"|"" "FIELD"|"")   a rule of characters read by its scanner, its text kept in FIELD (valued rules)
+   --    (call-plain "IND" "CALL" "FAIL")    a rule called into a local, or FAIL
+   --    (byte-range "IND" "LO" "HI" "FAIL") one byte of the range
+   --    (emit-code "IND" "CODE")            the code of an `%emit`, in a block of its own
+   --    (repeat-open "IND" "ID" "SAVE" "MAX"|"")  (repeat-guard "IND" "ID" "ws"|"" "TABLE")  (repeat-close "IND" "ID" "MIN"|"" "FAIL")
+   --                                        an element as often as its bounds say (valued rules); the guard is the table of bytes it can begin with
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -852,11 +859,9 @@ package body HBNF_IR.C is
             for M of N.Kids loop
                declare
                   Sj : constant String := To_String (M.Atoms (1).Text);
-                  Nd : constant String := To_String (M.Atoms (3).Text);
                begin
                   Append (R, I & "    if (" & To_String (M.Atoms (2).Text) & ") { size_t sv" & Sj & " = p->pos;"
-                    & (if Nd /= "" then "  unsigned char rb" & Sj & "[sizeof *(" & Nd & ")];  memcpy (rb" & Sj & ", " & Nd
-                       & ", sizeof rb" & Sj & ");" else "") & LF);
+                    & To_String (M.Atoms (3).Text) & LF);
                   Append (R, To_String (M.Kids.First_Element.Atoms (1).Text));
                   Append (R, I & "      if (p->pos > sv" & Sj & ") { ao" & Gid & "[" & To_String (M.Atoms (4).Text) & "] = 1; an" & Gid & "++;"
                     & (if Cmb then "" else "  continue;") & " } }" & LF
@@ -1081,6 +1086,39 @@ package body HBNF_IR.C is
             Append (R, "        return true;" & LF & "    }" & LF);
             return To_String (R);
          end;
+      elsif Op = "scan-keep" then
+         return A (1) & "{ size_t n_ = " & A (2) & "(p->text, p->pos, p->len);"
+           & (if A (5) = "empty-ok" then "" else " if (!n_) { fail(p, """ & A (3) & """, 0, p->text + p->pos, 0); " & A (4) & " }")
+           & (if A (6) = "" then "" else " " & A (6) & " = hbnf_mkstr (p->text + p->pos, n_);")
+           & " p->pos += n_; }" & LF;
+      elsif Op = "call-plain" then
+         return A (1) & "if (!" & A (2) & ") { " & A (3) & " }" & LF;
+      elsif Op = "byte-range" then
+         return A (1) & "if (p->pos >= p->len || (unsigned char)p->text[p->pos] < " & A (2)
+           & " || (unsigned char)p->text[p->pos] > " & A (3) & ") { fail(p, ""a character in the range"", 0, "
+           & "p->text + p->pos, 0); " & A (4) & " } p->pos++;" & LF;
+      elsif Op = "emit-code" then
+         return A (1) & "{" & LF & A (1) & "    " & A (2) & LF & A (1) & "}" & LF;
+      elsif Op = "repeat-open" then
+         return A (1) & "{ size_t cnt" & A (2) & " = 0;" & LF
+           & A (1) & "  for (;;) {" & LF
+           & A (1) & "    size_t sv" & A (2) & " = p->pos;  " & A (3) & LF
+           & (if A (4) /= "" then A (1) & "    if (cnt" & A (2) & " >= " & A (4) & ") break;" & LF else "");
+      elsif Op = "repeat-guard" then
+         return (if A (3) = "ws" then A (1) & "    skip_ws(p);" & LF else "")
+           & A (1) & "    { static const unsigned char gt_" & A (2) & "[256] = {" & A (4)
+           & "}; if (p->pos >= p->len || !gt_" & A (2) & "[(unsigned char)p->text[p->pos]]) { p->pos = sv"
+           & A (2) & "; break; } }" & LF;
+      elsif Op = "repeat-close" then
+         return A (1) & "    cnt" & A (2) & "++;" & LF
+           & A (1) & "    if (p->pos == sv" & A (2) & ") break;" & LF
+           & A (1) & "  }" & LF
+           & (if A (3) /= "" then A (1) & "  if (cnt" & A (2) & " < " & A (3) & ") { " & A (4) & " }" & LF else "")
+           & A (1) & "}" & LF;
+      elsif Op = "declare-init" then
+         return A (1) & "size_t " & A (2) & " = p->pos;" & LF;
+      elsif Op = "scope-open" then
+         return A (1) & "hbnf_mark_t " & A (2) & " = hbnf_mark();" & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1182,7 +1220,8 @@ package body HBNF_IR.C is
         | "alt-reset" | "alt-mark" | "alt-hoist" | "alt-resume" | "alt-dispatch"
         | "alt-tag" | "alt-kind" | "alt-goto" | "alt-label" | "alt-void" | "run-declare" | "run-save" | "run-back" | "alt-guard"
         | "alt-first-wins" | "alt-fork-used"
-        | "num-defer" | "num-convert" | "rule-open" | "rule-fail" | "rule-ok" | "rule-ok-tail" | "rule-return" | "ladder" then
+        | "num-defer" | "num-convert" | "rule-open" | "rule-fail" | "rule-ok" | "rule-ok-tail" | "rule-return" | "ladder" | "scan-keep" | "call-plain" | "byte-range" | "emit-code"
+        | "repeat-open" | "repeat-guard" | "repeat-close" | "scope-open" | "declare-init" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);

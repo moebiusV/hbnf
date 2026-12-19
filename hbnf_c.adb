@@ -6692,7 +6692,8 @@ package body HBNF_C is
                                      Active_Scope => Plain_Scope);
                            Mn := HBNF_IR.Make ("member",
                              [+Sj, +(if Cmb then "an" & Gid & " < " & Img (PMax) else "!ao" & Gid & "[" & Img (J - 1) & "]"),
-                              +(if Snap then Node_Ptr else ""), +Img (J - 1)]);
+                              +(if Snap then "  unsigned char rb" & Sj & "[sizeof *(" & Node_Ptr & ")];  memcpy (rb" & Sj & ", "
+                                              & Node_Ptr & ", sizeof rb" & Sj & ");" else ""), +Img (J - 1)]);
                            HBNF_IR.Str (Tn, To_String (Mb));
                            HBNF_IR.Add (Mn, Tn);
                            HBNF_IR.Add (An, Mn);
@@ -8461,7 +8462,7 @@ Plain_Scope;
             procedure Skip is
             begin
                if Ws and then not Skip_Done then
-                  Append (Buf, Ind & "skip_ws(p);" & LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("skip-ws", [+Ind])));
                end if;
                Skip_Done := False;
             end Skip;
@@ -8473,8 +8474,7 @@ Plain_Scope;
                      Fn  : constant String := Lit_Fn (Idx, E.No_Case, Lit);
                   begin
                      Skip;
-                     Append (Buf, Ind & "if (!" & Fn & "(p, """ & C_Escape (Lit) & """, "
-                       & Img (Lit'Length) & ")) { " & Fail & " }" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("expect", [+Ind, +Fn, +Lit, +Fail])));
                   end;
                when Name =>
                   declare
@@ -8483,11 +8483,9 @@ Plain_Scope;
                      Skip;
                      Last_Name := To_Unbounded_String (C_Field (N));
                      if Is_Core (N) then
-                        Append (Buf, Ind & "{ size_t n = " & Scalar_Scan_Fn (Rules, N)
-                          & "(p->text, p->pos, p->len); if (!n" & Scalar_Reject (N, "n")
-                          & ") { fail(p, """ & Core_Desc (N) & """, 0, p->text + p->pos, 0); "
-                          & Fail & " } " & C_Field (N) & " = " & Scalar_Value (N, "n")
-                          & "; p->pos += n; }" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("read-scalar",
+                          [+Ind, +Scalar_Scan_Fn (Rules, N), +Scalar_Reject (N, "n"), +Core_Desc (N), +Fail,
+                           +(C_Field (N) & " = " & Scalar_Value (N, "n"))])));
                      elsif Is_Char_Rule (Rules, N) and then not Needs_Parse_Fn (Rules, N)
                        and then Find (N) /= 0
                        and then Rules (Find (N)).Jet_Code = Null_Unbounded_String
@@ -8503,25 +8501,22 @@ Plain_Scope;
                               and then Rules (J).Pattern (1).Min = 0)
                              or else Null_Flags (J);
                         begin
-                           Append (Buf, Ind & "{ size_t n_ = " & Rule_Scanner (Rules, N)
-                             & "(p->text, p->pos, p->len);"
-                             & (if Opt then ""
-                                else " if (!n_) { fail(p, """ & N & """, 0, p->text + p->pos, 0); "
-                                     & Fail & " }")
-                             & (if Is_Hidden (N) then ""
-                                else " " & C_Field (N) & " = hbnf_mkstr (p->text + p->pos, n_);")
-                             & " p->pos += n_; }" & LF);
+                           Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("scan-keep",
+                             [+Ind, +Rule_Scanner (Rules, N), +N, +Fail, +(if Opt then "empty-ok" else ""),
+                              +(if Is_Hidden (N) then "" else C_Field (N))])));
                         end;
                      else
                         --  the quiet body calls the quiet bodies, which every rule that is called has
                         --  (but not one that puts the contexts back: that keeps its wrapper, and has
                         --  no prototype of its body)
-                        Append (Buf, Ind & "if (!" & Rule_Call (RN, E,
-                          (if Quiet and then Needs_Parse_Fn (Rules, N)
-                             and then not (Ctx_On and then Find (N) > 0 and then Rule_Binds (Find (N)))
-                           then "parse_body_" else "parse_rule_") & C_Name (N)
-                          & "(p, &" & C_Field (N) & ")")
-                          & ") { " & Fail & " }" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("call-plain",
+                          [+Ind,
+                           +Rule_Call (RN, E,
+                              (if Quiet and then Needs_Parse_Fn (Rules, N)
+                                 and then not (Ctx_On and then Find (N) > 0 and then Rule_Binds (Find (N)))
+                               then "parse_body_" else "parse_rule_") & C_Name (N)
+                              & "(p, &" & C_Field (N) & ")"),
+                           +Fail])));
                      end if;
                   end;
                when Group =>
@@ -8532,17 +8527,14 @@ Plain_Scope;
                      return;
                   end if;
                   Skip;
-                  Append (Buf, Ind & "if (p->pos >= p->len || (unsigned char)p->text[p->pos] < "
-                    & Img (Natural (E.Lo)) & " || (unsigned char)p->text[p->pos] > "
-                    & Img (Natural (E.Hi)) & ") { fail(p, ""a character in the range"", 0, "
-                    & "p->text + p->pos, 0); " & Fail & " } p->pos++;" & LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("byte-range",
+                    [+Ind, +Img (Natural (E.Lo)), +Img (Natural (E.Hi)), +Fail])));
                when Block =>
                   if E.Op = B_Emit then
                      --  the code runs in the quiet pass only: the body the pass that reads a
                      --  failure again uses has none
                      if Quiet then
-                        Append (Buf, Ind & "{" & LF & Ind & "    "
-                          & Code_Of (To_String (E.Code)) & LF & Ind & "}" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("emit-code", [+Ind, +Code_Of (To_String (E.Code))])));
                      end if;
                   else
                      Element_Seq (E, Fail, Ind);
@@ -8582,12 +8574,8 @@ Plain_Scope;
             declare
                Id : constant String := Fresh;
             begin
-               Append (Buf, Ind & "{ size_t cnt" & Id & " = 0;" & LF
-                 & Ind & "  for (;;) {" & LF
-                 & Ind & "    size_t sv" & Id & " = p->pos;  " & Save ("l" & Id) & LF);
-               if E.Max >= 0 then
-                  Append (Buf, Ind & "    if (cnt" & Id & " >= " & Img (Natural (E.Max)) & ") break;" & LF);
-               end if;
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("repeat-open",
+                 [+Ind, +Id, +Save ("l" & Id), +(if E.Max >= 0 then Img (Natural (E.Max)) else "")])));
                --  A part that begins with an emit is entered only when the next byte can start
                --  it (the analysis has seen to it that the byte can say): the emit is the first
                --  thing it does, so it must not run on a part that is not there.
@@ -8611,23 +8599,14 @@ Plain_Scope;
                            Append (Tab, (if In_Set and then C <= 127 then "1," else "0,"));
                         end;
                      end loop;
-                     if Ws then
-                        Append (Buf, Ind & "    skip_ws(p);" & LF);
-                     end if;
-                     Append (Buf, Ind & "    { static const unsigned char gt_" & Id & "[256] = {" & To_String (Tab)
-                       & "}; if (p->pos >= p->len || !gt_" & Id & "[(unsigned char)p->text[p->pos]]) { p->pos = sv"
-                       & Id & "; break; } }" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("repeat-guard",
+                       [+Ind, +Id, +(if Ws then "ws" else ""), +To_String (Tab)])));
                      Skip_Done := True;
                   end;
                end if;
                One (E, "{ p->pos = sv" & Id & "; " & Restore ("l" & Id) & "break; }", Ind & "    ");
-               Append (Buf, Ind & "    cnt" & Id & "++;" & LF
-                 & Ind & "    if (p->pos == sv" & Id & ") break;" & LF
-                 & Ind & "  }" & LF);
-               if E.Min > 0 then
-                  Append (Buf, Ind & "  if (cnt" & Id & " < " & Img (E.Min) & ") { " & Fail & " }" & LF);
-               end if;
-               Append (Buf, Ind & "}" & LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("repeat-close",
+                 [+Ind, +Id, +(if E.Min > 0 then Img (E.Min) else ""), +Fail])));
             end;
             Skip_Done := False;
          end Elem;
@@ -8650,7 +8629,7 @@ Plain_Scope;
             Saved_Scope := Cur_Scope;
             if (for some X in St .. En => V (X).Kind = Block and then V (X).Op in B_Where | B_Bind_Code) then
                Cur_Seg := To_Unbounded_String ("vg" & Fresh & "_");
-               Append (Buf, Ind & "size_t " & To_String (Cur_Seg) & " = p->pos;" & LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("declare-init", [+Ind, +To_String (Cur_Seg)])));
             else
                Cur_Seg := Null_Unbounded_String;
             end if;
@@ -8660,10 +8639,10 @@ Plain_Scope;
                   declare
                      Sc : constant String := "sc" & Fresh & "_";
                   begin
-                     Append (Buf, Ind & "hbnf_mark_t " & Sc & " = hbnf_mark();" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("scope-open", [+Ind, +Sc])));
                      Cur_Scope := To_Unbounded_String (Sc);
                      Seq_Range (V, K + 1, En, Fail, Ind);
-                     Append (Buf, Ind & "hbnf_scope_end (&" & Sc & ");" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("scope-leave", [+Ind, +"end", +Sc])));
                   end;
                   K := En + 1;
                elsif V (K).Kind = Block and then V (K).Op = B_Any_Order and then HBNF_Grammar.Pick_Kind (V (K)) = 'S' then
@@ -8683,46 +8662,53 @@ Plain_Scope;
                      PMax : constant Natural := HBNF_Grammar.Pick_Max (V (K));
                   begin
                      Skip_Done := False;
-                     Append (Buf, Ind & "{ unsigned char ao" & Gid & "[" & Img (N) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
-                     if not Cmb then
-                        Append (Buf, Ind & "  for (;;) {" & LF);
+                     declare
+                        An : constant HBNF_IR.Node_Access :=
+                          HBNF_IR.Make ("any-order", [+Ind, +Gid, +Img (N), +(if Cmb then "choose" else "")]);
+                        Pre : constant String := (if not Cmb and then Pk /= ' ' then "if (an" & Gid & " >= " & Img (PMax) & ") break;" else "");
+                        Check : U;
+                     begin
+                        for J in 1 .. N loop
+                           declare
+                              Mem : constant Element_Access := new HBNF_Grammar.Element'(V (K + J).all);
+                              Sj  : constant String := Gid & "_" & Img (J);
+                              Mb  : U;
+                              Mn  : HBNF_IR.Node_Access;
+                              Tn  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("text");
+                              Whole : constant U := Buf;
+                           begin
+                              if Ada.Strings.Unbounded.Element (V (K).Path, J) = '1' then
+                                 Req := Req + 1;
+                                 Append (Req_C, (if Length (Req_C) = 0 then "" else " && ") & "ao" & Gid & "[" & Img (J - 1) & "]");
+                              end if;
+                              --  the member is written into Buf by Elem: take what it wrote
+                              Buf := Null_Unbounded_String;
+                              Elem (Mem, "{ p->pos = sv" & Sj & "; " & Restore ("l" & Sj) & "goto no" & Sj & "; }",
+                                    Ind & "      ");
+                              Mb := Buf;
+                              Buf := Whole;
+                              Mn := HBNF_IR.Make ("member",
+                                [+Sj, +(if Cmb then "an" & Gid & " < " & Img (PMax) else "!ao" & Gid & "[" & Img (J - 1) & "]"),
+                                 +("  " & Save ("l" & Sj)), +Img (J - 1)]);
+                              HBNF_IR.Str (Tn, To_String (Mb));
+                              HBNF_IR.Add (Mn, Tn);
+                              HBNF_IR.Add (An, Mn);
+                              Skip_Done := False;
+                           end;
+                        end loop;
                         if Pk /= ' ' then
-                           Append (Buf, Ind & "    if (an" & Gid & " >= " & Img (PMax) & ") break;" & LF);
-                        end if;
-                     end if;
-                     for J in 1 .. N loop
-                        declare
-                           Mem : constant Element_Access := new HBNF_Grammar.Element'(V (K + J).all);
-                           Sj  : constant String := Gid & "_" & Img (J);
-                        begin
-                           if Ada.Strings.Unbounded.Element (V (K).Path, J) = '1' then
-                              Req := Req + 1;
-                           Append (Req_C, (if Length (Req_C) = 0 then "" else " && ") & "ao" & Gid & "[" & Img (J - 1) & "]");
+                           if PMin > 0 then
+                              Check := To_Unbounded_String ("if (an" & Gid & " < " & Img (PMin) & ") { " & Fail & " }");
                            end if;
-                           Append (Buf, Ind & "    if (" & (if Cmb then "an" & Gid & " < " & Img (PMax)
-                                                      else "!ao" & Gid & "[" & Img (J - 1) & "]")
-                             & ") { size_t sv" & Sj & " = p->pos;  " & Save ("l" & Sj) & LF);
-                           Elem (Mem, "{ p->pos = sv" & Sj & "; " & Restore ("l" & Sj) & "goto no" & Sj & "; }",
-                                 Ind & "      ");
-                           Append (Buf, Ind & "      if (p->pos > sv" & Sj & ") { ao" & Gid & "[" & Img (J - 1) & "] = 1; an" & Gid & "++;"
-                             & (if Cmb then "" else "  continue;") & " } }" & LF
-                             & Ind & "    no" & Sj & ": ;" & LF);
-                           Skip_Done := False;
-                        end;
-                     end loop;
-                     if not Cmb then
-                        Append (Buf, Ind & "    break;" & LF & Ind & "  }" & LF);
-                     end if;
-                     if Pk /= ' ' then
-                        if PMin > 0 then
-                           Append (Buf, Ind & "  if (an" & Gid & " < " & Img (PMin) & ") { " & Fail & " }" & LF);
+                        elsif Req > 0 then
+                           Check := To_Unbounded_String ("if (!(" & To_String (Req_C) & ")) { " & Fail & " }");
+                        elsif V (K).Code /= Null_Unbounded_String then
+                           Check := To_Unbounded_String ("if (!an" & Gid & ") { " & Fail & " }");   --  `any of`: not none
                         end if;
-                     elsif Req > 0 then
-                        Append (Buf, Ind & "  if (!(" & To_String (Req_C) & ")) { " & Fail & " }" & LF);
-                     elsif V (K).Code /= Null_Unbounded_String then
-                        Append (Buf, Ind & "  if (!an" & Gid & ") { " & Fail & " }" & LF);   --  `any of`: not none
-                     end if;
-                     Append (Buf, Ind & "}" & LF);
+                        HBNF_IR.Str (An, Pre);
+                        HBNF_IR.Str (An, To_String (Check));
+                        Append (Buf, HBNF_IR.C.Lower (An));
+                     end;
                      K := K + 1 + N;
                   end;
                elsif K < En and then V (K + 1).Kind = Block
