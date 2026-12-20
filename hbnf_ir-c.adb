@@ -645,6 +645,8 @@ package body HBNF_IR.C is
    --    (section "TITLE") (fn-open "SIGNATURE") (fn-close) (decl-fn "SIGNATURE") (guard-null)   a section comment, a function, its forward declaration
    --    (stmt "IND" "STATEMENT")                    a C statement the layout or the generator has already made
    --    (switch-alt) (case "K") (break "IND") (switch-end)   a switch on the alternative taken
+   --    (blank)   an empty line
+   --    (node-kinds (kind "NAME")...) (walk-typedefs)   the enum of the node kinds, and the types of the visit and map functions
    --    (switch-at "IND") (case-at "IND" "K") (switch-end-at "IND")   the same, at an indentation
    --    (free-child "IND" "TYPE" "FORM") (null-field "IND" "FIELD")   free a child of a node, with the form of the call; forget a back edge
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
@@ -1485,6 +1487,29 @@ package body HBNF_IR.C is
          return A (1) & "break;" & LF;
       elsif Op = "switch-end" then
          return "    default: break;" & LF & "    }" & LF;
+      elsif Op = "blank" then
+         return (1 => LF);
+      elsif Op = "node-kinds" then
+         declare
+            R : Unbounded_String := To_Unbounded_String ("typedef enum {");
+            First : Boolean := True;
+         begin
+            for K of N.Kids loop
+               if not First then
+                  Append (R, ",");
+               end if;
+               Append (R, LF & "    " & To_String (K.Atoms (1).Text));
+               First := False;
+            end loop;
+            if First then
+               --  No tree nodes (an all-scalar schema): a sentinel, as an empty enum is not C.
+               Append (R, "    NODE_NONE");
+            end if;
+            return To_String (R) & LF & "} node_kind_t;" & LF & LF;
+         end;
+      elsif Op = "walk-typedefs" then
+         return "typedef void (*visit_fn)(const void *node, node_kind_t kind, void *ctx);" & LF
+           & "typedef void (*map_fn)(void *node, node_kind_t kind, void *ctx);" & LF & LF;
       elsif Op = "switch-at" then
          return A (1) & "switch (n->_alt) {" & LF;
       elsif Op = "case-at" then
@@ -1605,7 +1630,7 @@ package body HBNF_IR.C is
         | "s-rt-table" | "s-loop-fn-open" | "s-loop-branch-close" | "s-loop-fn-close" | "keywords"
         | "type-comment" | "type-scalar" | "type-enum" | "type-struct"
         | "section" | "fn-open" | "fn-close" | "decl-fn" | "guard-null" | "stmt" | "switch-alt" | "case" | "break" | "switch-end"
-        | "free-child" | "null-field" | "switch-at" | "case-at" | "switch-end-at" then
+        | "free-child" | "null-field" | "switch-at" | "case-at" | "switch-end-at" | "blank" | "node-kinds" | "walk-typedefs" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);

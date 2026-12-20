@@ -2819,74 +2819,42 @@ package body HBNF_C is
          end Map_Def;
 
       begin
-         Append (Buf, "/* ---- AST traversal (visit) and transform (map) ---- */");
-         Append (Buf, LF);
-         Append (Buf, "typedef enum {");
+         Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("section", [+"AST traversal (visit) and transform (map)"])));
          declare
-            First : Boolean := True;
+            Kinds : constant HBNF_IR.Node_Access := HBNF_IR.Make ("node-kinds");
          begin
             for I in 1 .. N loop
                if Infos (I).Kind = Struct or else Infos (I).Kind = List then
-                  if not First then
-                     Append (Buf, ",");
-                  end if;
-                  Append (Buf, LF);
-                  Append (Buf, "    NODE_" & C_Ident
-                    (C_Name (To_String (Rules (I).Name))));
-                  First := False;
+                  HBNF_IR.Add (Kinds, HBNF_IR.Make ("kind", [+("NODE_" & C_Ident (C_Name (To_String (Rules (I).Name))))]));
                end if;
             end loop;
-            if First then
-               --  No tree nodes (an all-scalar schema, e.g. a char-only
-               --  alphabet): give the enum a sentinel so it is not empty
-               --  (an empty enum is invalid C).
-               Append (Buf, "    NODE_NONE");
-               First := False;
-            end if;
+            Append (Buf, HBNF_IR.C.Lower (Kinds));
          end;
-         Append (Buf, LF);
-         Append (Buf, "} node_kind_t;");
-         Append (Buf, LF);
-         Append (Buf, LF);
-         Append (Buf, "typedef void (*visit_fn)(const void *node,"
-           & " node_kind_t kind, void *ctx);");
-         Append (Buf, LF);
-         Append (Buf, "typedef void (*map_fn)(void *node, node_kind_t kind,"
-           & " void *ctx);");
-         Append (Buf, LF);
-         Append (Buf, LF);
+         Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("walk-typedefs")));
 
          for I in 1 .. N loop
             if Infos (I).Kind = Struct or else Infos (I).Kind = List then
                declare
                   CN : constant String := C_Name (To_String (Rules (I).Name));
                   TN : constant String := C_Type_Name (To_String (Rules (I).Name));
+                  Arg : constant String :=
+                    (if Infos (I).Kind = List then "struct " & Pfx & CN & "_list *" else TN & " *");
                begin
-                  if Infos (I).Kind = List then
-                     Append (Buf, "static void __attribute__((unused)) visit_" & CN & "(const struct " & Pfx & CN
-                       & "_list *, visit_fn f, void *ctx);");
-                     Append (Buf, LF);
-                     Append (Buf, "static void __attribute__((unused)) map_" & CN & "(struct " & Pfx & CN
-                       & "_list *, map_fn f, void *ctx);");
-                  else
-                     Append (Buf, "static void __attribute__((unused)) visit_" & CN & "(const "
-                       & TN & " *, visit_fn f, void *ctx);");
-                     Append (Buf, LF);
-                     Append (Buf, "static void __attribute__((unused)) map_" & CN & "("
-                       & TN & " *, map_fn f, void *ctx);");
-                  end if;
-                  Append (Buf, LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("decl-fn",
+                    [+("static void __attribute__((unused)) visit_" & CN & "(const " & Arg & ", visit_fn f, void *ctx)")])));
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("decl-fn",
+                    [+("static void __attribute__((unused)) map_" & CN & "(" & Arg & ", map_fn f, void *ctx)")])));
                end;
             end if;
          end loop;
-         Append (Buf, LF);
+         Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("blank")));
 
          for I in 1 .. N loop
             if Infos (I).Kind = Struct or else Infos (I).Kind = List then
                Visit_Def (I, Buf);
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("blank")));
                Map_Def (I, Buf);
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("blank")));
             end if;
          end loop;
       end Emit_Walk;
