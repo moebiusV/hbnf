@@ -27,15 +27,6 @@ package body HBNF_IR is
       return new Node'(Op => To_Unbounded_String (Op), others => <>);
    end Make;
 
-   function Make (Op : String; Atoms : Strings) return Node_Access is
-      N : constant Node_Access := Make (Op);
-   begin
-      for A of Atoms loop
-         N.Atoms.Append (Atom'(Text => A, Quoted => True));
-      end loop;
-      return N;
-   end Make;
-
    procedure Sym (N : Node_Access; Text : String) is
    begin
       N.Atoms.Append (Atom'(Text => To_Unbounded_String (Text), Quoted => False));

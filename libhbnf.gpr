@@ -29,7 +29,6 @@ library project Libhbnf is
       "hbnf_lookahead.ads", "hbnf_lookahead.adb",
       "hbnf_shape.ads", "hbnf_shape.adb",
       "hbnf_ir.ads", "hbnf_ir.adb",
-      "hbnf_ir-c.ads", "hbnf_ir-c.adb",
       "hbnf_tree_sitter.ads", "hbnf_tree_sitter.adb",
       "hbnf_template.ads", "hbnf_template.adb",
       "hbnf_template_syntax.ads", "hbnf_template_syntax-parser.ads", "hbnf_template_syntax-parser.adb");
