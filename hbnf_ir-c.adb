@@ -645,6 +645,7 @@ package body HBNF_IR.C is
    --    (section "TITLE") (fn-open "SIGNATURE") (fn-close) (decl-fn "SIGNATURE") (guard-null)   a section comment, a function, its forward declaration
    --    (stmt "IND" "STATEMENT")                    a C statement the layout or the generator has already made
    --    (switch-alt) (case "K") (break "IND") (switch-end)   a switch on the alternative taken
+   --    (switch-at "IND") (case-at "IND" "K") (switch-end-at "IND")   the same, at an indentation
    --    (free-child "IND" "TYPE" "FORM") (null-field "IND" "FIELD")   free a child of a node, with the form of the call; forget a back edge
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
@@ -1484,6 +1485,12 @@ package body HBNF_IR.C is
          return A (1) & "break;" & LF;
       elsif Op = "switch-end" then
          return "    default: break;" & LF & "    }" & LF;
+      elsif Op = "switch-at" then
+         return A (1) & "switch (n->_alt) {" & LF;
+      elsif Op = "case-at" then
+         return A (1) & "case " & A (2) & ":" & LF;
+      elsif Op = "switch-end-at" then
+         return A (1) & "default: break;" & LF & A (1) & "}" & LF;
       elsif Op = "free-child" then
          return A (1) & "free_" & A (2) & A (3) & LF;
       elsif Op = "null-field" then
@@ -1598,7 +1605,7 @@ package body HBNF_IR.C is
         | "s-rt-table" | "s-loop-fn-open" | "s-loop-branch-close" | "s-loop-fn-close" | "keywords"
         | "type-comment" | "type-scalar" | "type-enum" | "type-struct"
         | "section" | "fn-open" | "fn-close" | "decl-fn" | "guard-null" | "stmt" | "switch-alt" | "case" | "break" | "switch-end"
-        | "free-child" | "null-field" then
+        | "free-child" | "null-field" | "switch-at" | "case-at" | "switch-end-at" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);

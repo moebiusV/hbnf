@@ -2674,13 +2674,10 @@ package body HBNF_C is
          begin
             case Ref_Kind (Name) is
                when Struct | List =>
-                  Append (Buf, Ind & Prefix & "_"
-                    & C_Name (Alias_Target (Rules, Name))
-                    & "(" & Ref & ", f, ctx);");
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+Ind, +(Prefix & "_" & C_Name (Alias_Target (Rules, Name)) & "(" & Ref & ", f, ctx);")])));
                when others =>
                   return;
             end case;
-            Append (Buf, LF);
          end Recurse;
 
          --  The element fields of a list node: a single named element, the
@@ -2690,20 +2687,20 @@ package body HBNF_C is
                                  Buf : in out U; Ind : String) is
          begin
             if Is_Overlay (Rules, Idx) then
-               Append (Buf, Ind & "switch (n->_alt) {" & LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-at", [+Ind])));
                declare
                   K : Natural := 0;
                begin
                   for Br of Branch_Members (Alt_Elements (Rules (Idx))) loop
                      K := K + 1;
-                     Append (Buf, Ind & "case " & Img (K) & ":" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("case-at", [+Ind, +Img (K)])));
                      for M of Br loop
                         Recurse (Idx, To_String (M.Name), Prefix, Buf, Ind & "    ");
                      end loop;
-                     Append (Buf, Ind & "    break;" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("break", [+(Ind & "    ")])));
                   end loop;
                end;
-               Append (Buf, Ind & "default: break;" & LF & Ind & "}" & LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-end-at", [+Ind])));
             elsif Info.Elem_Members.Is_Empty then
                if Info.Elem_Name /= Null_Unbounded_String then
                   Recurse (Idx, To_String (Info.Elem_Name), Prefix, Buf, Ind);
@@ -2721,62 +2718,51 @@ package body HBNF_C is
             Info : constant Rule_Info := Infos (Idx);
          begin
             if Info.Kind = Struct then
-               Append (Buf, "static void visit_" & CN & "(const "
-                 & TN & " *n, visit_fn f, void *ctx) {");
-               Append (Buf, LF);
-               Append (Buf, "    if (!n) return;");
-               Append (Buf, LF);
-               Append (Buf, "    f(n, NODE_" & C_Ident (CN) & ", ctx);");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-open", [+("static void visit_" & CN & "(const " & TN & " *n, visit_fn f, void *ctx)")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("guard-null", [])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +("f(n, NODE_" & C_Ident (CN) & ", ctx);")])));
                if Is_Choice (Rules (Idx)) then
-                  Append (Buf, "    switch (n->_alt) {" & LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-alt", [])));
                   declare
                      K : Natural := 0;
                   begin
                      for M of Info.Members loop
                         K := K + 1;
-                        Append (Buf, "    case " & Img (K) & ":" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("case", [+Img (K)])));
                         Recurse (Idx, To_String (M.Name), "visit", Buf, "        ");
-                        Append (Buf, "        break;" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("break", [+"        "])));
                      end loop;
                   end;
-                  Append (Buf, "    default: break;" & LF & "    }" & LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-end", [])));
                elsif Is_Overlay (Rules, Idx) then
-                  Append (Buf, "    switch (n->_alt) {" & LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-alt", [])));
                   declare
                      K : Natural := 0;
                   begin
                      for Br of Branch_Members (Alt_Elements (Rules (Idx))) loop
                         K := K + 1;
-                        Append (Buf, "    case " & Img (K) & ":" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("case", [+Img (K)])));
                         for M of Br loop
                            Recurse (Idx, To_String (M.Name), "visit", Buf, "        ");
                         end loop;
-                        Append (Buf, "        break;" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("break", [+"        "])));
                      end loop;
                   end;
-                  Append (Buf, "    default: break;" & LF & "    }" & LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-end", [])));
                else
                for M of Info.Members loop
                   Recurse (Idx, To_String (M.Name), "visit", Buf, "    ");
                end loop;
                end if;
             else
-               Append (Buf, "static void visit_" & CN & "(const struct " & Pfx & CN
-                 & "_list *head, visit_fn f, void *ctx) {");
-               Append (Buf, LF);
-               Append (Buf, "    const " & TN & " *n;");
-               Append (Buf, LF);
-               Append (Buf, "    " & L_Foreach ("n", "head", Rule => To_String (Rules (Idx).Name)) & " {");
-               Append (Buf, LF);
-               Append (Buf, "        f(n, NODE_" & C_Ident (CN) & ", ctx);");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-open", [+("static void visit_" & CN & "(const struct " & Pfx & CN & "_list *head, visit_fn f, void *ctx)")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +("const " & TN & " *n;")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +(L_Foreach ("n", "head", Rule => To_String (Rules (Idx).Name)) & " {")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"        ", +("f(n, NODE_" & C_Ident (CN) & ", ctx);")])));
                Recurse_Elem (Idx, Info, "visit", Buf, "        ");
-               Append (Buf, "    }");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +"}"])));
             end if;
-            Append (Buf, "}");
-            Append (Buf, LF);
+            Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-close", [])));
          end Visit_Def;
 
          procedure Map_Def (Idx : Natural; Buf : in out U) is
@@ -2785,62 +2771,51 @@ package body HBNF_C is
             Info : constant Rule_Info := Infos (Idx);
          begin
             if Info.Kind = Struct then
-               Append (Buf, "static void map_" & CN & "("
-                 & TN & " *n, map_fn f, void *ctx) {");
-               Append (Buf, LF);
-               Append (Buf, "    if (!n) return;");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-open", [+("static void map_" & CN & "(" & TN & " *n, map_fn f, void *ctx)")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("guard-null", [])));
                if Is_Choice (Rules (Idx)) then
-                  Append (Buf, "    switch (n->_alt) {" & LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-alt", [])));
                   declare
                      K : Natural := 0;
                   begin
                      for M of Info.Members loop
                         K := K + 1;
-                        Append (Buf, "    case " & Img (K) & ":" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("case", [+Img (K)])));
                         Recurse (Idx, To_String (M.Name), "map", Buf, "        ");
-                        Append (Buf, "        break;" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("break", [+"        "])));
                      end loop;
                   end;
-                  Append (Buf, "    default: break;" & LF & "    }" & LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-end", [])));
                elsif Is_Overlay (Rules, Idx) then
-                  Append (Buf, "    switch (n->_alt) {" & LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-alt", [])));
                   declare
                      K : Natural := 0;
                   begin
                      for Br of Branch_Members (Alt_Elements (Rules (Idx))) loop
                         K := K + 1;
-                        Append (Buf, "    case " & Img (K) & ":" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("case", [+Img (K)])));
                         for M of Br loop
                            Recurse (Idx, To_String (M.Name), "map", Buf, "        ");
                         end loop;
-                        Append (Buf, "        break;" & LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("break", [+"        "])));
                      end loop;
                   end;
-                  Append (Buf, "    default: break;" & LF & "    }" & LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-end", [])));
                else
                for M of Info.Members loop
                   Recurse (Idx, To_String (M.Name), "map", Buf, "    ");
                end loop;
                end if;
-               Append (Buf, "    f(n, NODE_" & C_Ident (CN) & ", ctx);");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +("f(n, NODE_" & C_Ident (CN) & ", ctx);")])));
             else
-               Append (Buf, "static void map_" & CN & "(struct " & Pfx & CN
-                 & "_list *head, map_fn f, void *ctx) {");
-               Append (Buf, LF);
-               Append (Buf, "    " & TN & " *n;");
-               Append (Buf, LF);
-               Append (Buf, "    " & L_Foreach ("n", "head", Rule => To_String (Rules (Idx).Name)) & " {");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-open", [+("static void map_" & CN & "(struct " & Pfx & CN & "_list *head, map_fn f, void *ctx)")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +(TN & " *n;")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +(L_Foreach ("n", "head", Rule => To_String (Rules (Idx).Name)) & " {")])));
                Recurse_Elem (Idx, Info, "map", Buf, "        ");
-               Append (Buf, "        f(n, NODE_" & C_Ident (CN) & ", ctx);");
-               Append (Buf, LF);
-               Append (Buf, "    }");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"        ", +("f(n, NODE_" & C_Ident (CN) & ", ctx);")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +"}"])));
             end if;
-            Append (Buf, "}");
-            Append (Buf, LF);
+            Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-close", [])));
          end Map_Def;
 
       begin
