@@ -641,6 +641,11 @@ package body HBNF_IR.C is
    --    (type-struct "NAME" (pre DECL...) (items DECL...) (post DECL...))   a struct, or the node of a list; a DECL is
    --       (decl-idref) | (decl-kind "TYPE") | (decl-alt-ast) | (decl-alt-choice) | (decl-alt-overlay) | (decl-span) | (decl-up)
    --       | (decl-entry "ENTRY") | (decl-value) | (decl-line) | (field "TEMPLATE" "TYPE" "NAME") | (union-open) | (union-close)
+   --  The tools (the functions written over the types):
+   --    (section "TITLE") (fn-open "SIGNATURE") (fn-close) (decl-fn "SIGNATURE") (guard-null)   a section comment, a function, its forward declaration
+   --    (stmt "IND" "STATEMENT")                    a C statement the layout or the generator has already made
+   --    (switch-alt) (case "K") (break "IND") (switch-end)   a switch on the alternative taken
+   --    (free-child "IND" "TYPE" "FORM") (null-field "IND" "FIELD")   free a child of a node, with the form of the call; forget a back edge
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -1459,6 +1464,30 @@ package body HBNF_IR.C is
             HBNF_Template.Put (V, "post", Part (Kids (Kids.First_Index + 2)));
             return HBNF_Template.Render_File ("c_struct", V) & LF;
          end;
+      elsif Op = "section" then
+         return "/* ---- " & A (1) & " ---- */" & LF;
+      elsif Op = "fn-open" then
+         return A (1) & " {" & LF;
+      elsif Op = "fn-close" then
+         return "}" & LF;
+      elsif Op = "decl-fn" then
+         return A (1) & ";" & LF;
+      elsif Op = "guard-null" then
+         return "    if (!n) return;" & LF;
+      elsif Op = "stmt" then
+         return A (1) & A (2) & LF;
+      elsif Op = "switch-alt" then
+         return "    switch (n->_alt) {" & LF;
+      elsif Op = "case" then
+         return "    case " & A (1) & ":" & LF;
+      elsif Op = "break" then
+         return A (1) & "break;" & LF;
+      elsif Op = "switch-end" then
+         return "    default: break;" & LF & "    }" & LF;
+      elsif Op = "free-child" then
+         return A (1) & "free_" & A (2) & A (3) & LF;
+      elsif Op = "null-field" then
+         return A (1) & "n->" & A (2) & " = NULL;" & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1567,7 +1596,9 @@ package body HBNF_IR.C is
         | "s-decode" | "s-byte" | "s-class-repeat" | "s-repeat-bytes" | "s-repeat-dnf" | "s-look" | "s-bol" | "s-eol" | "s-col"
         | "s-loop" | "s-look-fn-open" | "s-look-always" | "s-branch-open" | "s-branch-close" | "s-look-fn-close"
         | "s-rt-table" | "s-loop-fn-open" | "s-loop-branch-close" | "s-loop-fn-close" | "keywords"
-        | "type-comment" | "type-scalar" | "type-enum" | "type-struct" then
+        | "type-comment" | "type-scalar" | "type-enum" | "type-struct"
+        | "section" | "fn-open" | "fn-close" | "decl-fn" | "guard-null" | "stmt" | "switch-alt" | "case" | "break" | "switch-end"
+        | "free-child" | "null-field" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);

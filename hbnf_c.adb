@@ -4142,8 +4142,9 @@ package body HBNF_C is
                   --  A list that is the root is freed by its nodes alone here:
                   --  the public free_ of it releases the arena too, and the
                   --  backtracking reset calls this in the middle of a parse.
-                  Append (Buf, Ind & "free_" & T
-                    & (if Back then "_fields(n->" & F & ");"
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("free-child",
+                    [+Ind, +T,
+                     +(if Back then "_fields(n->" & F & ");"
                        elsif Ref_Kind (Name) = List and then Find (T) = 1
                        then "_nodes(&n->" & F & ");"
                        --  a struct that is the root, used inside another rule (the shell's
@@ -4151,15 +4152,13 @@ package body HBNF_C is
                        --  middle of a parse
                        elsif Ref_Kind (Name) = Struct and then Find (T) = 1
                        then "_fields(&n->" & F & ");"
-                       else "(&n->" & F & ");"));
-                  Append (Buf, LF);
+                       else "(&n->" & F & ");")])));
                   --  The pointee is released with the arena, not here, so the
                   --  pointer must not outlive the walk: a failed branch is
                   --  freed by the backtracking reset, and the field it set
                   --  would otherwise read as set in the branch that matched.
                   if Back then
-                     Append (Buf, Ind & "n->" & F & " = NULL;");
-                     Append (Buf, LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("null-field", [+Ind, +F])));
                   end if;
                when others =>
                   null;  --  string leaves point into the source/arena, not owned
@@ -4175,38 +4174,36 @@ package body HBNF_C is
             TN   : constant String := C_Type_Name (To_String (Rules (Idx).Name));
             Info : constant Rule_Info := Infos (Idx);
          begin
-            Append (Buf, "static void free_" & CN & "_fields(" & TN & " *n) {");
-            Append (Buf, LF);
-            Append (Buf, "    if (!n) return;");
-            Append (Buf, LF);
+            Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-open", [+("static void free_" & CN & "_fields(" & TN & " *n)")])));
+            Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("guard-null")));
             if Info.Kind = Struct and then Is_Choice (Rules (Idx)) then
-               Append (Buf, "    switch (n->_alt) {" & LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-alt")));
                declare
                   K : Natural := 0;
                begin
                   for M of Info.Members loop
                      K := K + 1;
-                     Append (Buf, "    case " & Img (K) & ":" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("case", [+Img (K)])));
                      Free_Field (Idx, To_String (M.Name), Buf, "        ");
-                     Append (Buf, "        break;" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("break", [+"        "])));
                   end loop;
                end;
-               Append (Buf, "    default: break;" & LF & "    }" & LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-end")));
             elsif Is_Overlay (Rules, Idx) then
-               Append (Buf, "    switch (n->_alt) {" & LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-alt")));
                declare
                   K : Natural := 0;
                begin
                   for Br of Branch_Members (Alt_Elements (Rules (Idx))) loop
                      K := K + 1;
-                     Append (Buf, "    case " & Img (K) & ":" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("case", [+Img (K)])));
                      for M of Br loop
                         Free_Field (Idx, To_String (M.Name), Buf, "        ");
                      end loop;
-                     Append (Buf, "        break;" & LF);
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("break", [+"        "])));
                   end loop;
                end;
-               Append (Buf, "    default: break;" & LF & "    }" & LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("switch-end")));
             elsif Info.Kind = Struct then
                for M of Info.Members loop
                   Free_Field (Idx, To_String (M.Name), Buf, "    ");
@@ -4220,8 +4217,7 @@ package body HBNF_C is
                   Free_Field (Idx, To_String (M.Name), Buf, "    ");
                end loop;
             end if;
-            Append (Buf, "}");
-            Append (Buf, LF);
+            Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-close")));
          end Free_Fields_Def;
 
          --  The public free_<CN>: frees the node/element's children, then the
@@ -4232,53 +4228,33 @@ package body HBNF_C is
             Info : constant Rule_Info := Infos (Idx);
          begin
             if Info.Kind = Struct then
-               Append (Buf, "static void free_" & CN & "(" & TN & " *n) {");
-               Append (Buf, LF);
-               Append (Buf, "    if (!n) return;");
-               Append (Buf, LF);
-               Append (Buf, "    free_" & CN & "_fields(n);");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-open", [+("static void free_" & CN & "(" & TN & " *n)")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("guard-null", [])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +("free_" & CN & "_fields(n);")])));
             else
-               Append (Buf, "static void free_" & CN & (if Idx = 1 then "_nodes" else "")
-                 & "(struct " & Pfx & CN & "_list *head) {");
-               Append (Buf, LF);
-               Append (Buf, "    " & TN & " *n = " & L_First ("head", Rule => To_String (Rules (Idx).Name)) & ", *next;");
-               Append (Buf, LF);
-               Append (Buf, "    while (n) {");
-               Append (Buf, LF);
-               Append (Buf, "        next = " & L_Next ("n", Rule => To_String (Rules (Idx).Name)) & ";");
-               Append (Buf, LF);
-               Append (Buf, "        free_" & CN & "_fields(n);");
-               Append (Buf, LF);
-               Append (Buf, "        n = next;");
-               Append (Buf, LF);
-               Append (Buf, "    }");
-               Append (Buf, LF);
-               Append (Buf, "    " & L_Init ("head", Rule => To_String (Rules (Idx).Name)));
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-open", [+("static void free_" & CN & (if Idx = 1 then "_nodes" else "") & "(struct " & Pfx & CN & "_list *head)")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +(TN & " *n = " & L_First ("head", Rule => To_String (Rules (Idx).Name)) & ", *next;")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +"while (n) {"])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"        ", +("next = " & L_Next ("n", Rule => To_String (Rules (Idx).Name)) & ";")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"        ", +("free_" & CN & "_fields(n);")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"        ", +"n = next;"])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +"}"])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +L_Init ("head", Rule => To_String (Rules (Idx).Name))])));
             end if;
             if Idx = 1 and then Info.Kind = Struct then
-               Append (Buf, "    free_arena();");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +"free_arena();"])));
             end if;
-            Append (Buf, "}");
-            Append (Buf, LF);
+            Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-close", [])));
             if Idx = 1 and then Info.Kind = List then
-               Append (Buf, "static void free_" & CN & "(struct " & Pfx & CN
-                 & "_list *head) {");
-               Append (Buf, LF);
-               Append (Buf, "    free_" & CN & "_nodes(head);");
-               Append (Buf, LF);
-               Append (Buf, "    free_arena();");
-               Append (Buf, LF);
-               Append (Buf, "}");
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-open", [+("static void free_" & CN & "(struct " & Pfx & CN & "_list *head)")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +("free_" & CN & "_nodes(head);")])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("stmt", [+"    ", +"free_arena();"])));
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("fn-close", [])));
             end if;
          end Free_Def;
 
       begin
-         Append (Buf, "/* ---- free (drop a parsed tree) ---- */");
-         Append (Buf, LF);
+         Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("section", [+"free (drop a parsed tree)"])));
 
          for I in 1 .. N loop
             if Infos (I).Kind = Struct or else Infos (I).Kind = List then
@@ -4286,21 +4262,15 @@ package body HBNF_C is
                   CN : constant String := C_Name (To_String (Rules (I).Name));
                   TN : constant String := C_Type_Name (To_String (Rules (I).Name));
                begin
-                  Append (Buf, "static void free_" & CN & "_fields(" & TN
-                    & " *n);");
-                  Append (Buf, LF);
+                  Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("decl-fn", [+("static void free_" & CN & "_fields(" & TN & " *n)")])));
                   if Infos (I).Kind = List then
                      if I = 1 then
-                        Append (Buf, "static void free_" & CN & "_nodes(struct "
-                          & Pfx & CN & "_list *head);");
-                        Append (Buf, LF);
+                        Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("decl-fn", [+("static void free_" & CN & "_nodes(struct " & Pfx & CN & "_list *head)")])));
                      end if;
-                     Append (Buf, "static void free_" & CN & "(struct " & Pfx & CN
-                       & "_list *head);");
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("decl-fn", [+("static void free_" & CN & "(struct " & Pfx & CN & "_list *head)")])));
                   else
-                     Append (Buf, "static void free_" & CN & "(" & TN & " *n);");
+                     Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("decl-fn", [+("static void free_" & CN & "(" & TN & " *n)")])));
                   end if;
-                  Append (Buf, LF);
                end;
             end if;
          end loop;
