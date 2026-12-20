@@ -630,6 +630,9 @@ package body HBNF_IR.C is
    --    (s-repeat-bytes "IND" "cnt"|"" "MAX" "COND" "MIN"|"" "FAIL")   a flat ASCII class, as raw bytes
    --    (s-repeat-dnf "IND" "cnt"|"" "MAX" "MIN"|"" "FAIL" (branch (cp "COND")...)...)   the longest branch, as often as MAX allows
    --    (s-look "IND" "!"|"" "FN" "FAIL") (s-bol "IND" "FAIL") (s-eol "IND" "FAIL") (s-col "IND" "COND" "FAIL")   tests that consume nothing
+   --    (s-loop "IND" "cnt"|"" "MAX" "MIN"|"" "FAIL" "FN" "fast"|"" "SSEBAD"|"")   an Iter: the function written for it as often as it matches
+   --    (s-look-fn-open "NAME") (s-look-always) (s-branch-open) (s-branch-close) (s-look-fn-close)   the function a lookahead calls
+   --    (s-rt-table "NAME" "TABLE") (s-loop-fn-open "NAME") (s-loop-branch-close) (s-loop-fn-close)   the function an Iter calls: the longest branch that matches
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -1254,6 +1257,59 @@ package body HBNF_IR.C is
          return A (1) & "{ size_t b_ = pos + off; long c_ = 0; "
            & "while (b_ > 0 && s[b_ - 1] != '\n' && s[b_ - 1] != '\r') { b_--; if ((s[b_] & 0xC0) != 0x80) c_++; } "
            & "if (!(" & A (2) & ")) " & A (3) & "; }" & LF;
+      elsif Op = "s-loop" then
+         declare
+            I    : constant String := A (1);
+            Cnt  : constant Boolean := A (2) = "cnt";
+            Fast : constant Boolean := A (7) = "fast";
+            R    : Unbounded_String :=
+              To_Unbounded_String (I & "{" & (if Cnt then " size_t cnt = 0;" else "") & LF
+                & I & (if A (3) = "0" then "    for (;;) {" else "    while (cnt < " & A (3) & ") {") & LF);
+         begin
+            if Fast then
+               if A (8) /= "" then
+                  Append (R, "#if defined(__SSE2__)" & LF
+                    & I & "        while (pos + off + 16 <= len) {" & LF
+                    & I & "            __m128i v = _mm_loadu_si128((const __m128i *)(s + pos + off));" & LF
+                    & I & "            unsigned mk = (unsigned)_mm_movemask_epi8(v" & A (8) & ");" & LF
+                    & I & "            if (mk) { unsigned k = (unsigned)__builtin_ctz(mk); off += k;" & (if Cnt then " cnt += k;" else "") & " break; }" & LF
+                    & I & "            off += 16;" & (if Cnt then " cnt += 16;" else "") & LF
+                    & I & "        }" & LF
+                    & "#endif" & LF);
+               end if;
+               Append (R, I & "        while (pos + off < len && (unsigned char)s[pos + off] < 0x80 && rt_" & A (6)
+                 & "[(unsigned char)s[pos + off]]" & (if A (3) = "0" then "" else " && cnt < " & A (3))
+                 & ") { off++;" & (if Cnt then " cnt++;" else "") & " }" & LF);
+               if A (3) /= "0" then
+                  Append (R, I & "        if (cnt >= " & A (3) & ") break;" & LF);
+               end if;
+            end if;
+            Append (R, I & "        size_t n = loop_" & A (6) & "(s, pos + off, len);" & LF
+              & I & "        if (!n) break;" & LF
+              & I & "        off += n;" & (if Cnt then " cnt++;" else "") & LF
+              & I & "    }" & LF
+              & (if A (4) /= "" then I & "    if (cnt < " & A (4) & ") " & A (5) & ";" & LF else "")
+              & I & "}" & LF);
+            return To_String (R);
+         end;
+      elsif Op = "s-look-fn-open" then
+         return "static int look_" & A (1) & "(const char *s, size_t pos, size_t len) {" & LF;
+      elsif Op = "s-look-always" then
+         return "    return 1;" & LF;
+      elsif Op = "s-branch-open" then
+         return "    do {" & LF & "        size_t off = 0;" & LF;
+      elsif Op = "s-branch-close" then
+         return "        return 1;" & LF & "    } while (0);" & LF;
+      elsif Op = "s-look-fn-close" then
+         return "    return 0;" & LF & "}" & LF & LF;
+      elsif Op = "s-rt-table" then
+         return "static const unsigned char rt_" & A (1) & "[128] = {" & A (2) & "};" & LF;
+      elsif Op = "s-loop-fn-open" then
+         return "static size_t loop_" & A (1) & "(const char *s, size_t pos, size_t len) {" & LF & "    size_t best = 0;" & LF;
+      elsif Op = "s-loop-branch-close" then
+         return "        if (off > best) best = off;" & LF & "    } while (0);" & LF;
+      elsif Op = "s-loop-fn-close" then
+         return "    return best;" & LF & "}" & LF & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1359,7 +1415,9 @@ package body HBNF_IR.C is
         | "repeat-open" | "repeat-guard" | "repeat-close" | "scope-open" | "declare-init"
         | "v-start" | "v-end" | "v-local" | "v-open" | "v-close" | "v-switch" | "v-block-open" | "v-block-close" | "v-goto-done"
         | "v-run-save" | "v-run-back" | "v-label"
-        | "s-decode" | "s-byte" | "s-class-repeat" | "s-repeat-bytes" | "s-repeat-dnf" | "s-look" | "s-bol" | "s-eol" | "s-col" then
+        | "s-decode" | "s-byte" | "s-class-repeat" | "s-repeat-bytes" | "s-repeat-dnf" | "s-look" | "s-bol" | "s-eol" | "s-col"
+        | "s-loop" | "s-look-fn-open" | "s-look-always" | "s-branch-open" | "s-branch-close" | "s-look-fn-close"
+        | "s-rt-table" | "s-loop-fn-open" | "s-loop-branch-close" | "s-loop-fn-close" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);

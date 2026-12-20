@@ -9987,71 +9987,29 @@ Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-col", [+Ind, +HBNF_Grammar.Col_Co
          Needs_Cnt : constant Boolean := A.Hi /= 0 or else A.Lo > 0;
          Fast : constant Boolean := Run_Helpers.Contains (A.Fn);
       begin
-         Append (Res, Ind & "{" & (if Needs_Cnt then " size_t cnt = 0;" else ""));
-         Append (Res, LF);
-         Append (Res, Ind & (if A.Hi = 0 then "    for (;;) {" else "    while (cnt < " & Img (A.Hi) & ") {"));
-         Append (Res, LF);
-         if Fast then
-            --  the bytes that one time of the loop takes alone and always (see Emit_Loop_Fn): a run of
-            --  them, one time each, without a call for each; sixteen at a time first, where the stopping
-            --  bytes are few
-            declare
-               Bad : constant String := To_String (Run_Bad (Run_Helpers.Find_Index (A.Fn)));
-            begin
-               if Bad /= "" and then A.Hi = 0 then
-                  Append (Res, "#if defined(__SSE2__)" & LF);
-                  Append (Res, Ind & "        while (pos + off + 16 <= len) {" & LF);
-                  Append (Res, Ind & "            __m128i v = _mm_loadu_si128((const __m128i *)(s + pos + off));" & LF);
-                  Append (Res, Ind & "            unsigned mk = (unsigned)_mm_movemask_epi8(v" & Bad & ");" & LF);
-                  Append (Res, Ind & "            if (mk) { unsigned k = (unsigned)__builtin_ctz(mk); off += k;"
-                    & (if Needs_Cnt then " cnt += k;" else "") & " break; }" & LF);
-                  Append (Res, Ind & "            off += 16;" & (if Needs_Cnt then " cnt += 16;" else "") & LF);
-                  Append (Res, Ind & "        }" & LF);
-                  Append (Res, "#endif" & LF);
-               end if;
-            end;
-            Append (Res, Ind & "        while (pos + off < len && (unsigned char)s[pos + off] < 0x80 && rt_"
-              & C_Name (To_String (A.Fn)) & "[(unsigned char)s[pos + off]]"
-              & (if A.Hi = 0 then "" else " && cnt < " & Img (A.Hi))
-              & ") { off++;" & (if Needs_Cnt then " cnt++;" else "") & " }");
-            Append (Res, LF);
-            if A.Hi /= 0 then
-               Append (Res, Ind & "        if (cnt >= " & Img (A.Hi) & ") break;");
-               Append (Res, LF);
-            end if;
-         end if;
-         Append (Res, Ind & "        size_t n = loop_" & C_Name (To_String (A.Fn)) & "(s, pos + off, len);");
-         Append (Res, LF);
-         Append (Res, Ind & "        if (!n) break;");
-         Append (Res, LF);
-         Append (Res, Ind & "        off += n;" & (if Needs_Cnt then " cnt++;" else ""));
-         Append (Res, LF);
-         Append (Res, Ind & "    }");
-         Append (Res, LF);
-         if A.Lo > 0 then
-            Append (Res, Ind & "    if (cnt < " & Img (A.Lo) & ") " & Fail & ";");
-            Append (Res, LF);
-         end if;
-         Append (Res, Ind & "}");
-         Append (Res, LF);
+         declare
+            Bad : constant String :=
+              (if Fast then To_String (Run_Bad (Run_Helpers.Find_Index (A.Fn))) else "");
+         begin
+            --  with Fast: the bytes that one time of the loop takes alone and always (see Emit_Loop_Fn): a run of
+            --  them, one time each, without a call for each; sixteen at a time first, where the stopping bytes are few
+            Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-loop",
+              [+Ind, +(if Needs_Cnt then "cnt" else ""), +Img (A.Hi), +(if A.Lo > 0 then Img (A.Lo) else ""), +Fail,
+               +C_Name (To_String (A.Fn)), +(if Fast then "fast" else ""),
+               +(if Fast and then Bad /= "" and then A.Hi = 0 then Bad else "")])));
+         end;
       end Emit_Loop;
 
       --  The function a lookahead calls: 1 when some branch matches at pos
       --  (the empty one too), else 0.
       procedure Emit_Look_Fn (H : Look_Helper) is
       begin
-         Append (Res, "static int look_" & C_Name (To_String (H.Name))
-           & "(const char *s, size_t pos, size_t len) {");
-         Append (Res, LF);
+         Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-look-fn-open", [+C_Name (To_String (H.Name))])));
          for B of H.Branches loop
             if B.Is_Empty then
-               Append (Res, "    return 1;");
-               Append (Res, LF);
+               Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-look-always")));
             else
-               Append (Res, "    do {");
-               Append (Res, LF);
-               Append (Res, "        size_t off = 0;");
-               Append (Res, LF);
+               Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-branch-open")));
                for A of B loop
                   case A.Kind is
                      when Single =>
@@ -10070,17 +10028,10 @@ Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-col", [+Ind, +HBNF_Grammar.Col_Co
                         Emit_Loop (A, "        ", "break");
                   end case;
                end loop;
-               Append (Res, "        return 1;");
-               Append (Res, LF);
-               Append (Res, "    } while (0);");
-               Append (Res, LF);
+               Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-branch-close")));
             end if;
          end loop;
-         Append (Res, "    return 0;");
-         Append (Res, LF);
-         Append (Res, "}");
-         Append (Res, LF);
-         Append (Res, LF);
+         Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-look-fn-close")));
       end Emit_Look_Fn;
 
       --  The function an Iter calls: the length of the longest branch that matches at pos, 0 if none.
@@ -10186,8 +10137,7 @@ Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-col", [+Ind, +HBNF_Grammar.Col_Co
                for B in Rt'Range loop
                   Append (Tab, (if Rt (B) then "1," else "0,"));
                end loop;
-               Append (Res, "static const unsigned char rt_" & C_Name (To_String (H.Name))
-                 & "[128] = {" & To_String (Tab) & "};" & LF);
+Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-rt-table", [+C_Name (To_String (H.Name)), +To_String (Tab)])));
                Run_Helpers.Append (H.Name);
                --  the same run, sixteen bytes at a time: the bytes outside the table (up to 6 ranges of them)
                --  and every byte >= 0x80 stop it, and the scalar loop below takes it from there
@@ -10222,16 +10172,9 @@ Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-col", [+Ind, +HBNF_Grammar.Col_Co
                end;
             end;
          end if;
-         Append (Res, "static size_t loop_" & C_Name (To_String (H.Name))
-           & "(const char *s, size_t pos, size_t len) {");
-         Append (Res, LF);
-         Append (Res, "    size_t best = 0;");
-         Append (Res, LF);
+Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-loop-fn-open", [+C_Name (To_String (H.Name))])));
          for B of H.Branches loop
-            Append (Res, "    do {");
-            Append (Res, LF);
-            Append (Res, "        size_t off = 0;");
-            Append (Res, LF);
+            Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-branch-open")));
             for A of B loop
                case A.Kind is
                   when Single =>
@@ -10250,16 +10193,9 @@ Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-col", [+Ind, +HBNF_Grammar.Col_Co
                      Emit_Loop (A, "        ", "break");
                end case;
             end loop;
-            Append (Res, "        if (off > best) best = off;");
-            Append (Res, LF);
-            Append (Res, "    } while (0);");
-            Append (Res, LF);
+Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-loop-branch-close")));
          end loop;
-         Append (Res, "    return best;");
-         Append (Res, LF);
-         Append (Res, "}");
-         Append (Res, LF);
-         Append (Res, LF);
+         Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-loop-fn-close")));
       end Emit_Loop_Fn;
    begin
       for R of Rules loop
