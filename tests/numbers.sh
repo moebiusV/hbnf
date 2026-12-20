@@ -1,6 +1,7 @@
 #!/bin/sh
 # A number is a number: every place that takes one reads decimal, 0x hex, 0b binary and 0o octal alike
 # (enum values, the bit a field starts at, widths, constants).
+# A number out of the range of its type (int, iN, uN) is not matched.
 #   HBNF=/path/to/hbnf sh tests/numbers.sh      (default ./hbnf)
 set -u
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -12,6 +13,44 @@ fail=0
 
 "$CLI" tests/numbers/enum.hbnf --backend=c > "$T/enum.c" 2> "$T/err" || { echo "FAIL enum generation: $(cat "$T/err")"; exit 1; }
 "$CLI" tests/numbers/bits.hbnf --backend=c > "$T/bits.c" 2> "$T/err" || { echo "FAIL bits generation: $(cat "$T/err")"; exit 1; }
+"$CLI" tests/numbers/range.hbnf --backend=c > "$T/range.c" 2> "$T/err" || { echo "FAIL range generation: $(cat "$T/err")"; exit 1; }
+"$CLI" tests/numbers/range-alt.hbnf --backend=c > "$T/alt.c" 2> "$T/err" || { echo "FAIL range-alt generation: $(cat "$T/err")"; exit 1; }
+cat > "$T/r.c" <<'M'
+#include <stdio.h>
+#include "range.c"
+int main(void) {
+	static const struct { const char *text; int ok; } t[] = {
+		{ "i 9223372036854775807", 1 }, { "i 9223372036854775808", 0 },
+		{ "i -9223372036854775808", 1 }, { "i -9223372036854775809", 0 },
+		{ "i 999999999999999999999999999999", 0 },
+		{ "s 127", 1 }, { "s 128", 0 }, { "s -128", 1 }, { "s -129", 0 },
+		{ "u 255", 1 }, { "u 256", 0 }, { "u -1", 0 },
+		{ "q 18446744073709551615", 1 }, { "q 18446744073709551616", 0 },
+		{ "t 9223372036854775807", 1 }, { "t 9223372036854775808", 0 } };
+	int bad = 0;
+	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+		doc_t out; char err[128]; size_t line, col;
+		if (!!parse_text(t[i].text, &out, err, sizeof err, &line, &col) != t[i].ok) {
+			printf("FAIL %s: %s\n", t[i].text, t[i].ok ? "refused" : "accepted");
+			bad++;
+		}
+	}
+	printf(bad ? "FAIL range\n" : "PASS range\n");
+	return bad != 0;
+}
+M
+cat > "$T/a.c" <<'M'
+#include <stdio.h>
+#include "alt.c"
+int main(void) {
+	doc_t out; char err[128]; size_t line, col;
+	/* too big for u8: the next alternative reads it */
+	int ok = parse_text("300", &out, err, sizeof err, &line, &col)
+		&& out._alt == 2;
+	printf(ok ? "PASS range-alt\n" : "FAIL range-alt\n");
+	return !ok;
+}
+M
 cat > "$T/e.c" <<'M'
 #include <stdio.h>
 #include "enum.c"
@@ -45,7 +84,7 @@ int main(void) {
 }
 M
 rc=0
-for x in e b; do
+for x in e b r a; do
 	$CC -Wall -I"$T" -o "$T/$x" "$T/$x.c" 2> "$T/cc" || { echo "FAIL $x: cc"; cat "$T/cc"; rc=1; continue; }
 	"$T/$x" || rc=1
 done

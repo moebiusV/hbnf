@@ -1,0 +1,3 @@
+language C
+prefix none
+doc = u8 | u64

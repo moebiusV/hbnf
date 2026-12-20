@@ -5139,12 +5139,37 @@ package body HBNF_C is
       end if;
    end Core_Desc;
 
+   --  The C call that says whether the number matched at p->pos fits the type
+   --  of the core scalar Name (int / uN / iN), or "" for another scalar.
+   function Range_Call (Name : String) return String is
+      At_Pos : constant String := "(p->text + p->pos, ";
+   begin
+      if Name = "int" then
+         return "hbnf_int_fits" & At_Pos & "INT64_MIN, INT64_MAX)";
+      elsif Name'Length >= 2
+        and then (Name (Name'First) = 'u' or else Name (Name'First) = 'i')
+        and then (for all K in Name'First + 1 .. Name'Last => Name (K) in '0' .. '9')
+      then
+         declare
+            R : constant String := Name (Name'First + 1 .. Name'Last);
+         begin
+            return (if Name (Name'First) = 'u'
+                    then "hbnf_uint_fits" & At_Pos & "UINT" & R & "_MAX)"
+                    else "hbnf_int_fits" & At_Pos & "INT" & R & "_MIN, INT" & R & "_MAX)");
+         end;
+      end if;
+      return "";
+   end Range_Call;
+
    --  The extra condition that rejects a matched bareword which is a keyword
-   --  (`word`/`atom` must not swallow a directive's keyword).
+   --  (`word`/`atom` must not swallow a directive's keyword), or a number out of
+   --  the range of its type.
    function Scalar_Reject (Name, N : String) return String is
    begin
       if Name = "atom" or else Name = "word" then
          return " || kw_lookup(p->text + p->pos, " & N & ") != KWID_NONE";
+      elsif Range_Call (Name) /= "" then
+         return " || !" & Range_Call (Name);
       end if;
       return "";
    end Scalar_Reject;
@@ -5155,6 +5180,8 @@ package body HBNF_C is
    begin
       if Name = "atom" or else Name = "word" then
          return " && kw_lookup(p->text + p->pos, " & N & ") == KWID_NONE";
+      elsif Range_Call (Name) /= "" then
+         return " && " & Range_Call (Name);
       end if;
       return "";
    end Scalar_Guard;
@@ -5171,7 +5198,7 @@ package body HBNF_C is
          return (if Views_On then "hbnf_mkstr(p->text + p->pos, " & N & ")"
                  else "hbnf_str_append(p->text + p->pos, " & N & ")");
       elsif Name = "int" then
-         return "atoll(p->text + p->pos)";
+         return "strtoll(p->text + p->pos, NULL, 10)";
       elsif Name = "bool" or else Name = "flag" then
          return "((" & N & "==3 && strncmp(p->text+p->pos,""yes"",3)==0) "
            & "|| (" & N & "==2 && strncmp(p->text+p->pos,""on"",2)==0) "
@@ -5198,7 +5225,7 @@ package body HBNF_C is
               else "hbnf_str_append(p->text + p->pos, " & N & ")");
    end Scalar_Value;
 
-   --  True for the numeric core scalars (int / uN / iN), whose strtol/atoll
+   --  True for the numeric core scalars (int / uN / iN), whose strtoll
    --  conversion is deferred to the branch's commit point instead of running
    --  on every speculative branch.
    function Is_Number (Name : String) return Boolean is
@@ -5222,7 +5249,7 @@ package body HBNF_C is
    function Scalar_Convert (Name : String; Ref : String) return String is
    begin
       if Name = "int" then
-         return "atoll(" & Ref & ")";
+         return "strtoll(" & Ref & ", NULL, 10)";
       elsif Name'Length >= 2 then
          declare
             P : constant Character := Name (Name'First);
@@ -5235,7 +5262,7 @@ package body HBNF_C is
             end if;
          end;
       end if;
-      return "atoll(" & Ref & ")";
+      return "strtoll(" & Ref & ", NULL, 10)";
    end Scalar_Convert;
 
    --  The direct numeric scalar fields (int / uN / iN) of a flat pattern, in
@@ -5274,6 +5301,42 @@ package body HBNF_C is
       Collect (Els);
       return V;
    end Numeric_Fields;
+
+   --  The parser text, with the helpers of Range_Call it calls ahead of it.
+   function With_Range_Helpers (Parser : String) return String is
+      Text      : constant U := To_Unbounded_String (Parser);
+      Int_Fits  : constant Boolean := Index (Text, "hbnf_int_fits(") > 0;
+      UInt_Fits : constant Boolean := Index (Text, "hbnf_uint_fits(") > 0;
+      H         : U;
+      procedure L (Line : String) is
+      begin
+         Append (H, Line);
+         Append (H, LF);
+      end L;
+   begin
+      if Int_Fits or else UInt_Fits then
+         L ("#include <errno.h>");
+         L ("/* Does the number at s fit its type?  One that does not is not matched. */");
+      end if;
+      if Int_Fits then
+         L ("static int hbnf_int_fits(const char *s, long long lo, long long hi)");
+         L ("{");
+         L ("    errno = 0;");
+         L ("    long long v = strtoll(s, NULL, 10);");
+         L ("    return errno != ERANGE && v >= lo && v <= hi;");
+         L ("}");
+      end if;
+      if UInt_Fits then
+         L ("static int hbnf_uint_fits(const char *s, unsigned long long hi)");
+         L ("{");
+         L ("    if (*s == '-') return 0;");
+         L ("    errno = 0;");
+         L ("    unsigned long long v = strtoull(s, NULL, 10);");
+         L ("    return errno != ERANGE && v <= hi;");
+         L ("}");
+      end if;
+      return To_String (H) & Parser;
+   end With_Range_Helpers;
 
    function Emit_Parser (Rules : Rule_Vectors.Vector) return String is
       Noted : constant Boolean := Note_Root (Rules);
@@ -8113,7 +8176,7 @@ Plain_Scope;
 
       --  Deferred-number plumbing: a numeric field (`int` / `uN` / `iN`) is
       --  parsed into a `num_<field>` text pointer and converted only at the
-      --  branch's commit point, so speculative branches skip the strtol/atoll.
+      --  branch's commit point, so speculative branches skip the strtoll.
 
       procedure Emit_Number_Deferrals
         (Nums : String_Vectors.Vector; Buf : in out U; Ind : String) is
@@ -11863,10 +11926,10 @@ Append (Res, "static size_t scan_" & C_Name (NM)
             R : constant HBNF_IR.Node_Access := HBNF_IR.Make ("hook-restores");
          begin
             HBNF_IR.Add (R, Prog);
-            return HBNF_IR.C.Lower (R);
+            return With_Range_Helpers (HBNF_IR.C.Lower (R));
          end;
       end if;
-      return HBNF_IR.C.Lower (Prog);
+      return With_Range_Helpers (HBNF_IR.C.Lower (Prog));
    end Emit_Parser;
 
    function Emit_Lexer (Rules : Rule_Vectors.Vector) return String is

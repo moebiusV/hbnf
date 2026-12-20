@@ -1,0 +1,3 @@
+language C
+prefix none
+doc = "i" int | "s" i8 | "u" u8 | "q" u64 | "t" i64 | "w" word
