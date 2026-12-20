@@ -2452,7 +2452,7 @@ package body HBNF_C is
          --  `&n->field` to the list-taking entry points.  Declaring the node
          --  type here instead is what made a list of a list (`sums = 1*sum`
          --  with `sum` left-recursive) emit C that does not compile.
-         function Field_Decl (Nm : String; Forced : Boolean) return String is
+         function Field_Decl (Nm : String; Forced : Boolean) return HBNF_IR.Node_Access is
             J       : constant Natural := Find (Nm);
             Is_Head : constant Boolean :=
               Forced or else (J > 0 and then Infos (J).Kind = List);
@@ -2462,19 +2462,16 @@ package body HBNF_C is
             Ptr     : constant Boolean :=
               not Is_Head and then Is_Back (Idx, Nm);
          begin
-            return Fill
-              ((if Is_Head then "c_list_field"
-                elsif Ptr then "c_ptr_field"
-                else "c_field"),
-               (H ("type",
-                  (if Is_Head then Pfx & C_Name (Nm) else C_Type_Of (Nm))),
-                H ("field", C_Field (Nm))));
+            return HBNF_IR.Make ("field",
+              [+(if Is_Head then "c_list_field" elsif Ptr then "c_ptr_field" else "c_field"),
+               +(if Is_Head then Pfx & C_Name (Nm) else C_Type_Of (Nm)),
+               +C_Field (Nm)]);
          end Field_Decl;
 
          Ov : constant Boolean := Is_Overlay (Rules, Idx);
 
          --  The members of an overlaid node: one union to a slot that several alternatives use.
-         procedure Slots_Of (Ms : Member_Vectors.Vector; Items : in out U) is
+         procedure Slots_Of (Ms : Member_Vectors.Vector; Items : HBNF_IR.Node_Access) is
             Slot : Natural_Vectors.Vector;
             Cnt  : Natural;
          begin
@@ -2489,16 +2486,15 @@ package body HBNF_C is
                      end if;
                   end loop;
                   if In_Slot > 1 then
-                     Append (Items, "    union {" & LF);
+                     HBNF_IR.Add (Items, HBNF_IR.Make ("union-open"));
                   end if;
                   for K in 1 .. Natural (Ms.Length) loop
                      if Slot (K) = S then
-                        Append (Items, Field_Decl (To_String (Ms (K).Name), Ms (K).Is_List));
-                        Append (Items, LF);
+                        HBNF_IR.Add (Items, Field_Decl (To_String (Ms (K).Name), Ms (K).Is_List));
                      end if;
                   end loop;
                   if In_Slot > 1 then
-                     Append (Items, "    };" & LF);
+                     HBNF_IR.Add (Items, HBNF_IR.Make ("union-close"));
                   end if;
                end;
             end loop;
@@ -2543,64 +2539,50 @@ package body HBNF_C is
                   Append (Buf, Kind_Enum (CN, Info.Tags));
                end if;
                declare
-                  Pre   : U;
-                  Items : U;
-                  Post  : U;
+                  Sn    : constant HBNF_IR.Node_Access := HBNF_IR.Make ("type-struct", [+(Pfx & C_Tag (NM))]);
+                  Pre   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("pre");
+                  Items : constant HBNF_IR.Node_Access := HBNF_IR.Make ("items");
+                  Post  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("post");
                begin
                   if Idref then
-                     Append (Pre, HBNF_Template.Get ("c_idref"));
-                     Append (Pre, LF);
+                     HBNF_IR.Add (Pre, HBNF_IR.Make ("decl-idref"));
                   end if;
                   if not Info.Tags.Is_Empty then
-                     Append (Pre, Fill ("c_kind",
-                       (1 => H ("kind", Pfx & CN & "_kind_t"))));
-                     Append (Pre, LF);
+                     HBNF_IR.Add (Pre, HBNF_IR.Make ("decl-kind", [+(Pfx & CN & "_kind_t")]));
                   end if;
                   if Ast_On and then not Rule_Alts (R, False).Is_Empty then
-                     Append (Pre, "    " & "unsigned short _alt;   /* the "
-                       & "alternative taken (--ast) */");
-                     Append (Pre, LF);
+                     HBNF_IR.Add (Pre, HBNF_IR.Make ("decl-alt-ast"));
                   end if;
                   if Spans_On then
-                     Append (Pre, "    size_t _pos, _end;   /* where in the text"
-                       & " (--spans) */" & LF);
+                     HBNF_IR.Add (Pre, HBNF_IR.Make ("decl-span"));
                   end if;
                   if Parents_On then
-                     Append (Pre, "    const void *_up;   /* the node that "
-                       & "holds this one (--parents; node_link) */" & LF
-                       & "    unsigned short _upk;   /* and its rule */" & LF);
+                     HBNF_IR.Add (Pre, HBNF_IR.Make ("decl-up"));
                   end if;
                   if Is_Choice (R) then
-                     Append (Pre, "    unsigned short _alt;   /* the alternative taken, from 1: the"
-                       & " member of the union that is set */" & LF);
-                     Append (Items, "    union {" & LF);
+                     HBNF_IR.Add (Pre, HBNF_IR.Make ("decl-alt-choice"));
+                     HBNF_IR.Add (Items, HBNF_IR.Make ("union-open"));
                   elsif Ov and then not Ast_On then
-                     Append (Pre, "    unsigned short _alt;   /* the alternative taken, from 1: only its fields are set,"
-                       & " and fields of different alternatives share space */" & LF);
+                     HBNF_IR.Add (Pre, HBNF_IR.Make ("decl-alt-overlay"));
                   end if;
                   if Ov then
                      Slots_Of (Info.Members, Items);
                   else
-                  for M of Info.Members loop
-                     Append (Items,
-                       Field_Decl (To_String (M.Name), M.Is_List));
-                     Append (Items, LF);
-                  end loop;
+                     for M of Info.Members loop
+                        HBNF_IR.Add (Items, Field_Decl (To_String (M.Name), M.Is_List));
+                     end loop;
                   end if;
                   if Is_Choice (R) then
-                     Append (Items, "    };" & LF);
+                     HBNF_IR.Add (Items, HBNF_IR.Make ("union-close"));
                   end if;
                   if R.Action_Code /= Null_Unbounded_String then
-                     Append (Post, HBNF_Template.Get ("c_line"));
-                     Append (Post, LF);
+                     HBNF_IR.Add (Post, HBNF_IR.Make ("decl-line"));
                   end if;
-                  Append (Buf, Fill ("c_struct",
-                    (H ("name", Pfx & C_Tag (NM)),
-                     H ("pre", To_String (Pre)),
-                     H ("items", To_String (Items)),
-                     H ("post", To_String (Post)))));
+                  HBNF_IR.Add (Sn, Pre);
+                  HBNF_IR.Add (Sn, Items);
+                  HBNF_IR.Add (Sn, Post);
+                  Append (Buf, HBNF_IR.C.Lower (Sn));
                end;
-               Append (Buf, LF);
             when List =>
                --  A list-linked node; the head is a `struct <CN>_list`
                --  embedded in the parent.
@@ -2608,68 +2590,51 @@ package body HBNF_C is
                   Append (Buf, Kind_Enum (CN, Info.Tags, R.Left_Bases > 0));
                end if;
                declare
-                  Pre   : U;
-                  Items : U;
-                  Post  : U;
+                  Sn    : constant HBNF_IR.Node_Access := HBNF_IR.Make ("type-struct", [+(Pfx & C_Tag (NM))]);
+                  Pre   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("pre");
+                  Items : constant HBNF_IR.Node_Access := HBNF_IR.Make ("items");
+                  Post  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("post");
                begin
                   if Idref then
-                     Append (Pre, HBNF_Template.Get ("c_idref"));
-                     Append (Pre, LF);
+                     HBNF_IR.Add (Pre, HBNF_IR.Make ("decl-idref"));
                   end if;
                   if not Info.Tags.Is_Empty then
-                     Append (Pre, Fill ("c_kind",
-                       (1 => H ("kind", Pfx & CN & "_kind_t"))));
-                     Append (Pre, LF);
+                     HBNF_IR.Add (Pre, HBNF_IR.Make ("decl-kind", [+(Pfx & CN & "_kind_t")]));
                   end if;
-                  Append (Items, Fill ("c_entry",
-                    (1 => H ("entry", L_Entry (Pfx & C_Tag (NM))))));
-                  Append (Items, LF);
+                  HBNF_IR.Add (Items, HBNF_IR.Make ("decl-entry", [+L_Entry (Pfx & C_Tag (NM))]));
                   if Ast_On and then not Rule_Alts (R, True).Is_Empty then
-                     Append (Items, "    " & "unsigned short _alt;   /* the "
-                       & "alternative taken (--ast) */");
-                     Append (Items, LF);
+                     HBNF_IR.Add (Items, HBNF_IR.Make ("decl-alt-ast"));
                   end if;
                   if Spans_On then
-                     Append (Items, "    size_t _pos, _end;   /* where in the "
-                       & "text (--spans) */" & LF);
+                     HBNF_IR.Add (Items, HBNF_IR.Make ("decl-span"));
                   end if;
                   if Parents_On then
-                     Append (Items, "    const void *_up;   /* the node that "
-                       & "holds this one (--parents; node_link) */" & LF
-                       & "    unsigned short _upk;   /* and its rule */" & LF);
+                     HBNF_IR.Add (Items, HBNF_IR.Make ("decl-up"));
                   end if;
                   if Ov then
                      if not Ast_On then
-                        Append (Items, "    unsigned short _alt;   /* the alternative taken, from 1: only its fields are set,"
-                          & " and fields of different alternatives share space */" & LF);
+                        HBNF_IR.Add (Items, HBNF_IR.Make ("decl-alt-overlay"));
                      end if;
                      Slots_Of (Info.Elem_Members, Items);
                   elsif Info.Elem_Members.Is_Empty then
                      if Info.Elem_Name /= Null_Unbounded_String then
-                        Append (Items,
-                          Field_Decl (To_String (Info.Elem_Name), False));
+                        HBNF_IR.Add (Items, Field_Decl (To_String (Info.Elem_Name), False));
                      else
-                        Append (Items, HBNF_Template.Get ("c_value"));
+                        HBNF_IR.Add (Items, HBNF_IR.Make ("decl-value"));
                      end if;
-                     Append (Items, LF);
                   else
                      for M of Info.Elem_Members loop
-                        Append (Items,
-                          Field_Decl (To_String (M.Name), M.Is_List));
-                        Append (Items, LF);
+                        HBNF_IR.Add (Items, Field_Decl (To_String (M.Name), M.Is_List));
                      end loop;
                   end if;
                   if R.Action_Code /= Null_Unbounded_String then
-                     Append (Post, HBNF_Template.Get ("c_line"));
-                     Append (Post, LF);
+                     HBNF_IR.Add (Post, HBNF_IR.Make ("decl-line"));
                   end if;
-                  Append (Buf, Fill ("c_struct",
-                    (H ("name", Pfx & C_Tag (NM)),
-                     H ("pre", To_String (Pre)),
-                     H ("items", To_String (Items)),
-                     H ("post", To_String (Post)))));
+                  HBNF_IR.Add (Sn, Pre);
+                  HBNF_IR.Add (Sn, Items);
+                  HBNF_IR.Add (Sn, Post);
+                  Append (Buf, HBNF_IR.C.Lower (Sn));
                end;
-               Append (Buf, LF);
          end case;
 
          if R.Trailing_Comment /= Null_Unbounded_String then

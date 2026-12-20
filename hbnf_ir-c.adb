@@ -638,6 +638,9 @@ package body HBNF_IR.C is
    --  The types:
    --    (type-comment "TEXT") (type-scalar "TYPE" "NAME")
    --    (type-enum "NAME" "BASEIDENT"|"" "BASESUFFIX" (item "IDENT" "LITERAL" "INIT")...)   an enum; BASEIDENT first entry is the base of a left-recursive list
+   --    (type-struct "NAME" (pre DECL...) (items DECL...) (post DECL...))   a struct, or the node of a list; a DECL is
+   --       (decl-idref) | (decl-kind "TYPE") | (decl-alt-ast) | (decl-alt-choice) | (decl-alt-overlay) | (decl-span) | (decl-up)
+   --       | (decl-entry "ENTRY") | (decl-value) | (decl-line) | (field "TEMPLATE" "TYPE" "NAME") | (union-open) | (union-close)
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -1397,6 +1400,65 @@ package body HBNF_IR.C is
                return HBNF_Template.Render_File ("c_enum", V) & LF;
             end;
          end;
+      elsif Op = "type-struct" then
+         declare
+            function Part (P : Node_Access) return String is
+               R : Unbounded_String;
+            begin
+               for D of P.Kids loop
+                  declare
+                     Dop : constant String := To_String (D.Op);
+                     function B (K : Positive) return String is (To_String (D.Atoms (K).Text));
+                     V : HBNF_Template.Context := HBNF_Template.View;
+                  begin
+                     if Dop = "decl-idref" then
+                        Append (R, HBNF_Template.Get ("c_idref") & LF);
+                     elsif Dop = "decl-kind" then
+                        HBNF_Template.Put (V, "kind", B (1));
+                        Append (R, HBNF_Template.Render_File ("c_kind", V) & LF);
+                     elsif Dop = "decl-alt-ast" then
+                        Append (R, "    unsigned short _alt;   /* the alternative taken (--ast) */" & LF);
+                     elsif Dop = "decl-alt-choice" then
+                        Append (R, "    unsigned short _alt;   /* the alternative taken, from 1: the member of the union that is set */" & LF);
+                     elsif Dop = "decl-alt-overlay" then
+                        Append (R, "    unsigned short _alt;   /* the alternative taken, from 1: only its fields are set,"
+                          & " and fields of different alternatives share space */" & LF);
+                     elsif Dop = "decl-span" then
+                        Append (R, "    size_t _pos, _end;   /* where in the text (--spans) */" & LF);
+                     elsif Dop = "decl-up" then
+                        Append (R, "    const void *_up;   /* the node that holds this one (--parents; node_link) */" & LF
+                          & "    unsigned short _upk;   /* and its rule */" & LF);
+                     elsif Dop = "decl-entry" then
+                        HBNF_Template.Put (V, "entry", B (1));
+                        Append (R, HBNF_Template.Render_File ("c_entry", V) & LF);
+                     elsif Dop = "decl-value" then
+                        Append (R, HBNF_Template.Get ("c_value") & LF);
+                     elsif Dop = "decl-line" then
+                        Append (R, HBNF_Template.Get ("c_line") & LF);
+                     elsif Dop = "field" then
+                        HBNF_Template.Put (V, "type", B (2));
+                        HBNF_Template.Put (V, "field", B (3));
+                        Append (R, HBNF_Template.Render_File (B (1), V) & LF);
+                     elsif Dop = "union-open" then
+                        Append (R, "    union {" & LF);
+                     elsif Dop = "union-close" then
+                        Append (R, "    };" & LF);
+                     else
+                        raise Program_Error with "HBNF_IR.C.Lower: a declaration it does not know: " & Dop;
+                     end if;
+                  end;
+               end loop;
+               return To_String (R);
+            end Part;
+            V : HBNF_Template.Context := HBNF_Template.View;
+            Kids : Node_Vectors.Vector renames N.Kids;
+         begin
+            HBNF_Template.Put (V, "name", A (1));
+            HBNF_Template.Put (V, "pre", Part (Kids (Kids.First_Index)));
+            HBNF_Template.Put (V, "items", Part (Kids (Kids.First_Index + 1)));
+            HBNF_Template.Put (V, "post", Part (Kids (Kids.First_Index + 2)));
+            return HBNF_Template.Render_File ("c_struct", V) & LF;
+         end;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1505,7 +1567,7 @@ package body HBNF_IR.C is
         | "s-decode" | "s-byte" | "s-class-repeat" | "s-repeat-bytes" | "s-repeat-dnf" | "s-look" | "s-bol" | "s-eol" | "s-col"
         | "s-loop" | "s-look-fn-open" | "s-look-always" | "s-branch-open" | "s-branch-close" | "s-look-fn-close"
         | "s-rt-table" | "s-loop-fn-open" | "s-loop-branch-close" | "s-loop-fn-close" | "keywords"
-        | "type-comment" | "type-scalar" | "type-enum" then
+        | "type-comment" | "type-scalar" | "type-enum" | "type-struct" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
