@@ -9802,24 +9802,11 @@ Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-end", [+""])));
       procedure Emit_Single (A : Cp_Atom; Ind : String; Fail : String) is
       begin
          if not A.Extra.Is_Empty then
-            Append (Res, Ind & "{ uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off, len, &c); if (!n || !"
-              & Class_Cond (A) & ") " & Fail & "; off += n; }");
-            Append (Res, LF);
+            Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-decode", [+Ind, +Class_Cond (A), +Fail])));
          elsif A.Hi < 16#80# and then (A.Hi2 < A.Lo2 or else A.Hi2 < 16#80#) then
-            Append (Res, Ind & "if (pos + off >= len) " & Fail & ";");
-            Append (Res, LF);
-            Append (Res, Ind & "{ unsigned char b = (unsigned char)s[pos + off];");
-            Append (Res, LF);
-            Append (Res, Ind & "  if (!" & Byte_Cond (A.Lo, A.Hi, A.Lo2, A.Hi2) & ") "
-              & Fail & "; }");
-            Append (Res, LF);
-            Append (Res, Ind & "off++;");
-            Append (Res, LF);
+            Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-byte", [+Ind, +Byte_Cond (A.Lo, A.Hi, A.Lo2, A.Hi2), +Fail])));
          else
-            Append (Res, Ind & "{ uint32_t c; size_t n = hbnf_decode_utf8(s,"
-              & " pos + off, len, &c); if (!n || !"
-              & Range_Cond (A.Lo, A.Hi, A.Lo2, A.Hi2) & ") " & Fail & "; off += n; }");
-            Append (Res, LF);
+            Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-decode", [+Ind, +Range_Cond (A.Lo, A.Hi, A.Lo2, A.Hi2), +Fail])));
          end if;
       end Emit_Single;
 
@@ -9892,19 +9879,14 @@ Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-end", [+""])));
          for C in Is_In'Range loop
             Append (Tab, (if Is_In (C) then "1," else "0,"));
          end loop;
-         Append (Res, Ind & "{ static const unsigned char tb[128] = {" & To_String (Tab) & "};"
-           & (if Needs_Cnt then " size_t cnt = 0;" else ""));
-         Append (Res, LF);
-         Append (Res, Ind & (if A.Max = 0 then "    for (;;) {" else "    while (cnt < " & Img (A.Max) & ") {"));
-         Append (Res, LF);
-         --  An unbounded run of a class of bytes is walked sixteen at a time while no byte of the 16
-         --  is outside the ASCII members or non-ASCII; the first one that is stops it, and the step
-         --  below reads that byte (and the next sixteen are looked at again after it).
          declare
             Bad    : U;
             Ranges : Natural := 0;
             C      : Natural := 0;
          begin
+            --  An unbounded run of a class of bytes is walked sixteen at a time while no byte of the 16
+            --  is outside the ASCII members or non-ASCII; the first one that is stops it, and the step
+            --  below reads that byte (and the next sixteen are looked at again after it).
             if A.Max = 0 then
                while C <= 127 loop
                   if not Is_In (C) then
@@ -9928,61 +9910,18 @@ Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-end", [+""])));
                      C := C + 1;
                   end if;
                end loop;
-               if Ranges in 1 .. 6 then
-                  Append (Res, "#if defined(__SSE2__)" & LF);
-                  Append (Res, Ind & "        while (pos + off + 16 <= len) {" & LF);
-                  Append (Res, Ind & "            __m128i v = _mm_loadu_si128((const __m128i *)(s + pos + off));" & LF);
-                  Append (Res, Ind & "            unsigned mk = (unsigned)_mm_movemask_epi8(v" & To_String (Bad) & ");" & LF);
-                  Append (Res, Ind & "            if (mk) { unsigned k = (unsigned)__builtin_ctz(mk); off += k;"
-                    & (if Needs_Cnt then " cnt += k;" else "") & " break; }" & LF);
-                  Append (Res, Ind & "            off += 16;" & (if Needs_Cnt then " cnt += 16;" else "") & LF);
-                  Append (Res, Ind & "        }" & LF);
-                  Append (Res, "#endif" & LF);
-               end if;
             end if;
+            Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-class-repeat",
+              [+Ind, +To_String (Tab), +(if Needs_Cnt then "cnt" else ""), +Img (A.Max),
+               +(if A.Max = 0 and then Ranges in 1 .. 6 then To_String (Bad) else ""), +To_String (Other),
+               +(if A.Min > 0 then Img (A.Min) else ""), +Fail])));
          end;
-         Append (Res, Ind & "        unsigned char b;");
-         Append (Res, LF);
-         Append (Res, Ind & "        if (pos + off >= len) break;");
-         Append (Res, LF);
-         Append (Res, Ind & "        b = (unsigned char)s[pos + off];");
-         Append (Res, LF);
-         Append (Res, Ind & "        if (b < 0x80) { if (!tb[b]) break; off++; }");
-         Append (Res, LF);
-         Append (Res, Ind & "        else { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off, len, &c);"
-           & " if (!n || !(" & To_String (Other) & ")) break; off += n; }");
-         Append (Res, LF);
-         if Needs_Cnt then
-            Append (Res, Ind & "        cnt++;");
-            Append (Res, LF);
-         end if;
-         Append (Res, Ind & "    }");
-         Append (Res, LF);
-         if A.Min > 0 then
-            Append (Res, Ind & "    if (cnt < " & Img (A.Min) & ") " & Fail & ";");
-            Append (Res, LF);
-         end if;
-         Append (Res, Ind & "}");
-         Append (Res, LF);
       end Emit_Class_Repeat;
 
       --  Emit the greedy loop for a repetition: match one full branch of the
       --  DNF (the longest one) as many times as Max allows (0 = unbounded),
       --  then require Min.  A branch is a sequence of decoded code points.
       procedure Emit_Repeat (A : Cp_Atom; Ind : String; Fail : String) is
-         procedure Emit_Branch (B : Cp_Range_Vectors.Vector) is
-         begin
-            Append (Res, Ind & "        { size_t o = 0; int ok = 1;");
-            Append (Res, LF);
-            for Rg of B loop
-               Append (Res, Ind & "          if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s,"
-                 & " pos + off + o, len, &c); if (!n || !"
-                 & Range_Cond (Rg.Lo, Rg.Hi, Rg.Lo2, Rg.Hi2) & ") ok = 0; else o += n; }");
-               Append (Res, LF);
-            end loop;
-            Append (Res, Ind & "          if (ok && o > br) br = o; }");
-            Append (Res, LF);
-         end Emit_Branch;
          Needs_Cnt : constant Boolean := A.Max /= 0 or else A.Min > 0;
       begin
          if Wide_Scan and then not Is_Ascii_Class (A.Sub) and then Is_Class (A.Sub) then
@@ -9990,59 +9929,26 @@ Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-end", [+""])));
          elsif Is_Ascii_Class (A.Sub) then
             --  A flat ASCII class: match it as raw bytes in one tight loop,
             --  no per-code-point decode.
-            Append (Res, Ind & "{" & (if Needs_Cnt then " size_t cnt = 0;" else ""));
-            Append (Res, LF);
-            if A.Max = 0 then
-               Append (Res, Ind & "    for (;;) {");
-            else
-               Append (Res, Ind & "    while (cnt < " & Img (A.Max) & ") {");
-            end if;
-            Append (Res, LF);
-            Append (Res, Ind & "        if (pos + off >= len) break;");
-            Append (Res, LF);
-            Append (Res, Ind & "        { unsigned char b = (unsigned char)s[pos + off];");
-            Append (Res, LF);
-            Append (Res, Ind & "          if (!(" & Class_Cond (A.Sub)
-              & ")) break; }");
-            Append (Res, LF);
-            Append (Res, Ind & "        off++;" & (if Needs_Cnt then " cnt++;" else ""));
-            Append (Res, LF);
-            Append (Res, Ind & "    }");
-            Append (Res, LF);
-            if A.Min > 0 then
-               Append (Res, Ind & "    if (cnt < " & Img (A.Min) & ") " & Fail
-                 & ";");
-               Append (Res, LF);
-            end if;
-            Append (Res, Ind & "}");
-            Append (Res, LF);
+            Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-repeat-bytes",
+              [+Ind, +(if Needs_Cnt then "cnt" else ""), +Img (A.Max), +Class_Cond (A.Sub), +(if A.Min > 0 then Img (A.Min) else ""), +Fail])));
          else
-            Append (Res, Ind & "{" & (if Needs_Cnt then " size_t cnt = 0;" else ""));
-            Append (Res, LF);
-            if A.Max = 0 then
-               Append (Res, Ind & "    for (;;) {");
-            else
-               Append (Res, Ind & "    while (cnt < " & Img (A.Max) & ") {");
-            end if;
-            Append (Res, LF);
-            Append (Res, Ind & "        size_t br = 0;");
-            Append (Res, LF);
-            for B of A.Sub loop
-               Emit_Branch (B);
-            end loop;
-            Append (Res, Ind & "        if (br == 0) break;");
-            Append (Res, LF);
-            Append (Res, Ind & "        off += br;" & (if Needs_Cnt then " cnt++;" else ""));
-            Append (Res, LF);
-            Append (Res, Ind & "    }");
-            Append (Res, LF);
-            if A.Min > 0 then
-               Append (Res, Ind & "    if (cnt < " & Img (A.Min) & ") " & Fail
-                 & ";");
-               Append (Res, LF);
-            end if;
-            Append (Res, Ind & "}");
-            Append (Res, LF);
+            declare
+               Rn : constant HBNF_IR.Node_Access :=
+                 HBNF_IR.Make ("s-repeat-dnf",
+                   [+Ind, +(if Needs_Cnt then "cnt" else ""), +Img (A.Max), +(if A.Min > 0 then Img (A.Min) else ""), +Fail]);
+            begin
+               for B of A.Sub loop
+                  declare
+                     Bn : constant HBNF_IR.Node_Access := HBNF_IR.Make ("branch");
+                  begin
+                     for Rg of B loop
+                        HBNF_IR.Add (Bn, HBNF_IR.Make ("cp", [+Range_Cond (Rg.Lo, Rg.Hi, Rg.Lo2, Rg.Hi2)]));
+                     end loop;
+                     HBNF_IR.Add (Rn, Bn);
+                  end;
+               end loop;
+               Append (Res, HBNF_IR.C.Lower (Rn));
+            end;
          end if;
       end Emit_Repeat;
 
@@ -10050,32 +9956,24 @@ Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("v-end", [+""])));
       --  what it looks at matches here; nothing is consumed.
       procedure Emit_Look (A : Cp_Atom; Ind : String; Fail : String) is
       begin
-         Append (Res, Ind & "if (" & (if A.Negative then "" else "!") & "look_"
-           & C_Name (To_String (A.Fn)) & "(s, pos + off, len)) " & Fail & ";");
-         Append (Res, LF);
+Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-look", [+Ind, +(if A.Negative then "" else "!"), +C_Name (To_String (A.Fn)), +Fail])));
       end Emit_Look;
 
       --  bol and eol: tests of the position, in the scanner; nothing is consumed.
       procedure Emit_Bol (Ind : String; Fail : String) is
       begin
-         Append (Res, Ind & "if (!(pos + off == 0 || s[pos + off - 1] == '\n')) " & Fail & ";");
-         Append (Res, LF);
+Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-bol", [+Ind, +Fail])));
       end Emit_Bol;
 
       procedure Emit_Eol (Ind : String; Fail : String) is
       begin
-         Append (Res, Ind & "if (!(pos + off >= len || s[pos + off] == '\n' || s[pos + off] == '\r')) "
-           & Fail & ";");
-         Append (Res, LF);
+Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-eol", [+Ind, +Fail])));
       end Emit_Eol;
 
       --  `x where (col = 6)`: the column, code points since the line began, is c_ in the condition.
       procedure Emit_Col (A : Cp_Atom; Ind : String; Fail : String) is
       begin
-         Append (Res, Ind & "{ size_t b_ = pos + off; long c_ = 0; "
-           & "while (b_ > 0 && s[b_ - 1] != '\n' && s[b_ - 1] != '\r') { b_--; if ((s[b_] & 0xC0) != 0x80) c_++; } "
-           & "if (!(" & HBNF_Grammar.Col_Condition_Text (Col_Cond (A.Lo), "c") & ")) " & Fail & "; }");
-         Append (Res, LF);
+Append (Res, HBNF_IR.C.Lower (HBNF_IR.Make ("s-col", [+Ind, +HBNF_Grammar.Col_Condition_Text (Col_Cond (A.Lo), "c"), +Fail])));
       end Emit_Col;
 
       --  The loops (Iters) that have a table of the bytes they take alone and one at a time.

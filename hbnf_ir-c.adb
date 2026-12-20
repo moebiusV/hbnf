@@ -623,6 +623,13 @@ package body HBNF_IR.C is
    --    (v-block-open "IND") (v-block-close "IND") (v-goto-done "IND" "ID")   a branch
    --    (v-run-save "IND" "NAME" "SAVE") (v-run-back "IND" "LABEL" "NAME" "RESTORE")   a shared beginning of branches, and back to just after it
    --    (v-label "IND" "LABEL" "STMT")                  a label, with the statement that follows it ("" for an empty one)
+   --  The scanners of rules of characters (the same function body for each, `s`, `pos`, `off`, `len`):
+   --    (s-decode "IND" "COND" "FAIL")   one code point that satisfies COND, decoded
+   --    (s-byte "IND" "COND" "FAIL")     one byte that satisfies COND
+   --    (s-class-repeat "IND" "TABLE" "cnt"|"" "MAX" "SSEBAD"|"" "OTHER" "MIN"|"" "FAIL")   a class of code points repeated: a table for the ASCII ones
+   --    (s-repeat-bytes "IND" "cnt"|"" "MAX" "COND" "MIN"|"" "FAIL")   a flat ASCII class, as raw bytes
+   --    (s-repeat-dnf "IND" "cnt"|"" "MAX" "MIN"|"" "FAIL" (branch (cp "COND")...)...)   the longest branch, as often as MAX allows
+   --    (s-look "IND" "!"|"" "FN" "FAIL") (s-bol "IND" "FAIL") (s-eol "IND" "FAIL") (s-col "IND" "COND" "FAIL")   tests that consume nothing
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -1160,6 +1167,93 @@ package body HBNF_IR.C is
          return A (1) & "  " & A (2) & ": p->pos = " & A (3) & "; " & A (4) & LF;
       elsif Op = "v-label" then
          return A (1) & "  " & A (2) & ": " & (if A (3) = "" then ";" else A (3)) & LF;
+      elsif Op = "s-decode" then
+         return A (1) & "{ uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off, len, &c); if (!n || !" & A (2) & ") " & A (3)
+           & "; off += n; }" & LF;
+      elsif Op = "s-byte" then
+         return A (1) & "if (pos + off >= len) " & A (3) & ";" & LF
+           & A (1) & "{ unsigned char b = (unsigned char)s[pos + off];" & LF
+           & A (1) & "  if (!" & A (2) & ") " & A (3) & "; }" & LF
+           & A (1) & "off++;" & LF;
+      elsif Op = "s-class-repeat" then
+         declare
+            I     : constant String := A (1);
+            Cnt   : constant Boolean := A (3) = "cnt";
+            Max   : constant String := A (4);
+            R     : Unbounded_String :=
+              To_Unbounded_String (I & "{ static const unsigned char tb[128] = {" & A (2) & "};" & (if Cnt then " size_t cnt = 0;" else "") & LF
+                & I & (if Max = "0" then "    for (;;) {" else "    while (cnt < " & Max & ") {") & LF);
+         begin
+            if A (5) /= "" then
+               Append (R, "#if defined(__SSE2__)" & LF
+                 & I & "        while (pos + off + 16 <= len) {" & LF
+                 & I & "            __m128i v = _mm_loadu_si128((const __m128i *)(s + pos + off));" & LF
+                 & I & "            unsigned mk = (unsigned)_mm_movemask_epi8(v" & A (5) & ");" & LF
+                 & I & "            if (mk) { unsigned k = (unsigned)__builtin_ctz(mk); off += k;" & (if Cnt then " cnt += k;" else "") & " break; }" & LF
+                 & I & "            off += 16;" & (if Cnt then " cnt += 16;" else "") & LF
+                 & I & "        }" & LF
+                 & "#endif" & LF);
+            end if;
+            Append (R, I & "        unsigned char b;" & LF
+              & I & "        if (pos + off >= len) break;" & LF
+              & I & "        b = (unsigned char)s[pos + off];" & LF
+              & I & "        if (b < 0x80) { if (!tb[b]) break; off++; }" & LF
+              & I & "        else { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off, len, &c); if (!n || !(" & A (6) & ")) break; off += n; }" & LF
+              & (if Cnt then I & "        cnt++;" & LF else "")
+              & I & "    }" & LF
+              & (if A (7) /= "" then I & "    if (cnt < " & A (7) & ") " & A (8) & ";" & LF else "")
+              & I & "}" & LF);
+            return To_String (R);
+         end;
+      elsif Op = "s-repeat-bytes" then
+         declare
+            I   : constant String := A (1);
+            Cnt : constant Boolean := A (2) = "cnt";
+         begin
+            return I & "{" & (if Cnt then " size_t cnt = 0;" else "") & LF
+              & I & (if A (3) = "0" then "    for (;;) {" else "    while (cnt < " & A (3) & ") {") & LF
+              & I & "        if (pos + off >= len) break;" & LF
+              & I & "        { unsigned char b = (unsigned char)s[pos + off];" & LF
+              & I & "          if (!(" & A (4) & ")) break; }" & LF
+              & I & "        off++;" & (if Cnt then " cnt++;" else "") & LF
+              & I & "    }" & LF
+              & (if A (5) /= "" then I & "    if (cnt < " & A (5) & ") " & A (6) & ";" & LF else "")
+              & I & "}" & LF;
+         end;
+      elsif Op = "s-repeat-dnf" then
+         declare
+            I   : constant String := A (1);
+            Cnt : constant Boolean := A (2) = "cnt";
+            R   : Unbounded_String :=
+              To_Unbounded_String (I & "{" & (if Cnt then " size_t cnt = 0;" else "") & LF
+                & I & (if A (3) = "0" then "    for (;;) {" else "    while (cnt < " & A (3) & ") {") & LF
+                & I & "        size_t br = 0;" & LF);
+         begin
+            for B of N.Kids loop
+               Append (R, I & "        { size_t o = 0; int ok = 1;" & LF);
+               for P of B.Kids loop
+                  Append (R, I & "          if (ok) { uint32_t c; size_t n = hbnf_decode_utf8(s, pos + off + o, len, &c); if (!n || !"
+                    & To_String (P.Atoms (1).Text) & ") ok = 0; else o += n; }" & LF);
+               end loop;
+               Append (R, I & "          if (ok && o > br) br = o; }" & LF);
+            end loop;
+            Append (R, I & "        if (br == 0) break;" & LF
+              & I & "        off += br;" & (if Cnt then " cnt++;" else "") & LF
+              & I & "    }" & LF
+              & (if A (4) /= "" then I & "    if (cnt < " & A (4) & ") " & A (5) & ";" & LF else "")
+              & I & "}" & LF);
+            return To_String (R);
+         end;
+      elsif Op = "s-look" then
+         return A (1) & "if (" & A (2) & "look_" & A (3) & "(s, pos + off, len)) " & A (4) & ";" & LF;
+      elsif Op = "s-bol" then
+         return A (1) & "if (!(pos + off == 0 || s[pos + off - 1] == '\n')) " & A (2) & ";" & LF;
+      elsif Op = "s-eol" then
+         return A (1) & "if (!(pos + off >= len || s[pos + off] == '\n' || s[pos + off] == '\r')) " & A (2) & ";" & LF;
+      elsif Op = "s-col" then
+         return A (1) & "{ size_t b_ = pos + off; long c_ = 0; "
+           & "while (b_ > 0 && s[b_ - 1] != '\n' && s[b_ - 1] != '\r') { b_--; if ((s[b_] & 0xC0) != 0x80) c_++; } "
+           & "if (!(" & A (2) & ")) " & A (3) & "; }" & LF;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1264,7 +1358,8 @@ package body HBNF_IR.C is
         | "num-defer" | "num-convert" | "rule-open" | "rule-fail" | "rule-ok" | "rule-ok-tail" | "rule-return" | "ladder" | "scan-keep" | "call-plain" | "byte-range" | "emit-code"
         | "repeat-open" | "repeat-guard" | "repeat-close" | "scope-open" | "declare-init"
         | "v-start" | "v-end" | "v-local" | "v-open" | "v-close" | "v-switch" | "v-block-open" | "v-block-close" | "v-goto-done"
-        | "v-run-save" | "v-run-back" | "v-label" then
+        | "v-run-save" | "v-run-back" | "v-label"
+        | "s-decode" | "s-byte" | "s-class-repeat" | "s-repeat-bytes" | "s-repeat-dnf" | "s-look" | "s-bol" | "s-eol" | "s-col" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
