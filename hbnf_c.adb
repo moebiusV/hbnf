@@ -2423,33 +2423,20 @@ package body HBNF_C is
       function Kind_Enum (CN : String; Tags : String_Vectors.Vector;
                           Base : Boolean := False)
          return String is
-         Items : U;
          Names : constant String_Vectors.Vector := Enum_Names (Tags);
          --  Hoisted out of the Bind aggregate below: GNAT 13.3.0 raises
          --  Program_Error (sem_type.adb:811) on a quantified expression
          --  inside an array aggregate of function calls.
          Has_Base : constant Boolean :=
            (for some N of Names => To_String (N) = "BASE");
+         Kn : constant HBNF_IR.Node_Access :=
+           HBNF_IR.Make ("type-enum", [+(Pfx & CN & "_kind_t"), +(if Base then C_Ident (CN) else ""), +(if Has_Base then "_0" else "")]);
       begin
-         if Base then
-            Append (Items, Fill ("c_enum_base",
-              (H ("ident", C_Ident (CN)),
-               H ("suffix",
-                 (if Has_Base then "_0" else "")))));
-            Append (Items, LF);
-         end if;
          for I in 1 .. Natural (Tags.Length) loop
-            Append (Items, Fill
-              ((if I < Natural (Tags.Length)
-                then "c_enum_item" else "c_enum_item_last"),
-               (H ("ident", C_Ident (CN) & "_" & To_String (Names (I))),
-                H ("lit", To_String (Tags (I))),
-                H ("init", ""))));
-            Append (Items, LF);
+            HBNF_IR.Add (Kn, HBNF_IR.Make ("item",
+              [+(C_Ident (CN) & "_" & To_String (Names (I))), +To_String (Tags (I)), +""]));
          end loop;
-         return Fill ("c_enum",
-           (H ("name", Pfx & CN & "_kind_t"),
-            H ("items", To_String (Items)))) & LF;
+         return HBNF_IR.C.Lower (Kn);
       end Kind_Enum;
 
       function Emit_Rule (Idx : Natural; Info : Rule_Info) return String is
@@ -2518,21 +2505,18 @@ package body HBNF_C is
          end Slots_Of;
       begin
          if R.Leading_Comment /= Null_Unbounded_String then
-            Append (Buf, "/* " & To_String (R.Leading_Comment) & " */");
-            Append (Buf, LF);
+            Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("type-comment", [+To_String (R.Leading_Comment)])));
          end if;
 
          case Info.Kind is
             when Scalar =>
-               Append (Buf, Fill ("c_scalar",
-                 (H ("type", (if Views_On and then To_String (Info.Inline_Type) = "const char *"
-                              then "hbnf_str" else To_String (Info.Inline_Type))),
-                  H ("name", C_Type_Name (NM)))));
-               Append (Buf, LF);
+               Append (Buf, HBNF_IR.C.Lower (HBNF_IR.Make ("type-scalar",
+                 [+(if Views_On and then To_String (Info.Inline_Type) = "const char *"
+                    then "hbnf_str" else To_String (Info.Inline_Type)),
+                  +C_Type_Name (NM)])));
             when Enum =>
                declare
                   Names : constant String_Vectors.Vector := Enum_Names (Info.Literals);
-                  Items : U;
                   --  The values follow the numbers the author gave the
                   --  alternatives, or their order as written, not the order
                   --  the parser tries them in (see Enum_Value).
@@ -2542,26 +2526,18 @@ package body HBNF_C is
                        Enum_Value (To_String (R.Name),
                                    To_String (Info.Literals (K)))];
                   Ord   : constant Order_Array := Enum_Order (Vals);
+                  En    : constant HBNF_IR.Node_Access := HBNF_IR.Make ("type-enum", [+C_Type_Name (NM), +"", +""]);
                begin
                   for J in 1 .. Count loop
                      declare
                         I : constant Positive := Ord (J);
                      begin
-                     Append (Items, Fill
-                       ((if J < Count
-                         then "c_enum_item" else "c_enum_item_last"),
-                        (H ("ident",
-                           C_Ident (NM) & "_" & To_String (Names (I))),
-                         H ("lit", To_String (Info.Literals (I))),
-                         H ("init", Enum_Init (Vals, Ord, J)))));
-                     Append (Items, LF);
+                        HBNF_IR.Add (En, HBNF_IR.Make ("item",
+                          [+(C_Ident (NM) & "_" & To_String (Names (I))), +To_String (Info.Literals (I)), +Enum_Init (Vals, Ord, J)]));
                      end;
                   end loop;
-                  Append (Buf, Fill ("c_enum",
-                    (H ("name", C_Type_Name (NM)),
-                     H ("items", To_String (Items)))));
+                  Append (Buf, HBNF_IR.C.Lower (En));
                end;
-               Append (Buf, LF);
             when Struct =>
                if not Info.Tags.Is_Empty then
                   Append (Buf, Kind_Enum (CN, Info.Tags));

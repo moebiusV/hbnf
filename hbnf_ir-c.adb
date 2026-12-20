@@ -635,6 +635,9 @@ package body HBNF_IR.C is
    --    (s-rt-table "NAME" "TABLE") (s-loop-fn-open "NAME") (s-loop-branch-close) (s-loop-fn-close)   the function an Iter calls: the longest branch that matches
    --    (keywords (ids "KWNAME"...) (nocase "LEN" "LITERAL" "KWNAME")... (length "L" (first "CH" (kw "LITERAL" "KWNAME")...)...)...)
    --       the keyword ids and the function that interns a word: those that ignore case first, then a switch on the length, then on the first byte
+   --  The types:
+   --    (type-comment "TEXT") (type-scalar "TYPE" "NAME")
+   --    (type-enum "NAME" "BASEIDENT"|"" "BASESUFFIX" (item "IDENT" "LITERAL" "INIT")...)   an enum; BASEIDENT first entry is the base of a left-recursive list
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -1350,6 +1353,50 @@ package body HBNF_IR.C is
             Append (R, "    }" & LF & "    return KWID_NONE;" & LF & "}" & LF);
             return To_String (R);
          end;
+      elsif Op = "type-comment" then
+         return "/* " & A (1) & " */" & LF;
+      elsif Op = "type-scalar" then
+         declare
+            V : HBNF_Template.Context := HBNF_Template.View;
+         begin
+            HBNF_Template.Put (V, "type", A (1));
+            HBNF_Template.Put (V, "name", A (2));
+            return HBNF_Template.Render_File ("c_scalar", V) & LF;
+         end;
+      elsif Op = "type-enum" then
+         declare
+            Items : Unbounded_String;
+            Cnt   : constant Natural := Natural (N.Kids.Length);
+            K     : Natural := 0;
+         begin
+            if A (2) /= "" then
+               declare
+                  V : HBNF_Template.Context := HBNF_Template.View;
+               begin
+                  HBNF_Template.Put (V, "ident", A (2));
+                  HBNF_Template.Put (V, "suffix", A (3));
+                  Append (Items, HBNF_Template.Render_File ("c_enum_base", V) & LF);
+               end;
+            end if;
+            for It of N.Kids loop
+               K := K + 1;
+               declare
+                  V : HBNF_Template.Context := HBNF_Template.View;
+               begin
+                  HBNF_Template.Put (V, "ident", To_String (It.Atoms (1).Text));
+                  HBNF_Template.Put (V, "lit", To_String (It.Atoms (2).Text));
+                  HBNF_Template.Put (V, "init", To_String (It.Atoms (3).Text));
+                  Append (Items, HBNF_Template.Render_File ((if K < Cnt then "c_enum_item" else "c_enum_item_last"), V) & LF);
+               end;
+            end loop;
+            declare
+               V : HBNF_Template.Context := HBNF_Template.View;
+            begin
+               HBNF_Template.Put (V, "name", A (1));
+               HBNF_Template.Put (V, "items", To_String (Items));
+               return HBNF_Template.Render_File ("c_enum", V) & LF;
+            end;
+         end;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1457,7 +1504,8 @@ package body HBNF_IR.C is
         | "v-run-save" | "v-run-back" | "v-label"
         | "s-decode" | "s-byte" | "s-class-repeat" | "s-repeat-bytes" | "s-repeat-dnf" | "s-look" | "s-bol" | "s-eol" | "s-col"
         | "s-loop" | "s-look-fn-open" | "s-look-always" | "s-branch-open" | "s-branch-close" | "s-look-fn-close"
-        | "s-rt-table" | "s-loop-fn-open" | "s-loop-branch-close" | "s-loop-fn-close" | "keywords" then
+        | "s-rt-table" | "s-loop-fn-open" | "s-loop-branch-close" | "s-loop-fn-close" | "keywords"
+        | "type-comment" | "type-scalar" | "type-enum" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);
