@@ -633,6 +633,8 @@ package body HBNF_IR.C is
    --    (s-loop "IND" "cnt"|"" "MAX" "MIN"|"" "FAIL" "FN" "fast"|"" "SSEBAD"|"")   an Iter: the function written for it as often as it matches
    --    (s-look-fn-open "NAME") (s-look-always) (s-branch-open) (s-branch-close) (s-look-fn-close)   the function a lookahead calls
    --    (s-rt-table "NAME" "TABLE") (s-loop-fn-open "NAME") (s-loop-branch-close) (s-loop-fn-close)   the function an Iter calls: the longest branch that matches
+   --    (keywords (ids "KWNAME"...) (nocase "LEN" "LITERAL" "KWNAME")... (length "L" (first "CH" (kw "LITERAL" "KWNAME")...)...)...)
+   --       the keyword ids and the function that interns a word: those that ignore case first, then a switch on the length, then on the first byte
    --    (call-rule "TEMPLATE" "IND" "CALL" "ACC" "FIELD" "FAIL")       a rule read into the field (by value, or through a pointer)
    --    (call-scratch "IND" "TYPE" "CALL" "FAIL")                      a hidden rule: read into a scratch value, the tree has no field
    --    (fork "IND" "ID" "CNAME" "ACCFIELD" "FAIL" "TARGET" "FREES" [ctx] (rest (text ..)))
@@ -1310,6 +1312,44 @@ package body HBNF_IR.C is
          return "        if (off > best) best = off;" & LF & "    } while (0);" & LF;
       elsif Op = "s-loop-fn-close" then
          return "    return best;" & LF & "}" & LF & LF;
+      elsif Op = "keywords" then
+         declare
+            R : Unbounded_String := To_Unbounded_String ("typedef enum { KWID_NONE = 0");
+         begin
+            for K of N.Kids.First_Element.Atoms loop
+               Append (R, ", " & To_String (K.Text));
+            end loop;
+            Append (R, " } kwid_t;" & LF & LF
+              & "static kwid_t __attribute__((unused)) kw_lookup(const char *s, size_t len) {" & LF
+              & "    (void)s;   /* unused when no keyword is case-sensitive */" & LF);
+            for K of N.Kids loop
+               if To_String (K.Op) = "nocase" then
+                  Append (R, "    if (len == " & To_String (K.Atoms (1).Text) & " && strncasecmp(s, """ & C_Escape (To_String (K.Atoms (2).Text))
+                    & """, " & To_String (K.Atoms (1).Text) & ") == 0) return " & To_String (K.Atoms (3).Text) & ";   /* %i */" & LF);
+               end if;
+            end loop;
+            Append (R, "    switch (len) {" & LF);
+            for K of N.Kids loop
+               if To_String (K.Op) = "length" then
+                  declare
+                     L : constant String := To_String (K.Atoms (1).Text);
+                  begin
+                     Append (R, "    case " & L & ":" & LF & "        switch (s[0]) {" & LF);
+                     for F of K.Kids loop
+                        Append (R, "        case '" & To_String (F.Atoms (1).Text) & "':" & LF);
+                        for W of F.Kids loop
+                           Append (R, "            if (memcmp(s, """ & C_Escape (To_String (W.Atoms (1).Text)) & """, " & L
+                             & ") == 0) return " & To_String (W.Atoms (2).Text) & ";" & LF);
+                        end loop;
+                        Append (R, "            break;" & LF);
+                     end loop;
+                     Append (R, "        }" & LF & "        break;" & LF);
+                  end;
+               end if;
+            end loop;
+            Append (R, "    }" & LF & "    return KWID_NONE;" & LF & "}" & LF);
+            return To_String (R);
+         end;
       elsif Op = "call-rule" then
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
@@ -1417,7 +1457,7 @@ package body HBNF_IR.C is
         | "v-run-save" | "v-run-back" | "v-label"
         | "s-decode" | "s-byte" | "s-class-repeat" | "s-repeat-bytes" | "s-repeat-dnf" | "s-look" | "s-bol" | "s-eol" | "s-col"
         | "s-loop" | "s-look-fn-open" | "s-look-always" | "s-branch-open" | "s-branch-close" | "s-look-fn-close"
-        | "s-rt-table" | "s-loop-fn-open" | "s-loop-branch-close" | "s-loop-fn-close" then
+        | "s-rt-table" | "s-loop-fn-open" | "s-loop-branch-close" | "s-loop-fn-close" | "keywords" then
          return Lower_Element (N);
       elsif Op = "list-rule" then
          return Lower_List_Rule (N);

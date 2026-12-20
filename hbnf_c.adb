@@ -5660,80 +5660,51 @@ package body HBNF_C is
             raise HBNF_Grammar.Parse_Error with
               "more than 65534 keywords: a token's keyword id is 16 bits";
          end if;
-         Append (Buf, "typedef enum { KWID_NONE = 0");
-         for K of Keywords loop
-            Append (Buf, ", " & Kw_Name (To_String (K)));
-         end loop;
-         Append (Buf, " } kwid_t;");
-         Append (Buf, LF);
-         Append (Buf, LF);
-
-         Append (Buf, "static kwid_t __attribute__((unused)) kw_lookup(const char *s, size_t len) {");
-         Append (Buf, LF);
-         Append (Buf, "    (void)s;   /* unused when no keyword is case-sensitive */");
-         Append (Buf, LF);
-         for K of Keywords loop
-            if Nocase_Keyword (To_String (K)) then
-               Append (Buf, "    if (len == " & Img (Len (K))
-                 & " && strncasecmp(s, """ & C_Escape (To_String (K))
-                 & """, " & Img (Len (K)) & ") == 0) return "
-                 & Kw_Name (To_String (K)) & ";   /* %i */");
-               Append (Buf, LF);
-            end if;
-         end loop;
-         Append (Buf, "    switch (len) {");
-         Append (Buf, LF);
-         for L in 1 .. Max_Len loop
-            declare
-               Seen : array (Character) of Boolean := (others => False);
-               Any  : Boolean := False;
-            begin
-               for K of Keywords loop
-                  if Len (K) = L and then not Nocase_Keyword (To_String (K))
-                  then
-                     Any := True;
-                     exit;
-                  end if;
-               end loop;
-               if Any then
-                  Append (Buf, "    case " & Img (L) & ":");
-                  Append (Buf, LF);
-                  Append (Buf, "        switch (s[0]) {");
-                  Append (Buf, LF);
+         declare
+            Kn : constant HBNF_IR.Node_Access := HBNF_IR.Make ("keywords");
+            En : constant HBNF_IR.Node_Access := HBNF_IR.Make ("ids");
+         begin
+            --  the ids, then the keywords that match without regard to case, then the case-sensitive ones by length and first byte
+            for K of Keywords loop
+               HBNF_IR.Str (En, Kw_Name (To_String (K)));
+            end loop;
+            HBNF_IR.Add (Kn, En);
+            for K of Keywords loop
+               if Nocase_Keyword (To_String (K)) then
+                  HBNF_IR.Add (Kn, HBNF_IR.Make ("nocase", [+Img (Len (K)), +To_String (K), +Kw_Name (To_String (K))]));
+               end if;
+            end loop;
+            for L in 1 .. Max_Len loop
+               declare
+                  Seen : array (Character) of Boolean := (others => False);
+                  Ln   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("length", [+Img (L)]);
+               begin
                   for K of Keywords loop
                      if Len (K) = L and then not Seen (First (K))
                        and then not Nocase_Keyword (To_String (K))
                      then
                         Seen (First (K)) := True;
-                        Append (Buf, "        case '" & First (K) & "':");
-                        Append (Buf, LF);
-                        for K2 of Keywords loop
-                           if Len (K2) = L and then First (K2) = First (K)
-                             and then not Nocase_Keyword (To_String (K2))
-                           then
-                              Append (Buf, "            if (memcmp(s, """
-                                & C_Escape (To_String (K2)) & """, " & Img (L)
-                                & ") == 0) return " & Kw_Name (To_String (K2)) & ";");
-                              Append (Buf, LF);
-                           end if;
-                        end loop;
-                        Append (Buf, "            break;");
-                        Append (Buf, LF);
+                        declare
+                           Fn : constant HBNF_IR.Node_Access := HBNF_IR.Make ("first", [+(1 => First (K))]);
+                        begin
+                           for K2 of Keywords loop
+                              if Len (K2) = L and then First (K2) = First (K)
+                                and then not Nocase_Keyword (To_String (K2))
+                              then
+                                 HBNF_IR.Add (Fn, HBNF_IR.Make ("kw", [+To_String (K2), +Kw_Name (To_String (K2))]));
+                              end if;
+                           end loop;
+                           HBNF_IR.Add (Ln, Fn);
+                        end;
                      end if;
                   end loop;
-                  Append (Buf, "        }");
-                  Append (Buf, LF);
-                  Append (Buf, "        break;");
-                  Append (Buf, LF);
-               end if;
-            end;
-         end loop;
-         Append (Buf, "    }");
-         Append (Buf, LF);
-         Append (Buf, "    return KWID_NONE;");
-         Append (Buf, LF);
-         Append (Buf, "}");
-         Append (Buf, LF);
+                  if not Ln.Kids.Is_Empty then
+                     HBNF_IR.Add (Kn, Ln);
+                  end if;
+               end;
+            end loop;
+            Append (Buf, HBNF_IR.C.Lower (Kn));
+         end;
       end Emit_Keywords;
 
       --  The underlying scalar C type a rule name resolves to (chasing
