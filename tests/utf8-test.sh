@@ -34,7 +34,8 @@ EOC
 check() { # $1=expect(OK/FAIL) $2=input $3=label
 	if "$W/t" "$2" > "$W/out" 2>&1; then got=OK; else got=FAIL; fi
 	if [ "$got" = "$1" ]; then
-		echo "  PASS [$3]: -> $got"
+		case $got in OK) said=accepted ;; *) said="refused, as it must be" ;; esac
+		echo "  PASS [$3]: $said"
 	else
 		echo "  FAIL [$3]: -> $got (expected $1): $(cat "$W/out")"; rc=1
 	fi

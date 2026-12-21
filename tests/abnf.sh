@@ -41,7 +41,8 @@ check() { # $1=expect(OK/FAIL) $2=input $3=label
 	[ -x "$W/t" ] || return
 	if "$W/t" "$2" > "$W/out" 2>&1; then got=OK; else got=FAIL; fi
 	if [ "$got" = "$1" ]; then
-		echo "  PASS [$3]: -> $got"
+		case $got in OK) said=accepted ;; *) said="refused, as it must be" ;; esac
+		echo "  PASS [$3]: $said"
 	else
 		echo "  FAIL [$3]: -> $got (expected $1): $(cat "$W/out")"; rc=1
 	fi
@@ -427,7 +428,9 @@ V=$(printf 'a\nb\nx');      check FAIL "${V%x}" "no end"
 V=$(printf 'a\nEND\nb\nEND\nx'); check FAIL "${V%x}" "the guard stops at the first END (an unguarded repetition would have taken it for a line)"
 LONG=$(awk 'BEGIN { for (i = 0; i < 15000; i++) print "line"; print "END" }'; printf x)
 check OK   "${LONG%x}"           "15000 lines (past the depth limit of a recursive rule): a repetition is a loop"
+# `phrase x`: without it x is a token (section 26, item 37), which is read greedily and not warned about
 warns "first match wins" "an alternative that can match nothing, and the follow set can begin another" <<'G'
+phrase x
 doc = x "a"
 x = "a" / [ "b" ]
 G
@@ -682,21 +685,22 @@ echo "== a repeated bare literal is refused, not crashed on (step 12) =="
 # parser referencing an entry type they never declared.  One check in
 # HBNF_Compilable now refuses it for all four, and names both spellings that
 # work.
-for shape in '*"a"' '( *"a" )' '1*"a"' '"k" *"a"' '3*5"a"'; do
+for shape in '*"a"' '1*"a"' '"k" *"a"' '3*5"a"'; do
 	printf 'language C\ndoc = %s\n' "$shape" > "$W/rl.hbnf"
+	ok=1
 	for b in c rust zig ada; do
 		if "$CLI" "$W/rl.hbnf" --backend=$b > /dev/null 2> "$W/err.txt"; then
-			echo "  FAIL [doc = $shape refused by $b]: accepted"; rc=1
+			echo "  FAIL [doc = $shape refused by $b]: accepted"; rc=1; ok=0
 		elif grep -q "repeated literal" "$W/err.txt"; then
 			:
 		else
-			echo "  FAIL [doc = $shape refused by $b]: $(head -1 "$W/err.txt")"; rc=1
+			echo "  FAIL [doc = $shape refused by $b]: $(head -1 "$W/err.txt")"; rc=1; ok=0
 		fi
 	done
-	echo "  PASS [doc = $shape: all four backends refuse it, with the reason]"
+	[ $ok = 1 ] && echo "  PASS [doc = $shape: all four backends refuse it, with the reason]"
 done
 # and the spellings the message names do work
-for shape in '*( "a" )' '*0x41' '"k" *word'; do
+for shape in '*( "a" )' '( *"a" )' '*0x41' '"k" *word'; do
 	printf 'language C\ndoc = %s\n' "$shape" > "$W/rl.hbnf"
 	ok=1
 	for b in c rust zig ada; do
