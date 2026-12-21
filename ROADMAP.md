@@ -221,6 +221,25 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
      - [x] a use of one other name (`alias`).
      - [x] scanner rules (`token`, `native`); the scanner's own body is still written by each backend from the parser's elements.
      - [ ] unions, lists, sequences, ladders, valued rules.
+   - **Draft for the author: nodes for sequences and choices (2026-12-21; NOT approved, nothing built).**  For `item = "new" name ";" | "new" num ";"`:
+
+     ```
+     (rule item skip ws
+       (choose
+         (shared
+           (seq (skip) (lit "new" word))
+           (branch 1 (seq (skip) (call name into name) (skip) (lit ";" bytes)))
+           (branch 2 (seq (skip) (call num into num) (skip) (lit ";" bytes))))))
+     ```
+
+     - `seq` holds steps in order: `skip` (white space, written where it happens), `lit` with its match kind, `call NAME [into FIELD]` (no `into`: matched and not kept), `scan TYPE into FIELD` (a core type), `range`, `not-in`, `(repeat MIN MAX x [into LIST])`, `(ahead x)` and `(not x)`.
+     - `choose` is ordered choice: branches are tried as written, and a failed branch puts back the position, the contexts it bound and what its `into`s set.  Memory reclaim is not in the tree: C derives it from the `into`s, Rust needs none.
+     - `(shared (seq ...) (branch ...)...)` is a common beginning read once.  A lowerer that wants the branches flat (C, when it dispatches) puts the shared steps back in front of each, exactly.
+     - `(branch N ... [starts BYTES] [then BYTES] [follows GUARD])`: `N` is the alternative as written (the value's tag).  `starts` and `then` are the bytes that can come first and second, **hints**: a backend that ignores them is still correct.  `follows` is the check `/` makes and is not a hint.
+     - A list is `(list MIN MAX body)`; left recursion is `(left-loop (choose base...) (choose tail...))`.
+     - Left out of the tree, because only C does them and they can be derived from it: operator ladders, forks, the quiet first pass.
+     - **Build order**, each step byte-identical: sequences without choice or context operations; `choose` without `shared`; `shared`; lists; context operations one family at a time; valued rules.
+     - **For the author:** (1) may a node carry a hint that only one backend uses (`starts`, `then`)?  The rule "an op is accepted only if two backends lower it" says no; keeping them out means `languages/c` must compute them itself later, and a rewrite grammar cannot call the Ada lookahead analysis.  (2) Should `int | i64` (and a union with a token rule or a one-literal rule) have one shape in C and Rust?  Today Rust gives one scalar and C a tagged union.  Unions stay out of the tree until this is answered.
 2. [ ] **3.2 Migrate `layouts/` to rewrite grammars (`R709`):** Express `ast`, `tape` (including `str`/`bool`/`flag`/fixed-width numbers), `tailq`, `rb`, and custom opcode/SVG/table layouts (integrating `%role`/`%title` without Mustache) directly as rewrite grammars over Tier-1 Parser IR.
 3. [ ] **3.3 Migrate `languages/` (C, Rust, Zig, Ada) + sister language Core C4 (`R703`–`R704`, `R710`):** Port C first (byte-identical gate), then Rust (smallest, 5,446 LOC), then Zig, then Ada (including status-return API `R396` and full backend parity) as rewrite grammars over the layout-shaped Parser IR, alongside Core C4 as a sister language (`languages/c4/`). Delete `hbnf_{c,rust,zig,ada}.adb`, `hbnf_wire-*.adb`, and retire the 71 `templates/*.tmpl` files (`R583`, `R608`). Replace `Guess_Language` with real target-language `grammar.hbnf` parsing (`R703`).
 4. [ ] **3.4 Acceptance test — 5th language with zero Ada:** Add Go, Python, or Java strictly as a `languages/<lang>/` directory verified by corpus differential tests.
