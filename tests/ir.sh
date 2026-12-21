@@ -65,6 +65,14 @@ case $got in *'(left-loop (branch 1'*'(branch 2'*) ;; *) echo "ir: FAIL (left re
 printf 'doc = u8 | name\nname = 1*0x61..0x7A\n' > "$W/un.hbnf"
 got=$("$CLI" "$W/un.hbnf" --backend=ir 2> /dev/null | sed -n '/rule doc/,/rule name/p' | grep -E '^ +\((choose|branch|scan|call)' | tr -d '\n' | tr -s ' ')
 case $got in *'(choose (branch 1'*'(scan u8'*'(branch 2'*'(call name'*) ;; *) echo "ir: FAIL (a union dumps as:$got)"; fail=1 ;; esac
+# tests of where the position is
+printf 'line = bol "x" eol\n' > "$W/bl.hbnf"
+got=$("$CLI" "$W/bl.hbnf" --backend=ir 2> /dev/null | grep -E '^ +\((bol|eol|lit)' | tr -d '\n' | tr -s ' ')
+case $got in *'(bol)'*'(lit "x"'*'(eol)'*) ;; *) echo "ir: FAIL (bol and eol dump as:$got)"; fail=1 ;; esac
+# a text kept and read again
+printf 'blk = name as t "{" "}" "END-" + $t\nname = 1*0x41..0x5A\n' > "$W/as.hbnf"
+got=$("$CLI" "$W/as.hbnf" --backend=ir 2> /dev/null | sed -n '/rule blk/,/rule name/p' | grep -E '^ +\((as|same)' | tr -d '\n' | tr -s ' ')
+case $got in *'(as t)'*'(same t front "END-" bytes)'*) ;; *) echo "ir: FAIL (as and same dump as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

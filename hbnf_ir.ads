@@ -72,7 +72,10 @@ package HBNF_IR is
 
    --  Rule Idx as a plain run of literals and references, each exactly once, or null when it is not one: `(seq STEP...)`, the steps
    --  in order.  A step is `(skip)`, white space passed over; `(lit TEXT [nocase] MATCH)`; `(scan TYPE into NAME)`, a core type; or
-   --  `(call NAME [into NAME] ["ARGS"] [skip-back-if-empty])`, another rule, its value kept when `into` is there.  With
+   --  `(call NAME [into NAME] ["ARGS"] [skip-back-if-empty])`, another rule, its value kept when `into` is there; or `(bol)` and
+   --  `(eol)`, tests of where the position is that consume nothing; `(as TAG)`, which keeps where the step before it began and how
+   --  long its text is, as TAG; and `(same TAG [front "TEXT" word|bytes] [nocase])`, the text kept as TAG again, here, after the
+   --  front text if there is one.  With
    --  `skip-back-if-empty` the white space the step before passed is given back when the rule matched nothing.
    function Plain_Sequence (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
 
@@ -113,6 +116,11 @@ package HBNF_IR is
    --  the alternative as written in the rule.
    function Plain_List
      (Rules : HBNF_Grammar.Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive) return Node_Access;
+
+   --  The test `!x` / `&x` of element E of rule R, as `(not ALT...)` / `(ahead ALT...)`: each ALT a `(seq STEP...)` of `lit`, `scan` and
+   --  `call` steps (none keeps a value) with `(skip)` between them in a phrase rule.  Nothing is consumed; in a phrase rule the
+   --  test is made where the step before ended and, if blanks stood there, again after them.
+   function Look_Of (Rules : HBNF_Grammar.Rule_Vectors.Vector; R : HBNF_Grammar.Rule; E : HBNF_Grammar.Element_Access) return Node_Access;
 
    --  The first string atom of a node, and the atom after the symbol S ("" when there is none).
    function Quoted_Text (N : Node_Access) return String;

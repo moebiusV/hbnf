@@ -6594,6 +6594,238 @@ package body HBNF_C is
          end if;
       end Put_Ref;
 
+      --  `!x` / `&x`: the IR's `not` / `ahead` node, lowered.  x is run on a copy of the parser and the position goes on from the copy's
+      --  start (a failure inside it leaves no trace).  Ws: the rule passes white space.
+      procedure Put_Look (Owner : Natural; Op_Not : Boolean; Look : HBNF_IR.Node_Access; Ws : Boolean; Buf : in out U; Ind, Fail : String)
+      is
+         Desc : U;
+         First_Alt : Boolean := True;
+
+         function Fn_Of (X : HBNF_IR.Node_Access) return String is
+            NC : constant Boolean := HBNF_IR.Has (X, "nocase");
+         begin
+            if HBNF_IR.Has (X, "word") then
+               return (if NC then "expect_word_nocase" else "expect_word");
+            elsif HBNF_IR.Has (X, "boundary") then
+               Bound_Used := True;
+               return (if NC then "expect_lit_nocase_b" else "expect_lit_b");
+            end if;
+            return (if NC then "expect_lit_nocase" else "expect_lit");
+         end Fn_Of;
+      begin
+                        --  The first pass keeps no failures, so only the position needs
+                        --  putting back; the second keeps them and puts all of the parser back.
+                        Append (Buf, Ind & "{ parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;"
+                          & "  size_t h_;");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "  if (!p->quiet) sv_ = *p; else sv_.pos = 0;");
+                        Append (Buf, LF);
+                        if Ws then
+                           --  Tested where the element before ended, then, if blanks stood
+                           --  there, after them: `&nl` sees a line end that the white space
+                           --  would have eaten, `!x` is false if x is there at either place.
+                           Append (Buf, Ind & "  skip_ws(p);");
+                           Append (Buf, LF);
+                           Append (Buf, Ind & "  { size_t hs_[2] = { sp_, p->pos };  int ps_;");
+                           Append (Buf, LF);
+                           Append (Buf, Ind & "  for (ps_ = 0; ps_ < 2 && !hit_; ps_++) {");
+                           Append (Buf, LF);
+                           Append (Buf, Ind & "  if (ps_ && hs_[1] == sp_) break;");
+                           Append (Buf, LF);
+                           Append (Buf, Ind & "  h_ = hs_[ps_];");
+                        else
+                           Append (Buf, Ind & "  h_ = p->pos;");
+                        end if;
+                        Append (Buf, LF);
+                        declare
+                           Opened : Boolean := False;
+
+                           procedure Open_Branch is
+                           begin
+                              Append (Buf, Ind & "  if (!hit_) { int ok_ = 1; "
+                                & "size_t n_ = 0;  p->pos = h_;");
+                              Append (Buf, LF);
+                              Opened := True;
+                              end Open_Branch;
+
+                           procedure Close_Branch is
+                           begin
+                              if Opened then
+                                 Append (Buf, Ind & "    (void)n_;  if (ok_) "
+                                   & "hit_ = 1; }");
+                                 Append (Buf, LF);
+                                 Opened := False;
+                              end if;
+                           end Close_Branch;
+                        begin
+      for Alt of Look.Kids loop
+         if not First_Alt then
+            Close_Branch;
+            Append (Desc, " or ");
+         end if;
+         for X of Alt.Kids loop
+            if HBNF_IR.Op (X) = "skip" then
+               Append (Buf, Ind & "    if (ok_) skip_ws(p);");
+               Append (Buf, LF);
+            else
+               if not Opened then
+                  Open_Branch;
+               end if;
+      if HBNF_IR.Op (X) = "lit" then
+                                          declare
+                                             Lit : constant String :=
+                                               HBNF_IR.Text (X, 1);
+                                             Fn  : constant String := Fn_Of (X);
+                                          begin
+                                             Append (Desc, "`" & Lit & "`");
+                                             Append (Buf, Ind & "    if (ok_) ok_ = "
+                                               & Fn & "(p, """ & C_Escape (Lit)
+                                               & """, " & Img (Lit'Length) & ");");
+                                          end;
+                                       else
+                                          declare
+                                             NM : constant String :=
+                                               HBNF_IR.Text (X, 1);
+                                             Scan : constant String :=
+                                               (if HBNF_IR.Op (X) = "scan"
+                                                then Scalar_Scan_Fn (Rules, NM)
+                                                elsif Is_Char_Rule (Rules, NM)
+                                                then Rule_Scanner (Rules, NM)
+                                                else "");
+                                             J : constant Natural := Find (NM);
+                                          begin
+                                             Append (Desc, NM);
+                                             if Scan /= "" then
+                                                Append (Buf, Ind & "    if (ok_) { n_ = "
+                                                  & Scan & "(p->text, p->pos, "
+                                                  & "p->len); if (n_) p->pos += n_; "
+                                                  & "else ok_ = 0; }");
+                                             elsif J /= 0 and then Emit_Value_Type (Rules (J)) /= ""
+                                               and then HBNF_Grammar.Rollback_State /= ""
+                                             then
+                                                --  a rule that runs emits, in a grammar that says what they change
+                                                --  (`rollback { }`; the tape layout): run it here, with those put back
+                                                declare
+                                                   Rbs : constant String_Vectors.Vector := Rollback_Items;
+                                                   Sv, Rs : U;
+                                                begin
+                                                   for Q in 1 .. Natural (Rbs.Length) loop
+                                                      Append (Sv, "__typeof__(" & To_String (Rbs (Q)) & ") rbl"
+                                                        & Img (Q) & "_ = " & To_String (Rbs (Q)) & "; ");
+                                                      Append (Rs, To_String (Rbs (Q)) & " = rbl" & Img (Q) & "_; ");
+                                                   end loop;
+                                                   Append (Buf, Ind & "    if (ok_) { " & Emit_Value_Type (Rules (J))
+                                                     & " t_; memset(&t_, 0, sizeof t_); " & To_String (Sv)
+                                                     & "ok_ = parse_rule_" & C_Name (NM) & "(p, &t_); "
+                                                     & To_String (Rs) & "(void)n_; }");
+                                                end;
+                                             elsif J = 0 or else Emit_Value_Type (Rules (J)) /= "" then
+                                                raise Parse_Error with
+                                                  "a lookahead (`!` or `&`) looks at a literal, a rule or "
+                                                  & "alternatives of those, and `" & NM
+                                                  & "` is a rule that runs an %emit or is not defined";
+                                             else
+                                                --  a phrase rule: parsed here and thrown away, with the
+                                                --  position, what it bound and what it took from the arena
+                                                --  put back
+                                                declare
+                                                   K : constant Class_Kind := Analyze (Rules, J).Kind;
+                                                   T : constant String := Alias_Target (Rules, NM);
+                                                begin
+                                                   Append (Buf, Ind & "    if (ok_) { " & C_Type_Name (NM)
+                                                     & " t_; memset(&t_, 0, sizeof t_); hbnf_chunk *lc_ = hbnf_arena;"
+                                                     & " size_t lu_ = lc_ ? lc_->used : 0;"
+                                                     & (if Ctx_On then " hbnf_mark_t cx_ = hbnf_mark();" else "")
+                                                     & " ok_ = parse_rule_" & C_Name (NM) & "(p, &t_);"
+                                                     & (if K in Struct | List and then Find (T) /= 0
+                                                        then " free_" & C_Name (T)
+                                                             & (if Find (T) = 1 and then K = List then "_nodes" else "")
+                                                             & "(&t_);"
+                                                        else "")
+                                                     & " if (lc_ && hbnf_arena == lc_) { memset(lc_->data + lu_, 0,"
+                                                     & " lc_->used - lu_); lc_->used = lu_; }"
+                                                     & (if Ctx_On then " hbnf_reset (&cx_);" else "")
+                                                     & " (void)n_; }");
+                                                end;
+                                             end if;
+                                          end;
+                                       end if;
+               Append (Buf, LF);
+            end if;
+         end loop;
+         First_Alt := False;
+      end loop;
+                           Close_Branch;
+                        end;
+                        if Ws then
+                           Append (Buf, Ind & "  } }");
+                           Append (Buf, LF);
+                        end if;
+                        Append (Buf, Ind & "  if (p->quiet) p->pos = sp_; else *p = sv_;");
+                        Append (Buf, LF);
+                        if Op_Not then
+                           Append (Buf, Ind & "  if (hit_) { fail(p, "
+                             & """something other than "
+                             & C_Escape (To_String (Desc))
+                             & """, 0, p->text + p->pos, 0); " & Fail
+                             & " } }");
+                        else
+                           Append (Buf, Ind & "  if (!hit_) { fail(p, """
+                             & C_Escape (To_String (Desc))
+                             & """, 1, p->text + p->pos, 0); " & Fail
+                             & " } }");
+                        end if;
+                        Append (Buf, LF);
+      end Put_Look;
+
+      --  `$K`, the IR's `same`: the text kept as Tag again, here, after the front text Pre if there is one (Word: as one word).  Cp and
+      --  Cl are where the kept text began and how long it is.
+      procedure Put_Same
+        (Cp, Cl, Tag, Pre : String; Word, No_Case : Boolean; Buf : in out U; Ind, Fail : String)
+      is
+      begin
+         if Pre /= "" then
+            declare
+               PL  : constant String := Img (Pre'Length);
+               Cmp : constant String := (if No_Case then "strncasecmp" else "memcmp");
+               Bad_S : constant String :=
+                 "fail(p, ""`" & C_Escape (Pre) & "` and the text kept as `" & Tag & "`"", 0, p->text + p->pos, 0); " & Fail;
+            begin
+              if Word then
+                 Append (Buf, Ind & "{ size_t n_ = HBNF_WORD_AT(p, "
+                   & Word_Scanner (Rules) & ");");
+                 Append (Buf, LF);
+                 Append (Buf, Ind & "  if (n_ != " & PL & " + " & Cl & " || "
+                   & Cmp & " (p->text + p->pos, """ & C_Escape (Pre)
+                   & """, " & PL & ") || " & Cmp & " (p->text + p->pos + "
+                   & PL & ", p->text + " & Cp & ", " & Cl & ")) { "
+                   & Bad_S & " }");
+                 Append (Buf, LF);
+                 Append (Buf, Ind & "  p->pos += n_; }");
+              else
+                 Append (Buf, Ind & "if (p->pos + " & PL & " + " & Cl
+                   & " > p->len || " & Cmp & " (p->text + p->pos, """
+                   & C_Escape (Pre) & """, " & PL & ") || " & Cmp
+                   & " (p->text + p->pos + " & PL & ", p->text + " & Cp & ", "
+                   & Cl & ")) { " & Bad_S & " }");
+                 Append (Buf, LF);
+                 Append (Buf, Ind & "p->pos += " & PL & " + " & Cl & ";");
+              end if;
+              Append (Buf, LF);
+            end;
+            return;
+         end if;
+         Append (Buf, Ind & "if (p->pos + " & Cl
+           & " > p->len || " & (if No_Case then "strncasecmp" else "memcmp")
+           & " (p->text + p->pos, p->text + " & Cp
+           & ", " & Cl & ")) { fail(p, ""the same text again, `"
+           & Tag & "`"", 0, p->text + p->pos, 0); "
+           & Fail & " }");
+         Append (Buf, LF);
+         Append (Buf, Ind & "p->pos += " & Cl & ";");
+         Append (Buf, LF);
+      end Put_Same;
+
       --  Emit matching + building for segment Els(First..Last), writing fields
       --  through the accessor Acc ("r." or "nn->").  On failure emits the
       --  `Fail` statement ("goto ..." or "p->pos = save; return false;").
@@ -7493,180 +7725,7 @@ Plain_Scope;
                              & "); }");
                            Append (Buf, LF);
                         when B_Not | B_And =>
-                           --  A test that consumes nothing: run x on a copy
-                           --  of the parser, then go on from the copy's
-                           --  start (a failure inside it leaves no trace).
-                           declare
-                              Desc : U;
-                              Br   : Natural := 0;
-                              First_El : Boolean;
-                           begin
-                              --  The first pass keeps no failures, so only the position needs
-                              --  putting back; the second keeps them and puts all of the parser back.
-                              Append (Buf, Ind & "{ parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;"
-                                & "  size_t h_;");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  if (!p->quiet) sv_ = *p; else sv_.pos = 0;");
-                              Append (Buf, LF);
-                              if Ws then
-                                 --  Tested where the element before ended, then, if blanks stood
-                                 --  there, after them: `&nl` sees a line end that the white space
-                                 --  would have eaten, `!x` is false if x is there at either place.
-                                 Append (Buf, Ind & "  skip_ws(p);");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  { size_t hs_[2] = { sp_, p->pos };  int ps_;");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  for (ps_ = 0; ps_ < 2 && !hit_; ps_++) {");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  if (ps_ && hs_[1] == sp_) break;");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  h_ = hs_[ps_];");
-                              else
-                                 Append (Buf, Ind & "  h_ = p->pos;");
-                              end if;
-                              Append (Buf, LF);
-                              First_El := True;
-                              Br := 1;
-                              declare
-                                 Opened : Boolean := False;
-
-                                 procedure Open_Branch is
-                                 begin
-                                    Append (Buf, Ind & "  if (!hit_) { int ok_ = 1; "
-                                      & "size_t n_ = 0;  p->pos = h_;");
-                                    Append (Buf, LF);
-                                    Opened := True;
-                                    First_El := True;
-                                 end Open_Branch;
-
-                                 procedure Close_Branch is
-                                 begin
-                                    if Opened then
-                                       Append (Buf, Ind & "    (void)n_;  if (ok_) "
-                                         & "hit_ = 1; }");
-                                       Append (Buf, LF);
-                                       Opened := False;
-                                    end if;
-                                 end Close_Branch;
-                              begin
-                                 for X of E.Look loop
-                                    if X.Kind = Alt then
-                                       Close_Branch;
-                                       Append (Desc, " or ");
-                                       Br := Br + 1;
-                                    else
-                                       if not Opened then
-                                          Open_Branch;
-                                       end if;
-                                       if not First_El and then Ws then
-                                          Append (Buf, Ind & "    if (ok_) skip_ws(p);");
-                                          Append (Buf, LF);
-                                       end if;
-                                       First_El := False;
-                                       if X.Kind = Literal then
-                                          declare
-                                             Lit : constant String :=
-                                               To_String (X.Lit);
-                                             Fn  : constant String := Lit_Fn (Owner, X.No_Case, Lit);
-                                          begin
-                                             Append (Desc, "`" & Lit & "`");
-                                             Append (Buf, Ind & "    if (ok_) ok_ = "
-                                               & Fn & "(p, """ & C_Escape (Lit)
-                                               & """, " & Img (Lit'Length) & ");");
-                                          end;
-                                       else
-                                          declare
-                                             NM : constant String :=
-                                               To_String (X.Name);
-                                             Scan : constant String :=
-                                               (if Is_Core (NM)
-                                                then Scalar_Scan_Fn (Rules, NM)
-                                                elsif Is_Char_Rule (Rules, NM)
-                                                then Rule_Scanner (Rules, NM)
-                                                else "");
-                                             J : constant Natural := Find (NM);
-                                          begin
-                                             Append (Desc, NM);
-                                             if Scan /= "" then
-                                                Append (Buf, Ind & "    if (ok_) { n_ = "
-                                                  & Scan & "(p->text, p->pos, "
-                                                  & "p->len); if (n_) p->pos += n_; "
-                                                  & "else ok_ = 0; }");
-                                             elsif J /= 0 and then Emit_Value_Type (Rules (J)) /= ""
-                                               and then HBNF_Grammar.Rollback_State /= ""
-                                             then
-                                                --  a rule that runs emits, in a grammar that says what they change
-                                                --  (`rollback { }`; the tape layout): run it here, with those put back
-                                                declare
-                                                   Rbs : constant String_Vectors.Vector := Rollback_Items;
-                                                   Sv, Rs : U;
-                                                begin
-                                                   for Q in 1 .. Natural (Rbs.Length) loop
-                                                      Append (Sv, "__typeof__(" & To_String (Rbs (Q)) & ") rbl"
-                                                        & Img (Q) & "_ = " & To_String (Rbs (Q)) & "; ");
-                                                      Append (Rs, To_String (Rbs (Q)) & " = rbl" & Img (Q) & "_; ");
-                                                   end loop;
-                                                   Append (Buf, Ind & "    if (ok_) { " & Emit_Value_Type (Rules (J))
-                                                     & " t_; memset(&t_, 0, sizeof t_); " & To_String (Sv)
-                                                     & "ok_ = parse_rule_" & C_Name (NM) & "(p, &t_); "
-                                                     & To_String (Rs) & "(void)n_; }");
-                                                end;
-                                             elsif J = 0 or else Emit_Value_Type (Rules (J)) /= "" then
-                                                raise Parse_Error with
-                                                  "a lookahead (`!` or `&`) looks at a literal, a rule or "
-                                                  & "alternatives of those, and `" & NM
-                                                  & "` is a rule that runs an %emit or is not defined";
-                                             else
-                                                --  a phrase rule: parsed here and thrown away, with the
-                                                --  position, what it bound and what it took from the arena
-                                                --  put back
-                                                declare
-                                                   K : constant Class_Kind := Analyze (Rules, J).Kind;
-                                                   T : constant String := Alias_Target (Rules, NM);
-                                                begin
-                                                   Append (Buf, Ind & "    if (ok_) { " & C_Type_Name (NM)
-                                                     & " t_; memset(&t_, 0, sizeof t_); hbnf_chunk *lc_ = hbnf_arena;"
-                                                     & " size_t lu_ = lc_ ? lc_->used : 0;"
-                                                     & (if Ctx_On then " hbnf_mark_t cx_ = hbnf_mark();" else "")
-                                                     & " ok_ = parse_rule_" & C_Name (NM) & "(p, &t_);"
-                                                     & (if K in Struct | List and then Find (T) /= 0
-                                                        then " free_" & C_Name (T)
-                                                             & (if Find (T) = 1 and then K = List then "_nodes" else "")
-                                                             & "(&t_);"
-                                                        else "")
-                                                     & " if (lc_ && hbnf_arena == lc_) { memset(lc_->data + lu_, 0,"
-                                                     & " lc_->used - lu_); lc_->used = lu_; }"
-                                                     & (if Ctx_On then " hbnf_reset (&cx_);" else "")
-                                                     & " (void)n_; }");
-                                                end;
-                                             end if;
-                                          end;
-                                       end if;
-                                       Append (Buf, LF);
-                                    end if;
-                                 end loop;
-                                 Close_Branch;
-                              end;
-                              if Ws then
-                                 Append (Buf, Ind & "  } }");
-                                 Append (Buf, LF);
-                              end if;
-                              Append (Buf, Ind & "  if (p->quiet) p->pos = sp_; else *p = sv_;");
-                              Append (Buf, LF);
-                              if E.Op = B_Not then
-                                 Append (Buf, Ind & "  if (hit_) { fail(p, "
-                                   & """something other than "
-                                   & C_Escape (To_String (Desc))
-                                   & """, 0, p->text + p->pos, 0); " & Fail
-                                   & " } }");
-                              else
-                                 Append (Buf, Ind & "  if (!hit_) { fail(p, """
-                                   & C_Escape (To_String (Desc))
-                                   & """, 1, p->text + p->pos, 0); " & Fail
-                                   & " } }");
-                              end if;
-                              Append (Buf, LF);
-                           end;
+                           Put_Look (Owner, E.Op = B_Not, HBNF_IR.Look_Of (Rules, Rules (Owner), E), Ws, Buf, Ind, Fail);
                         when B_Scope =>
                            if E.Path /= Null_Unbounded_String then
                               --  `%scope(N)`: the scope the tag N names is entered (made if it is new) and is the current one;
@@ -7727,48 +7786,6 @@ Plain_Scope;
                                 & ", upl_ = (size_t)" & Up_Slot_Img (E, 'l') & ";");
                               Append (Buf, LF);
                            end if;
-                           if E.Path /= Null_Unbounded_String then
-                              --  `"END-" + $K`: the front, then the text kept as
-                              --  K, as one word when a keyword is a word
-                              declare
-                                 Pre : constant String := To_String (E.Path);
-                                 PL  : constant String := Img (Pre'Length);
-                                 Cp  : constant String :=
-                                   (if HBNF_Grammar.Up_Level (To_String (E.Ctx)) >= 0 then "upp_"
-                                    else "cp_" & C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid);
-                                 Cl  : constant String :=
-                                   (if HBNF_Grammar.Up_Level (To_String (E.Ctx)) >= 0 then "upl_"
-                                    else "cl_" & C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid);
-                                 Cmp : constant String :=
-                                   (if E.Id = 2 then "strncasecmp" else "memcmp");
-                                 Bad_S : constant String :=
-                                   "fail(p, ""`" & C_Escape (Pre) & "` and the text kept as `"
-                                   & To_String (E.Ctx) & "`"", 0, p->text + p->pos, 0); " & Fail;
-                              begin
-                                 if Is_Keyword_Lit (Pre) then
-                                    Append (Buf, Ind & "{ size_t n_ = HBNF_WORD_AT(p, "
-                                      & Word_Scanner (Rules) & ");");
-                                    Append (Buf, LF);
-                                    Append (Buf, Ind & "  if (n_ != " & PL & " + " & Cl & " || "
-                                      & Cmp & " (p->text + p->pos, """ & C_Escape (Pre)
-                                      & """, " & PL & ") || " & Cmp & " (p->text + p->pos + "
-                                      & PL & ", p->text + " & Cp & ", " & Cl & ")) { "
-                                      & Bad_S & " }");
-                                    Append (Buf, LF);
-                                    Append (Buf, Ind & "  p->pos += n_; }");
-                                 else
-                                    Append (Buf, Ind & "if (p->pos + " & PL & " + " & Cl
-                                      & " > p->len || " & Cmp & " (p->text + p->pos, """
-                                      & C_Escape (Pre) & """, " & PL & ") || " & Cmp
-                                      & " (p->text + p->pos + " & PL & ", p->text + " & Cp & ", "
-                                      & Cl & ")) { " & Bad_S & " }");
-                                    Append (Buf, LF);
-                                    Append (Buf, Ind & "p->pos += " & PL & " + " & Cl & ";");
-                                 end if;
-                                 Append (Buf, LF);
-                              end;
-                              goto Same_Done;
-                           end if;
                            declare
                               Cp : constant String :=
                                 (if HBNF_Grammar.Up_Level (To_String (E.Ctx)) >= 0 then "upp_"
@@ -7777,17 +7794,9 @@ Plain_Scope;
                                 (if HBNF_Grammar.Up_Level (To_String (E.Ctx)) >= 0 then "upl_"
                                  else "cl_" & C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid);
                            begin
-                              Append (Buf, Ind & "if (p->pos + " & Cl
-                                & " > p->len || " & (if E.Id = 2 then "strncasecmp" else "memcmp")
-                                & " (p->text + p->pos, p->text + " & Cp
-                                & ", " & Cl & ")) { fail(p, ""the same text again, `"
-                                & To_String (E.Ctx) & "`"", 0, p->text + p->pos, 0); "
-                                & Fail & " }");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "p->pos += " & Cl & ";");
-                              Append (Buf, LF);
+                              Put_Same (Cp, Cl, To_String (E.Ctx), To_String (E.Path), Is_Keyword_Lit (To_String (E.Path)), E.Id = 2,
+                                        Buf, Ind, Fail);
                            end;
-                           <<Same_Done>>
                            if HBNF_Grammar.Up_Level (To_String (E.Ctx)) >= 0 then
                               Append (Buf, Ind & "}");
                               Append (Buf, LF);
@@ -9563,9 +9572,32 @@ Plain_Scope;
          Pend : U;
          Skip : Boolean := False;
          K    : Natural := Before;  --  the element of the rule a step is
+         Tsid : constant String := (if Tag_Sid /= Null_Unbounded_String then To_String (Tag_Sid) else Sid);
+         Ws   : constant Boolean := Rules (Idx).Whitespace /= Null_Unbounded_String;
+         Raw_Es : U;                --  the starts of elements that are the white space rule itself: those blanks are read where they stand
+         Base : Natural := 0;       --  the element an `as` is about: the last one that is not itself an `as`
+         Base_Skipped : Boolean := False;
+
+         function Span_Of (Var : String) return String is
+           ("size_t k_ = p->pos, st_ = " & Var & "; "
+            & (if Ws and then Index (Raw_Es, " " & Var & " ") = 0
+               then "p->pos = " & Var & "; skip_ws(p); st_ = p->pos; p->pos = k_; " else ""));
       begin
          Ctx_Seq := Ctx_Seq + 1;
-         for Step of Node.Kids loop
+         for S of Node.Kids loop
+            if HBNF_IR.Op (S) = "as" then
+               declare
+                  T : constant String := C_Ident_Lower (HBNF_IR.Text (S, 1)) & "_" & Tsid;
+               begin
+                  Append (Buf, Ind & "size_t __attribute__((unused)) cp_" & T & ", cl_" & T & ";  cp_" & T & " = 0;  cl_" & T & " = 0;");
+                  Append (Buf, LF);
+               end;
+            end if;
+         end loop;
+         for Pos in Node.Kids.First_Index .. Node.Kids.Last_Index loop
+            declare
+               Step : constant HBNF_IR.Node_Access := Node.Kids (Pos);
+            begin
             if HBNF_IR.Op (Step) = "skip" then
                Skip := True;
             else
@@ -9574,6 +9606,26 @@ Plain_Scope;
                   Append (Buf, Ind & To_String (Pend));
                   Append (Buf, LF);
                   Pend := Null_Unbounded_String;
+               end if;
+               if HBNF_IR.Op (Step) /= "as" then
+                  Base := K;
+                  Base_Skipped := Skip;
+                  --  an `as` after this step asks where it began
+                  declare
+                     Nxt : Natural := Pos + 1;
+                  begin
+                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "skip" then
+                        Nxt := Nxt + 1;
+                     end if;
+                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "as" then
+                        Append (Buf, Ind & "size_t __attribute__((unused)) es" & Sid & "_" & Ctx_Img (K) & ";  es" & Sid & "_"
+                          & Ctx_Img (K) & " = p->pos;");
+                        Append (Buf, LF);
+                        if Ws and then not Skip then
+                           Append (Raw_Es, " es" & Sid & "_" & Ctx_Img (K) & " ");
+                        end if;
+                     end if;
+                  end;
                end if;
                if HBNF_IR.Has (Step, "skip-back-if-empty") then
                   declare
@@ -9596,7 +9648,36 @@ Plain_Scope;
                   Append (Buf, LF);
                end if;
                Skip := False;
-               if HBNF_IR.Op (Step) = "lit" then
+               if HBNF_IR.Op (Step) = "as" then
+                  declare
+                     T : constant String := C_Ident_Lower (HBNF_IR.Text (Step, 1)) & "_" & Tsid;
+                  begin
+                     Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base)) & "cp_" & T & " = st_;  cl_" & T
+                       & " = k_ - st_; }");
+                     Append (Buf, LF);
+                  end;
+               elsif HBNF_IR.Op (Step) = "same" then
+                  declare
+                     T : constant String := C_Ident_Lower (HBNF_IR.Text (Step, 1)) & "_" & Tsid;
+                  begin
+                     Put_Same ("cp_" & T, "cl_" & T, HBNF_IR.Text (Step, 1), HBNF_IR.Word_After (Step, "front"),
+                               HBNF_IR.Has (Step, "word"), HBNF_IR.Has (Step, "nocase"), Buf, Ind, Fail);
+                  end;
+               elsif HBNF_IR.Op (Step) in "not" | "ahead" then
+                  Put_Look (Idx, HBNF_IR.Op (Step) = "not", Step, Rules (Idx).Whitespace /= Null_Unbounded_String, Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) = "bol" then
+                  --  a grammar that rewrites its text asks where the place stood in the text the user wrote (a directive that a
+                  --  macro expanded to nothing was not at the start of its line: `EMPTY # define X`)
+                  Append (Buf, Ind & (if HBNF_Grammar.Uses_Reread
+                                      then "if (!hbnf_orig_bol(p->text + p->pos)) "
+                                      else "if (!(p->pos == 0 || p->text[p->pos - 1] == '\n')) ")
+                    & "{ fail(p, ""the beginning of a line"", 0, p->text + p->pos, 0); " & Fail & " }");
+                  Append (Buf, LF);
+               elsif HBNF_IR.Op (Step) = "eol" then
+                  Append (Buf, Ind & "if (!(p->pos >= p->len || p->text[p->pos] == '\n' || p->text[p->pos] == '\r')) "
+                    & "{ fail(p, ""the end of a line"", 0, p->text + p->pos, 0); " & Fail & " }");
+                  Append (Buf, LF);
+               elsif HBNF_IR.Op (Step) = "lit" then
                   declare
                      NC : constant Boolean := HBNF_IR.Has (Step, "nocase");
                   begin
@@ -9614,6 +9695,7 @@ Plain_Scope;
                   Put_Ref (Idx, HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Acc, Buf, Fail, Ind);
                end if;
             end if;
+            end;
          end loop;
          if Length (Pend) > 0 then
             Append (Buf, Ind & To_String (Pend));

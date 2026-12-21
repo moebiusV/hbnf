@@ -107,6 +107,17 @@ whose value is kept when
 is there; with
 .B skip-back-if-empty
 the white space passed before it is given back when it matched nothing.
+Two more steps consume nothing:
+.B (bol)
+(the position is the start of a line) and
+.B (eol)
+(a line end, or the end of the text, follows).
+.B (as TAG)
+keeps where the step before it began, after the white space, and how long its text is, as
+.IR TAG ;
+.BI "(same " tag " [front """text""" " word|bytes "] [nocase])"
+is that text again, here, after the front text if there is one (as one word when it is
+.BR word ).
 The C and Rust backends write such a rule from this node (C writes it from the grammar's elements when the rule is to be retried,
 .BR \-\-forks ).
 .TP

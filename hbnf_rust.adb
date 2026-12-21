@@ -3031,6 +3031,164 @@ package body HBNF_Rust is
          end if;
       end Put_Name;
 
+      --  `!x` / `&x`: the IR's `not` / `ahead` node, lowered.  x is tried at this place and nothing is consumed.  Skips: the rule
+      --  passes white space.
+      procedure Put_Look (Owner : Natural; Op_Not : Boolean; Look : HBNF_IR.Node_Access; Skips : Boolean; Buf : in out U; Ind : String)
+      is
+         Desc  : Unbounded_String;
+         Open  : Boolean := False;
+         First_Alt : Boolean := True;
+
+         function Fn_Of (X : HBNF_IR.Node_Access) return String is
+            NC : constant String := (if HBNF_IR.Has (X, "nocase") then "_nocase" else "");
+         begin
+            return (if HBNF_IR.Has (X, "word") then "p.expect_word" & NC
+                    elsif HBNF_IR.Has (X, "boundary") then "p.expect_lit" & NC & "_b"
+                    else "p.expect_lit" & NC);
+         end Fn_Of;
+
+                        procedure Close is
+      begin
+                           if Open then
+                              Append (Buf, Ind & "    if ok_ { hit_ = true; }");
+                              Append (Buf, LF);
+                              Append (Buf, Ind & "}");
+                              Append (Buf, LF);
+                              Open := False;
+                           end if;
+                        end Close;
+                     begin
+                        Append (Buf, Ind & "{ let sv_ = (p.pos, p.err_pos, p.err.clone(), p.ex.clone()); let mut hit_ = false;"
+                          & (if Skips
+                             then " let sp_ = p.pos; p.skip_ws(); let hs_ = [sp_, p.pos];"
+                               & " for ps_ in 0..2 { if hit_ || (ps_ == 1 && hs_[1] == sp_) { break; }"
+                               & " let h0_ = hs_[ps_];"
+                             else " let h0_ = p.pos;"));
+                        Append (Buf, LF);
+      for Alt of Look.Kids loop
+         if not First_Alt then
+            Close;
+            Append (Desc, " or ");
+         end if;
+         for X of Alt.Kids loop
+            if HBNF_IR.Op (X) = "skip" then
+               Append (Buf, Ind & "    if ok_ { p.skip_ws(); }");
+               Append (Buf, LF);
+            else
+               if not Open then
+                  Append (Buf, Ind & "  if !hit_ { let mut ok_ = true; p.pos = h0_;");
+                  Append (Buf, LF);
+                  Open := True;
+               end if;
+      if HBNF_IR.Op (X) = "lit" then
+                                       declare
+                                          Lit : constant String := HBNF_IR.Text (X, 1);
+                                       begin
+                                          Append (Desc, "`" & Lit & "`");
+                                          Append (Buf, Ind & "    if ok_ { ok_ = "
+                                            & Fn_Of (X)
+                                            & "(""" & Rust_Escape (Lit) & """).is_ok(); }");
+                                       end;
+                                    else
+                                       declare
+                                          NM : constant String := HBNF_IR.Text (X, 1);
+                                          Scan : constant String :=
+                                            (if HBNF_IR.Op (X) = "scan" then Scan_Call (NM)
+                                             elsif Is_Char_Rule (Rules, NM)
+                                             then Scan_Sel (Rules, NM)
+                                                  & "(p.text.as_bytes(), p.pos, p.text.len())"
+                                             else "");
+                                       begin
+                                          Append (Desc, NM);
+                                          if Scan /= "" then
+                                             Append (Buf, Ind & "    if ok_ { let n_ = " & Scan
+                                               & "; if n_ > 0 { p.pos += n_; } else { ok_ = false; } }");
+                                          elsif Find (Rules, NM) = 0 then
+                                             raise Parse_Error with
+                                               "a lookahead (`!` or `&`) looks at a literal, a rule or "
+                                               & "alternatives of those, and `" & NM & "` is not defined";
+                                          else
+                                             --  a phrase rule: parsed here and thrown away; the position and the
+                                             --  errors are put back below, the contexts it bound here
+                                             Append (Buf, Ind & "    if ok_ { "
+                                               & (if Ctx_On then "let cx_ = p.cx_mark(); " else "")
+                                               & "ok_ = " & Rule_Call_Named (To_String (Rules (Owner).Name), NM, HBNF_IR.Quoted_Text (X), Rule_Fn (Rust_Snake (NM)) & "(p)")
+                                               & ".is_ok(); "
+                                               & (if Ctx_On then "p.cx_reset(&cx_); " else "") & "}");
+                                          end if;
+                                       end;
+                                    end if;
+               
+               Append (Buf, LF);
+            end if;
+         end loop;
+         First_Alt := False;
+      end loop;
+                        Close;
+                        if Skips then
+                           Append (Buf, Ind & "  }");
+                           Append (Buf, LF);
+                        end if;
+                        Append (Buf, Ind & "  p.pos = sv_.0; p.err_pos = sv_.1; p.err = sv_.2; { let d_ = p.ex.depth; p.ex = sv_.3; p.ex.depth = d_; }");
+                        Append (Buf, LF);
+                        if Op_Not then
+                           Append (Buf, Ind & "  if hit_ { return Err(p.fail(""something other than "
+                             & Rust_Escape (To_String (Desc)) & """)); } }");
+                        else
+                           Append (Buf, Ind & "  if !hit_ { return Err(p.fail("""
+                             & Rust_Escape (To_String (Desc)) & """)); } }");
+                        end if;
+                        Append (Buf, LF);
+      end Put_Look;
+
+      --  `$K`, the IR's `same`: the text kept as Tag again, here, after the front text Pre if there is one (Word: as one word).  Cp and
+      --  Cl are where the kept text began and how long it is.
+      procedure Put_Same (Cp, Cl, Tag, Pre : String; Word, No_Case : Boolean; Buf : in out U; Ind : String) is
+      begin
+         if Pre /= "" then
+            declare
+               Same : constant String :=
+                 (if No_Case then "b_[p.pos + pre_.len()..end_].eq_ignore_ascii_case(&b_[" & Cp & ".." & Cp & " + cl_])"
+                  else "b_[p.pos + pre_.len()..end_] == b_[" & Cp & ".." & Cp & " + cl_]");
+               Front : constant String :=
+                 (if No_Case then "b_[p.pos..p.pos + pre_.len()].eq_ignore_ascii_case(pre_)"
+                  else "&b_[p.pos..p.pos + pre_.len()] == pre_");
+               Msg : constant String := "`" & Rust_Escape (Pre) & "` and the text kept as `" & Rust_Escape (Tag) & "`";
+            begin
+               Append (Buf, Ind & "{ let b_ = p.text.as_bytes(); let pre_ = """ & Rust_Escape (Pre)
+                 & """.as_bytes(); let cl_ = " & Cl & ";");
+               Append (Buf, LF);
+               if Word then
+                  Append (Buf, Ind & "  let n_ = scan_word(b_, p.pos, p.text.len()); let end_ = p.pos + n_;");
+                  Append (Buf, LF);
+                  Append (Buf, Ind & "  if n_ != pre_.len() + cl_ || !(" & Front & ") || !(" & Same
+                    & ") { return Err(p.fail(""" & Msg & """)); }");
+                  Append (Buf, LF);
+                  Append (Buf, Ind & "  p.pos = end_; }");
+               else
+                  Append (Buf, Ind & "  let end_ = p.pos + pre_.len() + cl_;");
+                  Append (Buf, LF);
+                  Append (Buf, Ind & "  if end_ > b_.len() || !(" & Front & ") || !(" & Same
+                    & ") { return Err(p.fail(""" & Msg & """)); }");
+                  Append (Buf, LF);
+                  Append (Buf, Ind & "  p.pos = end_; }");
+               end if;
+               Append (Buf, LF);
+            end;
+            return;
+         end if;
+         Append (Buf, Ind & "{ let b_ = p.text.as_bytes(); let (cp_, cl_) = (" & Cp & ", " & Cl & ");");
+         Append (Buf, LF);
+         Append (Buf, Ind & "  if p.pos + cl_ > b_.len() || "
+           & (if No_Case
+              then "!b_[p.pos..p.pos + cl_].eq_ignore_ascii_case(&b_[cp_..cp_ + cl_])"
+              else "b_[p.pos..p.pos + cl_] != b_[cp_..cp_ + cl_]")
+           & " { return Err(p.fail(""the same text again, `" & Rust_Escape (Tag) & "`"")); }");
+         Append (Buf, LF);
+         Append (Buf, Ind & "  p.pos += cl_; }");
+         Append (Buf, LF);
+      end Put_Same;
+
       procedure Emit_Seq
         (Owner : Natural;
          Els : Element_Vectors.Vector; First, Last : Natural;
@@ -3756,159 +3914,21 @@ package body HBNF_Rust is
                         end if;
                         Append (Buf, LF);
                      elsif E.Op in B_Not | B_And then
-                        --  !x / &x: x is tried at this place and nothing is consumed
-                        declare
-                           Desc  : Unbounded_String;
-                           First : Boolean := True;
-                           Open  : Boolean := False;
-                           procedure Close is
-                           begin
-                              if Open then
-                                 Append (Buf, Ind & "    if ok_ { hit_ = true; }");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "}");
-                                 Append (Buf, LF);
-                                 Open := False;
-                              end if;
-                           end Close;
-                        begin
-                           Append (Buf, Ind & "{ let sv_ = (p.pos, p.err_pos, p.err.clone(), p.ex.clone()); let mut hit_ = false;"
-                             & (if Skips
-                                then " let sp_ = p.pos; p.skip_ws(); let hs_ = [sp_, p.pos];"
-                                  & " for ps_ in 0..2 { if hit_ || (ps_ == 1 && hs_[1] == sp_) { break; }"
-                                  & " let h0_ = hs_[ps_];"
-                                else " let h0_ = p.pos;"));
-                           Append (Buf, LF);
-                           for X of E.Look loop
-                              if X.Kind = Alt then
-                                 Close;
-                                 Append (Desc, " or ");
-                              else
-                                 if not Open then
-                                    Append (Buf, Ind & "  if !hit_ { let mut ok_ = true; p.pos = h0_;");
-                                    Append (Buf, LF);
-                                    Open := True;
-                                    First := True;
-                                 end if;
-                                 if not First and then Skips then
-                                    Append (Buf, Ind & "    if ok_ { p.skip_ws(); }");
-                                    Append (Buf, LF);
-                                 end if;
-                                 First := False;
-                                 if X.Kind = Literal then
-                                    declare
-                                       Lit : constant String := To_String (X.Lit);
-                                    begin
-                                       Append (Desc, "`" & Lit & "`");
-                                       Append (Buf, Ind & "    if ok_ { ok_ = "
-                                         & Lit_Fn (Owner, X.No_Case, Lit)
-                                         & "(""" & Rust_Escape (Lit) & """).is_ok(); }");
-                                    end;
-                                 else
-                                    declare
-                                       NM : constant String := To_String (X.Name);
-                                       Scan : constant String :=
-                                         (if Is_Core (NM) then Scan_Call (NM)
-                                          elsif Is_Char_Rule (Rules, NM)
-                                          then Scan_Sel (Rules, NM)
-                                               & "(p.text.as_bytes(), p.pos, p.text.len())"
-                                          else "");
-                                    begin
-                                       Append (Desc, NM);
-                                       if Scan /= "" then
-                                          Append (Buf, Ind & "    if ok_ { let n_ = " & Scan
-                                            & "; if n_ > 0 { p.pos += n_; } else { ok_ = false; } }");
-                                       elsif Find (Rules, NM) = 0 then
-                                          raise Parse_Error with
-                                            "a lookahead (`!` or `&`) looks at a literal, a rule or "
-                                            & "alternatives of those, and `" & NM & "` is not defined";
-                                       else
-                                          --  a phrase rule: parsed here and thrown away; the position and the
-                                          --  errors are put back below, the contexts it bound here
-                                          Append (Buf, Ind & "    if ok_ { "
-                                            & (if Ctx_On then "let cx_ = p.cx_mark(); " else "")
-                                            & "ok_ = " & Rule_Call (To_String (Rules (Owner).Name), X,
-                                                                    Rule_Fn (Rust_Snake (NM)) & "(p)")
-                                            & ".is_ok(); "
-                                            & (if Ctx_On then "p.cx_reset(&cx_); " else "") & "}");
-                                       end if;
-                                    end;
-                                 end if;
-                                 Append (Buf, LF);
-                              end if;
-                           end loop;
-                           Close;
-                           if Skips then
-                              Append (Buf, Ind & "  }");
-                              Append (Buf, LF);
-                           end if;
-                           Append (Buf, Ind & "  p.pos = sv_.0; p.err_pos = sv_.1; p.err = sv_.2; { let d_ = p.ex.depth; p.ex = sv_.3; p.ex.depth = d_; }");
-                           Append (Buf, LF);
-                           if E.Op = B_Not then
-                              Append (Buf, Ind & "  if hit_ { return Err(p.fail(""something other than "
-                                & Rust_Escape (To_String (Desc)) & """)); } }");
-                           else
-                              Append (Buf, Ind & "  if !hit_ { return Err(p.fail("""
-                                & Rust_Escape (To_String (Desc)) & """)); } }");
-                           end if;
-                           Append (Buf, LF);
-                        end;
+                        Put_Look (Owner, E.Op = B_Not, HBNF_IR.Look_Of (Rules, Rules (Owner), E), Skips, Buf, Ind);
                      elsif E.Op = B_Same and then E.Path /= Null_Unbounded_String then
                         --  `"END-" + $K`: the front and the text kept as K, one word
-                        declare
-                           Pre : constant String := To_String (E.Path);
-                           Cp  : constant String := Cap ("cp", E);
-                           Cl  : constant String := Cap ("cl", E);
-                           Same : constant String :=
-                             (if E.Id = 2 then "b_[p.pos + pre_.len()..end_].eq_ignore_ascii_case(&b_[" & Cp & ".." & Cp & " + cl_])"
-                              else "b_[p.pos + pre_.len()..end_] == b_[" & Cp & ".." & Cp & " + cl_]");
-                           Front : constant String :=
-                             (if E.Id = 2 then "b_[p.pos..p.pos + pre_.len()].eq_ignore_ascii_case(pre_)"
-                              else "&b_[p.pos..p.pos + pre_.len()] == pre_");
-                           Msg : constant String := "`" & Rust_Escape (Pre) & "` and the text kept as `"
-                             & Rust_Escape (To_String (E.Ctx)) & "`";
-                        begin
-                           if Skips then
-                              Append (Buf, Ind & "p.skip_ws();");
-                              Append (Buf, LF);
-                           end if;
-                           Append (Buf, Ind & "{ let b_ = p.text.as_bytes(); let pre_ = """ & Rust_Escape (Pre)
-                             & """.as_bytes(); let cl_ = " & Cl & ";");
+                        if Skips then
+                           Append (Buf, Ind & "p.skip_ws();");
                            Append (Buf, LF);
-                           if Is_Keyword_Lit (Pre) then
-                              Append (Buf, Ind & "  let n_ = scan_word(b_, p.pos, p.text.len()); let end_ = p.pos + n_;");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  if n_ != pre_.len() + cl_ || !(" & Front & ") || !(" & Same
-                                & ") { return Err(p.fail(""" & Msg & """)); }");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  p.pos = end_; }");
-                           else
-                              Append (Buf, Ind & "  let end_ = p.pos + pre_.len() + cl_;");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  if end_ > b_.len() || !(" & Front & ") || !(" & Same
-                                & ") { return Err(p.fail(""" & Msg & """)); }");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  p.pos = end_; }");
-                           end if;
-                           Append (Buf, LF);
-                        end;
+                        end if;
+                        Put_Same (Cap ("cp", E), Cap ("cl", E), To_String (E.Ctx), To_String (E.Path),
+                                  Is_Keyword_Lit (To_String (E.Path)), E.Id = 2, Buf, Ind);
                      elsif E.Op = B_Same then
                         if Skips and then not HBNF_Grammar.Is_Blanks_Capture (Rules, To_String (E.Ctx)) then
                            Append (Buf, Ind & "p.skip_ws();");
                            Append (Buf, LF);
                         end if;
-                        Append (Buf, Ind & "{ let b_ = p.text.as_bytes(); let (cp_, cl_) = ("
-                          & Cap ("cp", E) & ", " & Cap ("cl", E) & ");");
-                        Append (Buf, LF);
-                        Append (Buf, Ind & "  if p.pos + cl_ > b_.len() || "
-                          & (if E.Id = 2
-                             then "!b_[p.pos..p.pos + cl_].eq_ignore_ascii_case(&b_[cp_..cp_ + cl_])"
-                             else "b_[p.pos..p.pos + cl_] != b_[cp_..cp_ + cl_]")
-                          & " { return Err(p.fail(""the same text again, `"
-                          & Rust_Escape (To_String (E.Ctx)) & "`"")); }");
-                        Append (Buf, LF);
-                        Append (Buf, Ind & "  p.pos += cl_; }");
-                        Append (Buf, LF);
+                        Put_Same (Cap ("cp", E), Cap ("cl", E), To_String (E.Ctx), "", False, E.Id = 2, Buf, Ind);
                      end if;
                   when Bit_Field =>
                      null;     --  a rule with bit fields never reaches here (Split_Wire)
@@ -4300,13 +4320,29 @@ package body HBNF_Rust is
       procedure Lower_Sequence
         (Idx : Positive; Node : HBNF_IR.Node_Access; Dst : String; Buf : in out U; Ind : String := "    "; Before : Natural := 0)
       is
+         Skips : constant Boolean := Rules (Idx).Whitespace /= Null_Unbounded_String;
+         Base  : Natural := 0;        --  the element an `as` is about: the last one that is not itself an `as`
+         Base_Blanks : Boolean := False;   --  it is the white space rule itself: those blanks are read where they stand
+
+         function Tag_Of (Pfx, Tag : String) return String is (Pfx & "_" & Rust_Snake (Tag) & "_" & Img (Bref_Seq));
          Sid  : constant String := Img (Bref_Seq + 1);
          Pend : Unbounded_String;
          Skip : Boolean := False;
          K    : Natural := Before;  --  the element of the rule a step is
       begin
          Bref_Seq := Bref_Seq + 1;
-         for Step of Node.Kids loop
+         for S of Node.Kids loop
+            if HBNF_IR.Op (S) = "as" then
+               Append (Buf, Ind & "#[allow(unused_assignments)] let mut " & Tag_Of ("cp", HBNF_IR.Text (S, 1)) & " = 0usize;");
+               Append (Buf, LF);
+               Append (Buf, Ind & "#[allow(unused_assignments)] let mut " & Tag_Of ("cl", HBNF_IR.Text (S, 1)) & " = 0usize;");
+               Append (Buf, LF);
+            end if;
+         end loop;
+         for Pos in Node.Kids.First_Index .. Node.Kids.Last_Index loop
+            declare
+               Step : constant HBNF_IR.Node_Access := Node.Kids (Pos);
+            begin
             if HBNF_IR.Op (Step) = "skip" then
                Skip := True;
             else
@@ -4315,6 +4351,21 @@ package body HBNF_Rust is
                   Append (Buf, Ind & To_String (Pend));
                   Append (Buf, LF);
                   Pend := Null_Unbounded_String;
+               end if;
+               if HBNF_IR.Op (Step) /= "as" then
+                  Base := K;
+                  Base_Blanks := Skips and then not Skip;
+                  declare
+                     Nxt : Natural := Pos + 1;
+                  begin
+                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "skip" then
+                        Nxt := Nxt + 1;
+                     end if;
+                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "as" then
+                        Append (Buf, Ind & "let es_" & Sid & "_" & Img (K) & " = p.pos;");
+                        Append (Buf, LF);
+                     end if;
+                  end;
                end if;
                if HBNF_IR.Has (Step, "skip-back-if-empty") then
                   declare
@@ -4330,7 +4381,28 @@ package body HBNF_Rust is
                   Append (Buf, LF);
                end if;
                Skip := False;
-               if HBNF_IR.Op (Step) = "lit" then
+               if HBNF_IR.Op (Step) = "as" then
+                  Append (Buf, Ind & "{ let k_ = p.pos; "
+                    & (if Skips and then not Base_Blanks then "p.pos = es_" & Sid & "_" & Img (Base) & "; p.skip_ws(); " else "")
+                    & "let st_ = " & (if Skips and then not Base_Blanks then "p.pos" else "es_" & Sid & "_" & Img (Base))
+                    & "; p.pos = k_; " & Tag_Of ("cp", HBNF_IR.Text (Step, 1)) & " = st_; "
+                    & Tag_Of ("cl", HBNF_IR.Text (Step, 1)) & " = k_ - st_; }");
+                  Append (Buf, LF);
+               elsif HBNF_IR.Op (Step) = "same" then
+                  Put_Same (Tag_Of ("cp", HBNF_IR.Text (Step, 1)), Tag_Of ("cl", HBNF_IR.Text (Step, 1)), HBNF_IR.Text (Step, 1),
+                            HBNF_IR.Word_After (Step, "front"), HBNF_IR.Has (Step, "word"), HBNF_IR.Has (Step, "nocase"), Buf, Ind);
+               elsif HBNF_IR.Op (Step) in "not" | "ahead" then
+                  Put_Look (Idx, HBNF_IR.Op (Step) = "not", Step, Rules (Idx).Whitespace /= Null_Unbounded_String, Buf, Ind);
+               elsif HBNF_IR.Op (Step) = "bol" then
+                  Append (Buf, Ind & "if !(p.pos == 0 || p.text.as_bytes()[p.pos - 1] == b'\n') "
+                    & "{ return Err(p.fail(""the beginning of a line"")); }");
+                  Append (Buf, LF);
+               elsif HBNF_IR.Op (Step) = "eol" then
+                  Append (Buf, Ind & "if !(p.pos >= p.text.len() || p.text.as_bytes()[p.pos] == b'\n' "
+                    & "|| p.text.as_bytes()[p.pos] == b'\r') "
+                    & "{ return Err(p.fail(""the end of a line"")); }");
+                  Append (Buf, LF);
+               elsif HBNF_IR.Op (Step) = "lit" then
                   declare
                      NC : constant String := (if HBNF_IR.Has (Step, "nocase") then "_nocase" else "");
                   begin
@@ -4345,6 +4417,7 @@ package body HBNF_Rust is
                   Put_Name (Idx, HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Dst, Buf, Ind);
                end if;
             end if;
+            end;
          end loop;
          if Length (Pend) > 0 then
             Append (Buf, Ind & To_String (Pend));

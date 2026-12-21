@@ -405,6 +405,59 @@ package body HBNF_IR is
       return False;
    end Skips_Itself;
 
+   function Look_Of (Rules : Rule_Vectors.Vector; R : Rule; E : Element_Access) return Node_Access is
+      Phrase : constant Boolean := R.Whitespace /= Null_Unbounded_String;
+      N      : constant Node_Access := Make ((if E.Op = B_Not then "not" else "ahead"));
+      Alt    : Node_Access := Make ("seq");
+      First  : Boolean := True;
+   begin
+      for X of E.Look loop
+         if X.Kind = HBNF_Grammar.Alt then
+            Add (N, Alt);
+            Alt := Make ("seq");
+            First := True;
+         else
+            if not First and then Phrase then
+               Add (Alt, Make ("skip"));
+            end if;
+            First := False;
+            if X.Kind = Literal then
+               declare
+                  Step : constant Node_Access := Make ("lit");
+               begin
+                  Str (Step, To_String (X.Lit));
+                  if X.No_Case then
+                     Sym (Step, "nocase");
+                  end if;
+                  Sym (Step, Match_Of (To_String (X.Lit), Phrase));
+                  Add (Alt, Step);
+               end;
+            else
+               declare
+                  Step : constant Node_Access := Make ((if Core_Type (To_String (X.Name)) then "scan" else "call"));
+               begin
+                  Sym (Step, To_String (X.Name));
+                  if X.Args /= Null_Unbounded_String then
+                     Str (Step, To_String (X.Args));
+                  end if;
+                  Add (Alt, Step);
+               end;
+            end if;
+         end if;
+      end loop;
+      Add (N, Alt);
+      return N;
+   end Look_Of;
+
+   --  An element a plain run may hold: a literal or a name, once, or a test of where the position is (`bol`, `eol`).
+   function Plain_Element (E : Element_Access) return Boolean is
+     ((E.Kind in Literal | Name and then E.Min = 1 and then E.Max = 1)
+      or else (E.Kind = Block and then E.Op in B_Bol | B_Eol)
+      or else (E.Kind = Block and then E.Op = B_As and then E.Id /= 1 and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
+      or else (E.Kind = Block and then E.Op = B_Same and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
+      or else (E.Kind = Block and then E.Op in B_Not | B_And
+               and then (for all X of E.Look => X.Kind in Literal | Name | HBNF_Grammar.Alt)));
+
    --  The steps of the elements First .. Last of Els, in rule R: literals and names, each once.
    function Steps
      (Rules : Rule_Vectors.Vector; R : Rule; Els : Element_Vectors.Vector; First, Last : Natural) return Node_Access
@@ -413,6 +466,37 @@ package body HBNF_IR is
       N      : constant Node_Access := Make ("seq");
    begin
       for I in First .. Last loop
+         if Els (I).Kind = Block and then Els (I).Op = B_As then
+            declare
+               Step : constant Node_Access := Make ("as");
+            begin
+               Sym (Step, To_String (Els (I).Ctx));
+               Add (N, Step);
+            end;
+         elsif Els (I).Kind = Block and then Els (I).Op = B_Same then
+            declare
+               Step : constant Node_Access := Make ("same");
+            begin
+               --  white space is passed before the text again unless the text kept was the white space itself
+               if Phrase and then not Is_Blanks_Capture (Rules, To_String (Els (I).Ctx)) then
+                  Add (N, Make ("skip"));
+               end if;
+               Sym (Step, To_String (Els (I).Ctx));
+               if Els (I).Path /= Null_Unbounded_String then
+                  Sym (Step, "front");
+                  Str (Step, To_String (Els (I).Path));
+                  Sym (Step, (if Keyword_Literal (To_String (Els (I).Path)) then "word" else "bytes"));
+               end if;
+               if Els (I).Id = 2 then
+                  Sym (Step, "nocase");
+               end if;
+               Add (N, Step);
+            end;
+         elsif Els (I).Kind = Block and then Els (I).Op in B_Not | B_And then
+            Add (N, Look_Of (Rules, R, Els (I)));
+         elsif Els (I).Kind = Block then
+            Add (N, Make ((if Els (I).Op = B_Bol then "bol" else "eol")));
+         else
          declare
             E      : constant Element_Access := Els (I);
             Blanks : constant Boolean := Is_Blanks_Element (R, E);
@@ -447,6 +531,7 @@ package body HBNF_IR is
             end if;
             Add (N, Step);
          end;
+         end if;
       end loop;
       return N;
    end Steps;
@@ -457,7 +542,8 @@ package body HBNF_IR is
       if R.Jet_Code /= Null_Unbounded_String
         or else R.Pattern.Is_Empty
         or else Is_Char_Rule (Rules, To_String (R.Name))
-        or else (for some E of R.Pattern => E.Kind not in Literal | Name or else E.Min /= 1 or else E.Max /= 1)
+        or else not (for all E of R.Pattern => Plain_Element (E))
+        or else (R.Pattern (1).Kind = Block and then R.Pattern (1).Op = B_As)
         or else (Natural (R.Pattern.Length) = 1 and then R.Pattern (1).Kind = Name)
       then
          return null;
@@ -720,9 +806,8 @@ package body HBNF_IR is
    is
    begin
       if (for some E of Els =>
-            (E.Kind not in Literal | Name | Alt)
-            or else (E.Kind = Alt and then E.Guard /= 0)
-            or else (E.Kind /= Alt and then (E.Min /= 1 or else E.Max /= 1)))
+            (E.Kind = Alt and then E.Guard /= 0)
+            or else (E.Kind /= Alt and then not Plain_Element (E)))
       then
          return null;
       end if;
@@ -731,7 +816,9 @@ package body HBNF_IR is
          Pl : constant HBNF_Lookahead.Plan := HBNF_Lookahead.Factor (Els);
          N  : constant Node_Access := Make ("choose");
       begin
-         if (for some B of Bs => B.Last < B.First) then
+         if (for some B of Bs => B.Last < B.First)
+           or else (for some B of Bs => Els (B.First).Kind = Block and then Els (B.First).Op = B_As)
+         then
             return null;
          end if;
          for U of Pl.Top loop
