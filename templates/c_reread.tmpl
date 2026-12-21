@@ -29,7 +29,7 @@ static int hbnf_rr;                           /* a rewrite is waiting to be made
 static int hbnf_rr_cont;                      /* ... and it goes on reading where the text it replaces began (`=>`); 0: the parse starts over (`=>>`) */
 static size_t hbnf_rr_len0;                   /* the length of the text before it, which the parser was made to see as cut short */
 static unsigned hbnf_rd;                      /* the rules being read, and where each began: a continuing rewrite is made by the outermost one */
-static size_t hbnf_rs[4096 + 8];
+static size_t hbnf_rs[4096 + 8] __attribute__((unused));
 static size_t hbnf_rr_s, hbnf_rr_e;           /* the text it replaces: [s, e) */
 static char *hbnf_rr_t;  static size_t hbnf_rr_tn;   /* and what it replaces it with */
 static unsigned hbnf_rr_n;                    /* rewrites made in this parse */

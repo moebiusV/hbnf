@@ -139,6 +139,21 @@ package body HBNF_C is
    --  forms, and any other non-printable byte becomes a 3-digit octal escape
    --  (C's `\x` is greedy over the following hex digits; `\NNN` is exactly
    --  three, so it can never swallow what comes after).
+   --  The grammar's comment inside a C one: "/*" there is warned about.
+   function In_Comment (S : String) return String is
+      R : U := To_Unbounded_String (S);
+   begin
+      loop
+         declare
+            At_Open : constant Natural := Index (R, "/*");
+         begin
+            exit when At_Open = 0;
+            Insert (R, At_Open + 1, " ");
+         end;
+      end loop;
+      return To_String (R);
+   end In_Comment;
+
    function C_Escape (S : String) return String is
       Buf : U;
       Oct : constant String := "01234567";
@@ -147,6 +162,8 @@ package body HBNF_C is
          case C is
             when '\' => Append (Buf, "\\");
             when '"' => Append (Buf, "\""");
+            --  no "??x" in a literal: it would read as a trigraph
+            when '?' => Append (Buf, (if Length (Buf) > 0 and then Ada.Strings.Unbounded.Element (Buf, Length (Buf)) = '?' then "\?" else "?"));
             when others =>
                case Character'Pos (C) is
                   when 7  => Append (Buf, "\a");
@@ -2583,7 +2600,7 @@ package body HBNF_C is
          end Slots_Of;
       begin
          if R.Leading_Comment /= Null_Unbounded_String then
-            Append (Buf, "/* " & To_String (R.Leading_Comment) & " */");
+            Append (Buf, "/* " & In_Comment (To_String (R.Leading_Comment)) & " */");
             Append (Buf, LF);
          end if;
 
@@ -2762,7 +2779,7 @@ package body HBNF_C is
          end case;
 
          if R.Trailing_Comment /= Null_Unbounded_String then
-            Append (Buf, " /* " & To_String (R.Trailing_Comment) & " */");
+            Append (Buf, " /* " & In_Comment (To_String (R.Trailing_Comment)) & " */");
             Append (Buf, LF);
          end if;
          return To_String (Buf);
@@ -6748,7 +6765,7 @@ package body HBNF_C is
             if Els (K).Kind = Block and then Els (K).Op = B_As
               and then (Els (K).Id /= 1 or else Local_Reader (To_String (Els (K).Ctx)))
             then
-               Append (Buf, Ind & "size_t cp_"
+               Append (Buf, Ind & "size_t __attribute__((unused)) cp_"
                  & C_Ident_Lower (To_String (Els (K).Ctx)) & "_" & Tsid
                  & ", cl_" & C_Ident_Lower (To_String (Els (K).Ctx)) & "_"
                  & Tsid & ";  cp_" & C_Ident_Lower (To_String (Els (K).Ctx)) & "_" & Tsid
@@ -6816,7 +6833,7 @@ package body HBNF_C is
                   PMin : constant Natural := HBNF_Grammar.Pick_Min (Els (K));
                   PMax : constant Natural := HBNF_Grammar.Pick_Max (Els (K));
                begin
-                  Append (Buf, Ind & "{ unsigned char ao" & Gid & "[" & Img (N) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
+                  Append (Buf, Ind & "{ unsigned char __attribute__((unused)) ao" & Gid & "[" & Img (N) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
                   if not Cmb then
                      Append (Buf, Ind & "  for (;;) {" & LF);
                      if Pk /= ' ' then
@@ -6877,7 +6894,7 @@ package body HBNF_C is
                   if Is_Blanks_El (Els (K)) then
                      Append (Raw_Es, " es" & Sid & "_" & Ctx_Img (K) & " ");
                   end if;
-                  Append (Buf, Ind & "size_t es" & Sid & "_" & Ctx_Img (K)
+                  Append (Buf, Ind & "size_t __attribute__((unused)) es" & Sid & "_" & Ctx_Img (K)
                     & ";  es" & Sid & "_" & Ctx_Img (K) & " = p->pos;");
                   Append (Buf, LF);
                end if;
@@ -7240,8 +7257,8 @@ Plain_Scope;
                                    & ", cl_" & C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid & ");");
                                  Append (Buf, LF);
                               end if;
-                              Append (Buf, Ind & "  if (!hbnf_rr) hbnf_rr_len0 = p->len;  "
-                                & "hbnf_reread (st_, k_, &sb_, """ & C_Escape (To_String (Rules (Owner).Name)) & """, "
+                              Append (Buf, Ind & "  if (!hbnf_rr) hbnf_rr_len0 = p->len;" & LF
+                                & Ind & "  hbnf_reread (st_, k_, &sb_, """ & C_Escape (To_String (Rules (Owner).Name)) & """, "
                                 & (if E.Id = 1 then "0" else "1") & ");  p->len = p->pos;   /* nothing more can match: "
                                 & (if E.Id = 1 then "the parse is read again from its start" else "the rule that began here reads it again") & " */");
                               Append (Buf, LF);
@@ -7271,7 +7288,8 @@ Plain_Scope;
                               Append (Buf, Template_Stmts (To_String (E.Code)));
                               Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);");
                               Append (Buf, LF);
-                              Append (Buf, Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);  t_[sb_.n] = 0;  free (sb_.s);");
+                              Append (Buf, Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
+                                & Ind & "    t_[sb_.n] = 0;  free (sb_.s);");
                               Append (Buf, LF);
                               Append (Buf, Ind & "    sp_.text = t_;  sp_.len = sb_.n;  sp_.pos = 0;  sp_.err_pos = (size_t)-1;");
                               Append (Buf, LF);
@@ -8463,7 +8481,7 @@ Plain_Scope;
             if Ctx_On and then Rule_Binds (Owner) then
                Ctx_Seq := Ctx_Seq + 1;
                Cx := To_Unbounded_String ("hm" & Ctx_Img (Ctx_Seq) & "_");
-               Append (Buf, Ind & "hbnf_mark_t " & To_String (Cx) & ";  "
+               Append (Buf, Ind & "hbnf_mark_t __attribute__((unused)) " & To_String (Cx) & ";  "
                  & To_String (Cx) & " = hbnf_mark();");
                Append (Buf, LF);
             end if;
@@ -8695,7 +8713,7 @@ Plain_Scope;
                         Last : constant Natural := LBr + HBNF_Lookahead.Leaves (Pl, U) - 1;
                      begin
                         Emit_Node (U, "goto " & Label & "alt_fail_" & Img (Last) & ";", Top => True);
-                        Append (Buf, Label & "alt_fail_" & Img (Last) & ":");
+                        Append (Buf, Label & "alt_fail_" & Img (Last) & ": __attribute__((unused));");
                         Append (Buf, LF);
                         if Ctx_On and then Rule_Binds (Owner) then
                            --  the mark taken where the alternation began is for the branch after the run, if there is one
@@ -8783,7 +8801,7 @@ Plain_Scope;
                   end if;
                   Append (Buf, Ind & "goto " & Ok & ";");
                   Append (Buf, LF);
-                  Append (Buf, Label & "alt_fail_" & Img (LBr) & ":");
+                  Append (Buf, Label & "alt_fail_" & Img (LBr) & ": __attribute__((unused));");
                   Append (Buf, LF);
                   PSt := LSt;
                   PEn := K - 1;
@@ -8870,11 +8888,11 @@ Plain_Scope;
             R : U;
          begin
             for K in 1 .. Natural (Rb.Length) loop
-               Append (R, "__typeof__(" & To_String (Rb (K)) & ") rb" & Tag & "_" & Img (K) & " = "
+               Append (R, "__typeof__(" & To_String (Rb (K)) & ") __attribute__((unused)) rb" & Tag & "_" & Img (K) & " = "
                  & To_String (Rb (K)) & "; ");
             end loop;
             if Binds then
-               Append (R, "hbnf_mark_t rbx" & Tag & " = hbnf_mark(); ");
+               Append (R, "hbnf_mark_t __attribute__((unused)) rbx" & Tag & " = hbnf_mark(); ");
             end if;
             return To_String (R);
          end Save;
@@ -8988,7 +9006,7 @@ Plain_Scope;
                         --  A variable the emit code names starts at zero, so an alternative that
                         --  did not run leaves it empty; one it never names is only a place for
                         --  the call to put its value.
-                        Append (Buf, "    " & C_Type_Of (Rules, N) & " " & C_Field (N) & ";"
+                        Append (Buf, "    " & C_Type_Of (Rules, N) & " __attribute__((unused)) " & C_Field (N) & ";"
                           & (if Mentioned (C_Field (N)) or else Needs_Clear (N)
                              then "  memset(&" & C_Field (N) & ", 0, sizeof " & C_Field (N) & ");"
                              else "") & LF);
@@ -9237,7 +9255,7 @@ Plain_Scope;
                      PMax : constant Natural := HBNF_Grammar.Pick_Max (V (K));
                   begin
                      Skip_Done := False;
-                     Append (Buf, Ind & "{ unsigned char ao" & Gid & "[" & Img (N) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
+                     Append (Buf, Ind & "{ unsigned char __attribute__((unused)) ao" & Gid & "[" & Img (N) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
                      if not Cmb then
                         Append (Buf, Ind & "  for (;;) {" & LF);
                         if Pk /= ' ' then
@@ -9364,7 +9382,7 @@ Plain_Scope;
                      Cur_Alt_Tape := To_Unbounded_String ("rba" & Id & "_" & Img (K));
                   end if;
                end loop;
-               Append (Buf, Ind & "{ size_t as" & Id & " = p->pos;  " & Save ("a" & Id) & LF);
+               Append (Buf, Ind & "{ size_t __attribute__((unused)) as" & Id & " = p->pos;  " & Save ("a" & Id) & LF);
                if Dispatch then
                   if Ws and then not Skip_Done then
                      Append (Buf, Ind & "  skip_ws(p);" & LF);
@@ -9448,7 +9466,7 @@ Plain_Scope;
             end;
          end Gen;
       begin
-         Append (Buf, "    size_t start_ = p->pos;" & LF);
+         Append (Buf, "    size_t __attribute__((unused)) start_ = p->pos;" & LF);
          Locals (R.Pattern);
          Gen (R.Pattern, 1, Natural (R.Pattern.Length),
               "p->pos = start_; return false;", "    ");

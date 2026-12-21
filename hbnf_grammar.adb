@@ -17588,7 +17588,7 @@ package body HBNF_Grammar is
                        (To_String (Decls) & " };" & ASCII.LF
                         & "#define TAPE_IS_OPENER(t) (" & (if Length (Openers) = 0 then "0" else To_String (Openers)) & ")" & ASCII.LF
                         & "#define TAPE_IS_TEXT(t) (" & (if Length (Texts) = 0 then "0" else To_String (Texts)) & ")" & ASCII.LF
-                        & "static const char *const tape_tag_names[] = { """"" & To_String (Names_Tab) & " };" & ASCII.LF
+                        & "static const char *const tape_tag_names[] __attribute__((unused)) = { """"" & To_String (Names_Tab) & " };" & ASCII.LF
                         --  a grammar with a `->` writes the text of a template into the tape (runtime/hbnf_tape.h)
                         & (if Tree_Seen then "#define HBNF_TAPE_INLINE 1" & ASCII.LF else "")
                         & "#include ""hbnf_tape.h""" & ASCII.LF)));

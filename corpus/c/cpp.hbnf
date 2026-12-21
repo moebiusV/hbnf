@@ -376,7 +376,7 @@ static char *cpp_line_dir(const char *s, size_t n) {
     while (*after && *after != '\n') after++;
     if (*after) after++;
     no = strtoul(t, &e, 10);
-    if (e == t || no == 0 && 0) {
+    if (e == t) {
         { char *w = t; while (*w && *w != ' ' && *w != '\t') w++;  *w = 0; }
         if (t[0]) cpp_diag(s, "error", "'%s' after '#line' is not a positive integer", t); else cpp_diag(s, "error", "unexpected end of file after '#line'");
         free(t);

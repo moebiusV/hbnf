@@ -860,12 +860,12 @@ static inline bool parse_body_value(parser_t *p, value_t *out) {
     if (!parse_rule_sym(p, &r.sym)) { goto alt_fail_1; }
     r._alt = 1;
     goto ok;
-alt_fail_1:
+alt_fail_1: __attribute__((unused));
     p->pos = save; free_value_fields(&r); memset(&r.sym, 0, sizeof r.sym);
     if (!parse_rule_string(p, &r.string)) { goto alt_fail_2; }
     r._alt = 2;
     goto ok;
-alt_fail_2:
+alt_fail_2: __attribute__((unused));
     p->pos = save; free_value_fields(&r); memset(&r, 0, sizeof r); return false;
 ok:
     return true;

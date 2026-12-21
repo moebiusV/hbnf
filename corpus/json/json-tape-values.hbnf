@@ -37,7 +37,7 @@ static inline void tape_string_of (uint64_t raw, uint64_t unesc, const char *quo
 static inline void tape_number (const char *s, size_t n)
 {
     int64_t iv;
-    double dv;
+    double dv = 0;
     uint64_t bits;
     if (hbnf_parse_number (s, n, &iv, &dv) == 1) {
         tape_put (TAPE_TAG (T_INT));

@@ -15,9 +15,9 @@ layout_ops {
   entry { RB_ENTRY(@elem@) _link }
   init { RB_INIT(@h@); }
   append { (void)RB_INSERT(@name@, @h@, @e@); }
-  foreach { RB_FOREACH(@v@, @name@, @h@) }
-  first { RB_MIN(@name@, @h@) }
-  next { RB_NEXT(@name@, NULL, @e@) }
+  foreach { for (@v@ = RB_MIN(@name@, (struct @name@ *)@h@); @v@; @v@ = RB_NEXT(@name@, NULL, (struct @elem@ *)@v@)) }
+  first { RB_MIN(@name@, (struct @name@ *)@h@) }
+  next { RB_NEXT(@name@, NULL, (struct @elem@ *)@e@) }
   relink { (void)0; }
   generate {
     static int @name@_cmp(struct @elem@ *a, struct @elem@ *b) { return hbnf_keycmp(@key(a)@, @key(b)@); }
