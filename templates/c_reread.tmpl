@@ -423,6 +423,17 @@ static int hbnf_split(const char *s, size_t n, hbnf_sl *v) {
             size_t a = st, z = i;
             while (a < z && hbnf_ws(s[a])) a++;
             while (z > a && hbnf_ws(s[z - 1])) z--;
+            /* a last argument of blanks only is at its comma, not past the blanks: `__VA_ARGS__` then ends as gcc's does (`y,`, not `y, `) */
+            if (i == n) {                                   /* a comment is a blank: a last argument of blanks and comments only is empty */
+                size_t k = a;
+                while (k < z) {
+                    if (hbnf_ws(s[k])) k++;
+                    else if (k + 1 < z && s[k] == '/' && s[k + 1] == '*') { k += 2; while (k + 1 < z && !(s[k] == '*' && s[k + 1] == '/')) k++; k += 2; }
+                    else if (k + 1 < z && s[k] == '/' && s[k + 1] == '/') { while (k < z && s[k] != '\n') k++; }
+                    else break;
+                }
+                if (k >= z) a = z = st;
+            }
             v[na].s = s + a;  v[na].n = z - a;  na++;
             st = i + 1;
         }
@@ -587,6 +598,12 @@ static void hbnf_subst(hbnf_sb *b, const char *ps, size_t pn, const char *as, si
         }
     } else nx = hbnf_split(xs, xn, xa);
     if (nx != na) { free(xa);  xa = ra;  nx = na; }
+    /* the same for the expanded list, when the last argument was written empty (one that only expands to nothing keeps the blank, as in gcc) */
+    else if (na > 1 && ra[na - 1].n == 0) {
+        const char *p = xa[nx - 1].s;
+        while (p > xs && (hbnf_ws((unsigned char)p[-1]) || p[-1] == '\005' || p[-1] == '\006')) p--;
+        xa[nx - 1].s = p;  xa[nx - 1].n = 0;
+    }
     /* a call with too few or too many arguments is said so (the macro is expanded all the same) */
     if (hbnf_arity_hook && st < strlen(base) && base[st] == '\001') {
         const char *nm = base + st + 1, *ne = nm;
