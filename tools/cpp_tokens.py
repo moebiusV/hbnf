@@ -6,15 +6,14 @@ Read in one pass, so that a comment is a comment and a string is a string wherev
   - a line that begins with `#` (after blanks and comments) is a directive the compiler would see, `#pragma` for one, and is dropped whole,
     as a comment inside it does not end it (the grammar leaves its processed lines out, and a `#` in the middle of a line is a token);
   - a backslash before a newline is gone.
-With --strings-nospace the blanks inside a string literal are dropped (for telling a difference of tokens from one of the blanks in a string).
-Exit status 0.  python3 tools/cpp_tokens.py [--strings-nospace] < text"""
+Exit status 0.  python3 tools/cpp_tokens.py < text"""
 import re
 import sys
 
 TOK = re.compile(r'''/\*.*?\*/|//[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[A-Za-z_]\w*|\.?\d(?:[eEpP][+-]|[\w.])*|\.\.\.|<<=|>>=|->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||\+=|-=|\*=|/=|%=|&=|\|=|\^=|##|\n|[ \t\r\f\v]+|\S''', re.S)
 
 
-def tokens(text, nospace=False):
+def tokens(text):
     """the tokens of text, as a list (see above)"""
     text = re.sub(r"\\\r?\n", "", text)          # a line continuation
     out = []
@@ -35,13 +34,10 @@ def tokens(text, nospace=False):
             bol = False
             continue
         bol = False
-        if nospace and t[0] == '"':
-            t = re.sub(r"\s+", "", t)
         out.append(t)
     return out
 
 
 if __name__ == "__main__":
-    nospace = "--strings-nospace" in sys.argv
-    for t in tokens(sys.stdin.read(), nospace):
+    for t in tokens(sys.stdin.read()):
         print(t)

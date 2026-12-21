@@ -17,7 +17,14 @@ int main(int argc, char **argv) {
         else if (a[0] == '-') ;
         else file = a;
     }
-    FILE *f = fopen(file, "rb"); static char buf[1 << 22]; size_t n = fread(buf, 1, sizeof buf - 1, f); buf[n] = 0; fclose(f);
+    if (!file) { fprintf(stderr, "pp: no FILE\n"); return 2; }
+    FILE *f = fopen(file, "rb");
+    if (!f) { perror(file); return 2; }
+    static char buf[1 << 22];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    buf[n] = 0;
+    if (ferror(f)) { perror(file); fclose(f); return 2; }
+    fclose(f);
     OUT_T tree; char err[2048]; size_t l, c;
     cpp_file = file;
     memset(&tree, 0, sizeof tree);
