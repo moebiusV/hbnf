@@ -744,6 +744,9 @@ package HBNF_Grammar is
    --  A literal the word scanner matches: letter- or `_`-led, and in the keyword table when there is one.
    function Keyword_Literal (Lit : String) return Boolean;
 
+   --  A core type: `str`, `atom`, `word`, `int`, `bool`, `flag`, `u8`.. and `i8`..
+   function Core_Type_Name (Name : String) return Boolean;
+
    --  Does any phrase rule of Rules hold such a literal?  (A backend writes its whole-word matchers when it does.)
    function Uses_Boundary (Rules : Rule_Vectors.Vector) return Boolean;
 

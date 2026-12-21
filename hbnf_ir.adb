@@ -87,6 +87,59 @@ package body HBNF_IR is
       return N;
    end Literal_Choice;
 
+   function Core_Type (Name : String) return Boolean renames HBNF_Grammar.Core_Type_Name;
+
+   function Alias_Of (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+      R : constant Rule := Rules (Idx);
+      N : Node_Access;
+   begin
+      if R.Jet_Code /= Null_Unbounded_String
+        or else Natural (R.Pattern.Length) /= 1
+        or else R.Pattern (1).Kind /= Name
+        or else R.Pattern (1).Min /= 1
+        or else R.Pattern (1).Max /= 1
+        or else Is_Char_Rule (Rules, To_String (R.Name))
+      then
+         return null;
+      end if;
+      N := Make ("alias");
+      declare
+         E      : constant Element_Access := R.Pattern (1);
+         Except : constant String := Except_Operand (To_String (R.Name));
+      begin
+         Sym (N, To_String (E.Name));
+         Sym (N, (if Core_Type (To_String (E.Name)) then "core" else "rule"));
+         if E.Args /= Null_Unbounded_String then
+            Str (N, To_String (E.Args));
+         end if;
+         if Except /= "" and then not Core_Type (To_String (E.Name)) then
+            Sym (N, "except");
+            Sym (N, Except);
+         end if;
+      end;
+      return N;
+   end Alias_Of;
+
+   function Quoted_Text (N : Node_Access) return String is
+   begin
+      for A of N.Atoms loop
+         if A.Quoted then
+            return To_String (A.Text);
+         end if;
+      end loop;
+      return "";
+   end Quoted_Text;
+
+   function Word_After (N : Node_Access; S : String) return String is
+   begin
+      for I in 1 .. Natural (N.Atoms.Length) - 1 loop
+         if not N.Atoms (I).Quoted and then To_String (N.Atoms (I).Text) = S then
+            return To_String (N.Atoms (I + 1).Text);
+         end if;
+      end loop;
+      return "";
+   end Word_After;
+
    --  A string as irops.hbnf reads it: `"` and `\` and the control characters escaped, bytes of 0x80 and over as they are.
    function Quote (S : String) return String is
       Hex : constant String := "0123456789abcdef";
@@ -109,12 +162,30 @@ package body HBNF_IR is
       return To_String (R);
    end Quote;
 
+   --  A name as a symbol: the characters irops.hbnf allows in one; anything else (a rule can be named almost anything) is `\x`-escaped.
+   function Symbol (S : String) return String is
+      Hex : constant String := "0123456789abcdef";
+      R   : Unbounded_String;
+   begin
+      if S = "" then
+         return "\e";
+      end if;
+      for C of S loop
+         if C in '!' | '#' .. '''  | '*' .. ':' | '<' .. '[' | ']' .. '~' or else Character'Pos (C) >= 128 then
+            Append (R, C);
+         else
+            Append (R, "\x" & Hex (Character'Pos (C) / 16 + 1) & Hex (Character'Pos (C) mod 16 + 1));
+         end if;
+      end loop;
+      return To_String (R);
+   end Symbol;
+
    procedure Put (N : Node_Access; Depth : Natural; Buf : in out Unbounded_String) is
       Pad : constant String (1 .. 2 * Depth) := (others => ' ');
    begin
       Append (Buf, Pad & "(" & To_String (N.Op));
       for A of N.Atoms loop
-         Append (Buf, ' ' & (if A.Quoted then Quote (To_String (A.Text)) else To_String (A.Text)));
+         Append (Buf, ' ' & (if A.Quoted then Quote (To_String (A.Text)) else Symbol (To_String (A.Text))));
       end loop;
       if N.Kids.Is_Empty then
          Append (Buf, ")");
@@ -138,24 +209,6 @@ package body HBNF_IR is
    ------------------------------------------------------------------------
    --  Dump
    ------------------------------------------------------------------------
-
-   --  A name as a symbol: the characters irops.hbnf allows in one; anything else (a rule can be named almost anything) is `\x`-escaped.
-   function Symbol (S : String) return String is
-      Hex : constant String := "0123456789abcdef";
-      R   : Unbounded_String;
-   begin
-      if S = "" then
-         return "\e";
-      end if;
-      for C of S loop
-         if C in '!' | '#' .. '''  | '*' .. ':' | '<' .. '[' | ']' .. '~' or else Character'Pos (C) >= 128 then
-            Append (R, C);
-         else
-            Append (R, "\x" & Hex (Character'Pos (C) / 16 + 1) & Hex (Character'Pos (C) mod 16 + 1));
-         end if;
-      end loop;
-      return To_String (R);
-   end Symbol;
 
    function Elements (Els : Element_Vectors.Vector; Owner_Ws : Boolean) return Node_Access;
 
@@ -190,7 +243,7 @@ package body HBNF_IR is
             end if;
          when Name =>
             Core := Make ("call");
-            Sym (Core, Symbol (To_String (E.Name)));
+            Sym (Core, To_String (E.Name));
             if E.Fold then
                Sym (Core, "fold");
             end if;
@@ -212,7 +265,7 @@ package body HBNF_IR is
             Core := Make ("bits");
             Sym (Core, HBNF_Wire.Item_Kind'Image (E.F_Kind));
             if E.F_Name /= Null_Unbounded_String then
-               Sym (Core, Symbol (To_String (E.F_Name)));
+               Sym (Core, To_String (E.F_Name));
             end if;
             Num (Core, E.F_Bits);
             if E.F_Expr /= Null_Unbounded_String then
@@ -220,7 +273,7 @@ package body HBNF_IR is
             end if;
             if E.F_Ref /= Null_Unbounded_String then
                Sym (Core, "of");
-               Sym (Core, Symbol (To_String (E.F_Ref)));
+               Sym (Core, To_String (E.F_Ref));
             end if;
             if not E.F_Alts.Is_Empty then
                Add (Core, Elements (E.F_Alts, Owner_Ws));
@@ -317,11 +370,12 @@ package body HBNF_IR is
             R : constant Rule := Rules (Idx);
             N : constant Node_Access := Make ("rule");
             Choice_Of_Literals : constant Node_Access := Literal_Choice (Rules, Idx);
+            Alias              : constant Node_Access := Alias_Of (Rules, Idx);
          begin
-            Sym (N, Symbol (To_String (R.Name)));
+            Sym (N, To_String (R.Name));
             if R.Whitespace /= Null_Unbounded_String then
                Sym (N, "phrase");
-               Sym (N, Symbol (To_String (R.Whitespace)));
+               Sym (N, To_String (R.Whitespace));
             end if;
             if R.Left_Bases /= 0 then
                Sym (N, "left-bases");
@@ -337,6 +391,8 @@ package body HBNF_IR is
                end;
             elsif Choice_Of_Literals /= null then
                Add (N, Choice_Of_Literals);
+            elsif Alias /= null then
+               Add (N, Alias);
             else
                Add (N, Elements (R.Pattern, R.Whitespace /= Null_Unbounded_String));
             end if;

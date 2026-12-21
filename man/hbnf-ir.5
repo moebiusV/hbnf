@@ -70,6 +70,20 @@ says where the literal may end:
 (anywhere).
 The C and Rust backends write such a rule from this node.
 .TP
+.BI "(alias " name " core|rule [" """args""" "] [except " other "])"
+a rule that is one other name.
+.B core
+is a core type, scanned in place;
+.B rule
+is that rule, run with
+.I args
+when it takes parameters, and with
+.B except
+refused when
+.I other
+matches exactly the text it matched.
+The C and Rust backends write such a rule from this node.
+.TP
 .BI "(call " rule ")"
 a use of another rule.
 .TP

@@ -29,6 +29,11 @@ printf 'top = *item\nitem = color word\ncolor = "red" | i"in" | "<"\n' > "$W/l.h
 got=$("$CLI" "$W/l.hbnf" --backend=ir 2> /dev/null | grep '^      (lit ' | tr -d '\n' | tr -s ' ')
 want=' (lit "red" word) (lit "in" nocase word) (lit "<" bytes)))'
 [ "$got" = "$want" ] || { echo "ir: FAIL (a choice of literals dumps as:$got)"; fail=1; }
+# a rule that is one other name, in its three forms
+printf 'top = *item\nitem = a n k\na = pair\nn = u8\nk = pair - two\npair = "p" word\ntwo = "p" "q"\n' > "$W/al.hbnf"
+got=$("$CLI" "$W/al.hbnf" --backend=ir 2> /dev/null | grep '^    (alias ' | tr -d '\n' | tr -s ' ')
+want=' (alias pair rule)) (alias u8 core)) (alias pair rule except two))'
+[ "$got" = "$want" ] || { echo "ir: FAIL (aliases dump as:$got)"; fail=1; }
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

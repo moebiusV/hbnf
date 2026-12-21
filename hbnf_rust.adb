@@ -393,15 +393,13 @@ package body HBNF_Rust is
    --  the rule's function, a Result).  A rule with parameters that are numbers
    --  runs in a frame the reference makes from its arguments, worked out in the
    --  frame it stands in.
-   function Rule_Call
-     (Owner : String; E : Element_Access; Call : String) return String
-   is
+   function Rule_Call_Named (Owner, Name, Arguments, Call : String) return String is
       Callee : constant HBNF_Grammar.Frame_Info :=
-        HBNF_Grammar.Frame_Of (To_String (E.Name));
+        HBNF_Grammar.Frame_Of (Name);
       Args   : Unbounded_String;
       Set    : Unbounded_String;
       N      : Natural := 0;
-      Text   : constant String := To_String (E.Args);
+      Text   : constant String := Arguments;
       Start  : Natural := Text'First;
       Depth  : Natural := 0;
 
@@ -439,7 +437,10 @@ package body HBNF_Rust is
          return "{ " & To_String (Args) & "let ob_ = p.fpush(" & Img (Slots) & ");"
            & To_String (Set) & " let r_ = " & Call & "; p.fpop(ob_); r_ }";
       end;
-   end Rule_Call;
+   end Rule_Call_Named;
+
+   function Rule_Call (Owner : String; E : Element_Access; Call : String) return String is
+     (Rule_Call_Named (Owner, To_String (E.Name), To_String (E.Args), Call));
 
    function Type_Name (Rule : String) return String is (Rust_Type (Rule));
    function Parse_Fn (Rule : String) return String is
@@ -4540,25 +4541,31 @@ package body HBNF_Rust is
             Append (Buf, "    Ok(r)");
             Append (Buf, LF);
          elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
-            if Is_Core (To_String (P (1).Name)) then
-               Append (Buf, "    let n = " & Scan_Call (To_String (P (1).Name)) & ";");
+            --  The IR's `alias`, lowered.
+            declare
+               Node   : constant HBNF_IR.Node_Access := HBNF_IR.Alias_Of (Rules, Idx);
+               Target : constant String := HBNF_IR.Text (Node, 1);
+               Except : constant String := HBNF_IR.Word_After (Node, "except");
+            begin
+            if HBNF_IR.Has (Node, "core") then
+               Append (Buf, "    let n = " & Scan_Call (Target) & ";");
                Append (Buf, LF);
-               Append (Buf, "    if n == 0" & Scalar_Reject (To_String (P (1).Name))
-                 & " { return Err(p.fail(""" & Core_Desc (To_String (P (1).Name))
+               Append (Buf, "    if n == 0" & Scalar_Reject (Target)
+                 & " { return Err(p.fail(""" & Core_Desc (Target)
                  & """)); }");
                Append (Buf, LF);
-               Append (Buf, "    let r = " & Scalar_Value (To_String (P (1).Name))
+               Append (Buf, "    let r = " & Scalar_Value (Target)
                  & "; p.pos += n;");
                Append (Buf, LF);
                Append (Buf, "    Ok(r)");
                Append (Buf, LF);
-            elsif HBNF_Grammar.Except_Operand (NM) /= "" then
+            elsif Except /= "" then
                --  `X = A - B` with a phrase on a side: parse A; then try B on
                --  exactly the text A matched (the input ends where A did, and
                --  B must end there too).  If it does, X does not match.
                declare
-                  A : constant String := To_String (P (1).Name);
-                  B : constant String := HBNF_Grammar.Except_Operand (NM);
+                  A : constant String := Target;
+                  B : constant String := Except;
                begin
                   Append (Buf, "    let save = p.pos;" & LF);
                   Append (Buf, "    let r = " & Rule_Fn (Rust_Snake (A)) & "(p)?;" & LF);
@@ -4578,10 +4585,11 @@ package body HBNF_Rust is
                end;
             else
                Append (Buf, "    "
-                 & Rule_Call (To_String (R.Name), P (1),
-                              Rule_Fn (Rust_Snake (To_String (P (1).Name))) & "(p)"));
+                 & Rule_Call_Named (To_String (R.Name), Target, HBNF_IR.Quoted_Text (Node),
+                                    Rule_Fn (Rust_Snake (Target)) & "(p)"));
                Append (Buf, LF);
             end if;
+            end;
          elsif SU /= "" then
             --  A scalar union (str | word, ipv4 | ipv6): try each branch as a
             --  single scalar read; the first that matches yields the value.

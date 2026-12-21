@@ -60,6 +60,14 @@ package HBNF_IR is
    --  position is the literal), `boundary` (no word character may follow) or `bytes` (anywhere).
    function Literal_Choice (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
 
+   --  Rule Idx as a use of one other name, or null when it is not one: `(alias NAME core|rule ["ARGS"] [except OTHER])`.  `core`: a
+   --  core type, scanned in place; `rule`: that rule, run with ARGS, and with `except` refused when OTHER matches exactly its text.
+   function Alias_Of (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
+
+   --  The first string atom of a node, and the atom after the symbol S ("" when there is none).
+   function Quoted_Text (N : Node_Access) return String;
+   function Word_After (N : Node_Access; S : String) return String;
+
    --  Reading a node: its operation, its atom I ("" past the end) and whether one of its atoms is the symbol S.
    function Op (N : Node_Access) return String;
    function Text (N : Node_Access; I : Positive) return String;

@@ -1088,15 +1088,13 @@ package body HBNF_C is
    --  of the rule's function.  A rule with parameters that are numbers runs in
    --  a frame the reference makes from its arguments, worked out in the frame
    --  it stands in.
-   function Rule_Call
-     (Owner : String; E : Element_Access; Call : String) return String
-   is
+   function Rule_Call_Named (Owner, Name, Arguments, Call : String) return String is
       Callee : constant HBNF_Grammar.Frame_Info :=
-        HBNF_Grammar.Frame_Of (To_String (E.Name));
+        HBNF_Grammar.Frame_Of (Name);
       Args   : U;
       Set    : U;
       N      : Natural := 0;
-      Text   : constant String := To_String (E.Args);
+      Text   : constant String := Arguments;
       Start  : Natural := Text'First;
       Depth  : Natural := 0;
 
@@ -1204,7 +1202,10 @@ package body HBNF_C is
            & Ctx_Img (Slots) & ");" & To_String (Set) & " bool r_ = " & Call
            & "; hbnf_fpop (ob_); r_; })";
       end;
-   end Rule_Call;
+   end Rule_Call_Named;
+
+   function Rule_Call (Owner : String; E : Element_Access; Call : String) return String is
+     (Rule_Call_Named (Owner, To_String (E.Name), To_String (E.Args), Call));
 
    --  The C statement that records where a node starts: after the blanks
    --  before it, which the first element of the node would skip.
@@ -9966,10 +9967,15 @@ Plain_Scope;
                Append (Buf, LF);
             end;
          elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
-            --  A scalar alias: scan a core scalar, or delegate to the rule.
-            if Is_Core (To_String (P (1).Name)) then
+            --  The IR's `alias`, lowered: scan a core scalar, or delegate to the rule.
+            declare
+               Node   : constant HBNF_IR.Node_Access := HBNF_IR.Alias_Of (Rules, Idx);
+               Target : constant String := HBNF_IR.Text (Node, 1);
+               Except : constant String := HBNF_IR.Word_After (Node, "except");
+            begin
+            if HBNF_IR.Has (Node, "core") then
                declare
-                  PN : constant String := To_String (P (1).Name);
+                  PN : constant String := Target;
                begin
                   Append (Buf, Fill ("c_rule_alias_core",
                     (H ("scan", Scalar_Scan_Fn (Rules, PN)),
@@ -9978,13 +9984,13 @@ Plain_Scope;
                      H ("expr", Scalar_Value (PN, "n")))));
                end;
                Append (Buf, LF);
-            elsif HBNF_Grammar.Except_Operand (NM) /= "" then
+            elsif Except /= "" then
                --  `X = A - B` with a phrase on a side: parse A; then try B on
                --  exactly the text A matched (the input ends where A did, and B
                --  must end there too).  If it does, X does not match.
                declare
-                  A  : constant String := To_String (P (1).Name);
-                  B  : constant String := HBNF_Grammar.Except_Operand (NM);
+                  A  : constant String := Target;
+                  B  : constant String := Except;
                   JB : constant Natural := Find (Rules, B);
                   Ty : constant String := Out_Type (JB);   --  "T *out"
                   Decl : constant String := Ty (Ty'First .. Ty'Last - 5);
@@ -10039,12 +10045,12 @@ Plain_Scope;
                end;
             else
                Append (Buf, Fill ("c_rule_alias_ref",
-                 (1 => H ("call", Rule_Call
-                    (To_String (R.Name), P (1),
-                     "parse_rule_" & C_Name (To_String (P (1).Name))
-                     & "(p, out)")))));
+                 (1 => H ("call", Rule_Call_Named
+                    (To_String (R.Name), Target, HBNF_IR.Quoted_Text (Node),
+                     "parse_rule_" & C_Name (Target) & "(p, out)")))));
                Append (Buf, LF);
             end if;
+            end;
          elsif SU /= "" then
             --  A scalar union (str | word, ipv4 | ipv6): try each branch as a
             --  single scalar read; the first that matches yields the value.

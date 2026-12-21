@@ -18000,6 +18000,11 @@ package body HBNF_Grammar is
    function Keywords_Apply return Boolean is
      (Words_Used or else not Keyword_Words.Is_Empty);
 
+   function Core_Type_Name (Name : String) return Boolean is
+     (Name in "str" | "atom" | "word" | "int" | "bool" | "flag"
+      or else (Name'Length >= 2 and then Name (Name'First) in 'u' | 'i'
+               and then (for all C of Name (Name'First + 1 .. Name'Last) => C in '0' .. '9')));
+
    function Keyword_Literal (Lit : String) return Boolean is
      (Keywords_Apply
       and then Lit'Length > 0
