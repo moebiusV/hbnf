@@ -8156,6 +8156,15 @@ Plain_Scope;
          return False;
       end Has_Dispatch;
 
+      function Table_Text (T : HBNF_IR.Byte_Set) return String is
+         R : U;
+      begin
+         for V in T'Range loop
+            Append (R, (if T (V) then "1," else "0,"));
+         end loop;
+         return To_String (R);
+      end Table_Text;
+
       --  Emit a backtracking alternation over the alternatives in Els (a flat
       --  list with Alt separators).  Each branch writes through Acc; a failed
       --  branch restores p->pos and resets the struct (Reset), a successful
@@ -8270,10 +8279,6 @@ Plain_Scope;
             Plan_Ok : Boolean := False;
 
             procedure Plan is
-               function Reads_Kept (F, L : Natural) return Boolean is
-                 (for some K in F .. L =>
-                    Els (K).Kind = Block
-                    and then Els (K).Op in B_Same | B_Spaces);
                Used : Boolean := False;
             begin
                if NBr < 3 then
@@ -8281,37 +8286,13 @@ Plain_Scope;
                end if;
                for K in 1 .. NBr loop
                   declare
-                     Set  : HBNF_Lookahead.Cp_Set;
-                     Null_Branch : Boolean;
-                     Any_Byte : Boolean;
-                     Wide : Boolean := False;
+                     Starts, Guard, Second           : HBNF_IR.Byte_Set;
+                     Has_Starts, Has_Guard, Has_Then : Boolean;
                   begin
-                     HBNF_Lookahead.Branch_First (La, Rules, Els, Bs (K), Set, Null_Branch);
-                     Any_Byte := Null_Branch or else HBNF_Lookahead.Has_Any (Set)
-                       or else Reads_Kept (Bs (K).First, Bs (K).Last);
-                     for R in 1 .. HBNF_Lookahead.Range_Count (Set) loop
-                        if HBNF_Lookahead.Range_Hi (Set, R) >= 128 then
-                           Wide := True;
-                        end if;
-                     end loop;
+                     HBNF_IR.Branch_Bytes (Rules, La, Els, Bs (K), Starts, Has_Starts, Guard, Has_Guard, Second, Has_Then);
                      for B in 0 .. 255 loop
-                        if Dsp (B) = 0 then
-                           declare
-                              Can : Boolean := Any_Byte or else (B >= 128 and then Wide);
-                           begin
-                              if not Can and then B < 128 then
-                                 for R in 1 .. HBNF_Lookahead.Range_Count (Set) loop
-                                    if B >= HBNF_Lookahead.Range_Lo (Set, R)
-                                      and then B <= HBNF_Lookahead.Range_Hi (Set, R)
-                                    then
-                                       Can := True;
-                                    end if;
-                                 end loop;
-                              end if;
-                              if Can then
-                                 Dsp (B) := K;
-                              end if;
-                           end;
+                        if Dsp (B) = 0 and then (not Has_Starts or else Starts (B)) then
+                           Dsp (B) := K;
                         end if;
                      end loop;
                   end;
@@ -8330,115 +8311,15 @@ Plain_Scope;
             --  way down, a branch that the next byte rules out (`</` in an element's content: an element
             --  begins with `<` and a name, the others with other bytes, and nothing begins `</`).  Quiet pass
             --  only, as the dispatch is.
-            type Byte_Table is array (0 .. 255) of Boolean;
             Skip_Used : array (1 .. Natural'Max (1, NBr)) of Boolean := [others => False];
 
-            procedure Guard_Of (K : Positive; G1, G2 : out Byte_Table; Has1, Has2 : out Boolean) is
-               B    : constant HBNF_Lookahead.Bounds := Bs (K);
-               Set  : HBNF_Lookahead.Cp_Set;
-               Null_Branch : Boolean;
-               Wide : Boolean := False;
-
-               procedure Add (T : in out Byte_Table; V : Natural) is
-               begin
-                  if V <= 255 then
-                     T (V) := True;
-                     if V in Character'Pos ('a') .. Character'Pos ('z') then
-                        T (V - 32) := True;
-                     elsif V in Character'Pos ('A') .. Character'Pos ('Z') then
-                        T (V + 32) := True;
-                     end if;
-                  end if;
-               end Add;
-
-               procedure Of_Set (S : HBNF_Lookahead.Cp_Set; T : out Byte_Table; Known : out Boolean) is
-               begin
-                  T := [others => False];
-                  Known := not (HBNF_Lookahead.Has_Any (S) or else HBNF_Lookahead.Is_Empty (S));
-                  if Known then
-                     for R in 1 .. HBNF_Lookahead.Range_Count (S) loop
-                        for V in HBNF_Lookahead.Range_Lo (S, R)
-                                 .. Natural'Min (127, HBNF_Lookahead.Range_Hi (S, R)) loop
-                           Add (T, V);
-                        end loop;
-                        if HBNF_Lookahead.Range_Hi (S, R) >= 128 then
-                           for V in 128 .. 255 loop
-                              T (V) := True;
-                           end loop;
-                        end if;
-                     end loop;
-                  end if;
-               end Of_Set;
-
-               --  The bytes that can follow the first byte of V (F .. L), when its first element is a literal
-               --  or a rule that begins with one: `"<" qname`, `"<![CDATA["`.
-               procedure Second (V : Element_Vectors.Vector; F, L : Natural; Depth : Natural;
-                                 T : out Byte_Table; Known : out Boolean) is
-               begin
-                  T := [others => True];
-                  Known := False;
-                  if F > L or else Depth > 4 or else V (F).Min /= 1 or else V (F).Max /= 1 then
-                     return;
-                  end if;
-                  case V (F).Kind is
-                     when Literal =>
-                        declare
-                           Lt : constant String := To_String (V (F).Lit);
-                        begin
-                           if Lt'Length >= 2 then
-                              T := [others => False];
-                              Add (T, Character'Pos (Lt (Lt'First + 1)));
-                              Known := True;
-                           elsif Lt'Length = 1 and then F < L
-                             and then V (F + 1).Kind in Name | Group | Literal
-                             and then V (F + 1).Min >= 1
-                             and then not HBNF_Lookahead.El_Nullable (Rules, La.Nullable, V (F + 1))
-                           then
-                              Of_Set (HBNF_Lookahead.First_Of (La, Rules, V (F + 1)), T, Known);
-                           end if;
-                        end;
-                     when Name =>
-                        declare
-                           J : constant Natural := Find (Rules, To_String (V (F).Name));
-                        begin
-                           if J /= 0 and then Rules (J).Jet_Code = Null_Unbounded_String
-                             and then not Rules (J).Pattern.Is_Empty
-                             and then not (for some X of Rules (J).Pattern => X.Kind = Alt)
-                           then
-                              Second (Rules (J).Pattern, 1, Natural (Rules (J).Pattern.Length), Depth + 1, T, Known);
-                           end if;
-                        end;
-                     when others =>
-                        null;
-                  end case;
-               end Second;
+            procedure Guard_Of (K : Positive; G1, G2 : out HBNF_IR.Byte_Set; Has1, Has2 : out Boolean) is
+               Starts     : HBNF_IR.Byte_Set;
+               Has_Starts : Boolean;
             begin
-               G1 := [others => True];
-               G2 := [others => True];
-               Has1 := False;
-               Has2 := False;
-               if B.Last < B.First then
-                  return;
-               end if;
-               HBNF_Lookahead.Branch_First (La, Rules, Els, B, Set, Null_Branch);
-               if not Null_Branch and then not (for some X in B.First .. B.Last =>
-                                                  Els (X).Kind = Block and then Els (X).Op in B_Same | B_Spaces)
-               then
-                  Of_Set (Set, G1, Has1);
-                  Has1 := Has1 and then (for some V in G1'Range => not G1 (V));
-               end if;
-               Second (Els, B.First, B.Last, 0, G2, Has2);
-               Has2 := Has2 and then (for some V in G2'Range => not G2 (V));
+               HBNF_IR.Branch_Bytes (Rules, La, Els, Bs (K), Starts, Has_Starts, G1, Has1, G2, Has2);
             end Guard_Of;
 
-            function Table_Text (T : Byte_Table) return String is
-               R : U;
-            begin
-               for V in T'Range loop
-                  Append (R, (if T (V) then "1," else "0,"));
-               end loop;
-               return To_String (R);
-            end Table_Text;
 
             --  A guarded choice is a plain chain: each branch's guard is
             --  checked where it succeeds.
@@ -8746,7 +8627,7 @@ Plain_Scope;
                   else
                   if Disp and then not Ws and then not Fork then
                      declare
-                        G1, G2 : Byte_Table;
+                        G1, G2 : HBNF_IR.Byte_Set;
                         H1, H2 : Boolean;
                         Target : constant String :=
                           (if LBr < NBr then Label & "alt_skip_" & Img (LBr + 1) else Label & "alt_fail_" & Img (LBr));
@@ -9673,12 +9554,16 @@ Plain_Scope;
 
       --  The IR's plain `seq`, lowered: each step in order.  (What a `skip-back-if-empty` step skipped is given back before the step
       --  after it.)
-      procedure Lower_Sequence (Idx : Positive; Node : HBNF_IR.Node_Access; Acc : String; Buf : in out U; Fail : String) is
+      --  Before: how many elements of the rule come before these.  Skipped: white space has been passed here already.
+      procedure Lower_Sequence
+        (Idx : Positive; Node : HBNF_IR.Node_Access; Acc : String; Buf : in out U; Fail : String; Before : Natural := 0;
+         Skipped : Boolean := False)
+      is
          Ind  : constant String := "    ";
          Sid  : constant String := Ctx_Img (Ctx_Seq + 1);
          Pend : U;
          Skip : Boolean := False;
-         K    : Natural := 0;       --  the element of the rule a step is
+         K    : Natural := Before;  --  the element of the rule a step is
       begin
          Ctx_Seq := Ctx_Seq + 1;
          for Step of Node.Kids loop
@@ -9699,13 +9584,15 @@ Plain_Scope;
                      --  declared bare and set after: C++ refuses a jump past an initialised one
                      Append (Buf, Ind & "size_t " & Sb & ", " & Sa & ";  " & Sb & " = p->pos;");
                      Append (Buf, LF);
-                     Append (Buf, Ind & "skip_ws(p);");
-                     Append (Buf, LF);
+                     if not (Skipped and then K = Before + 1) then
+                        Append (Buf, Ind & "skip_ws(p);");
+                        Append (Buf, LF);
+                     end if;
                      Append (Buf, Ind & Sa & " = p->pos;");
                      Append (Buf, LF);
                      Pend := To_Unbounded_String ("if (p->pos == " & Sa & ") p->pos = " & Sb & ";");
                   end;
-               elsif Skip then
+               elsif Skip and then not (Skipped and then K = Before + 1) then
                   Append (Buf, Ind & "skip_ws(p);");
                   Append (Buf, LF);
                end if;
@@ -9734,6 +9621,208 @@ Plain_Scope;
             Append (Buf, LF);
          end if;
       end Lower_Sequence;
+
+      --  The IR's `choose`, lowered: the branches in order, each a `seq`; a failed one puts back what it took.  The C backend's own
+      --  here: white space is passed once before them all, a switch on the first byte jumps to the first branch that can begin with
+      --  it, and a branch the next one or two bytes rule out is stepped over (both in the quiet pass only).
+      procedure Lower_Choice
+        (Owner : Positive; Node : HBNF_IR.Node_Access; Buf : in out U; Free, Clears : String;
+         Alts : String_Vectors.Vector; Unwind : Boolean)
+      is
+         Ind   : constant String := "    ";
+         R     : constant Rule := Rules (Owner);
+         Ws    : constant Boolean := R.Whitespace /= Null_Unbounded_String;
+         Binds : constant Boolean := Ctx_On and then Rule_Binds (Owner);
+         NBr   : constant Positive := Natural (Node.Kids.Length);
+         Tags  : constant String_Vectors.Vector := Leading_Tags (R.Pattern);
+         Dsp   : array (0 .. 255) of Natural := [others => 0];
+         Entry_Used, Skip_Used : array (1 .. NBr) of Boolean := [others => False];
+         Disp   : Boolean := False;
+         Cx     : U;
+         Before : Natural := 0;
+
+         --  The steps of branch X that read something.
+         function Count (X : Positive) return Natural is
+            N : Natural := 0;
+         begin
+            for S of Node.Kids (X).Kids (1).Kids loop
+               if HBNF_IR.Op (S) /= "skip" then
+                  N := N + 1;
+               end if;
+            end loop;
+            return N;
+         end Count;
+
+         function Literals_Only (X : Positive) return Boolean is
+           (for all S of Node.Kids (X).Kids (1).Kids => HBNF_IR.Op (S) in "skip" | "lit");
+
+         --  The first step of branch X that reads something.
+         function Lead (X : Positive) return HBNF_IR.Node_Access is
+            S : constant HBNF_IR.Node_Vectors.Vector := Node.Kids (X).Kids (1).Kids;
+         begin
+            return (if HBNF_IR.Op (S (1)) = "skip" then S (2) else S (1));
+         end Lead;
+
+         function Kinded (X : Positive) return Boolean is
+           (not Tags.Is_Empty and then HBNF_IR.Op (Lead (X)) = "lit");
+
+         --  What the failed branch X set is put back.
+         procedure Put_Back (X : Positive) is
+            Lits : constant Boolean := Literals_Only (X);
+            Done : String_Vectors.Vector;
+
+            procedure Clear (F : String) is
+            begin
+               if not Done.Contains (To_Unbounded_String (F)) then
+                  Done.Append (To_Unbounded_String (F));
+                  Append (Buf, "; memset(&r." & F & ", 0, sizeof r." & F & ")");
+               end if;
+            end Clear;
+         begin
+            if Binds and then not Lits then
+               Append (Buf, Ind & "hbnf_reset (&" & To_String (Cx) & ");");
+               Append (Buf, LF);
+            end if;
+            Append (Buf, Ind & "p->pos = save; " & (if Lits then "" else Free));
+            for S of Node.Kids (X).Kids (1).Kids loop
+               if HBNF_IR.Word_After (S, "into") /= "" and then not Is_Number (HBNF_IR.Word_After (S, "into")) then
+                  Clear (C_Field (HBNF_IR.Word_After (S, "into")));
+               end if;
+            end loop;
+            if Kinded (X) then
+               Clear ("kind");
+            end if;
+            Append (Buf, Clears & ";" & (if Unwind and then not Lits then " hbnf_arena_back(am_);" else ""));
+            Append (Buf, LF);
+         end Put_Back;
+      begin
+         if NBr >= 3 then
+            for X in 1 .. NBr loop
+               declare
+                  Br  : constant HBNF_IR.Node_Access := Node.Kids (X);
+                  Set : constant HBNF_IR.Byte_Set :=
+                    (if HBNF_IR.Has (Br, "starts") then HBNF_IR.Set_Of (HBNF_IR.Word_After (Br, "starts")) else [others => True]);
+               begin
+                  for B in Dsp'Range loop
+                     if Dsp (B) = 0 and then Set (B) then
+                        Dsp (B) := X;
+                     end if;
+                  end loop;
+               end;
+            end loop;
+            for B in Dsp'Range loop
+               if Dsp (B) > 1 then
+                  Disp := True;
+                  Entry_Used (Dsp (B)) := True;
+               end if;
+            end loop;
+         end if;
+         if Binds then
+            Ctx_Seq := Ctx_Seq + 1;
+            Cx := To_Unbounded_String ("hm" & Ctx_Img (Ctx_Seq) & "_");
+            Append (Buf, Ind & "hbnf_mark_t __attribute__((unused)) " & To_String (Cx) & ";  " & To_String (Cx) & " = hbnf_mark();");
+            Append (Buf, LF);
+         end if;
+         if Ws then
+            Append (Buf, Ind & "skip_ws(p);");
+            Append (Buf, LF);
+            Append (Buf, Ind & "save = p->pos;");
+            Append (Buf, LF);
+         end if;
+         if Disp then
+            Append (Buf, Ind & "if (p->quiet && p->pos < p->len) {");
+            Append (Buf, LF);
+            Append (Buf, Ind & "    switch ((unsigned char)p->text[p->pos]) {");
+            Append (Buf, LF);
+            for X in 2 .. NBr loop
+               declare
+                  Any : Boolean := False;
+               begin
+                  for B in Dsp'Range loop
+                     if Dsp (B) = X then
+                        Append (Buf, Ind & "    case " & Img (B) & ":");
+                        Append (Buf, LF);
+                        Any := True;
+                     end if;
+                  end loop;
+                  if Any then
+                     Append (Buf, Ind & "        goto alt_entry_" & Img (X) & ";");
+                     Append (Buf, LF);
+                  end if;
+               end;
+            end loop;
+            Append (Buf, Ind & "    }");
+            Append (Buf, LF);
+            Append (Buf, Ind & "}");
+            Append (Buf, LF);
+         end if;
+         for X in 1 .. NBr loop
+            declare
+               Br : constant HBNF_IR.Node_Access := Node.Kids (X);
+               N  : constant Positive := Positive'Value (HBNF_IR.Text (Br, 1));
+            begin
+               if X > 1 then
+                  Put_Back (X - 1);
+                  if Disp and then Entry_Used (X) then
+                     Append (Buf, "alt_entry_" & Img (X) & ": ;");
+                     Append (Buf, LF);
+                  end if;
+               end if;
+               if Disp and then Skip_Used (X) then
+                  Append (Buf, "alt_skip_" & Img (X) & ": ;");
+                  Append (Buf, LF);
+               end if;
+               if Disp and then not Ws then
+                  declare
+                     Has1 : Boolean := False;
+                     Has2 : constant Boolean := HBNF_IR.Has (Br, "then");
+                     G1   : HBNF_IR.Byte_Set := [others => True];
+                     Target : constant String :=
+                       (if X < NBr then "alt_skip_" & Img (X + 1) else "alt_fail_" & Img (X));
+                  begin
+                     if HBNF_IR.Has (Br, "starts") and then HBNF_IR.Word_After (Br, "starts") /= "" then
+                        G1 := HBNF_IR.Both_Cases (HBNF_IR.Set_Of (HBNF_IR.Word_After (Br, "starts")));
+                        Has1 := (for some B in G1'Range => not G1 (B));
+                     end if;
+                     if Has1 or else Has2 then
+                        if X < NBr then
+                           Skip_Used (X + 1) := True;
+                        end if;
+                        Append (Buf, Ind & "if (p->quiet && p->pos < p->len) {");
+                        if Has1 then
+                           Append (Buf, " static const unsigned char gb" & Img (X) & "_[256] = {" & Table_Text (G1)
+                             & "}; if (!gb" & Img (X) & "_[(unsigned char)p->text[p->pos]]) goto " & Target & ";");
+                        end if;
+                        if Has2 then
+                           Append (Buf, " static const unsigned char gc" & Img (X) & "_[256] = {"
+                             & Table_Text (HBNF_IR.Set_Of (HBNF_IR.Word_After (Br, "then")))
+                             & "}; if (p->pos + 1 < p->len && !gc" & Img (X)
+                             & "_[(unsigned char)p->text[p->pos + 1]]) goto " & Target & ";");
+                        end if;
+                        Append (Buf, " }");
+                        Append (Buf, LF);
+                     end if;
+                  end;
+               end if;
+               Lower_Sequence (Owner, Br.Kids (1), "r.", Buf, "goto alt_fail_" & Img (X) & ";", Before, Skipped => Ws);
+               Before := Before + Count (X) + 1;
+               if (Ast_On or else Is_Choice (R) or else Overlay_Of (Owner)) and then Natural (Alts.Length) >= N then
+                  Append (Buf, Ind & "r._alt = " & To_String (Alts (N)) & ";");
+                  Append (Buf, LF);
+               end if;
+               if Kinded (X) then
+                  Append (Buf, Fill ("c_alt_kind",
+                    (H ("ind", Ind), H ("acc", "r."), H ("prefix", C_Ident (C_Name (To_String (R.Name)))),
+                     H ("tag", Tag_Name (Tags, To_Unbounded_String (HBNF_IR.Text (Lead (X), 1)))))));
+                  Append (Buf, LF);
+               end if;
+               Append (Buf, Ind & "goto ok;");
+               Append (Buf, LF);
+               Append (Buf, "alt_fail_" & Img (X) & ": __attribute__((unused));");
+               Append (Buf, LF);
+            end;
+         end loop;
+      end Lower_Choice;
 
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
          R  : constant Rule := Rules (Idx);
@@ -10204,14 +10293,25 @@ Plain_Scope;
                   Append (Buf, LF);
                end if;
                Emit_Number_Deferrals (Nums, Buf, "    ");
-               Emit_Alternation (Idx, P, "r.",
-                                 "free_" & CN & "_fields(&r)", Num_Clears (Nums),
-                                 "ok",
-                                 (if Leading_Tags (P).Is_Empty then "" else C_Ident (CN)),
-                                 Buf, Ws => Ws,
-                                 Alts => Rule_Alts (R, False),
-                                 Fork => Is_Forked (Idx),
-                                 Unwind => May_Alloc (Idx));
+               declare
+                  use type HBNF_IR.Node_Access;
+                  Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Choice (Rules, La, Idx);
+               begin
+                  --  retries (--forks) are the C backend's own, still written from the elements
+                  if Node /= null and then not Forks_On then
+                     Lower_Choice (Idx, Node, Buf, "free_" & CN & "_fields(&r)", Num_Clears (Nums), Rule_Alts (R, False),
+                                   May_Alloc (Idx));
+                  else
+                     Emit_Alternation (Idx, P, "r.",
+                                       "free_" & CN & "_fields(&r)", Num_Clears (Nums),
+                                       "ok",
+                                       (if Leading_Tags (P).Is_Empty then "" else C_Ident (CN)),
+                                       Buf, Ws => Ws,
+                                       Alts => Rule_Alts (R, False),
+                                       Fork => Is_Forked (Idx),
+                                       Unwind => May_Alloc (Idx));
+                  end if;
+               end;
                --  The last branch failed: free what it built (a list it
                --  had filled before a later token failed), as each
                --  earlier branch's failure does.

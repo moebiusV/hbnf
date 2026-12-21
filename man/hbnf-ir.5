@@ -110,6 +110,24 @@ the white space passed before it is given back when it matched nothing.
 The C and Rust backends write such a rule from this node (C writes it from the grammar's elements when the rule is to be retried,
 .BR \-\-forks ).
 .TP
+.BI "(choose (branch " n " [starts " """bytes""" "] [then " """bytes""" "] " seq ")...)"
+an ordered choice whose branches are plain runs.  They are tried in the order written; one that fails gives back its position, the
+contexts it bound and what its
+.BR into s
+set.
+.I n
+is the branch as written.
+.B starts
+and
+.B then
+are hints: the bytes a branch's first and second byte can be, in hexadecimal, ranges with a hyphen (for a letter both cases are
+meant).  A backend that ignores them is still correct; the C backend dispatches and skips branches with them, the Rust backend
+does not use them.
+Not yet written this way: branches that begin alike,
+.B /
+guards, and a choice of single names (a
+.BR union ).
+.TP
 .BI "(call " rule ")"
 a use of another rule.
 .TP

@@ -201,6 +201,9 @@ package body HBNF_IR is
       end if;
    end Put;
 
+   function Hex_Digit (C : Character) return Natural is
+     (if C in '0' .. '9' then Character'Pos (C) - Character'Pos ('0') else Character'Pos (C) - Character'Pos ('a') + 10);
+
    function Image (N : Node_Access) return String is
       Buf : Unbounded_String;
    begin
@@ -401,21 +404,14 @@ package body HBNF_IR is
       return False;
    end Skips_Itself;
 
-   function Plain_Sequence (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
-      R      : constant Rule := Rules (Idx);
+   --  The steps of the elements First .. Last of rule R: literals and names, each once.
+   function Steps (Rules : Rule_Vectors.Vector; R : Rule; First, Last : Natural) return Node_Access is
       Phrase : constant Boolean := R.Whitespace /= Null_Unbounded_String;
       N      : constant Node_Access := Make ("seq");
    begin
-      if R.Jet_Code /= Null_Unbounded_String
-        or else R.Pattern.Is_Empty
-        or else Is_Char_Rule (Rules, To_String (R.Name))
-        or else (for some E of R.Pattern => E.Kind not in Literal | Name or else E.Min /= 1 or else E.Max /= 1)
-        or else (Natural (R.Pattern.Length) = 1 and then R.Pattern (1).Kind = Name)
-      then
-         return null;
-      end if;
-      for E of R.Pattern loop
+      for I in First .. Last loop
          declare
+            E      : constant Element_Access := R.Pattern (I);
             Blanks : constant Boolean := Is_Blanks_Element (R, E);
             Own    : constant Boolean :=
               Phrase and then E.Kind = Name and then not Core_Type (To_String (E.Name))
@@ -450,11 +446,261 @@ package body HBNF_IR is
          end;
       end loop;
       return N;
+   end Steps;
+
+   function Plain_Sequence (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+      R      : constant Rule := Rules (Idx);
+   begin
+      if R.Jet_Code /= Null_Unbounded_String
+        or else R.Pattern.Is_Empty
+        or else Is_Char_Rule (Rules, To_String (R.Name))
+        or else (for some E of R.Pattern => E.Kind not in Literal | Name or else E.Min /= 1 or else E.Max /= 1)
+        or else (Natural (R.Pattern.Length) = 1 and then R.Pattern (1).Kind = Name)
+      then
+         return null;
+      end if;
+      return Steps (Rules, R, 1, Natural (R.Pattern.Length));
    end Plain_Sequence;
+
+   function Image_Of (T : Byte_Set) return String is
+      Hex : constant String := "0123456789abcdef";
+      function H (V : Natural) return String is (Hex (V / 16 + 1) & Hex (V mod 16 + 1));
+      R : Unbounded_String;
+      V : Natural := 0;
+   begin
+      while V <= 255 loop
+         if T (V) then
+            declare
+               W : Natural := V;
+            begin
+               while W < 255 and then T (W + 1) loop
+                  W := W + 1;
+               end loop;
+               Append (R, (if Length (R) = 0 then "" else " ") & H (V) & (if W > V then "-" & H (W) else ""));
+               V := W;
+            end;
+         end if;
+         V := V + 1;
+      end loop;
+      return To_String (R);
+   end Image_Of;
+
+   function Set_Of (Text : String) return Byte_Set is
+      T : Byte_Set := [others => False];
+      I : Natural := Text'First;
+      function H (K : Natural) return Natural is
+        (16 * Hex_Digit (Text (K)) + Hex_Digit (Text (K + 1)));
+   begin
+      while I + 1 <= Text'Last loop
+         if Text (I) = ' ' then
+            I := I + 1;
+         else
+            declare
+               Lo : constant Natural := H (I);
+               Hi : Natural := Lo;
+            begin
+               I := I + 2;
+               if I + 2 <= Text'Last and then Text (I) = '-' then
+                  Hi := H (I + 1);
+                  I := I + 3;
+               end if;
+               T (Lo .. Hi) := [others => True];
+            end;
+         end if;
+      end loop;
+      return T;
+   end Set_Of;
+
+   function Both_Cases (T : Byte_Set) return Byte_Set is
+      R : Byte_Set := T;
+   begin
+      for V in Character'Pos ('a') .. Character'Pos ('z') loop
+         if T (V) or else T (V - 32) then
+            R (V) := True;
+            R (V - 32) := True;
+         end if;
+      end loop;
+      return R;
+   end Both_Cases;
+
+   procedure Branch_Bytes
+     (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis;
+      Els : Element_Vectors.Vector; B : HBNF_Lookahead.Bounds;
+      Starts : out Byte_Set; Has_Starts : out Boolean; Guard : out Byte_Set; Has_Guard : out Boolean;
+      Second : out Byte_Set; Has_Second : out Boolean)
+   is
+      Set         : HBNF_Lookahead.Cp_Set;
+      Null_Branch : Boolean;
+      --  a branch that reads what an earlier element kept can begin with anything
+      Reads_Kept  : constant Boolean :=
+        (for some K in B.First .. B.Last => Els (K).Kind = Block and then Els (K).Op in B_Same | B_Spaces);
+
+      function Rule_Named (Nm : String) return Natural is
+      begin
+         for I in 1 .. Natural (Rules.Length) loop
+            if To_String (Rules (I).Name) = Nm then
+               return I;
+            end if;
+         end loop;
+         return 0;
+      end Rule_Named;
+
+      procedure Add (T : in out Byte_Set; V : Natural) is
+      begin
+         if V <= 255 then
+            T (V) := True;
+            T := Both_Cases (T);
+         end if;
+      end Add;
+
+      --  the bytes of a set of code points: ASCII as it is, any other code point as any byte of 128 and over
+      procedure Of_Set (S : HBNF_Lookahead.Cp_Set; T : in out Byte_Set) is
+      begin
+         for R in 1 .. HBNF_Lookahead.Range_Count (S) loop
+            for V in HBNF_Lookahead.Range_Lo (S, R) .. Natural'Min (127, HBNF_Lookahead.Range_Hi (S, R)) loop
+               T (V) := True;
+            end loop;
+            if HBNF_Lookahead.Range_Hi (S, R) >= 128 then
+               T (128 .. 255) := [others => True];
+            end if;
+         end loop;
+      end Of_Set;
+
+      --  The bytes that can follow the first byte of V (F .. L), when its first element is a literal or a rule that begins with one:
+      --  `"<" qname`, `"<![CDATA["`.
+      procedure After_First (V : Element_Vectors.Vector; F, L, Depth : Natural; T : out Byte_Set; Known : out Boolean) is
+      begin
+         T := [others => True];
+         Known := False;
+         if F > L or else Depth > 4 or else V (F).Min /= 1 or else V (F).Max /= 1 then
+            return;
+         end if;
+         case V (F).Kind is
+            when Literal =>
+               declare
+                  Lt : constant String := To_String (V (F).Lit);
+               begin
+                  if Lt'Length >= 2 then
+                     T := [others => False];
+                     Add (T, Character'Pos (Lt (Lt'First + 1)));
+                     Known := True;
+                  elsif Lt'Length = 1 and then F < L
+                    and then V (F + 1).Kind in Name | Group | Literal
+                    and then V (F + 1).Min >= 1
+                    and then not HBNF_Lookahead.El_Nullable (Rules, La.Nullable, V (F + 1))
+                  then
+                     declare
+                        S : constant HBNF_Lookahead.Cp_Set := HBNF_Lookahead.First_Of (La, Rules, V (F + 1));
+                     begin
+                        T := [others => False];
+                        Known := not (HBNF_Lookahead.Has_Any (S) or else HBNF_Lookahead.Is_Empty (S));
+                        if Known then
+                           Of_Set (S, T);
+                           T := Both_Cases (T);
+                        end if;
+                     end;
+                  end if;
+               end;
+            when Name =>
+               declare
+                  J : constant Natural := Rule_Named (To_String (V (F).Name));
+               begin
+                  if J /= 0 and then Rules (J).Jet_Code = Null_Unbounded_String
+                    and then not Rules (J).Pattern.Is_Empty
+                    and then not (for some X of Rules (J).Pattern => X.Kind = Alt)
+                  then
+                     After_First (Rules (J).Pattern, 1, Natural (Rules (J).Pattern.Length), Depth + 1, T, Known);
+                  end if;
+               end;
+            when others =>
+               null;
+         end case;
+      end After_First;
+   begin
+      Starts := [others => False];
+      Guard := [others => True];
+      Second := [others => True];
+      Has_Starts := False;
+      Has_Guard := False;
+      Has_Second := False;
+      HBNF_Lookahead.Branch_First (La, Rules, Els, B, Set, Null_Branch);
+      Has_Starts := not (Null_Branch or else HBNF_Lookahead.Has_Any (Set) or else Reads_Kept);
+      if Has_Starts then
+         Of_Set (Set, Starts);
+      end if;
+      if B.Last < B.First then
+         return;
+      end if;
+      if Has_Starts and then not HBNF_Lookahead.Is_Empty (Set) then
+         Guard := Both_Cases (Starts);
+         Has_Guard := (for some V in Guard'Range => not Guard (V));
+      end if;
+      After_First (Els, B.First, B.Last, 0, Second, Has_Second);
+      Has_Second := Has_Second and then (for some V in Second'Range => not Second (V));
+   end Branch_Bytes;
+
+   function Plain_Choice (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive) return Node_Access is
+      R : constant Rule := Rules (Idx);
+   begin
+      if R.Jet_Code /= Null_Unbounded_String
+        or else not (for some E of R.Pattern => E.Kind = Alt)
+        or else (for some E of R.Pattern =>
+                   (E.Kind not in Literal | Name | Alt)
+                   or else (E.Kind = Alt and then E.Guard /= 0)
+                   or else (E.Kind /= Alt and then (E.Min /= 1 or else E.Max /= 1)))
+        or else HBNF_Shape.Is_Pure_Literal_Alt (R.Pattern)
+        or else Is_Char_Rule (Rules, To_String (R.Name))
+      then
+         return null;
+      end if;
+      declare
+         Bs    : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (R.Pattern);
+         Pl    : constant HBNF_Lookahead.Plan := HBNF_Lookahead.Factor (R.Pattern);
+         N     : constant Node_Access := Make ("choose");
+         Names : Boolean := True;    --  every branch is one name
+      begin
+         for U of Pl.Top loop
+            if Pl.Units (U).Kind in HBNF_Lookahead.Run then
+               return null;
+            end if;
+         end loop;
+         for B of Bs loop
+            if B.Last < B.First then
+               return null;
+            end if;
+            Names := Names and then B.First = B.Last and then R.Pattern (B.First).Kind = Name;
+         end loop;
+         if Names then
+            return null;
+         end if;
+         for K in 1 .. Natural (Bs.Length) loop
+            declare
+               Br                              : constant Node_Access := Make ("branch");
+               Starts, Guard, Second           : Byte_Set;
+               Has_Starts, Has_Guard, Has_Then : Boolean;
+            begin
+               Num (Br, K);
+               Branch_Bytes (Rules, La, R.Pattern, Bs (K), Starts, Has_Starts, Guard, Has_Guard, Second, Has_Then);
+               if Has_Starts then
+                  Sym (Br, "starts");
+                  Str (Br, Image_Of (Starts));
+               end if;
+               if Has_Then then
+                  Sym (Br, "then");
+                  Str (Br, Image_Of (Second));
+               end if;
+               Add (Br, Steps (Rules, R, Bs (K).First, Bs (K).Last));
+               Add (N, Br);
+            end;
+         end loop;
+         return N;
+      end;
+   end Plain_Choice;
 
    function Dump (Rules : Rule_Vectors.Vector) return Node_Access is
       Prog : constant Node_Access := Make ("program");
       Nullable : constant HBNF_Lookahead.Flags := HBNF_Lookahead.Nullable_Set (Rules);
+      La       : constant HBNF_Lookahead.Analysis := HBNF_Lookahead.Analyze (Rules);
    begin
       for Idx in 1 .. Natural (Rules.Length) loop
          declare
@@ -464,6 +710,7 @@ package body HBNF_IR is
             Alias              : constant Node_Access := Alias_Of (Rules, Idx);
             Scanned            : constant Node_Access := Scanner (Rules, Idx, Nullable (Idx));
             Sequence           : constant Node_Access := Plain_Sequence (Rules, Idx);
+            Choice             : constant Node_Access := Plain_Choice (Rules, La, Idx);
          begin
             Sym (N, To_String (R.Name));
             if R.Whitespace /= Null_Unbounded_String then
@@ -482,6 +729,8 @@ package body HBNF_IR is
                Add (N, Alias);
             elsif Sequence /= null then
                Add (N, Sequence);
+            elsif Choice /= null then
+               Add (N, Choice);
             else
                Add (N, Elements (R.Pattern, R.Whitespace /= Null_Unbounded_String));
             end if;

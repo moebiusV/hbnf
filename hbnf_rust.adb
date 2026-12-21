@@ -4296,12 +4296,14 @@ package body HBNF_Rust is
 
       --  The IR's plain `seq`, lowered: each step in order.  (What a `skip-back-if-empty` step skipped is given back before the step
       --  after it.)
-      procedure Lower_Sequence (Idx : Positive; Node : HBNF_IR.Node_Access; Dst : String; Buf : in out U) is
-         Ind  : constant String := "    ";
+      --  Before: how many elements of the rule come before these.
+      procedure Lower_Sequence
+        (Idx : Positive; Node : HBNF_IR.Node_Access; Dst : String; Buf : in out U; Ind : String := "    "; Before : Natural := 0)
+      is
          Sid  : constant String := Img (Bref_Seq + 1);
          Pend : Unbounded_String;
          Skip : Boolean := False;
-         K    : Natural := 0;       --  the element of the rule a step is
+         K    : Natural := Before;  --  the element of the rule a step is
       begin
          Bref_Seq := Bref_Seq + 1;
          for Step of Node.Kids loop
@@ -4349,6 +4351,43 @@ package body HBNF_Rust is
             Append (Buf, LF);
          end if;
       end Lower_Sequence;
+
+      --  The IR's `choose`, lowered: each branch a closure over its `seq`, tried in order; a failed one puts back what it took.
+      procedure Lower_Choice (Idx : Positive; Node : HBNF_IR.Node_Access; Reset : String; Buf : in out U; Ind : String) is
+         Before : Natural := 0;
+         Tagged_Alt : constant Boolean := (Writer_On or else Ast_On) and then Struct_Alt (Rules (Idx), Analyze (Rules, Idx));
+         X      : Natural := 0;
+      begin
+         if Ctx_On then
+            Append (Buf, Ind & "let cm_ = p.cx_mark();");
+            Append (Buf, LF);
+         end if;
+         for Br of Node.Kids loop
+            X := X + 1;
+            if X > 1 then
+               Append (Buf, Ind & "p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "")
+                 & (if Reset = "" then "" else " " & Reset & ";"));
+               Append (Buf, LF);
+            end if;
+            Append (Buf, Ind & "if (|| -> Result<(), ParseError> {");
+            Append (Buf, LF);
+            Lower_Sequence (Idx, Br.Kids (1), "r.", Buf, Ind & "    ", Before);
+            for S of Br.Kids (1).Kids loop
+               if HBNF_IR.Op (S) /= "skip" then
+                  Before := Before + 1;
+               end if;
+            end loop;
+            Before := Before + 1;
+            if Tagged_Alt then
+               Append (Buf, Ind & "    r._alt = " & HBNF_IR.Text (Br, 1) & ";");
+               Append (Buf, LF);
+            end if;
+            Append (Buf, Ind & "    Ok(())");
+            Append (Buf, LF);
+            Append (Buf, Ind & "})().is_ok() { break 'alt; }");
+            Append (Buf, LF);
+         end loop;
+      end Lower_Choice;
 
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
          R  : constant Rule := Rules (Idx);
@@ -4688,8 +4727,17 @@ package body HBNF_Rust is
             Append (Buf, LF);
             Append (Buf, "    'alt: {");
             Append (Buf, LF);
-            Emit_Alternation (Idx, P, "r.", "r = " & RT & "::default()", Buf,
-                              "        ");
+            declare
+               use type HBNF_IR.Node_Access;
+               Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Choice (Rules, HBNF_Lookahead.Analyze (Rules), Idx);
+            begin
+               if Node /= null then
+                  Lower_Choice (Idx, Node, "r = " & RT & "::default()", Buf, "        ");
+               else
+                  Emit_Alternation (Idx, P, "r.", "r = " & RT & "::default()", Buf,
+                                    "        ");
+               end if;
+            end;
             Append (Buf, "        p.pos = save;");
             Append (Buf, LF);
             Append (Buf, "        return Err(p.fail(""a " & NM & """));");

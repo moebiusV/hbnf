@@ -9,6 +9,7 @@ pragma Ada_2022;
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 with HBNF_Grammar;
+with HBNF_Lookahead;
 
 --  HBNF_IR: the Tier-1 Parser IR (roadmap Phase 3.1; grammars/irops.hbnf is its grammar, hbnf-ir(5) its description).
 --
@@ -74,6 +75,30 @@ package HBNF_IR is
    --  `(call NAME [into NAME] ["ARGS"] [skip-back-if-empty])`, another rule, its value kept when `into` is there.  With
    --  `skip-back-if-empty` the white space the step before passed is given back when the rule matched nothing.
    function Plain_Sequence (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
+
+   --  A set of bytes, and its text form: hexadecimal bytes and ranges with blanks between, `30-39 3c`.
+   type Byte_Set is array (0 .. 255) of Boolean;
+   function Image_Of (T : Byte_Set) return String;
+   function Set_Of (Text : String) return Byte_Set;
+
+   --  What the branch B of the choice Els can begin with.  Starts: its first byte, when Has_Starts (else anything).  Guard: the same
+   --  with both cases of a letter, when Has_Guard (a set that leaves some byte out).  Second: its second byte, when Has_Second.
+   procedure Branch_Bytes
+     (Rules : HBNF_Grammar.Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis;
+      Els : HBNF_Grammar.Element_Vectors.Vector; B : HBNF_Lookahead.Bounds;
+      Starts : out Byte_Set; Has_Starts : out Boolean; Guard : out Byte_Set; Has_Guard : out Boolean;
+      Second : out Byte_Set; Has_Second : out Boolean);
+
+   --  The set with both cases of each letter.
+   function Both_Cases (T : Byte_Set) return Byte_Set;
+
+   --  Rule Idx as an ordered choice of plain runs, or null when it is not one: `(choose (branch N [starts BYTES] [then BYTES]
+   --  (seq STEP...))...)`.  The branches are tried in the order written; one that fails gives back its position, the contexts it
+   --  bound and what its `into`s set.  N is the branch as written.  `starts` and `then` are hints: the bytes the first and second
+   --  can be (both cases are meant for a letter); a backend that ignores them is still correct.
+   --  Not yet here: branches that begin alike, `/` guards, a choice of single names (a union).
+   function Plain_Choice
+     (Rules : HBNF_Grammar.Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive) return Node_Access;
 
    --  The first string atom of a node, and the atom after the symbol S ("" when there is none).
    function Quoted_Text (N : Node_Access) return String;
