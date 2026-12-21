@@ -222,7 +222,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
      - [x] scanner rules (`token`, `native`); the scanner's own body is still written by each backend from the parser's elements.
      - [x] a plain run of literals and references (`seq`).
      - [ ] unions, lists, sequences, ladders, valued rules.
-   - **Draft for the author: nodes for sequences and choices (2026-12-21; NOT approved, nothing built).**  For `item = "new" name ";" | "new" num ";"`:
+   - **Nodes for sequences and choices (approved by the author 2026-12-21; `seq` is built, the rest follows in the order below).**  For `item = "new" name ";" | "new" num ";"`:
 
      ```
      (rule item skip ws
