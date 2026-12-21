@@ -8,3 +8,8 @@ hbnf
 # per-run results of tests/check.sh
 tests/results/
 __pycache__/
+
+# the test drivers gnatmake builds in tests/
+tests/hbnf_check
+tests/hbnf_match_check
+tests/hbnf_emit_check
