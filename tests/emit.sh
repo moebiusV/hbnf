@@ -14,6 +14,7 @@ fail=0
 for f in plain typed; do
 	"$CLI" tests/emit/$f.hbnf --backend=c > "$W/$f.c" 2> "$W/$f.err" \
 		|| { echo "emit: FAIL ($f: $(head -c 200 "$W/$f.err"))"; fail=1; }
+	[ ! -s "$W/$f.err" ] || { echo "emit: FAIL ($f says: $(head -c 300 "$W/$f.err"))"; fail=1; }
 done
 for f in no-type no-eq; do
 	"$CLI" tests/emit/$f.hbnf --backend=c 2>&1 > /dev/null | grep -q 'expected `name :: type =`' \
@@ -27,8 +28,10 @@ done
 # the code of an %emit goes out as it is written (the `language` line picks the layout and the template; code of another language than
 # the backend's is the author's, and the compiler of the generated file says so): C code is generated for every backend
 for b in ada zig rust; do
-	"$CLI" tests/emit/safe.hbnf --backend=$b > /dev/null 2>&1 \
-		|| { echo "emit: FAIL (safe: $b does not generate an %emit written in C)"; fail=1; }
+	"$CLI" tests/emit/safe.hbnf --backend=$b > "$W/safe.$b" 2> "$W/safe.$b.err" \
+		|| { echo "emit: FAIL (safe: $b does not generate an %emit written in C: $(head -c 300 "$W/safe.$b.err"))"; fail=1; }
+	[ -s "$W/safe.$b" ] || { echo "emit: FAIL (safe: $b generated nothing)"; fail=1; }
+	[ ! -s "$W/safe.$b.err" ] || { echo "emit: FAIL (safe: $b says: $(head -c 300 "$W/safe.$b.err"))"; fail=1; }
 done
 # the generated parser runs the emits in order, with `$$` and the elements as variables, and a
 # parse that fails reports where without running them again
