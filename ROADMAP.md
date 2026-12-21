@@ -172,9 +172,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 > **CRITICAL ARCHITECTURAL GATE (Phase 4 vs. Backend Parity):**
 > Do **NOT** port remaining C-only features (GLR, `--forks`, `tape`, `tailq`/`rb`, `hidden`/`hiding`, template functions, `choose ... with replacement`, `macros`, `statements`, Ada status-return) into the 4 hand-written Ada emitters (`hbnf_{c,rust,zig,ada}.adb`) if Phase 4 (`R708`–`R724`) is coming next — that code would be thrown away once `languages/` rewrite grammars replace those 32,000 lines of Ada.
 >
-> Choose one of two clean sequences:
-> - **Option A (Parser-First):** Keep C as the proving backend through Phases 0–3 to unblock the COBOL, C++23, and ALGOL 68 grammar plans fast, then execute Phase 4 so Rust, Zig, and Ada inherit every feature automatically through the IR + `languages/` pipeline.
-> - **Option B (Pipeline-First):** Execute Phase 0 → Phase 4.1–4.4 first (freeze IR + `layouts/` + `languages/`), then build Phases 1–3 once on the unified IR so all backends stay in lockstep.
+> **Chosen (the author, 2026-12-20): Path 1, the real pipeline first** (Option B): Phase 0, then a language-neutral Tier-1 Parser IR lowered from one tree by C and Rust together, then `layouts/` and `languages/`, then COBOL and C++23 once on that pipeline.  An IR op is accepted only if it is in the tree `--backend=ir` prints and two backends lower it: no C text, signatures, labels or `#define` in the IR.
 
 ### Phase 0 — Triage, Hard Blockers & Name Mangling
 
@@ -183,6 +181,9 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 3. [x] `-std=gnu99` and `g++ -std=gnu++11` compile gates (`tests/std.sh`, 23 grammars and option sets; `R146`, `R147`) pass; the generated C is C99 with the GNU extensions it uses (`({ })`, `__typeof__`, `__thread`) and builds as C++.  Q18, Q19 and Q20 are still the author's (§5 A); Q21 is settled by what is built: C99 (GNU), not C11.
 4. [x] Name-mangling rules (`R678`–`R684`), built in `42a5d57` (`tests/lexer.sh`) and checked again on 2026-12-11 in the four backends (`a-b` and `a_b` become `hyper_a_b_1` and `hyper_a_b_2`, `int` is `hyper_int`, `quoted-key` is `quoted_key`): `hyper_` default prefix for HyperBNF dialect (preserving `bnf_`/`ebnf_`/`abnf_`/`ybnf_`), dialect-prefix on output-language reserved-word fields, `-` → `_` without counter, global counter `_1`, `_2`, ... only for non-identifier chars and case-folded collisions.
 5. [x] §3.3 code hygiene: two stale "only the C backend" strings, 4 dead templates deleted, `Class_Kind` declared once in `hbnf_shape.ads`, the local path in `tests/lexer/look-ws.hbnf`, the unused `MODE r` branch.  (The audit's other string items no longer exist in the tree; the bounds comment of `hbnf_compilable.ads` is not verified.)
+6. [x] Honest test gates (2026-12-20): `cpp` has no fallback for a difference from gcc and needs the gcc its tables are of; a missing compiler is `SKIP` and `check.sh` records `skip`; `treesitter` fails on a refused program that parses; the HTML oracle excuses only the grammar's documented limits; `emit` checks what it used to discard; an expected refusal is no longer printed as `FAIL` on a `PASS` line (`abnf` had been failing behind those lines since `562186a`).
+7. [x] Numbers in range in Rust, Zig and Ada, as C since `21449df` (`tests/numbers.sh`, four backends).
+8. [ ] No bare `-w` in `tests/`.
 
 ### Phase 1 — Islands, Switches, Scanner Fixes & Core Notation
 
@@ -247,7 +248,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 ### B. Pipeline & Architecture
 
 5. Do generated tables (`corpus/c/cpp-gnu.hbnf`) and native C inside `cpp.hbnf` count toward the 5,000-line soft limit per grammar?
-6. Sequence choice: **Option A (Parser-First: Phases 0–2 + COBOL/C++23 → Phase 3 Pipeline)** or **Option B (Pipeline-First: Phase 0 → Phase 3 Pipeline → Phases 1–2)**, and order of C++ standard versions?
+6. Order of the C++ standard versions?  (The sequence is settled: Path 1, §4.)
 7. Do language-specific layouts and builders nest under `languages/<lang>/` (`R614`)?
 8. Should `ast` and `tape` become `layouts/` rewrite-grammar directories alongside `tailq` and `rb`?
 9. Does Stage 2 (`layouts/`) output the same IR format or a specialized IR (`R714`)?
