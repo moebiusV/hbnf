@@ -69,6 +69,12 @@ package HBNF_IR is
    --  not wanted by anything.  May_Be_Empty is whether the rule can match the empty string (HBNF_Lookahead.Nullable_Set).
    function Scanner (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive; May_Be_Empty : Boolean) return Node_Access;
 
+   --  Rule Idx as a plain run of literals and references, each exactly once, or null when it is not one: `(seq STEP...)`, the steps
+   --  in order.  A step is `(skip)`, white space passed over; `(lit TEXT [nocase] MATCH)`; `(scan TYPE into NAME)`, a core type; or
+   --  `(call NAME [into NAME] ["ARGS"] [skip-back-if-empty])`, another rule, its value kept when `into` is there.  With
+   --  `skip-back-if-empty` the white space the step before passed is given back when the rule matched nothing.
+   function Plain_Sequence (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
+
    --  The first string atom of a node, and the atom after the symbol S ("" when there is none).
    function Quoted_Text (N : Node_Access) return String;
    function Word_After (N : Node_Access; S : String) return String;

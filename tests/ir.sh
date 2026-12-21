@@ -39,6 +39,11 @@ printf 'top = name _sp\nname = 1*0x61..0x7A\n_sp = *0x20\n' > "$W/tk.hbnf"
 got=$("$CLI" "$W/tk.hbnf" --backend=ir 2> /dev/null | grep '^    (token' | tr -d '\n' | tr -s ' ')
 want=' (token (token (token may-be-empty'
 [ "$got" = "$want" ] || { echo "ir: FAIL (token rules dump as:$got)"; fail=1; }
+# a plain run of literals and references: every step, the white space between them included
+printf 'item = "new" name u8 ";"\nname = 1*0x61..0x7A\n' > "$W/sq.hbnf"
+got=$("$CLI" "$W/sq.hbnf" --backend=ir 2> /dev/null | grep '^      (' | head -8 | tr -d '\n' | tr -s ' ')
+want=' (skip) (lit "new" boundary) (skip) (call name into name) (skip) (scan u8 into u8) (skip) (lit ";" bytes)))'
+[ "$got" = "$want" ] || { echo "ir: FAIL (a plain sequence dumps as:$got)"; fail=1; }
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

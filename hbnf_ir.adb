@@ -57,6 +57,10 @@ package body HBNF_IR is
    function Has (N : Node_Access; S : String) return Boolean is
      (for some A of N.Atoms => not A.Quoted and then To_String (A.Text) = S);
 
+   --  Where a literal may end: see Literal_Choice.  Phrase: it is in a rule that skips white space.
+   function Match_Of (Lit : String; Phrase : Boolean) return String is
+     (if Keyword_Literal (Lit) then "word" elsif Phrase and then Boundary_Literal (Lit) then "boundary" else "bytes");
+
    function Literal_Choice (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
       R : constant Rule := Rules (Idx);
       N : Node_Access;
@@ -78,9 +82,7 @@ package body HBNF_IR is
                if E.No_Case then
                   Sym (L, "nocase");
                end if;
-               Sym (L, (if Keyword_Literal (S) then "word"
-                        elsif Boundary_Literal (S) and then R.Whitespace /= Null_Unbounded_String then "boundary"
-                        else "bytes"));
+               Sym (L, Match_Of (S, R.Whitespace /= Null_Unbounded_String));
                Add (N, L);
             end;
          end if;
@@ -384,6 +386,72 @@ package body HBNF_IR is
       return N;
    end Scanner;
 
+   --  A rule that is one repetition that may match nothing (`*x`, `[ x ]`) skips white space before each item, so a skip before
+   --  the call would only carry an empty one past blanks a later step should still see.
+   function Skips_Itself (Rules : Rule_Vectors.Vector; Name : String) return Boolean is
+   begin
+      for R of Rules loop
+         if To_String (R.Name) = Name then
+            return R.Jet_Code = Null_Unbounded_String
+              and then Natural (R.Pattern.Length) = 1
+              and then R.Pattern (1).Min = 0
+              and then not Is_Char_Rule (Rules, Name);
+         end if;
+      end loop;
+      return False;
+   end Skips_Itself;
+
+   function Plain_Sequence (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+      R      : constant Rule := Rules (Idx);
+      Phrase : constant Boolean := R.Whitespace /= Null_Unbounded_String;
+      N      : constant Node_Access := Make ("seq");
+   begin
+      if R.Jet_Code /= Null_Unbounded_String
+        or else R.Pattern.Is_Empty
+        or else Is_Char_Rule (Rules, To_String (R.Name))
+        or else (for some E of R.Pattern => E.Kind not in Literal | Name or else E.Min /= 1 or else E.Max /= 1)
+        or else (Natural (R.Pattern.Length) = 1 and then R.Pattern (1).Kind = Name)
+      then
+         return null;
+      end if;
+      for E of R.Pattern loop
+         declare
+            Blanks : constant Boolean := Is_Blanks_Element (R, E);
+            Own    : constant Boolean :=
+              Phrase and then E.Kind = Name and then not Core_Type (To_String (E.Name))
+              and then Skips_Itself (Rules, To_String (E.Name));
+            Step   : Node_Access;
+         begin
+            if Phrase and then (Own or else not Blanks) then
+               Add (N, Make ("skip"));
+            end if;
+            if E.Kind = Literal then
+               Step := Make ("lit");
+               Str (Step, To_String (E.Lit));
+               if E.No_Case then
+                  Sym (Step, "nocase");
+               end if;
+               Sym (Step, Match_Of (To_String (E.Lit), Phrase));
+            else
+               Step := Make ((if Core_Type (To_String (E.Name)) then "scan" else "call"));
+               Sym (Step, To_String (E.Name));
+               if Core_Type (To_String (E.Name)) or else not Is_Hidden (To_String (E.Name)) then
+                  Sym (Step, "into");
+                  Sym (Step, To_String (E.Name));
+               end if;
+               if E.Args /= Null_Unbounded_String then
+                  Str (Step, To_String (E.Args));
+               end if;
+               if Own then
+                  Sym (Step, "skip-back-if-empty");
+               end if;
+            end if;
+            Add (N, Step);
+         end;
+      end loop;
+      return N;
+   end Plain_Sequence;
+
    function Dump (Rules : Rule_Vectors.Vector) return Node_Access is
       Prog : constant Node_Access := Make ("program");
       Nullable : constant HBNF_Lookahead.Flags := HBNF_Lookahead.Nullable_Set (Rules);
@@ -395,6 +463,7 @@ package body HBNF_IR is
             Choice_Of_Literals : constant Node_Access := Literal_Choice (Rules, Idx);
             Alias              : constant Node_Access := Alias_Of (Rules, Idx);
             Scanned            : constant Node_Access := Scanner (Rules, Idx, Nullable (Idx));
+            Sequence           : constant Node_Access := Plain_Sequence (Rules, Idx);
          begin
             Sym (N, To_String (R.Name));
             if R.Whitespace /= Null_Unbounded_String then
@@ -411,6 +480,8 @@ package body HBNF_IR is
                Add (N, Choice_Of_Literals);
             elsif Alias /= null then
                Add (N, Alias);
+            elsif Sequence /= null then
+               Add (N, Sequence);
             else
                Add (N, Elements (R.Pattern, R.Whitespace /= Null_Unbounded_String));
             end if;

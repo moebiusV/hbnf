@@ -220,6 +220,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
      - [x] a choice of literals (`literals`).
      - [x] a use of one other name (`alias`).
      - [x] scanner rules (`token`, `native`); the scanner's own body is still written by each backend from the parser's elements.
+     - [x] a plain run of literals and references (`seq`).
      - [ ] unions, lists, sequences, ladders, valued rules.
    - **Draft for the author: nodes for sequences and choices (2026-12-21; NOT approved, nothing built).**  For `item = "new" name ";" | "new" num ";"`:
 

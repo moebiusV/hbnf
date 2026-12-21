@@ -2975,6 +2975,62 @@ package body HBNF_Rust is
       --  puts back to what they were.
       Scope_Seq : Natural := 0;
 
+      --  A reference to the name NM with the arguments Args, from the rule Owner, its value (if kept) put in Dst's field.
+      procedure Put_Name (Owner : Natural; NM, Args, Dst : String; Buf : in out U; Ind : String) is
+         function Call (C : String) return String is
+           (Rule_Call_Named (To_String (Rules (Owner).Name), NM, Args, C));
+      begin
+         if Is_Core (NM) then
+            --  A core scalar: run its scanner at the position and
+            --  convert the matched text.
+            Append (Buf, Ind & "{ let n = " & Scan_Call (NM)
+                 & "; if n == 0" & Scalar_Reject (NM)
+                 & " { return Err(p.fail(""" & Core_Desc (NM)
+                 & """)); } " & Dst & Rust_Field (NM) & " = "
+                 & Scalar_Value (NM) & "; p.pos += n; }");
+            Append (Buf, LF);
+         elsif Is_Hidden (NM) then
+            --  Matched, and kept nowhere: the tree has no field for it.
+            if Is_Char_Rule (Rules, NM) then
+               Append (Buf, Ind & "{ let n = " & Scan_Sel (Rules, NM)
+                 & "(p.text.as_bytes(), p.pos, p.text.len());"
+                 & (if Can_Be_Empty (NM) then " "
+                    else " if n == 0 { return Err(p.fail(""" & NM
+                         & """)); } ")
+                 & "p.pos += n; }");
+            else
+               Append (Buf, Ind & "let _ = "
+                 & Call ("parse_" & Rust_Snake (NM) & "(p)")
+                 & "?;");
+            end if;
+            Append (Buf, LF);
+         elsif Is_Char_Rule (Rules, NM) then
+            --  A char-rule reference runs its scanner here and
+            --  yields the matched text.
+            Append (Buf, Ind & "{ let n = " & Scan_Sel (Rules, NM)
+                 & "(p.text.as_bytes(), p.pos, p.text.len());"
+                 & (if Can_Be_Empty (NM) then " "
+                 else " if n == 0 { return Err(p.fail(""" & NM
+                      & """)); } ")
+                 & Dst & Rust_Field (NM)
+                 & " = p.text[p.pos..p.pos + n].to_string();"
+                 & " p.pos += n; }");
+            Append (Buf, LF);
+         elsif Is_Back (Backs, Owner, NM) then
+            Append (Buf, Ind & Dst
+              & Rust_Field (NM) & " = Some(Box::new("
+              & Call ("parse_" & Rust_Snake (NM) & "(p)")
+              & "?));");
+            Append (Buf, LF);
+         else
+            Append (Buf, Ind & Dst
+              & Rust_Field (NM) & " = "
+              & Call ("parse_" & Rust_Snake (NM) & "(p)")
+              & "?;");
+            Append (Buf, LF);
+         end if;
+      end Put_Name;
+
       procedure Emit_Seq
         (Owner : Natural;
          Els : Element_Vectors.Vector; First, Last : Natural;
@@ -3258,70 +3314,7 @@ package body HBNF_Rust is
                         Append (Buf, LF);
                      end;
                   when Name =>
-                     if Is_Core (To_String (E.Name)) then
-                        --  A core scalar: run its scanner at the position and
-                        --  convert the matched text.
-                        declare
-                           NM : constant String := To_String (E.Name);
-                        begin
-                           Append (Buf, Ind & "{ let n = " & Scan_Call (NM)
-                             & "; if n == 0" & Scalar_Reject (NM)
-                             & " { return Err(p.fail(""" & Core_Desc (NM)
-                             & """)); } " & Dst & Rust_Field (NM) & " = "
-                             & Scalar_Value (NM) & "; p.pos += n; }");
-                           Append (Buf, LF);
-                        end;
-                     elsif Is_Hidden (To_String (E.Name)) then
-                        --  Matched, and kept nowhere: the tree has no field for it.
-                        declare
-                           NM : constant String := To_String (E.Name);
-                        begin
-                           if Is_Char_Rule (Rules, NM) then
-                              Append (Buf, Ind & "{ let n = " & Scan_Sel (Rules, NM)
-                                & "(p.text.as_bytes(), p.pos, p.text.len());"
-                                & (if Can_Be_Empty (NM) then " "
-                                   else " if n == 0 { return Err(p.fail(""" & NM
-                                        & """)); } ")
-                                & "p.pos += n; }");
-                           else
-                              Append (Buf, Ind & "let _ = "
-                                & Rule_Call (To_String (Rules (Owner).Name), E,
-                                             "parse_" & Rust_Snake (NM) & "(p)")
-                                & "?;");
-                           end if;
-                           Append (Buf, LF);
-                        end;
-                     elsif Is_Char_Rule (Rules, To_String (E.Name)) then
-                        --  A char-rule reference runs its scanner here and
-                        --  yields the matched text.
-                        declare
-                           NM : constant String := To_String (E.Name);
-                        begin
-                           Append (Buf, Ind & "{ let n = " & Scan_Sel (Rules, NM)
-                             & "(p.text.as_bytes(), p.pos, p.text.len());"
-                             & (if Can_Be_Empty (NM) then " "
-                                else " if n == 0 { return Err(p.fail(""" & NM
-                                     & """)); } ")
-                             & Dst & Rust_Field (NM)
-                             & " = p.text[p.pos..p.pos + n].to_string();"
-                             & " p.pos += n; }");
-                           Append (Buf, LF);
-                        end;
-                     elsif Is_Back (Backs, Owner, To_String (E.Name)) then
-                        Append (Buf, Ind & Dst
-                          & Rust_Field (To_String (E.Name)) & " = Some(Box::new("
-                          & Rule_Call (To_String (Rules (Owner).Name), E,
-                                       "parse_" & Rust_Snake (To_String (E.Name)) & "(p)")
-                          & "?));");
-                        Append (Buf, LF);
-                     else
-                        Append (Buf, Ind & Dst
-                          & Rust_Field (To_String (E.Name)) & " = "
-                          & Rule_Call (To_String (Rules (Owner).Name), E,
-                                       "parse_" & Rust_Snake (To_String (E.Name)) & "(p)")
-                          & "?;");
-                        Append (Buf, LF);
-                     end if;
+                     Put_Name (Owner, To_String (E.Name), To_String (E.Args), Dst, Buf, Ind);
                   when Group =>
                      Emit_Seq (Owner, E.Items, 1, Natural (E.Items.Length), Dst, Buf,
                                Ind & "    ",
@@ -4301,6 +4294,62 @@ package body HBNF_Rust is
            & "    match r_ { Ok(()) => Ok(rv), Err(e) => { p.pos = start; Err(e) } }" & LF);
       end Emit_Valued;
 
+      --  The IR's plain `seq`, lowered: each step in order.  (What a `skip-back-if-empty` step skipped is given back before the step
+      --  after it.)
+      procedure Lower_Sequence (Idx : Positive; Node : HBNF_IR.Node_Access; Dst : String; Buf : in out U) is
+         Ind  : constant String := "    ";
+         Sid  : constant String := Img (Bref_Seq + 1);
+         Pend : Unbounded_String;
+         Skip : Boolean := False;
+         K    : Natural := 0;       --  the element of the rule a step is
+      begin
+         Bref_Seq := Bref_Seq + 1;
+         for Step of Node.Kids loop
+            if HBNF_IR.Op (Step) = "skip" then
+               Skip := True;
+            else
+               K := K + 1;
+               if Length (Pend) > 0 then
+                  Append (Buf, Ind & To_String (Pend));
+                  Append (Buf, LF);
+                  Pend := Null_Unbounded_String;
+               end if;
+               if HBNF_IR.Has (Step, "skip-back-if-empty") then
+                  declare
+                     Sb : constant String := "sb_" & Sid & "_" & Img (K);
+                     Sa : constant String := "sa_" & Sid & "_" & Img (K);
+                  begin
+                     Append (Buf, Ind & "let " & Sb & " = p.pos; p.skip_ws(); let " & Sa & " = p.pos;");
+                     Append (Buf, LF);
+                     Pend := To_Unbounded_String ("if p.pos == " & Sa & " { p.pos = " & Sb & "; }");
+                  end;
+               elsif Skip then
+                  Append (Buf, Ind & "p.skip_ws();");
+                  Append (Buf, LF);
+               end if;
+               Skip := False;
+               if HBNF_IR.Op (Step) = "lit" then
+                  declare
+                     NC : constant String := (if HBNF_IR.Has (Step, "nocase") then "_nocase" else "");
+                  begin
+                     Append (Buf, Ind
+                       & (if HBNF_IR.Has (Step, "word") then "p.expect_word" & NC
+                          elsif HBNF_IR.Has (Step, "boundary") then "p.expect_lit" & NC & "_b"
+                          else "p.expect_lit" & NC)
+                       & "(""" & Rust_Escape (HBNF_IR.Text (Step, 1)) & """)?;");
+                     Append (Buf, LF);
+                  end;
+               else
+                  Put_Name (Idx, HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Dst, Buf, Ind);
+               end if;
+            end if;
+         end loop;
+         if Length (Pend) > 0 then
+            Append (Buf, Ind & To_String (Pend));
+            Append (Buf, LF);
+         end if;
+      end Lower_Sequence;
+
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
          R  : constant Rule := Rules (Idx);
          P  : constant Element_Vectors.Vector := R.Pattern;
@@ -4656,7 +4705,16 @@ package body HBNF_Rust is
                           then "    let mut r = " else "    let r = ")
               & RT & "::default();");
             Append (Buf, LF);
-            Emit_Seq (Idx, P, 1, Natural (P.Length), "r.", Buf);
+            declare
+               use type HBNF_IR.Node_Access;
+               Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Sequence (Rules, Idx);
+            begin
+               if Node /= null then
+                  Lower_Sequence (Idx, Node, "r.", Buf);
+               else
+                  Emit_Seq (Idx, P, 1, Natural (P.Length), "r.", Buf);
+               end if;
+            end;
             Append (Buf, "    Ok(r)");
             Append (Buf, LF);
          end if;

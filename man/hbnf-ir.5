@@ -94,6 +94,22 @@ says nothing wants its text.
 a rule whose scanner is written by hand; it fails when it matches nothing.
 The C and Rust backends write both kinds of scanner rule from these nodes.
 .TP
+.BI "(seq " step "...)"
+a rule that is a plain run of literals and references, each exactly once, in order.  A step is
+.B (skip)
+(white space passed over),
+.BI "(lit " """text""" " [nocase] " match ")" ,
+.BI "(scan " type " into " name ")"
+for a core type, or
+.BI "(call " name " [into " name "] [" """args""" "] [skip-back-if-empty])" ,
+whose value is kept when
+.B into
+is there; with
+.B skip-back-if-empty
+the white space passed before it is given back when it matched nothing.
+The C and Rust backends write such a rule from this node (C writes it from the grammar's elements when the rule is to be retried,
+.BR \-\-forks ).
+.TP
 .BI "(call " rule ")"
 a use of another rule.
 .TP

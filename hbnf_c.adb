@@ -6512,6 +6512,88 @@ package body HBNF_C is
          return I /= 0;
       end Is_Forked;
 
+      --  One literal of a sequence: Fn is the matcher its match kind calls for.
+      procedure Put_Lit (Fn, Lit : String; Buf : in out U; Fail, Ind : String) is
+      begin
+         Append (Buf, Ind & "if (!" & Fn & "(p, """ & C_Escape (Lit) & """, " & Img (Lit'Length) & ")) { " & Fail & " }");
+         Append (Buf, LF);
+      end Put_Lit;
+
+      --  A core type scanned in place into its field; a number's text is noted and converted when the rule has matched.
+      procedure Put_Core (NM, Acc : String; Buf : in out U; Fail, Ind : String) is
+      begin
+         Append (Buf, Ind & "{ size_t n = " & Scalar_Scan_Fn (Rules, NM)
+           & "(p->text, p->pos, p->len); if (!n" & Scalar_Reject (NM, "n")
+           & ") { fail(p, """ & Core_Desc (NM) & """, 0, p->text + p->pos, 0); " & Fail & " } ");
+         if Is_Number (NM) then
+            Append (Buf, "num_" & C_Field (NM) & " = p->text + p->pos; p->pos += n; }");
+         else
+            Append (Buf, Acc & C_Field (NM) & " = " & Scalar_Value (NM, "n") & "; p->pos += n; }");
+         end if;
+         Append (Buf, LF);
+      end Put_Core;
+
+      --  A reference to the rule NM with the arguments Args, from the rule Owner.
+      procedure Put_Ref (Owner : Natural; NM, Args, Acc : String; Buf : in out U; Fail, Ind : String) is
+         function Call (C : String) return String is
+           (Rule_Call_Named (To_String (Rules (Owner).Name), NM, Args, C));
+      begin
+         if Is_Hidden (NM) and then Is_Char_Rule (Rules, NM)
+           and then Find (NM) /= 0
+           and then Rules (Find (NM)).Jet_Code = Null_Unbounded_String
+           and then Args = ""
+         then
+            --  A hidden token is run by its scanner, here: no call, no value.
+            declare
+               J   : constant Natural := Find (NM);
+               Opt : constant Boolean :=
+                 (Natural (Rules (J).Pattern.Length) = 1
+                  and then Rules (J).Pattern (1).Min = 0)
+                 or else Null_Flags (J);
+            begin
+               Append (Buf, Ind & "{ size_t n_ = " & Rule_Scanner (Rules, NM)
+                 & "(p->text, p->pos, p->len);"
+                 & (if Opt then ""
+                    else " if (!n_) { fail(p, """ & NM & """, 0, p->text + p->pos, 0); "
+                         & Fail & " }")
+                 & " p->pos += n_; }");
+               Append (Buf, LF);
+            end;
+         elsif Is_Hidden (NM) then
+            --  Matched into a scratch value: the tree has no field for it.
+            declare
+               T : constant String := Out_Type (Find (NM));
+            begin
+            Append (Buf, Ind & "{ " & T (T'First .. T'Last - 5) & " h_; memset(&h_, 0, sizeof h_); "
+              & "if (!" & Call ("parse_rule_" & C_Name (NM) & "(p, &h_)")
+              & ") { " & Fail & " } }");
+            Append (Buf, LF);
+            end;
+         else
+         --  A back-edge field is a pointer: allocate the
+         --  node from the arena, then parse into it.  The
+         --  callee takes a pointer already, so unlike the
+         --  by-value case there is no `&` -- and the `&`
+         --  literal in c_seq_ref is why this is a second
+         --  template rather than a hole.
+         Append (Buf, Fill
+           ((if Is_Back (Owner, NM)
+             then (if Compact_On then "c_seq_ref_cptr"
+                   else "c_seq_ref_ptr")
+             else "c_seq_ref"),
+            (H ("ind", Ind),
+             H ("call", Call ("parse_rule_" & C_Name (NM)
+                & (if Is_Back (Owner, NM)
+                   then (if Compact_On then "(p, &t_)"
+                         else "(p, " & Acc & C_Field (NM) & ")")
+                   else "(p, &" & Acc & C_Field (NM) & ")"))),
+             H ("acc", Acc),
+             H ("field", C_Field (NM)),
+             H ("fail", Fail))));
+         Append (Buf, LF);
+         end if;
+      end Put_Ref;
+
       --  Emit matching + building for segment Els(First..Last), writing fields
       --  through the accessor Acc ("r." or "nn->").  On failure emits the
       --  `Fail` statement ("goto ..." or "p->pos = save; return false;").
@@ -6908,32 +6990,12 @@ package body HBNF_C is
                         Fn  : constant String := Lit_Fn (Owner, E.No_Case, Lit);
                      begin
                         Ws_Skip;
-                        Append (Buf, Ind & "if (!" & Fn & "(p, """
-                          & C_Escape (Lit) & """, " & Img (Lit'Length)
-                          & ")) { " & Fail & " }");
-                        Append (Buf, LF);
+                        Put_Lit (Fn, Lit, Buf, Fail, Ind);
                      end;
                   when Name =>
                      if Is_Core (To_String (E.Name)) then
-                        declare
-                           NM : constant String := To_String (E.Name);
-                        begin
-                           Ws_Skip;
-                           Append (Buf, Ind & "{ size_t n = "
-                             & Scalar_Scan_Fn (Rules, NM)
-                             & "(p->text, p->pos, p->len); if (!n"
-                             & Scalar_Reject (NM, "n")
-                             & ") { fail(p, """ & Core_Desc (NM)
-                             & """, 0, p->text + p->pos, 0); " & Fail & " } ");
-                           if Is_Number (NM) then
-                              Append (Buf, "num_" & C_Field (NM)
-                                & " = p->text + p->pos; p->pos += n; }");
-                           else
-                              Append (Buf, Acc & C_Field (NM) & " = "
-                                & Scalar_Value (NM, "n") & "; p->pos += n; }");
-                           end if;
-                           Append (Buf, LF);
-                        end;
+                        Ws_Skip;
+                        Put_Core (To_String (E.Name), Acc, Buf, Fail, Ind);
                      else
                         declare
                            NM : constant String := To_String (E.Name);
@@ -6999,40 +7061,7 @@ package body HBNF_C is
                            elsif not Is_Blanks_El (E) then
                               Ws_Skip;
                            end if;
-                           if Is_Hidden (NM) and then Is_Char_Rule (Rules, NM)
-                             and then Find (NM) /= 0
-                             and then Rules (Find (NM)).Jet_Code = Null_Unbounded_String
-                             and then E.Args = Null_Unbounded_String
-                           then
-                              --  A hidden token is run by its scanner, here: no call, no value.
-                              declare
-                                 J   : constant Natural := Find (NM);
-                                 Opt : constant Boolean :=
-                                   (Natural (Rules (J).Pattern.Length) = 1
-                                    and then Rules (J).Pattern (1).Min = 0)
-                                   or else Null_Flags (J);
-                              begin
-                                 Append (Buf, Ind & "{ size_t n_ = " & Rule_Scanner (Rules, NM)
-                                   & "(p->text, p->pos, p->len);"
-                                   & (if Opt then ""
-                                      else " if (!n_) { fail(p, """ & NM & """, 0, p->text + p->pos, 0); "
-                                           & Fail & " }")
-                                   & " p->pos += n_; }");
-                                 Append (Buf, LF);
-                              end;
-                           elsif Is_Hidden (NM) then
-                              --  Matched into a scratch value: the tree has no field for it.
-                              declare
-                                 T : constant String := Out_Type (Find (NM));
-                              begin
-                              Append (Buf, Ind & "{ " & T (T'First .. T'Last - 5) & " h_; memset(&h_, 0, sizeof h_); "
-                                & "if (!" & Rule_Call
-                                    (To_String (Rules (Owner).Name), E,
-                                     "parse_rule_" & C_Name (NM) & "(p, &h_)")
-                                & ") { " & Fail & " } }");
-                              Append (Buf, LF);
-                              end;
-                           elsif Forked then
+                           if Forked and then not Is_Hidden (NM) then
                               Fork_Seq := Fork_Seq + 1;
                               Collect (Els, K, Last);
                               Append (Buf, Ind & "{ size_t fk" & Fid
@@ -7074,29 +7103,7 @@ package body HBNF_C is
                               Append (Buf, Ind & "}" & LF);
                               Stop := True;
                            else
-                           --  A back-edge field is a pointer: allocate the
-                           --  node from the arena, then parse into it.  The
-                           --  callee takes a pointer already, so unlike the
-                           --  by-value case there is no `&` -- and the `&`
-                           --  literal in c_seq_ref is why this is a second
-                           --  template rather than a hole.
-                           Append (Buf, Fill
-                             ((if Is_Back (Owner, NM)
-                               then (if Compact_On then "c_seq_ref_cptr"
-                                     else "c_seq_ref_ptr")
-                               else "c_seq_ref"),
-                              (H ("ind", Ind),
-                               H ("call", Rule_Call
-                                 (To_String (Rules (Owner).Name), E,
-                                  "parse_rule_" & C_Name (NM)
-                                  & (if Is_Back (Owner, NM)
-                                     then (if Compact_On then "(p, &t_)"
-                                           else "(p, " & Acc & C_Field (NM) & ")")
-                                     else "(p, &" & Acc & C_Field (NM) & ")"))),
-                               H ("acc", Acc),
-                               H ("field", C_Field (NM)),
-                               H ("fail", Fail))));
-                           Append (Buf, LF);
+                              Put_Ref (Owner, NM, To_String (E.Args), Acc, Buf, Fail, Ind);
                            end if;
                         end;
                      end if;
@@ -9664,6 +9671,70 @@ Plain_Scope;
          end;
       end Emit_Ladder;
 
+      --  The IR's plain `seq`, lowered: each step in order.  (What a `skip-back-if-empty` step skipped is given back before the step
+      --  after it.)
+      procedure Lower_Sequence (Idx : Positive; Node : HBNF_IR.Node_Access; Acc : String; Buf : in out U; Fail : String) is
+         Ind  : constant String := "    ";
+         Sid  : constant String := Ctx_Img (Ctx_Seq + 1);
+         Pend : U;
+         Skip : Boolean := False;
+         K    : Natural := 0;       --  the element of the rule a step is
+      begin
+         Ctx_Seq := Ctx_Seq + 1;
+         for Step of Node.Kids loop
+            if HBNF_IR.Op (Step) = "skip" then
+               Skip := True;
+            else
+               K := K + 1;
+               if Length (Pend) > 0 then
+                  Append (Buf, Ind & To_String (Pend));
+                  Append (Buf, LF);
+                  Pend := Null_Unbounded_String;
+               end if;
+               if HBNF_IR.Has (Step, "skip-back-if-empty") then
+                  declare
+                     Sb : constant String := "sb" & Sid & "_" & Ctx_Img (K);
+                     Sa : constant String := "sa" & Sid & "_" & Ctx_Img (K);
+                  begin
+                     --  declared bare and set after: C++ refuses a jump past an initialised one
+                     Append (Buf, Ind & "size_t " & Sb & ", " & Sa & ";  " & Sb & " = p->pos;");
+                     Append (Buf, LF);
+                     Append (Buf, Ind & "skip_ws(p);");
+                     Append (Buf, LF);
+                     Append (Buf, Ind & Sa & " = p->pos;");
+                     Append (Buf, LF);
+                     Pend := To_Unbounded_String ("if (p->pos == " & Sa & ") p->pos = " & Sb & ";");
+                  end;
+               elsif Skip then
+                  Append (Buf, Ind & "skip_ws(p);");
+                  Append (Buf, LF);
+               end if;
+               Skip := False;
+               if HBNF_IR.Op (Step) = "lit" then
+                  declare
+                     NC : constant Boolean := HBNF_IR.Has (Step, "nocase");
+                  begin
+                     if HBNF_IR.Has (Step, "boundary") then
+                        Bound_Used := True;
+                     end if;
+                     Put_Lit ((if HBNF_IR.Has (Step, "word") then (if NC then "expect_word_nocase" else "expect_word")
+                               elsif HBNF_IR.Has (Step, "boundary") then (if NC then "expect_lit_nocase_b" else "expect_lit_b")
+                               else (if NC then "expect_lit_nocase" else "expect_lit")),
+                              HBNF_IR.Text (Step, 1), Buf, Fail, Ind);
+                  end;
+               elsif HBNF_IR.Op (Step) = "scan" then
+                  Put_Core (HBNF_IR.Text (Step, 1), Acc, Buf, Fail, Ind);
+               else
+                  Put_Ref (Idx, HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Acc, Buf, Fail, Ind);
+               end if;
+            end if;
+         end loop;
+         if Length (Pend) > 0 then
+            Append (Buf, Ind & To_String (Pend));
+            Append (Buf, LF);
+         end if;
+      end Lower_Sequence;
+
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
          R  : constant Rule := Rules (Idx);
          P  : constant Element_Vectors.Vector := R.Pattern;
@@ -10191,14 +10262,23 @@ Plain_Scope;
                --  lists): the caller only restores the position.  The
                --  _fields variant, since the root's free_ also frees the
                --  arena, which the error message still reads.
-               Emit_Seq (Idx, P, 1, Natural (P.Length), "r.", Buf,
-                         (if Analyze (Rules, Idx).Kind = Struct
-                          then "free_" & CN & "_fields(&r); "
-                          else "")
-                         & "memset(&r, 0, sizeof r); "
-                         & (if May_Alloc (Idx) then "hbnf_arena_back(am_); " else "")
-                         & "p->pos = save; return false;",
-                         Ws => Ws);
+               declare
+                  use type HBNF_IR.Node_Access;
+                  Fail : constant String :=
+                    (if Analyze (Rules, Idx).Kind = Struct then "free_" & CN & "_fields(&r); " else "")
+                    & "memset(&r, 0, sizeof r); "
+                    & (if May_Alloc (Idx) then "hbnf_arena_back(am_); " else "")
+                    & "p->pos = save; return false;";
+                  Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Sequence (Rules, Idx);
+               begin
+                  --  A forked rule is tried again when what follows it fails: that is the C backend's own, still written
+                  --  from the elements.
+                  if Node /= null and then not Forks_On then
+                     Lower_Sequence (Idx, Node, "r.", Buf, Fail);
+                  else
+                     Emit_Seq (Idx, P, 1, Natural (P.Length), "r.", Buf, Fail, Ws => Ws);
+                  end if;
+               end;
                if Spans_On and then Analyze (Rules, Idx).Kind = Struct then
                   Append (Buf, "    r._end = p->pos;");
                   Append (Buf, LF);
