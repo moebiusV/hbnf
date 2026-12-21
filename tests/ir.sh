@@ -57,6 +57,10 @@ case $got in *'(shared'*'(lit "new"'*'(branch 1'*'(call name'*'(branch 2'*'(scan
 printf 'top = 1*item\nitem = "n" u8 ";"\n' > "$W/li.hbnf"
 got=$("$CLI" "$W/li.hbnf" --backend=ir 2> /dev/null | sed -n '/rule top/,/rule item/p' | grep -E '^ +\((list|seq|skip|call)' | tr -d '\n' | tr -s ' ')
 case $got in *'(list 1 inf (seq (skip) (call item'*) ;; *) echo "ir: FAIL (a list dumps as:$got)"; fail=1 ;; esac
+# left recursion: a base and a tail, the tail's alternatives numbered as written
+printf 'e = n | e "+" n\nn = u8\n' > "$W/lr.hbnf"
+got=$("$CLI" "$W/lr.hbnf" --backend=ir 2> /dev/null | sed -n '/rule e/,/rule n/p' | grep -E '^ +\((left-loop|branch)' | tr -d '\n' | tr -s ' ')
+case $got in *'(left-loop (branch 1'*'(branch 2'*) ;; *) echo "ir: FAIL (left recursion dumps as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

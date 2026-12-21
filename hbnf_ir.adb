@@ -645,7 +645,7 @@ package body HBNF_IR is
    --  The unit U of the plan of rule R's alternatives, as an item of a `choose`.
    function Unit_Node
      (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; R : Rule; Els : Element_Vectors.Vector;
-      Pl : HBNF_Lookahead.Plan; Bs : HBNF_Lookahead.Bounds_Vectors.Vector; U : Positive) return Node_Access
+      Pl : HBNF_Lookahead.Plan; Bs : HBNF_Lookahead.Bounds_Vectors.Vector; U : Positive; Offset : Natural) return Node_Access
    is
       Nd : constant HBNF_Lookahead.Unit := Pl.Units (U);
    begin
@@ -655,7 +655,7 @@ package body HBNF_IR is
          begin
             Add (N, Steps (Rules, R, Els, Nd.First, Nd.Last));
             for K of Nd.Kids loop
-               Add (N, Unit_Node (Rules, La, R, Els, Pl, Bs, K));
+               Add (N, Unit_Node (Rules, La, R, Els, Pl, Bs, K, Offset));
             end loop;
             return N;
          end;
@@ -665,7 +665,7 @@ package body HBNF_IR is
          Starts, Guard, Second           : Byte_Set;
          Has_Starts, Has_Guard, Has_Then : Boolean;
       begin
-         Num (Br, Nd.Br);
+         Num (Br, Offset + Nd.Br);
          --  the bytes are those of the whole alternative, shared steps and all
          Branch_Bytes (Rules, La, Els, Bs (Nd.Br), Starts, Has_Starts, Guard, Has_Guard, Second, Has_Then);
          if Has_Starts then
@@ -712,9 +712,11 @@ package body HBNF_IR is
       return Flat;
    end Flattened;
 
-   --  The alternatives Els of rule R as a `choose`, or null when a part is not a plain run.
+   --  The alternatives Els of rule R as a `choose`, or null when a part is not a plain run.  Offset: how many alternatives of
+   --  the rule are written before these.
    function Choice_Of
-     (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; R : Rule; Els : Element_Vectors.Vector) return Node_Access
+     (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; R : Rule; Els : Element_Vectors.Vector;
+      Offset : Natural := 0) return Node_Access
    is
    begin
       if (for some E of Els =>
@@ -733,7 +735,7 @@ package body HBNF_IR is
             return null;
          end if;
          for U of Pl.Top loop
-            Add (N, Unit_Node (Rules, La, R, Els, Pl, Bs, U));
+            Add (N, Unit_Node (Rules, La, R, Els, Pl, Bs, U, Offset));
          end loop;
          return N;
       end;
@@ -766,7 +768,6 @@ package body HBNF_IR is
       if R.Jet_Code /= Null_Unbounded_String
         or else Natural (R.Pattern.Length) /= 1
         or else (R.Pattern (1).Min = 1 and then R.Pattern (1).Max = 1)
-        or else R.Left_Bases > 0
         or else Is_Char_Rule (Rules, To_String (R.Name))
       then
          return null;
@@ -789,6 +790,17 @@ package body HBNF_IR is
                   Str (Step, To_String (E.Args));
                end if;
                Add (Item, Step);
+            end;
+         elsif E.Kind = Group and then R.Left_Bases > 0 then
+            declare
+               Base : constant Node_Access := Choice_Of (Rules, La, R, Base_Branches (R));
+               Tail : constant Node_Access := Choice_Of (Rules, La, R, Tail_Branches (R), R.Left_Bases);
+            begin
+               if Base /= null and then Tail /= null then
+                  Item := Make ("left-loop");
+                  Add (Item, Base);
+                  Add (Item, Tail);
+               end if;
             end;
          elsif E.Kind = Group then
             Item := Choice_Of (Rules, La, R, E.Items);

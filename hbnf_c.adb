@@ -9627,7 +9627,9 @@ Plain_Scope;
       procedure Lower_Choice
         (Owner : Positive; Node : HBNF_IR.Node_Access; Buf : in out U; Free, Clears : String;
          Alts : String_Vectors.Vector; Unwind : Boolean; Tags : String_Vectors.Vector;
-         Acc : String := "r."; Ok : String := "ok"; Ind : String := "    ")
+         Acc : String := "r."; Ok : String := "ok"; Ind : String := "    ";
+         Label : String := "";          --  before each label, where one function holds two choices
+         Earlier : Natural := 0)        --  alternatives of the rule written before these: Alts begins after them
       is
          Flat  : constant HBNF_IR.Node_Access := HBNF_IR.Flattened (Node);
          R     : constant Rule := Rules (Owner);
@@ -9712,7 +9714,7 @@ Plain_Scope;
 
          --  The alternative is matched: say which it was.
          procedure Matched (Br : HBNF_IR.Node_Access; X : Positive) is
-            N : constant Positive := Positive'Value (HBNF_IR.Text (Br, 1));
+            N : constant Positive := Positive'Value (HBNF_IR.Text (Br, 1)) - Earlier;
          begin
             if (Ast_On or else Is_Choice (R) or else Overlay_Of (Owner)) and then Natural (Alts.Length) >= N then
                Append (Buf, Ind & Acc & "_alt = " & To_String (Alts (N)) & ";");
@@ -9746,7 +9748,7 @@ Plain_Scope;
             end if;
             Run_Seq := Run_Seq + 1;
             declare
-               Id     : constant String := "r" & Img (Run_Seq);
+               Id     : constant String := Label & "r" & Img (Run_Seq);
                Read   : Natural := Depth;
                Next   : Positive := X;
                Last_K : constant Natural := Natural (Item.Kids.Length);
@@ -9779,7 +9781,7 @@ Plain_Scope;
                for K in 2 .. Last_K loop
                   if K < Last_K then
                      declare
-                        Fl   : constant String := "sfail_" & Id & "_" & Img (K - 1);
+                        Fl   : constant String := Label & "sfail_" & Id & "_" & Img (K - 1);
                         Done : String_Vectors.Vector;
                      begin
                         Item_Node (Item.Kids (K), Next, Read, "goto " & Fl & ";", False);
@@ -9884,7 +9886,7 @@ Plain_Scope;
                      end if;
                   end loop;
                   if Any then
-                     Append (Buf, Ind & "        goto alt_entry_" & Img (X) & ";");
+                     Append (Buf, Ind & "        goto " & Label & "alt_entry_" & Img (X) & ";");
                      Append (Buf, LF);
                   end if;
                end;
@@ -9906,12 +9908,12 @@ Plain_Scope;
                if X > 1 then
                   Put_Back (X - 1);
                   if Disp and then Entry_Used (X) then
-                     Append (Buf, "alt_entry_" & Img (X) & ": ;");
+                     Append (Buf, Label & "alt_entry_" & Img (X) & ": ;");
                      Append (Buf, LF);
                   end if;
                end if;
                if Disp and then Skip_Used (X) then
-                  Append (Buf, "alt_skip_" & Img (X) & ": ;");
+                  Append (Buf, Label & "alt_skip_" & Img (X) & ": ;");
                   Append (Buf, LF);
                end if;
                if Disp and then not Hoist then
@@ -9920,7 +9922,7 @@ Plain_Scope;
                      Has2 : constant Boolean := HBNF_IR.Has (Item, "then");
                      G1   : HBNF_IR.Byte_Set := [others => True];
                      Target : constant String :=
-                       (if X < NBr then "alt_skip_" & Img (X + 1) else "alt_fail_" & Img (X));
+                       (if X < NBr then Label & "alt_skip_" & Img (X + 1) else Label & "alt_fail_" & Img (X));
                   begin
                      if HBNF_IR.Has (Item, "starts") and then HBNF_IR.Word_After (Item, "starts") /= "" then
                         G1 := HBNF_IR.Both_Cases (HBNF_IR.Set_Of (HBNF_IR.Word_After (Item, "starts")));
@@ -9932,13 +9934,13 @@ Plain_Scope;
                         end if;
                         Append (Buf, Ind & "if (p->quiet && p->pos < p->len) {");
                         if Has1 then
-                           Append (Buf, " static const unsigned char gb" & Img (X) & "_[256] = {" & Table_Text (G1)
-                             & "}; if (!gb" & Img (X) & "_[(unsigned char)p->text[p->pos]]) goto " & Target & ";");
+                           Append (Buf, " static const unsigned char gb" & Label & Img (X) & "_[256] = {" & Table_Text (G1)
+                             & "}; if (!gb" & Label & Img (X) & "_[(unsigned char)p->text[p->pos]]) goto " & Target & ";");
                         end if;
                         if Has2 then
-                           Append (Buf, " static const unsigned char gc" & Img (X) & "_[256] = {"
+                           Append (Buf, " static const unsigned char gc" & Label & Img (X) & "_[256] = {"
                              & Table_Text (HBNF_IR.Set_Of (HBNF_IR.Word_After (Item, "then")))
-                             & "}; if (p->pos + 1 < p->len && !gc" & Img (X)
+                             & "}; if (p->pos + 1 < p->len && !gc" & Label & Img (X)
                              & "_[(unsigned char)p->text[p->pos + 1]]) goto " & Target & ";");
                         end if;
                         Append (Buf, " }");
@@ -9947,16 +9949,16 @@ Plain_Scope;
                   end;
                end if;
                if HBNF_IR.Op (Item) = "branch" then
-                  Lower_Sequence (Owner, Item.Kids (1), Acc, Buf, "goto alt_fail_" & Img (X) & ";", Offset (X), Skipped => Hoist,
+                  Lower_Sequence (Owner, Item.Kids (1), Acc, Buf, "goto " & Label & "alt_fail_" & Img (X) & ";", Offset (X), Skipped => Hoist,
                                   Ind => Ind);
                   Matched (Item, X);
-                  Append (Buf, "alt_fail_" & Img (X) & ": __attribute__((unused));");
+                  Append (Buf, Label & "alt_fail_" & Img (X) & ": __attribute__((unused));");
                   Append (Buf, LF);
                   Next := X + 1;
                else
                   Next := X + Leaves (Item);
-                  Item_Node (Item, X, 0, "goto alt_fail_" & Img (Next - 1) & ";", Top => True);
-                  Append (Buf, "alt_fail_" & Img (Next - 1) & ": __attribute__((unused));");
+                  Item_Node (Item, X, 0, "goto " & Label & "alt_fail_" & Img (Next - 1) & ";", Top => True);
+                  Append (Buf, Label & "alt_fail_" & Img (Next - 1) & ": __attribute__((unused));");
                   Append (Buf, LF);
                   if Binds then
                      Append (Buf, Ind & "(void) " & To_String (Cx) & ";");
@@ -10147,17 +10149,32 @@ Plain_Scope;
                   begin
                      Append (Buf, "        if (count == 0) {");
                      Append (Buf, LF);
+                     if Item /= null then
+                        Lower_Choice (Idx, Item.Kids (1), Buf, Free, Clears, Alt_Idents (CN, Base_Branches (R)),
+                                      May_Alloc (Idx), String_Vectors.Empty_Vector, Acc => "nn->", Ok => "have",
+                                      Ind => "            ", Label => "base_");
+                     else
                      Emit_Alternation
                        (Idx, Base_Branches (R), "nn->", Free, Clears, "have", "",
                         Buf, "            ", Label => "base_", Ws => Ws,
                         Alts => Alt_Idents (CN, Base_Branches (R)),
                         Unwind => May_Alloc (Idx));
+                     end if;
                      Append (Buf, "            "
                        & (if Ctx_On and then Rule_Binds (Idx) then "hbnf_reset (&lm_); " else "")
                        & "p->pos = save; break;");
                      Append (Buf, LF);
                      Append (Buf, "        }");
                      Append (Buf, LF);
+                     if Item /= null then
+                        declare
+                           Bases : constant Natural := Natural (Alt_Labels (Base_Branches (R)).Length);
+                        begin
+                           Lower_Choice (Idx, Item.Kids (2), Buf, Free, Clears,
+                                         Alt_Idents (CN, Tail_Branches (R), Bases + 1), May_Alloc (Idx), Tags,
+                                         Acc => "nn->", Ok => "have", Ind => "        ", Earlier => Bases);
+                        end;
+                     else
                      Emit_Alternation
                        (Idx, Tail_Branches (R), "nn->", Free, Clears, "have",
                         (if Tags.Is_Empty then "" else C_Ident (CN)),
@@ -10166,6 +10183,7 @@ Plain_Scope;
                           (CN, Tail_Branches (R),
                            Natural (Alt_Labels (Base_Branches (R)).Length) + 1),
                         Unwind => May_Alloc (Idx));
+                     end if;
                   end;
                else
                   declare

@@ -130,8 +130,12 @@ for a group, whose
 .BR into s
 are the entry's fields.  With
 .B empty-ok
-the body can match nothing: an iteration may begin at the end of the text, and one that reads nothing is the last.  Left
-recursion is not yet written this way.
+the body can match nothing: an iteration may begin at the end of the text, and one that reads nothing is the last.
+Left recursion, written as a loop, has the body
+.BI "(left-loop (choose " base "...) (choose " tail "...))" :
+the first entry is a base, each later one a tail, and
+.I n
+in a branch is still the alternative as written in the rule.
 .TP
 .BI "(choose " item "...)"
 an ordered choice whose branches are plain runs.  An item is

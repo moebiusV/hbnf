@@ -107,7 +107,9 @@ package HBNF_IR is
    --  A rule that is one repeated item, or null when it is not one of these: `(list MIN MAX|inf [empty-ok] BODY)`.  BODY is what
    --  one entry reads: `(seq [(skip)] (call NAME ["ARGS"]))` or `(seq [(skip)] (scan TYPE))`, the entry being that value, or a
    --  `choose` for a group, whose `into`s are the entry's fields.  With `empty-ok` the body can match nothing: an iteration may
-   --  begin at the end of the text, and one that reads nothing is the last.  Not yet here: left recursion.
+   --  begin at the end of the text, and one that reads nothing is the last.  Left recursion, written as a loop, is
+   --  `(left-loop (choose BASE...) (choose TAIL...))`: the first entry is a base, each later one a tail; N in a branch is still
+   --  the alternative as written in the rule.
    function Plain_List
      (Rules : HBNF_Grammar.Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive) return Node_Access;
 

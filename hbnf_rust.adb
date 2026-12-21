@@ -4628,7 +4628,21 @@ package body HBNF_Rust is
                   Append (Buf, LF);
                   Append (Buf, "        'alt: {");
                   Append (Buf, LF);
-                  if R.Left_Bases > 0 then
+                  if R.Left_Bases > 0 and then Item /= null then
+                     declare
+                        Reset : constant String := (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()");
+                     begin
+                        Append (Buf, "            if r.is_empty() {");
+                        Append (Buf, LF);
+                        Lower_Choice (Idx, Item.Kids (1), Reset, Buf, "                ", Acc => "e.");
+                        Append (Buf, "                p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "")
+                          & " break 'list;");
+                        Append (Buf, LF);
+                        Append (Buf, "            }");
+                        Append (Buf, LF);
+                        Lower_Choice (Idx, Item.Kids (2), Reset, Buf, "            ", Acc => "e.");
+                     end;
+                  elsif R.Left_Bases > 0 then
                      --  Left recursion, as a loop: the first entry is a
                      --  base, each later one a tail.
                      Append (Buf, "            if r.is_empty() {");
