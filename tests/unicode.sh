@@ -9,7 +9,7 @@ export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-command -v cc > /dev/null 2>&1 || { echo "unicode: skipped (no C compiler)"; exit 0; }
+command -v cc > /dev/null 2>&1 || { echo "unicode: SKIP (no C compiler)"; exit 0; }
 awk 'BEGIN {
 	printf "start = id\nid = first *cont\nfirst = "
 	for (i = 0; i < 700; i++) printf "%s0x%X..0x%X", (i ? " | " : ""), 19968 + 3 * i, 19968 + 3 * i + 1

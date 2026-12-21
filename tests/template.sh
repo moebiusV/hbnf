@@ -6,6 +6,7 @@
 #    lines that hold only a section tag or a comment, and what is refused.
 # Needs gnatmake (it is skipped without).
 #   HBNF=/path/to/hbnf sh tests/template.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -19,7 +20,7 @@ HBNF="$CLI" sh scripts/gen-template-syntax.sh "$W" 2> "$W/err" || { echo "templa
 for f in hbnf_template_syntax.ads hbnf_template_syntax-parser.ads hbnf_template_syntax-parser.adb; do
 	cmp -s "$W/$f" "$f" || { echo "template: FAIL ($f is not what grammars/template.hbnf makes: sh scripts/gen-template-syntax.sh)"; fail=1; }
 done
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	mkdir -p "$W/b"
 	if (cd "$W/b" && gnatmake -q -gnat2022 -gnatws -I"$OLDPWD" -I"$OLDPWD/tests/template" check.adb -o check > cc.txt 2>&1); then
 		out=$("$W/b/check" 2>&1) || { echo "template: FAIL"; echo "$out" | head -20; fail=1; }

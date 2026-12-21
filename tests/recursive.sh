@@ -13,6 +13,7 @@
 # C is gated in tests/abnf.sh's recursive block (gen_file/check).  This script
 # covers the backends whose driver lives here: Ada, Rust and Zig.
 #   HBNF=/path/to/hbnf sh tests/recursive.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -49,7 +50,7 @@ check() {
 }
 
 # ---- Ada -----------------------------------------------------------------
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	mkdir "$W/ada"
 	"$CLI" "$SCHEMA" --backend=ada --package=Recursive > "$W/ada/all.ada" \
 		|| { echo "recursive: Ada FAIL (does not generate)"; rc=1; }
@@ -97,20 +98,20 @@ if command -v gnatmake > /dev/null 2>&1; then
 					echo "recursive: Ada via-list FAIL (free)"; head -6 "$W/rvl.out"; rc=1
 				fi
 			else
-				echo "recursive: Ada via-list free skipped (no sanitizer)"
+				echo "recursive: SKIP (no sanitizer: the Ada via-list free)"
 			fi
 		else
 			echo "recursive: Ada via-list FAIL (compile)"; head -10 "$W/rvl.err"; rc=1
 		fi
 	fi
 else
-	echo "recursive: Ada skipped (no gnatmake)"
+	echo "recursive: SKIP (gnatmake missing: Ada)"
 fi
 
 # ---- Rust ----------------------------------------------------------------
 # `Option<Box<T>>`, so the struct still derives Default (a bare Box<T> would
 # recurse without end building the default).  -D warnings as tests/portable.sh.
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	mkdir "$W/rs"
 	"$CLI" "$SCHEMA" --backend=rust > "$W/rs/recursive.rs" \
 		|| { echo "recursive: Rust FAIL (does not generate)"; rc=1; }
@@ -163,7 +164,7 @@ if command -v rustc > /dev/null 2>&1; then
 		fi
 	fi
 else
-	echo "recursive: Rust skipped (no rustc)"
+	echo "recursive: SKIP (rustc missing: Rust)"
 fi
 
 # ---- Zig -----------------------------------------------------------------
@@ -178,7 +179,7 @@ zig_run() { # DIR EXE -> $W/zig.out holds the case lines
 		echo "recursive: Zig $3 FAIL (leaked)"; rc=1; return 1
 	fi
 }
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	mkdir "$W/zg"
 	"$CLI" "$SCHEMA" --backend=zig > "$W/zg/recursive.zig" \
 		|| { echo "recursive: Zig FAIL (does not generate)"; rc=1; }
@@ -251,7 +252,7 @@ OK hosts=1" ]; then
 		fi
 	fi
 else
-	echo "recursive: Zig skipped (no zig)"
+	echo "recursive: SKIP (zig missing: Zig)"
 fi
 
 exit $rc

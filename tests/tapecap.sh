@@ -14,7 +14,7 @@ CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 n=0; fail=0
-command -v cc > /dev/null 2>&1 || { echo "tapecap: skipped (no C compiler)"; exit 0; }
+command -v cc > /dev/null 2>&1 || { echo "tapecap: SKIP (no C compiler)"; exit 0; }
 
 # one GRAMMAR CASES [ROOT]: the verdicts of the tree parser and of the tape parser on each case
 one() {

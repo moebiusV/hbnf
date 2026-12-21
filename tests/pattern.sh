@@ -5,6 +5,7 @@
 # tests/pattern/bad_NAME.hbnf is refused with a message containing the first line of bad_NAME.want;
 # one in ok_NAME.hbnf must generate, and contain each line of ok_NAME.has (and none that starts with !).
 #   HBNF=/path/to/hbnf sh tests/pattern.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -26,9 +27,9 @@ parsers() {
 		d=$W/$t-$b; mkdir -p "$d"
 		case $b in
 		c)    command -v cc > /dev/null 2>&1 || continue ;;
-		rust) command -v rustc > /dev/null 2>&1 || continue ;;
-		zig)  command -v zig > /dev/null 2>&1 || continue ;;
-		ada)  command -v gnatmake > /dev/null 2>&1 || continue ;;
+		rust) have rustc || continue ;;
+		zig)  have zig || continue ;;
+		ada)  have gnatmake || continue ;;
 		esac
 		if [ $b = ada ]; then
 			"$CLI" "$g" --backend=ada --package=Lk > "$d/all.ada" 2> "$d/err"

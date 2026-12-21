@@ -4,6 +4,7 @@
 # path that led to it.  tests/ast/main.c walks tests/ast/ast.hbnf's tree; the
 # output must be tests/ast/expected.txt.
 #   HBNF=/path/to/hbnf sh tests/ast.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -34,7 +35,7 @@ fi
 
 # The same walk and dump in Rust (--ast): the first three sections must be the ones C printed, and
 # two trees are equal when their dumps are.
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	"$CLI" tests/ast/ast.hbnf --backend=rust --ast > "$W/ast.rs" || { echo "ast: FAIL (rust generate)"; exit 1; }
 	cp tests/ast/dump_main.rs "$W/m.rs"
 	(cd "$W" && rustc --edition 2021 -A warnings -o mr m.rs > rs.txt 2>&1) || { echo "ast: FAIL (rust compile)"; head -5 "$W/rs.txt"; exit 1; }
@@ -44,7 +45,7 @@ if command -v rustc > /dev/null 2>&1; then
 	cmp -s "$W/got3.txt" "$W/want3.txt" || { echo "ast: FAIL (rust)"; diff "$W/got3.txt" "$W/want3.txt" | head; exit 1; }
 	grep -q "^same text: true" "$W/rust.txt" && grep -q "^other text: false" "$W/rust.txt" || { echo "ast: FAIL (rust equal)"; exit 1; }
 fi
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	"$CLI" tests/ast/ast.hbnf --backend=zig --ast > "$W/ast.zig" || { echo "ast: FAIL (zig generate)"; exit 1; }
 	cp tests/ast/dump_main.zig "$W/m.zig"
 	(cd "$W" && zig build-exe m.zig -femit-bin=mz > zg.txt 2>&1) || { echo "ast: FAIL (zig compile)"; head -5 "$W/zg.txt"; exit 1; }
@@ -54,7 +55,7 @@ if command -v zig > /dev/null 2>&1; then
 	cmp -s "$W/gotz.txt" "$W/want3.txt" || { echo "ast: FAIL (zig)"; diff "$W/gotz.txt" "$W/want3.txt" | head; exit 1; }
 	grep -q "^same text: true" "$W/zig.txt" && grep -q "^other text: false" "$W/zig.txt" || { echo "ast: FAIL (zig equal)"; exit 1; }
 fi
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	mkdir -p "$W/ad"
 	"$CLI" tests/ast/ast.hbnf --backend=ada --package=Ast --ast > "$W/ad/all.ada" || { echo "ast: FAIL (ada generate)"; exit 1; }
 	cp tests/ast/dump_main.adb "$W/ad/"
@@ -66,4 +67,4 @@ if command -v gnatmake > /dev/null 2>&1; then
 	cmp -s "$W/ad/got3.txt" "$W/want3.txt" || { echo "ast: FAIL (ada)"; diff "$W/ad/got3.txt" "$W/want3.txt" | head; exit 1; }
 	grep -q "^same text: TRUE" "$W/ad/out.txt" && grep -q "^other text: FALSE" "$W/ad/out.txt" || { echo "ast: FAIL (ada equal)"; exit 1; }
 fi
-echo "ast: OK (the walk, a skip, a stop; the same walk and dump in Rust, Zig and Ada)"
+echo "ast: OK (the walk, a skip, a stop; the same walk and dump in $(others))"

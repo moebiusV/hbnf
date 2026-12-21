@@ -2,13 +2,14 @@
 # The reader's character literals: `'\'` is a backslash (a backslash directly before the closing quote), `'\''` is an escaped quote
 # (item 2); a lookahead over `'c'` works (item 1: what the string does; `'c'` stays a code point where it is read otherwise).  tests/lexer/backslash.hbnf and chars.hbnf are built (C).
 #   HBNF=/path/to/hbnf sh tests/lexer.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-command -v cc > /dev/null 2>&1 || { echo "lexer: skipped (no C compiler)"; exit 0; }
+command -v cc > /dev/null 2>&1 || { echo "lexer: SKIP (no C compiler)"; exit 0; }
 fail=0
 "$CLI" tests/lexer/backslash.hbnf --backend=c > "$W/p.c" 2> "$W/err" || { echo "lexer: FAIL (backslash.hbnf: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
@@ -80,14 +81,14 @@ done
 for g in ada-type-literal ada-instance-name; do
 	"$CLI" tests/lexer/$g.hbnf --backend=ada --package=Tl > "$W/$g.ada" 2> "$W/err" || { echo "lexer: FAIL ($g, Ada: $(head -c 300 "$W/err"))"; fail=1; continue; }
 	grep -Eq 'is \(Kw_Type,|[A-Za-z0-9]__' "$W/$g.ada" && { echo "lexer: FAIL ($g, Ada: a value named like its type, or a double underscore)"; fail=1; }
-	if command -v gnatmake > /dev/null 2>&1 && command -v gnatchop > /dev/null 2>&1; then
+	if have gnatmake && command -v gnatchop > /dev/null 2>&1; then
 		mkdir -p "$W/ad-$g"; cp "$W/$g.ada" "$W/ad-$g/all.ada"
 		(cd "$W/ad-$g" && gnatchop -w all.ada > /dev/null 2>&1 && gnatmake -q -c -gnat2022 -gnatws *.adb > cc.txt 2>&1) \
 			|| { echo "lexer: FAIL ($g does not compile in Ada: $(grep -m2 error "$W/ad-$g/cc.txt" | head -c 300))"; fail=1; }
 	fi
 done
 # Rust: a capture under -D warnings (items 20 and 32), and a lookahead that skips white space first, as C does
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	mkdir -p "$W/rl"
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rl/m.rs"
 	"$CLI" tests/lexer/rust-capture.hbnf --backend=rust > "$W/rl/l.rs" 2> "$W/err" || { echo "lexer: FAIL (rust-capture: $(head -c 300 "$W/err"))"; fail=1; }
@@ -117,7 +118,7 @@ for c in "ok <a b a>" "ok <>" "bad <c>"; do
 	[ "$got" = "${c%% *}" ] || { echo "lexer: FAIL (island hyperrule on [${c#* }] should be ${c%% *} and is $got)"; fail=1; }
 done
 # a rule named `text` (item 26) in Rust, where it is installed
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	mkdir -p "$W/rs"
 	"$CLI" tests/lexer/text-rule.hbnf --backend=rust > "$W/rs/l.rs" 2> "$W/err" || { echo "lexer: FAIL (text rule, Rust: $(head -c 300 "$W/err"))"; fail=1; }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"

@@ -4,6 +4,7 @@
 # and committed `%scope` exit preserving outer-scope facts/counters while isolating
 # local/shadowed bindings and rolling back failed speculative PEG branches.
 #   HBNF=/path/to/hbnf sh tests/scope-facts.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -68,7 +69,7 @@ else
 fi
 
 LIST="c rust ada"
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	LIST="$LIST zig"
 fi
 
@@ -77,9 +78,9 @@ for b in $LIST; do
 	d=$W/run-$b; mkdir -p "$d"
 	case $b in
 	c)    command -v cc > /dev/null 2>&1 || continue ;;
-	rust) command -v rustc > /dev/null 2>&1 || continue ;;
-	ada)  command -v gnatmake > /dev/null 2>&1 || continue ;;
-	zig)  command -v zig > /dev/null 2>&1 || continue ;;
+	rust) have rustc || continue ;;
+	ada)  have gnatmake || continue ;;
+	zig)  have zig || continue ;;
 	esac
 	if [ "$b" = ada ]; then
 		"$CLI" "$W/decl.hbnf" --backend=ada --package=Sf > "$d/all.ada" 2> "$d/err"

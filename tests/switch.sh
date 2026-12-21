@@ -7,6 +7,7 @@
 # (`\n` is a line end).  Then the messages.  Backends that generate a switch: BACKENDS; the others must
 # refuse it.
 #   HBNF=/path/to/hbnf sh tests/switch.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -41,7 +42,7 @@ run_backends() {   # GRAMMAR CASES-FILE
 	cat "$W/p.c" corpus/c/check.c > "$W/pm.c"
 	cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "switch: FAIL (C: $(head -c 300 "$W/cc.err"))"; exit 1; }
 	"$W/pcheck" "$W"/cases/c*.txt > "$W/p.out" 2>&1; verdicts c "$W/p.out"
-	if has rust && command -v rustc > /dev/null 2>&1; then
+	if has rust && have rustc; then
 		d=$W/rs; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" $H --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "switch: FAIL (does not generate for Rust: $(head -c 300 "$d/err"))"; fail=1; }
 		sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
@@ -49,7 +50,7 @@ run_backends() {   # GRAMMAR CASES-FILE
 			"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out"
 		else echo "switch: FAIL (Rust does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
 	fi
-	if has zig && command -v zig > /dev/null 2>&1; then
+	if has zig && have zig; then
 		d=$W/zg; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" $H --backend=zig > "$d/l.zig" 2> "$d/err" || { echo "switch: FAIL (does not generate for Zig: $(head -c 300 "$d/err"))"; fail=1; }
 		: > "$d/files.txt"; k=1
@@ -63,7 +64,7 @@ run_backends() {   # GRAMMAR CASES-FILE
 			"$d/m" > "$d/out" 2>&1; verdicts zig "$d/out"
 		else echo "switch: FAIL (Zig does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
 	fi
-	if has ada && command -v gnatmake > /dev/null 2>&1; then
+	if has ada && have gnatmake; then
 		d=$W/ad; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" $H --backend=ada --package=Sw > "$d/all.ada" 2> "$d/err" || { echo "switch: FAIL (does not generate for Ada: $(head -c 300 "$d/err"))"; fail=1; }
 		root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')

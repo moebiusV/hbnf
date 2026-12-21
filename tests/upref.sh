@@ -8,6 +8,7 @@
 # it is written that way; a plain `$t` in a group, an option or a lookahead (rules of their own) works too;
 # and the refusals: tests/upref/bad_NAME.hbnf is refused with a message that contains bad_NAME.want, whole.
 #   HBNF=/path/to/hbnf sh tests/upref.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -28,9 +29,9 @@ parsers() {
 		d=$W/$t-$b; mkdir -p "$d"
 		case $b in
 		c)    command -v cc > /dev/null 2>&1 || continue ;;
-		rust) command -v rustc > /dev/null 2>&1 || continue ;;
-		zig)  command -v zig > /dev/null 2>&1 || continue ;;
-		ada)  command -v gnatmake > /dev/null 2>&1 || continue ;;
+		rust) have rustc || continue ;;
+		zig)  have zig || continue ;;
+		ada)  have gnatmake || continue ;;
 		esac
 		if [ $b = ada ]; then
 			"$CLI" "$g" --backend=ada --package=Lk > "$d/all.ada" 2> "$d/err"

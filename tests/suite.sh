@@ -8,6 +8,7 @@
 # with ACCEPT and REJECT naming the files that must and must not parse.
 # Each backend is run under a timeout: a parser that never ends fails.
 
+. "$(dirname "$0")/have.sh"
 want() { case " $BACKENDS " in *" $1 "*) return 0 ;; esac; return 1; }
 
 # A parser that never ends is a failure, not a hung test run.
@@ -65,12 +66,12 @@ suite() { # LABEL SCHEMA-FILE [ROOT-RULE], with ACCEPT and REJECT set
 			fi
 		fi
 	else
-		echo "$LABEL: C skipped (no gcc)"
+		echo "$LABEL: SKIP (gcc missing: C)"
 	fi
 
 	# ---- Ada -----------------------------------------------------------------
 	if ! want ada; then :
-	elif command -v gnatmake > /dev/null 2>&1; then
+	elif have gnatmake; then
 		mkdir "$D/ada"
 		"$CLI" "$S" $ROOTARG --backend=ada --package=Schema > "$D/ada/all.ada" 2> "$D/ada.err" \
 			|| { echo "$LABEL: Ada FAIL (does not generate): $(head -1 "$D/ada.err")"; rc=1; }
@@ -109,12 +110,12 @@ suite() { # LABEL SCHEMA-FILE [ROOT-RULE], with ACCEPT and REJECT set
 			fi
 		fi
 	else
-		echo "$LABEL: Ada skipped (no gnatmake)"
+		echo "$LABEL: SKIP (gnatmake missing: Ada)"
 	fi
 
 	# ---- Rust ----------------------------------------------------------------
 	if ! want rust; then :
-	elif command -v rustc > /dev/null 2>&1; then
+	elif have rustc; then
 		mkdir "$D/rs"
 		"$CLI" "$S" $ROOTARG --backend=rust > "$D/rs/schema.rs" 2> "$D/rs.err" \
 			|| { echo "$LABEL: Rust FAIL (does not generate): $(head -1 "$D/rs.err")"; rc=1; }
@@ -128,13 +129,13 @@ suite() { # LABEL SCHEMA-FILE [ROOT-RULE], with ACCEPT and REJECT set
 			fi
 		fi
 	else
-		echo "$LABEL: Rust skipped (no rustc)"
+		echo "$LABEL: SKIP (rustc missing: Rust)"
 	fi
 
 	# ---- Zig -----------------------------------------------------------------
 	# Zig 0.16's file API is not worth wiring here, so the driver embeds the files.
 	if ! want zig; then :
-	elif command -v zig > /dev/null 2>&1; then
+	elif have zig; then
 		mkdir "$D/zg"
 		"$CLI" "$S" $ROOTARG --backend=zig > "$D/zg/schema.zig" 2> "$D/zg.err" \
 			|| { echo "$LABEL: Zig FAIL (does not generate): $(head -1 "$D/zg.err")"; rc=1; }
@@ -168,6 +169,6 @@ suite() { # LABEL SCHEMA-FILE [ROOT-RULE], with ACCEPT and REJECT set
 			fi
 		fi
 	else
-		echo "$LABEL: Zig skipped (no zig)"
+		echo "$LABEL: SKIP (zig missing: Zig)"
 	fi
 }

@@ -9,7 +9,7 @@ export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-command -v cc > /dev/null 2>&1 || { echo "optarg: skipped (no C compiler)"; exit 0; }
+command -v cc > /dev/null 2>&1 || { echo "optarg: SKIP (no C compiler)"; exit 0; }
 "$CLI" tests/optarg/toy.hbnf --backend=c > "$W/p.c" 2> "$W/err" || { echo "optarg: FAIL (does not generate: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 cat "$W/p.c" tests/optarg/main.c > "$W/m.c"

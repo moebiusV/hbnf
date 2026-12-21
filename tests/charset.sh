@@ -9,7 +9,7 @@ export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-command -v cc > /dev/null 2>&1 || { echo "charset: skipped (no C compiler)"; exit 0; }
+command -v cc > /dev/null 2>&1 || { echo "charset: SKIP (no C compiler)"; exit 0; }
 fail=0; n=0
 build() {
 	"$CLI" "tests/charset/$1.hbnf" --backend=c > "$W/$1.c" 2> "$W/err" || { echo "charset: FAIL ($1 does not generate: $(head -c 300 "$W/err"))"; fail=1; return 1; }

@@ -7,6 +7,7 @@
 # Each line of a grammar's cases file is a verdict (ok or bad) and an input (`\n` is a line end); every
 # backend installed must give it.
 #   HBNF=/path/to/hbnf sh tests/wslook.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -39,7 +40,7 @@ run() {   # NAME
 	cat "$W/p.c" corpus/c/check.c > "$W/pm.c"
 	cc -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "wslook: FAIL ($1, C: $(head -c 300 "$W/cc.err"))"; fail=1; return; }
 	"$W/pcheck" "$W"/cases/c*.txt > "$W/p.out" 2>&1; verdicts c "$W/p.out" $1
-	if command -v rustc > /dev/null 2>&1; then
+	if have rustc; then
 		d=$W/rs; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" $G --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "wslook: FAIL ($1 does not generate for Rust: $(head -c 300 "$d/err"))"; fail=1; }
 		sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
@@ -47,7 +48,7 @@ run() {   # NAME
 			"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out" $1
 		else echo "wslook: FAIL ($1, Rust does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
 	fi
-	if command -v zig > /dev/null 2>&1; then
+	if have zig; then
 		d=$W/zg; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" $G --backend=zig > "$d/l.zig" 2> "$d/err" || { echo "wslook: FAIL ($1 does not generate for Zig: $(head -c 300 "$d/err"))"; fail=1; }
 		: > "$d/files.txt"; k=1
@@ -61,7 +62,7 @@ run() {   # NAME
 			"$d/m" > "$d/out" 2>&1; verdicts zig "$d/out" $1
 		else echo "wslook: FAIL ($1, Zig does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
 	fi
-	if command -v gnatmake > /dev/null 2>&1; then
+	if have gnatmake; then
 		d=$W/ad; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" $G --backend=ada --package=Wl > "$d/all.ada" 2> "$d/err" || { echo "wslook: FAIL ($1 does not generate for Ada: $(head -c 300 "$d/err"))"; fail=1; }
 		root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')
@@ -85,5 +86,5 @@ for b in c rust zig ada; do
 	fi
 	n=$((n + 1))
 done
-[ $fail = 0 ] && echo "wslook: OK ($n results: three grammars in each backend installed, and the whitespace rule that is not text in four)"
+[ $fail = 0 ] && echo "wslook: OK ($n results: three grammars in each backend installed, and the whitespace rule that is not text in the same backends)"
 exit $fail

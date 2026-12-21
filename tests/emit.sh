@@ -4,6 +4,7 @@
 # type, or no `=`, is refused with the form it wants; `%emit` is read between elements and at the
 # end of a rule, and a grammar that uses it is refused by rule name until a backend generates it.
 #   HBNF=/path/to/hbnf sh tests/emit.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -145,7 +146,7 @@ refused rollback-none top 'can both begin with'
 refused overlap-called top 'can both begin with'
 # the Ada backend generates the %emit of a file that says `language Ada` (the code is Ada: `$$` is the function's result, an element
 # is a local variable, `rollback { Name : Type }` names the state a given-up alternative puts back), and gives the same answers
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	ada_case() {   # NAME DRIVER: the grammar tests/emit/NAME-ada.hbnf and the driver tests/emit/ada/DRIVER.adb, built together
 		d=$W/ada-$1; rm -rf "$d"; mkdir -p "$d"; cp tests/emit/ada/*.ad? "$d/"
 		"$CLI" tests/emit/$1-ada.hbnf --backend=ada --package=Er > "$d/all.ada" 2> "$d/err" \
@@ -195,7 +196,7 @@ CASES
 fi
 # the Zig backend generates the %emit of a file that says `language Zig` (the code is Zig: `$$` is `rv`, an element is a local variable,
 # `rollback { place }` is a place the emits change, saved and stored again), and gives the same answers
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	zig_case() {   # NAME DRIVER: the grammar tests/emit/NAME-zig.hbnf and the driver tests/emit/zig/DRIVER.zig, built together
 		d=$W/zig-$1; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" tests/emit/$1-zig.hbnf --backend=zig > "$d/l.zig" 2> "$d/err" \
@@ -245,7 +246,7 @@ CASES
 fi
 # the Rust backend generates the %emit of a file that says `language Rust` (the code is Rust: `$$` is `rv`, an element is a local variable,
 # `rollback { place }` is a place the emits change, read and stored again inside `unsafe`), and gives the same answers
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	rust_case() {   # NAME DRIVER: the grammar tests/emit/NAME-rust.hbnf and the driver tests/emit/rust/DRIVER.rs, built together
 		d=$W/rust-$1; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" tests/emit/$1-rust.hbnf --backend=rust > "$d/l.rs" 2> "$d/err" \
@@ -294,35 +295,35 @@ CASES
 	fi
 fi
 # %where and %bind { } (code that tests or acts on the text of the element before) in Rust, Zig and Ada: function bodies, as in C
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	if rust_case where where_main; then
 		for c in 'abc;de!=true 2' 'abcd;de!=false 0' 'a;bcdef!=true 5' 'a;b=false 1'; do rust_run where "${c%%=*}" "${c#*=}"; done
 	fi
 fi
-if command -v zig > /dev/null 2>&1 && zig_case where where_main; then
+if have zig && zig_case where where_main; then
 	for c in 'abc;de!=true 2' 'abcd;de!=false 0' 'a;bcdef!=true 5' 'a;b=false 1'; do zig_run where "${c%%=*}" "${c#*=}"; done
 fi
-if command -v gnatmake > /dev/null 2>&1 && ada_case where where_check; then
+if have gnatmake && ada_case where where_check; then
 	for c in 'abc;de!=true 2' 'abcd;de!=false 0' 'a;bcdef!=true 5' 'a;b=false 1'; do ada_run where where_check "${c%%=*}" "${c#*=}"; done
 fi
 # %action { } on a rule in Rust: the walk after the read runs it on each node, children first, with `h.line` and `h.bind_error(...)`
-if command -v rustc > /dev/null 2>&1 && rust_case action action_main; then
+if have rustc && rust_case action action_main; then
 	for c in 'set abc;\n=ok 1' 'set abc;\nset de;\n=ok 2' 'set abcdef;\nset ab;\n=error 1 `abcdef` is too long 2' \
 		'set ab;\nset abcdef;\nset toolong;\n=error 2 `abcdef` is too long 3'; do
 		rust_run action "${c%%=*}" "${c#*=}"
 	done
 fi
-if command -v zig > /dev/null 2>&1 && zig_case action action_main; then
+if have zig && zig_case action action_main; then
 	for c in 'set abc;\n=ok 1' 'set abc;\nset de;\n=ok 2' 'set abcdef;\nset ab;\n=error 1 `abcdef` is too long 2' \
 		'set ab;\nset abcdef;\nset toolong;\n=error 2 `abcdef` is too long 3'; do
 		zig_run action "${c%%=*}" "${c#*=}"
 	done
 fi
-if command -v gnatmake > /dev/null 2>&1 && ada_case action action_check; then
+if have gnatmake && ada_case action action_check; then
 	for c in 'set abc;\n=ok 1' 'set abc;\nset de;\n=ok 2' 'set abcdef;\nset ab;\n=error 1 `abcdef` is too long 2' \
 		'set ab;\nset abcdef;\nset toolong;\n=error 2 `abcdef` is too long 3'; do
 		ada_run action action_check "${c%%=*}" "${c#*=}"
 	done
 fi
-[ $fail = 0 ] && echo "emit: OK (types read; %emit analysed and generated in C, Ada, Zig and Rust, each retry refused)"
+[ $fail = 0 ] && echo "emit: OK (types read; %emit analysed and generated in C, $(others), each retry refused)"
 exit $fail

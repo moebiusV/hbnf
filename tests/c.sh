@@ -5,6 +5,7 @@
 # any directory of C sources, preprocessed.  The grammar uses the typedef context, which the C, Rust and
 # Zig backends have (Ada follows); the same files go through the Rust and Zig parsers where installed.
 #   HBNF=/path/to/hbnf sh tests/c.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -46,7 +47,7 @@ verdicts() {   # verdicts BACKEND OUTPUT-FILE: every good file accepted, every b
 	done
 }
 FILES="$D/tests/good/*.c $D/tests/bad/*.c"
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	d=$W/rs; mkdir -p "$d"
 	"$CLI" $D/c11.hbnf --backend=rust > "$d/c11.rs" 2> /dev/null || { echo "FAIL (rust generate)"; fail=$((fail + 1)); }
 	sed "s/MODULE/c11/g" $D/check.rs > "$d/m.rs"
@@ -54,7 +55,7 @@ if command -v rustc > /dev/null 2>&1; then
 		"$d/m" $FILES > "$d/out" 2>&1; verdicts rust "$d/out"
 	else echo "FAIL (rust compile)"; head -5 "$d/cc.txt"; fail=$((fail + 1)); fi
 fi
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	d=$W/zg; mkdir -p "$d"
 	"$CLI" $D/c11.hbnf --backend=zig > "$d/c11.zig" 2> /dev/null || { echo "FAIL (zig generate)"; fail=$((fail + 1)); }
 	: > "$d/files.txt"; i=0
@@ -67,4 +68,4 @@ if command -v zig > /dev/null 2>&1; then
 		"$d/m" > "$d/out" 2>&1; verdicts zig "$d/out"
 	else echo "FAIL (zig compile)"; head -5 "$d/cc.txt"; fail=$((fail + 1)); fi
 fi
-[ $fail = 0 ] && echo "c: OK ($n files: the good accepted, the bad refused; C, and Rust and Zig where installed)" || { echo "c: $fail FAIL"; exit 1; }
+[ $fail = 0 ] && echo "c: OK ($n files: the good accepted, the bad refused; C, $(others))" || { echo "c: $fail FAIL"; exit 1; }

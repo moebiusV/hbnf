@@ -2,6 +2,7 @@
 # The text writer (RFCPLAN.md 7c): generate with --writer, then for each input
 # parse, write, re-parse, write again; the output must parse and be stable.
 #   HBNF=/path/to/hbnf sh tests/writer.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -48,7 +49,7 @@ done
 cap() { printf '%s' "$1" | awk '{ print toupper(substr($0,1,1)) substr($0,2) }'; }
 
 rt_rust() {
-	command -v rustc > /dev/null 2>&1 || return 0
+	have rustc || return 0
 	n=$1; g=$2; shift 2
 	d=$W/rs_$n; mkdir -p "$d"
 	if ! "$CLI" "$g" --backend=rust --writer --ast > "$d/$n.rs" 2> "$d/err"; then
@@ -64,7 +65,7 @@ rt_rust() {
 }
 
 rt_zig() {
-	command -v zig > /dev/null 2>&1 || return 0
+	have zig || return 0
 	n=$1; g=$2; shift 2
 	d=$W/zg_$n; mkdir -p "$d"
 	if ! "$CLI" "$g" --backend=zig --writer --ast > "$d/$n.zig" 2> "$d/err"; then
@@ -86,7 +87,7 @@ rt_zig() {
 }
 
 rt_ada() {
-	command -v gnatmake > /dev/null 2>&1 || return 0
+	have gnatmake || return 0
 	n=$1; g=$2; shift 2
 	d=$W/ad_$n; mkdir -p "$d"; pk=$(cap "$n")
 	if ! "$CLI" "$g" --backend=ada --package="$pk" --writer --ast > "$d/all.ada" 2> "$d/err"; then
@@ -119,21 +120,21 @@ done
 # and a log of the rules entered; the output must be tests/writer/layout.expected.
 layout() {
 	G=tutorial/shopping.hbnf
-	if command -v rustc > /dev/null 2>&1; then
+	if have rustc; then
 		d=$W/lay_rs; mkdir -p "$d"
 		"$CLI" $G --backend=rust --writer > "$d/shopping.rs" && cp tests/writer/layout_main.rs "$d/m.rs" \
 		  && (cd "$d" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1) && "$d/m" > "$d/out" 2>&1 \
 		  && cmp -s "$d/out" tests/writer/layout.expected && echo "PASS layout (rust)" \
 		  || { echo "FAIL layout (rust)"; head -5 "$d/cc.txt" 2>/dev/null; fail=$((fail+1)); }
 	fi
-	if command -v zig > /dev/null 2>&1; then
+	if have zig; then
 		d=$W/lay_zg; mkdir -p "$d"
 		"$CLI" $G --backend=zig --writer > "$d/shopping.zig" && cp tests/writer/layout_main.zig "$d/m.zig" \
 		  && (cd "$d" && zig build-exe m.zig -femit-bin=m > cc.txt 2>&1) && "$d/m" > "$d/out" 2>&1 \
 		  && cmp -s "$d/out" tests/writer/layout.expected && echo "PASS layout (zig)" \
 		  || { echo "FAIL layout (zig)"; head -5 "$d/cc.txt" 2>/dev/null; fail=$((fail+1)); }
 	fi
-	if command -v gnatmake > /dev/null 2>&1; then
+	if have gnatmake; then
 		d=$W/lay_ad; mkdir -p "$d"
 		"$CLI" $G --backend=ada --package=Shopping --writer > "$d/all.ada" && cp tests/writer/layout_main.adb "$d/" \
 		  && (cd "$d" && gnatchop -w all.ada > /dev/null 2>&1 && gnatmake -q -gnat2022 layout_main.adb -o m > cc.txt 2>&1) \

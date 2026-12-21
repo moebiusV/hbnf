@@ -6,6 +6,7 @@
 # built from them too, where those tools are installed.  Each line of tests/factor/cases.txt is a
 # verdict (ok or bad) and an input; every one must come out as written, within five seconds.
 #   HBNF=/path/to/hbnf sh tests/factor.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -51,7 +52,7 @@ verdicts() {   # BACKEND OUTPUT: every case has the verdict written for it
 }
 for g in ladder ladder-union ladder-look; do
 	sed "$REN" tests/factor/$g.hbnf > tests/factor/_r-$g.hbnf       # beside the original: the include is relative
-	if command -v rustc > /dev/null 2>&1; then
+	if have rustc; then
 		d=$W/rs-$g; mkdir -p "$d"
 		"$CLI" tests/factor/_r-$g.hbnf --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "factor: FAIL ($g does not generate for Rust)"; fail=1; }
 		sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
@@ -59,7 +60,7 @@ for g in ladder ladder-union ladder-look; do
 			timeout 120 "$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out"
 		else echo "factor: FAIL ($g does not compile for Rust: $(head -c 200 "$d/cc.txt"))"; fail=1; fi
 	fi
-	if command -v zig > /dev/null 2>&1; then
+	if have zig; then
 		d=$W/zg-$g; mkdir -p "$d"
 		"$CLI" tests/factor/_r-$g.hbnf --backend=zig > "$d/l.zig" 2> "$d/err" || { echo "factor: FAIL ($g does not generate for Zig)"; fail=1; }
 		: > "$d/files.txt"; k=1
@@ -73,7 +74,7 @@ for g in ladder ladder-union ladder-look; do
 			timeout 120 "$d/m" > "$d/out" 2>&1; verdicts zig "$d/out"
 		else echo "factor: FAIL ($g does not compile for Zig: $(head -c 200 "$d/cc.txt"))"; fail=1; fi
 	fi
-	if command -v gnatmake > /dev/null 2>&1; then
+	if have gnatmake; then
 		d=$W/ad-$g; mkdir -p "$d"
 		"$CLI" tests/factor/_r-$g.hbnf --backend=ada --package=Lad > "$d/all.ada" 2> "$d/err" || { echo "factor: FAIL ($g does not generate for Ada)"; fail=1; }
 		root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')
@@ -86,6 +87,6 @@ for g in ladder ladder-union ladder-look; do
 done
 # the shared beginning is read once, in the code too: the bare alternative has no second read of the operand
 if [ $fail = 0 ]; then
-	echo "factor: OK ($n inputs through a twelve-level ladder of x 1*( op x ) | x, and of the same as a union, none slow; also Rust, Zig and Ada where installed)"
+	echo "factor: OK ($n inputs through a twelve-level ladder of x 1*( op x ) | x, and of the same as a union, none slow; also in $(others))"
 fi
 exit $fail

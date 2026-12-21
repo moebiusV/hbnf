@@ -10,7 +10,7 @@ export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-command -v cc > /dev/null 2>&1 || { echo "utf8: skipped (no C compiler)"; exit 0; }
+command -v cc > /dev/null 2>&1 || { echo "utf8: SKIP (no C compiler)"; exit 0; }
 fail=0
 mkdir -p "$W/cases"; i=0
 while IFS="$(printf '\t')" read -r want input; do

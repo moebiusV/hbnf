@@ -3,6 +3,7 @@
 # Ada, each printing tutorial/expected.txt, and the C tools that work on any tree
 # (tutorial/generic.c, tutorial/generic.expected).
 #   HBNF=/path/to/hbnf sh tests/tutorial.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -31,7 +32,7 @@ else
 	echo "FAIL tour.c"; head -5 "$W/cc.txt"; fail=$((fail+1))
 fi
 
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	"$CLI" $G --backend=zig --ast > "$W/shopping.zig" && (cd "$W" && zig build-exe main.zig -femit-bin=mz > zig.out 2>&1) \
 	  && "$W/mz" > "$W/z.out" 2>&1 && cmp -s "$W/z.out" tutorial/expected.txt && echo "PASS main.zig" \
 	  || { echo "FAIL main.zig"; head -5 "$W/zig.out"; fail=$((fail+1)); }
@@ -42,7 +43,7 @@ if command -v zig > /dev/null 2>&1; then
 	  && cmp -s "$W/toolsz.out" tutorial/tools.expected && echo "PASS tools.zig" \
 	  || { echo "FAIL tools.zig"; head -5 "$W/zig.out"; fail=$((fail+1)); }
 fi
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	"$CLI" $G --backend=rust --ast > "$W/shopping.rs" && (cd "$W" && rustc --edition 2021 -A warnings -o mr main.rs > rs.out 2>&1) \
 	  && "$W/mr" > "$W/r.out" 2>&1 && cmp -s "$W/r.out" tutorial/expected.txt && echo "PASS main.rs" \
 	  || { echo "FAIL main.rs"; head -5 "$W/rs.out"; fail=$((fail+1)); }
@@ -53,7 +54,7 @@ if command -v rustc > /dev/null 2>&1; then
 	  && cmp -s "$W/toolsr.out" tutorial/tools.expected && echo "PASS tools.rs" \
 	  || { echo "FAIL tools.rs"; head -5 "$W/rs.out"; fail=$((fail+1)); }
 fi
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	"$CLI" $G --backend=ada --package=Shopping --ast > "$W/all.ada" && (cd "$W" && gnatchop -w all.ada > /dev/null 2>&1 \
 	  && gnatmake -q -gnat2022 main.adb -o ma > gnat.out 2>&1) \
 	  && "$W/ma" > "$W/a.out" 2>&1 && cmp -s "$W/a.out" tutorial/expected.txt && echo "PASS main.adb" \

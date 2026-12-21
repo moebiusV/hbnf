@@ -5,6 +5,7 @@
 # hand-written; scripts/posix-scan.sh runs the same comparison over every shell script on the
 # machine and over mutations of them.
 #   HBNF=/path/to/hbnf sh tests/posix.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -49,7 +50,7 @@ verdicts() {   # verdicts BACKEND OUTPUT-FILE: every good file accepted, every b
 	fail=$((fail + bad))
 }
 FILES="$D/tests/good/*.sh $D/tests/bad/*.sh"
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	d=$W/rs; mkdir -p "$d"
 	"$CLI" $D/$GR --backend=rust > "$d/shell.rs" 2> /dev/null || { echo "FAIL (rust generate)"; fail=$((fail + 1)); }
 	sed "s/MODULE/shell/g" $D/check.rs > "$d/m.rs"
@@ -57,7 +58,7 @@ if command -v rustc > /dev/null 2>&1; then
 		"$d/m" $FILES > "$d/out" 2>&1; verdicts rust "$d/out"
 	else echo "FAIL (rust compile)"; head -5 "$d/cc.txt"; fail=$((fail + 1)); fi
 fi
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	d=$W/zg; mkdir -p "$d"
 	"$CLI" $D/$GR --backend=zig > "$d/shell.zig" 2> /dev/null || { echo "FAIL (zig generate)"; fail=$((fail + 1)); }
 	: > "$d/files.txt"; i=0
@@ -70,7 +71,7 @@ if command -v zig > /dev/null 2>&1; then
 		"$d/m" > "$d/out" 2>&1; verdicts zig "$d/out"
 	else echo "FAIL (zig compile)"; head -5 "$d/cc.txt"; fail=$((fail + 1)); fi
 fi
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	d=$W/ad; mkdir -p "$d"
 	"$CLI" $D/$GR --backend=ada --package=Shell > "$d/all.ada" 2> /dev/null || { echo "FAIL (ada generate)"; fail=$((fail + 1)); }
 	root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')
@@ -79,5 +80,5 @@ if command -v gnatmake > /dev/null 2>&1; then
 		"$d/m" $FILES > "$d/out" 2>&1; verdicts ada "$d/out"
 	else echo "FAIL (ada compile)"; grep -m5 error "$d/cc.txt"; fail=$((fail + 1)); fi
 fi
-[ $fail = 0 ] && echo "posix: OK ($GR: $n files: the good accepted, the bad refused; C, and Rust, Zig, Ada where installed)" || { echo "posix: $fail FAIL"; exit 1; }
+[ $fail = 0 ] && echo "posix: OK ($GR: $n files: the good accepted, the bad refused; C, $(others))" || { echo "posix: $fail FAIL"; exit 1; }
 if [ -z "${POSIX_GRAMMAR:-}" ]; then POSIX_GRAMMAR=shell-native.hbnf sh "$0" || exit 1; fi

@@ -7,6 +7,7 @@
 # tests/blanks/eol.hbnf: a lookahead is tested where the element before it ended, and after the blanks too.
 # Each line of the case files is a verdict (ok or bad) and an input (`\n` is a line end, `\t` a tab).
 #   HBNF=/path/to/hbnf sh tests/blanks.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -39,7 +40,7 @@ run_backends() {   # GRAMMAR CASES-FILE
 	cat "$W/p.c" corpus/c/check.c > "$W/pm.c"
 	cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "blanks: FAIL (C: $(head -c 300 "$W/cc.err"))"; exit 1; }
 	"$W/pcheck" "$W"/cases/c*.txt > "$W/p.out" 2>&1; verdicts c "$W/p.out"
-	if command -v rustc > /dev/null 2>&1; then
+	if have rustc; then
 		d=$W/rs; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" $H --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "blanks: FAIL (does not generate for Rust: $(head -c 300 "$d/err"))"; fail=1; }
 		sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
@@ -47,7 +48,7 @@ run_backends() {   # GRAMMAR CASES-FILE
 			"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out"
 		else echo "blanks: FAIL (Rust does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
 	fi
-	if command -v zig > /dev/null 2>&1; then
+	if have zig; then
 		d=$W/zg; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" $H --backend=zig > "$d/l.zig" 2> "$d/err" || { echo "blanks: FAIL (does not generate for Zig: $(head -c 300 "$d/err"))"; fail=1; }
 		: > "$d/files.txt"; k=1
@@ -61,7 +62,7 @@ run_backends() {   # GRAMMAR CASES-FILE
 			"$d/m" > "$d/out" 2>&1; verdicts zig "$d/out"
 		else echo "blanks: FAIL (Zig does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
 	fi
-	if command -v gnatmake > /dev/null 2>&1; then
+	if have gnatmake; then
 		d=$W/ad; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" $H --backend=ada --package=Bl > "$d/all.ada" 2> "$d/err" || { echo "blanks: FAIL (does not generate for Ada: $(head -c 300 "$d/err"))"; fail=1; }
 		root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')

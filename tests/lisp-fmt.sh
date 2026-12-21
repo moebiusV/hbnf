@@ -21,7 +21,7 @@ export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-command -v cc > /dev/null 2>&1 || { echo "lisp-fmt: skipped (no C compiler)"; exit 0; }
+command -v cc > /dev/null 2>&1 || { echo "lisp-fmt: SKIP (no C compiler)"; exit 0; }
 fail=0; n=0
 TAB=$(printf '\t')
 # nothing the machine has in the way of a configuration may touch the tests

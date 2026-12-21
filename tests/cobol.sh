@@ -5,6 +5,7 @@
 # one refused).  The reserved words are generated from GnuCOBOL's cobc/reserved.c (tools/cobol_reserved.py);
 # this checks that the file in the tree is what the generator makes, when bench/cache/cobol has the source.
 #   HBNF=/path/to/hbnf sh tests/cobol.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -37,7 +38,7 @@ for kind in good bad; do
 	done
 done
 # the Rust backend reads the same programs the same way, where rustc is installed (the parser has no code in it; opt-level 0)
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	mkdir -p "$W/rs"
 	"$CLI" $D/cobol.hbnf --backend=rust > "$W/rs/l.rs" 2> "$W/err" || { echo "cobol: FAIL (generate Rust)"; fail=$((fail + 1)); }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"
@@ -52,7 +53,7 @@ if command -v rustc > /dev/null 2>&1; then
 	else echo "cobol: FAIL (the Rust parser does not compile: $(grep -m2 error "$W/rs/cc.txt" | head -c 300))"; fail=$((fail + 1)); fi
 fi
 # fixed format in the Rust backend, where rustc is installed (the Iter atom: word characters that hold a column test)
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	mkdir -p "$W/rf"
 	"$CLI" $D/cobol-fixed.hbnf --root=compilation-group --backend=rust > "$W/rf/l.rs" 2> "$W/err" || { echo "cobol: FAIL (generate the fixed format in Rust)"; fail=$((fail + 1)); }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rf/m.rs"

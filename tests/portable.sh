@@ -7,6 +7,7 @@
 # tests/portable/expected.txt.  C always runs; Rust, Zig and Ada run when
 # rustc, zig and gnatmake are installed.
 #   HBNF=/path/to/hbnf sh tests/portable.sh     (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -34,7 +35,7 @@ else
 	echo "portable: C FAIL (compile)"; head -5 "$W/cc.txt"; rc=1
 fi
 
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	mkdir "$W/rs"
 	"$CLI" $T/portable.hbnf --backend=rust > "$W/rs/portable.rs" && cp $T/main.rs "$W/rs/"
 	if (cd "$W/rs" && rustc -D warnings main.rs -o main) > "$W/rs.txt" 2>&1; then
@@ -43,10 +44,10 @@ if command -v rustc > /dev/null 2>&1; then
 		echo "portable: Rust FAIL (compile)"; head -10 "$W/rs.txt"; rc=1
 	fi
 else
-	echo "portable: Rust skipped (no rustc)"
+	echo "portable: SKIP (rustc missing: Rust)"
 fi
 
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	mkdir "$W/zig"
 	"$CLI" $T/portable.hbnf --backend=zig > "$W/zig/portable.zig"
 	(cd $T && cp main.zig $FILES "$W/zig/")
@@ -56,10 +57,10 @@ if command -v zig > /dev/null 2>&1; then
 		echo "portable: Zig FAIL (compile)"; head -10 "$W/zig.err"; rc=1
 	fi
 else
-	echo "portable: Zig skipped (no zig)"
+	echo "portable: SKIP (zig missing: Zig)"
 fi
 
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	mkdir "$W/ada"
 	"$CLI" $T/portable.hbnf --backend=ada --package=Portable > "$W/ada/all.ada"
 	cp $T/portable_main.adb "$W/ada/"
@@ -69,6 +70,6 @@ if command -v gnatmake > /dev/null 2>&1; then
 		echo "portable: Ada FAIL (compile)"; head -10 "$W/ada.err"; rc=1
 	fi
 else
-	echo "portable: Ada skipped (no gnatmake)"
+	echo "portable: SKIP (gnatmake missing: Ada)"
 fi
 exit $rc

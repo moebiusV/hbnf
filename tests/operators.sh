@@ -3,6 +3,7 @@
 # `operator[]` (paren and bracket pairs, blanks allowed between), `operator new[]`, the operators that are the front of another, the
 # literal operator and the conversion function.  C first; the same cases are run in Rust where rustc is installed.
 #   HBNF=/path/to/hbnf sh tests/operators.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -56,7 +57,7 @@ while IFS="$(printf '\t')" read -r want text; do
 	printf '%s' "$text" > "$W/t.txt"; got=$("$W/chk" "$W/t.txt" | cut -d' ' -f1)
 	n=$((n + 1)); [ "$got" = "$want" ] || { echo "operators: FAIL ([$text] should be $want and is $got)"; fail=1; }
 done < "$CASES"
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	mkdir -p "$W/rs"
 	"$CLI" $G --backend=rust > "$W/rs/l.rs" 2> "$W/err" || { echo "operators: FAIL (does not generate in Rust)"; exit 1; }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"

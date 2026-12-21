@@ -9,6 +9,7 @@
 # tests/backref/bad_NAME.hbnf is refused with a message that contains the first line of
 # bad_NAME.want, whole.
 #   HBNF=/path/to/hbnf sh tests/backref.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -47,19 +48,19 @@ cc -std=gnu11 -D_GNU_SOURCE -w -o "$W/w" "$W/w.c" 2> "$W/cc2" || { echo "backref
 
 # The same in Rust, Zig and Ada: the lines C printed (tests/backref/main.{rs,zig,adb}).
 G=tests/backref/tags.hbnf
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	d=$W/rs; mkdir -p "$d"
 	"$CLI" $G --backend=rust > "$d/tags.rs" && cp tests/backref/main.rs "$d/m.rs" \
 	  && (cd "$d" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1) && "$d/m" > "$d/out" 2>&1 \
 	  && cmp -s "$d/out" tests/backref/expected.txt || { echo "backref: FAIL (rust)"; head -5 "$d/cc.txt" 2>/dev/null; diff "$d/out" tests/backref/expected.txt | head -5; exit 1; }
 fi
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	d=$W/zg; mkdir -p "$d"
 	"$CLI" $G --backend=zig > "$d/tags.zig" && cp tests/backref/main.zig "$d/m.zig" \
 	  && (cd "$d" && zig build-exe m.zig -femit-bin=m > cc.txt 2>&1) && "$d/m" > "$d/out" 2>&1 \
 	  && cmp -s "$d/out" tests/backref/expected.txt || { echo "backref: FAIL (zig)"; head -5 "$d/cc.txt" 2>/dev/null; diff "$d/out" tests/backref/expected.txt | head -5; exit 1; }
 fi
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	d=$W/ad; mkdir -p "$d"
 	"$CLI" $G --backend=ada --package=Tags > "$d/all.ada" && cp tests/backref/main.adb "$d/" \
 	  && (cd "$d" && gnatchop -w all.ada > /dev/null 2>&1 && gnatmake -q -gnat2022 main.adb -o m > cc.txt 2>&1) \
@@ -82,9 +83,9 @@ parsers() {
 		d=$W/$t-$b; mkdir -p "$d"
 		case $b in
 		c)    command -v cc > /dev/null 2>&1 || continue ;;
-		rust) command -v rustc > /dev/null 2>&1 || continue ;;
-		zig)  command -v zig > /dev/null 2>&1 || continue ;;
-		ada)  command -v gnatmake > /dev/null 2>&1 || continue ;;
+		rust) have rustc || continue ;;
+		zig)  have zig || continue ;;
+		ada)  have gnatmake || continue ;;
 		esac
 		if [ $b = ada ]; then
 			"$CLI" "$g" --backend=ada --package=Lk > "$d/all.ada" 2> "$d/err"
@@ -203,4 +204,4 @@ printf 'dialect abnf\ntop = as\nas = "x"\n' > "$W/as_abnf.abnf"
 "$CLI" "$W/as_abnf.abnf" --backend=c > /dev/null 2> "$W/err" \
 	|| { echo "backref: FAIL (a rule named as in dialect abnf: $(head -c 300 "$W/err"))"; fail=1; }
 [ $fail = 0 ] || exit 1
-echo "backref: OK (a closing tag repeats the opening one; the writer repeats it too; Rust, Zig and Ada parse it; a here-document, a raw string, the join \"END-\" + \$K in $n parser(s), the refusals)"
+echo "backref: OK (a closing tag repeats the opening one; the writer repeats it too; parsed by C, $(others); a here-document, a raw string, the join \"END-\" + \$K in $n parser(s), the refusals)"

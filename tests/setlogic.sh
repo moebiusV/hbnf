@@ -10,6 +10,7 @@
 #     in all four backends (`choose ... with replacement` is C only: Rust, Zig and Ada refuse it by rule name);
 #   - `x in ( "a" "b" )` after an element: the text x matched is one of them (all four backends); `x in X not in Z` chains the tests.
 #   HBNF=/path/to/hbnf sh tests/setlogic.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -64,7 +65,7 @@ chk() {	# a grammar, then cases "ok TEXT" or "bad TEXT"
 		n=$((n + 1)); [ "$got" = "${c%% *}" ] || { echo "setlogic: FAIL ($g on [${c#* }] should be ${c%% *} and is $got)"; fail=1; }
 	done
 	# the same cases in the Rust backend, where rustc is installed and the grammar can go to it (the others refuse by rule name)
-	if command -v rustc > /dev/null 2>&1; then
+	if have rustc; then
 		mkdir -p "$W/rs"; rm -f "$W/rs/m"
 		if "$CLI" "$g" --backend=rust > "$W/rs/l.rs" 2> "$W/err"; then
 			sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"
@@ -79,7 +80,7 @@ chk() {	# a grammar, then cases "ok TEXT" or "bad TEXT"
 		fi
 	fi
 	# and in Zig, where zig is installed: the cases are embedded in one check program, which says ok or bad for each
-	if command -v zig > /dev/null 2>&1; then
+	if have zig; then
 		d=$W/zg; rm -rf "$d"; mkdir -p "$d"
 		if "$CLI" "$g" --backend=zig > "$d/l.zig" 2> "$W/err"; then
 			k=0; : > "$d/files.txt"; : > "$d/want.txt"
@@ -102,7 +103,7 @@ chk() {	# a grammar, then cases "ok TEXT" or "bad TEXT"
 		fi
 	fi
 	# and in Ada, where gnatmake is installed: one file for each case, one check program for all of them
-	if command -v gnatmake > /dev/null 2>&1; then
+	if have gnatmake; then
 		d=$W/ad; rm -rf "$d"; mkdir -p "$d/cases"
 		if "$CLI" "$g" --backend=ada --package=Sl > "$d/all.ada" 2> "$W/err"; then
 			root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')
@@ -199,5 +200,5 @@ chk tests/setlogic/inset-uni.hbnf "ok int;long;" "bad integer;"
 "$CLI" tests/setlogic/inset.hbnf --backend=c > "$W/i1.c" 2> /dev/null; "$CLI" tests/setlogic/inset-uni.hbnf --backend=c > "$W/i2.c" 2> /dev/null
 n=$((n + 1)); cmp -s "$W/i1.c" "$W/i2.c" || { echo "setlogic: FAIL (x ∈ ( ... ) is not what x in ( ... ) generates)"; fail=1; }
 chk tests/setlogic/chain.hbnf "ok Tx;Qx;" "bad Qx;" "bad Tx;Ux;Qx;" "ok Tx;Ty;Uy;Qx;" "bad Tx;Ty;Uy;Qy;"
-[ $fail = 0 ] && echo "setlogic: OK ($n results: in, not in, ∈, ∉ and the written set generate what ?, ?! and the longest-first choice do, in four backends where the grammar can go to them)"
+[ $fail = 0 ] && echo "setlogic: OK ($n results: in, not in, ∈, ∉ and the written set generate what ?, ?! and the longest-first choice do, in C, $(others) where the grammar can go to them)"
 exit $fail

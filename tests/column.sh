@@ -4,13 +4,14 @@
 # `\n` is a line end) is read.  A condition that is not about `col` is refused with what is allowed, and the corpus/cobol/cobol-fixed.hbnf
 # programs (tests/cobol.sh) use it on a real format.
 #   HBNF=/path/to/hbnf sh tests/column.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-command -v cc > /dev/null 2>&1 || { echo "column: skipped (no C compiler)"; exit 0; }
+command -v cc > /dev/null 2>&1 || { echo "column: SKIP (no C compiler)"; exit 0; }
 fail=0; n=0
 G=tests/column/records.hbnf
 "$CLI" $G --backend=c > "$W/p.c" 2> "$W/err" || { echo "column: FAIL (does not generate: $(head -c 300 "$W/err"))"; exit 1; }
@@ -28,7 +29,7 @@ for b in rust zig ada; do
 	"$CLI" $G --backend=$b --package=Tc > "$W/o.$b" 2> "$W/err" \
 		|| { echo "column: FAIL ($b does not generate it: $(head -c 300 "$W/err"))"; fail=1; }
 done
-if command -v rustc > /dev/null 2>&1 && [ -s "$W/o.rust" ]; then
+if have rustc && [ -s "$W/o.rust" ]; then
 	mkdir -p "$W/rs"; cp "$W/o.rust" "$W/rs/l.rs"; sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"
 	if (cd "$W/rs" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1); then
 		while IFS="$(printf '\t')" read -r want text; do
@@ -58,4 +59,4 @@ refuse "a missing )" '"a" where ((col = 3)' 'the condition ends with `)`'
 refuse "nothing to test" 'where (col = 3) "a"' 'follows the element it tests'
 refuse "something after the condition" '"a" where (col = 3 col)' 'is not part of a condition'
 [ $fail = 0 ] || exit 1
-echo "column: OK ($n cases in a phrase rule and a rule of characters, in C and Rust (Zig and Ada generate); the bad conditions are refused with what is allowed)"
+echo "column: OK ($n cases in a phrase rule and a rule of characters, in C$(command -v rustc > /dev/null 2>&1 && echo " and Rust") (Zig and Ada generate); the bad conditions are refused with what is allowed)"

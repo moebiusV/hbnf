@@ -3,6 +3,7 @@
 # ("expected one of"), and a construct that takes more than a couple of lines says
 # where it began and where it was last seen, start..end (a 'BEGIN' with no 'END', or an error three lines into one).  The output must be tests/errors/expected.txt.
 #   HBNF=/path/to/hbnf sh tests/errors.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -30,7 +31,7 @@ fi
 
 # The same in the other languages (tests/errors/block.hbnf; the driver reads open.blk and
 # stray.blk beside it).  Zig and Rust give the same text; Ada puts `line N:` before it.
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	mkdir -p "$W/zg" && cp tests/errors/*.blk "$W/zg/"
 	"$CLI" tests/errors/block.hbnf --backend=zig > "$W/zg/block.zig" || { echo "errors: FAIL (zig generate)"; exit 1; }
 	sed 's/GRAMMAR/block.zig/' tests/errors/main.zig > "$W/zg/main.zig"
@@ -39,7 +40,7 @@ if command -v zig > /dev/null 2>&1; then
 	[ -z "${ERRORS_UPDATE:-}" ] || cp "$W/zg/got" tests/errors/block_zig.expected
 	cmp -s "$W/zg/got" tests/errors/block_zig.expected || { echo "errors: FAIL (zig)"; diff "$W/zg/got" tests/errors/block_zig.expected | head; exit 1; }
 fi
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	mkdir -p "$W/rs" && cp tests/errors/*.blk "$W/rs/"
 	"$CLI" tests/errors/block.hbnf --backend=rust > "$W/rs/block.rs" || { echo "errors: FAIL (rust generate)"; exit 1; }
 	sed 's/GRAMMAR/block/g' tests/errors/main.rs > "$W/rs/main.rs"
@@ -48,7 +49,7 @@ if command -v rustc > /dev/null 2>&1; then
 	[ -z "${ERRORS_UPDATE:-}" ] || cp "$W/rs/got" tests/errors/block_rust.expected
 	cmp -s "$W/rs/got" tests/errors/block_rust.expected || { echo "errors: FAIL (rust)"; diff "$W/rs/got" tests/errors/block_rust.expected | head; exit 1; }
 fi
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	mkdir -p "$W/ad" && cp tests/errors/*.blk tests/errors/main.adb "$W/ad/"
 	"$CLI" tests/errors/block.hbnf --backend=ada --package=Block > "$W/ad/all.ada" || { echo "errors: FAIL (ada generate)"; exit 1; }
 	(cd "$W/ad" && gnatchop -w all.ada > /dev/null 2>&1 && gnatmake -q -gnat2022 main.adb -o m > gnat.out 2>&1) || { echo "errors: FAIL (ada compile)"; head "$W/ad/gnat.out"; exit 1; }
@@ -56,4 +57,4 @@ if command -v gnatmake > /dev/null 2>&1; then
 	[ -z "${ERRORS_UPDATE:-}" ] || cp "$W/ad/got" tests/errors/block_ada.expected
 	cmp -s "$W/ad/got" tests/errors/block_ada.expected || { echo "errors: FAIL (ada)"; diff "$W/ad/got" tests/errors/block_ada.expected | head; exit 1; }
 fi
-echo "errors: OK (one of ..., and where an unfinished construct began; C, Zig, Rust, Ada)"
+echo "errors: OK (one of ..., and where an unfinished construct began; C, $(others))"

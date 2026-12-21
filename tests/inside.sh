@@ -9,7 +9,7 @@ export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-command -v cc > /dev/null 2>&1 || { echo "inside: skipped (no C compiler)"; exit 0; }
+command -v cc > /dev/null 2>&1 || { echo "inside: SKIP (no C compiler)"; exit 0; }
 fail=0; n=0
 # build GRAMMAR TAG: the parser of GRAMMAR in $W/TAG
 build() {

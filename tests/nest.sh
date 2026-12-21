@@ -3,6 +3,7 @@
 # and the plain one (--no-factor) must agree on every input: the verdict, the message and the tree (written back
 # out with --writer).  The Rust, Zig and Ada parsers, where those tools are installed, must give the same verdicts.
 #   HBNF=/path/to/hbnf sh tests/nest.sh [N]      (default ./hbnf; N inputs, default 3000)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -39,7 +40,7 @@ check() {   # BACKEND OUTPUT: the verdict of each file, in order
 	awk '{print $1}' "$2" | head -$NO > "$W/got-$1"
 	cmp -s "$W/want" "$W/got-$1" || { echo "nest: FAIL ($1 gives other verdicts than C: $(paste "$W/want" "$W/got-$1" | awk '$1 != $2 {print NR ": C " $1 ", " FILENAME " " $2}' | head -3 | tr '\n' ' '))"; fail=1; }
 }
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	d=$W/rs; mkdir -p "$d"
 	"$CLI" tests/nest/trie.hbnf --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "nest: FAIL (does not generate for Rust)"; fail=1; }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
@@ -47,7 +48,7 @@ if command -v rustc > /dev/null 2>&1; then
 		"$d/m" $FEW > "$d/out" 2>&1; check rust "$d/out"
 	else echo "nest: FAIL (does not compile for Rust: $(head -c 200 "$d/cc.txt"))"; fail=1; fi
 fi
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	d=$W/zg; mkdir -p "$d"
 	"$CLI" tests/nest/trie.hbnf --backend=zig > "$d/l.zig" 2> "$d/err" || { echo "nest: FAIL (does not generate for Zig)"; fail=1; }
 	: > "$d/files.txt"; i=1
@@ -61,7 +62,7 @@ if command -v zig > /dev/null 2>&1; then
 		"$d/m" > "$d/out" 2>&1; check zig "$d/out"
 	else echo "nest: FAIL (does not compile for Zig: $(head -c 200 "$d/cc.txt"))"; fail=1; fi
 fi
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	d=$W/ad; mkdir -p "$d"
 	"$CLI" tests/nest/trie.hbnf --backend=ada --package=Nst > "$d/all.ada" 2> "$d/err" || { echo "nest: FAIL (does not generate for Ada)"; fail=1; }
 	root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')
@@ -70,5 +71,5 @@ if command -v gnatmake > /dev/null 2>&1; then
 		"$d/m" $FEW > "$d/out" 2>&1; check ada "$d/out"
 	else echo "nest: FAIL (does not compile for Ada: $(grep -m2 error "$d/cc.txt" | head -c 200))"; fail=1; fi
 fi
-[ $fail = 0 ] && echo "nest: OK ($N inputs, $good good and $bad bad, agree on verdict, message and tree with the plain parse; Rust, Zig and Ada on the first $NO where installed)"
+[ $fail = 0 ] && echo "nest: OK ($N inputs, $good good and $bad bad, agree on verdict, message and tree with the plain parse; $(others) on the first $NO)"
 exit $fail

@@ -6,6 +6,7 @@
 # that reaches the guest again, a lookahead, a pattern argument, a guest of a guest) and two.hbnf (one guest
 # file with two parents) are parsed by C, Rust, Zig and Ada; then the refusals, the names kept strict.
 #   HBNF=/path/to/hbnf sh tests/upscope.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -26,9 +27,9 @@ parsers() {
 		d=$W/$t-$b; mkdir -p "$d"
 		case $b in
 		c)    command -v cc > /dev/null 2>&1 || continue ;;
-		rust) command -v rustc > /dev/null 2>&1 || continue ;;
-		zig)  command -v zig > /dev/null 2>&1 || continue ;;
-		ada)  command -v gnatmake > /dev/null 2>&1 || continue ;;
+		rust) have rustc || continue ;;
+		zig)  have zig || continue ;;
+		ada)  have gnatmake || continue ;;
 		esac
 		if [ $b = ada ]; then
 			"$CLI" "$g" --backend=ada --package=Lk > "$d/all.ada" 2> "$d/err"

@@ -5,11 +5,12 @@
 # fuzz built from the delimiters themselves, and a few written out, must give the same fields.  (The oracle is a port of the Go code's
 # splits, not the Go code: there is no Go toolchain here.)
 #   HBNF=/path/to/hbnf sh tests/znclog.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
-command -v python3 > /dev/null 2>&1 || { echo "znclog: skipped (no python3)"; exit 0; }
+command -v python3 > /dev/null 2>&1 || { echo "znclog: SKIP (no python3)"; exit 0; }
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 "$CLI" corpus/znclog/znclog.hbnf --backend=c > "$W/p.c" 2> "$W/err" || { echo "znclog: FAIL (generate: $(head -c 300 "$W/err"))"; exit 1; }
@@ -78,7 +79,7 @@ printf '[12:00:01] <a> b\nno prefix\n' > "$W/bad.log"
 n=$((n + 1)); "$W/znclog" "$W/bad.log" > /dev/null 2>&1 && { echo "znclog: FAIL (a line without the prefix is not refused)"; fail=1; }
 # the Ada backend generates the same grammar (its facts-free rewrites, with the escapes of the templates translated), and reads the same lines
 # (it cannot show the text the rewrites made, only that the lines are read or refused)
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	mkdir -p "$W/ad"
 	if "$CLI" corpus/znclog/znclog.hbnf --backend=ada --package=Zl > "$W/ad/all.ada" 2> "$W/err"; then
 		aroot=$(grep -o "return [A-Za-z0-9_]*_Type" "$W/ad/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')

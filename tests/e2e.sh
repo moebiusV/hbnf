@@ -2,6 +2,7 @@
 # Cross-language end-to-end smoke test for the hbnf CLI: emit a self-contained
 # parser (declarations + lexer + parser) in each language, compile and run it.
 # Run inside the ada-toolchain:edge-full container (gcc-gnat, g++, rust, zig).
+. "$(dirname "$0")/have.sh"
 set -u
 rc=0   # any suite below that fails makes this one fail
 cd "$(dirname "$0")/.."
@@ -73,34 +74,34 @@ echo "== FFI (C shared lib + ctypes/Fiddle) =="
     cp "$HERE/bindings/python/hbnfconf.py" .
     echo "  python:"; LD_LIBRARY_PATH=. python3 hbnfconf.py valid.conf 2>&1 | head -20
   else
-    echo "  (python3 not installed -- skipping)"
+    echo "  SKIP (python3 missing)"
   fi
   if command -v ruby >/dev/null 2>&1; then
     cp "$HERE/bindings/ruby/hbnfconf.rb" .
     echo "  ruby:"; LD_LIBRARY_PATH=. ruby hbnfconf.rb valid.conf 2>&1 | head -20
   else
-    echo "  (ruby not installed -- skipping)"
+    echo "  SKIP (ruby missing)"
   fi
 )
 
 echo "== Rust =="
-if command -v rustc >/dev/null 2>&1; then
+if have rustc; then
     /tmp/hbnf /tmp/server-np.hbnf --backend=rust > /tmp/server.rs
     cp tests/rust_main.rs /tmp/
     ( cd /tmp && rustc rust_main.rs -o rust_test > cc.out 2>&1 \
         && ./rust_test || { head -20 cc.out; false; } ) || { echo "e2e: a leg failed (see above)"; rc=1; }
 else
-    echo "  (rustc not installed -- skipping)"
+    echo "  SKIP (rustc missing)"
 fi
 
 echo "== Zig =="
-if command -v zig >/dev/null 2>&1; then
+if have zig; then
     /tmp/hbnf /tmp/server-np.hbnf --backend=zig > /tmp/server.zig
     cp tests/zig_main.zig /tmp/
     ( cd /tmp && zig build-exe zig_main.zig -femit-bin=zig_test > cc.out 2>&1 \
         && ./zig_test || { head -30 cc.out; false; } ) || { echo "e2e: a leg failed (see above)"; rc=1; }
 else
-    echo "  (zig not installed -- skipping)"
+    echo "  SKIP (zig missing)"
 fi
 
 echo "== Ada =="

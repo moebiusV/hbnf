@@ -239,7 +239,15 @@ echo "$rc $(( $(date +%s) - t0 )) $(awk -v a="$k0" -v b="$(ticks)" 'BEGIN { prin
 EOS
 export R
 
-pass=0; fail=0; same=0; : > "$R/last-failed.new"
+# what a run was, from its status and its log: a FAIL line is a failure whatever the status, and a SKIP line means that not
+# everything was checked, so it is not a pass (no stamp: the next run tries again)
+status_of() { # STATUS LOG
+	if [ "$1" != 0 ] || grep -Eq '^[[:space:]]*([A-Za-z0-9_.@-]+: )?FAIL([[:space:]:(]|$)' "$2"; then echo FAIL
+	elif grep -Eq '^[[:space:]]*([A-Za-z0-9_.@-]+: )?SKIP([[:space:]:(]|$)' "$2"; then echo skip
+	else echo ok; fi
+}
+
+pass=0; fail=0; skip=0; same=0; : > "$R/last-failed.new"
 for s in $WANT_S; do
 	[ -f "tests/$s.sh" ] || { echo "SKIP  $s (no such suite)"; continue; }
 	name=$(echo "$s" | tr 'a-z-' 'A-Z_')
@@ -261,7 +269,7 @@ for s in $WANT_S; do
 	t0=$(date +%s); k0=$(cpu_ticks)
 	par=0
 	if [ $slices = 1 ]; then
-		: > "$log"; rc=0; skipped=0; todo=""
+		: > "$log"; rc=0; some_skip=0; skipped=0; todo=""
 		for b in $blist; do
 			fpb=$(fingerprint "$s" "$b"); stb=$(stamp_for "$s" "$b")
 			if [ $FORCE = 0 ] && fresh "$stb" "$fpb"; then
@@ -284,13 +292,14 @@ for s in $WANT_S; do
 		for b in $todo; do
 			[ -f "$R/.slice.$s.$b" ] || echo "1 0 0" > "$R/.slice.$s.$b"   # the slice did not report: it failed
 			read -r brc bsecs bcpu < "$R/.slice.$s.$b"
+			bst=$(status_of "$brc" "$log.slice.$b")
 			cat "$log.slice.$b" >> "$log"; rm -f "$log.slice.$b" "$R/.slice.$s.$b"
-			if [ "$brc" = 0 ]; then
-				printf '%s\n%s\n' "$(when)" "$(fingerprint "$s" "$b")" > "$(stamp_for "$s" "$b")"
-				emit "$s" "$b" ok "$bsecs" "$bcpu" "$lp"
-			else
-				emit "$s" "$b" FAIL "$bsecs" "$bcpu" "$lp"; rc=1
-			fi
+			case $bst in
+			ok) printf '%s\n%s\n' "$(when)" "$(fingerprint "$s" "$b")" > "$(stamp_for "$s" "$b")" ;;
+			skip) some_skip=1 ;;
+			*) rc=1 ;;
+			esac
+			emit "$s" "$b" "$bst" "$bsecs" "$bcpu" "$lp"
 		done
 		secs=$(( $(date +%s) - t0 ))
 		cpu=$(awk -v a="$k0" -v b="$(cpu_ticks)" 'BEGIN { printf "%.1f", (b - a) / 100 }')
@@ -300,7 +309,7 @@ for s in $WANT_S; do
 			printf '%s\n%s\n' "$(when)" "$fp" > "$(stamp_name "$s")"; same=$((same + 1)); continue
 		fi
 	else
-		ran_all=1
+		ran_all=1; some_skip=0
 		timeout 3000 sh "tests/$s.sh" $args > "$log" 2>&1 9>&-
 		rc=$?
 		secs=$(( $(date +%s) - t0 ))
@@ -315,10 +324,16 @@ for s in $WANT_S; do
 			done
 		fi
 	fi
-	if [ $rc = 0 ]; then printf '%s\n%s\n' "$(when)" "$fp" > "$(stamp_name "$s")"; st=ok; pass=$((pass + 1)); else st=FAIL; fail=$((fail + 1)); echo "$s" >> "$R/last-failed.new"; fi
+	st=$(status_of "$rc" "$log")
+	[ $st = ok ] && [ $some_skip = 1 ] && st=skip
+	case $st in
+	ok) printf '%s\n%s\n' "$(when)" "$fp" > "$(stamp_name "$s")"; pass=$((pass + 1)) ;;
+	skip) skip=$((skip + 1)) ;;
+	*) rc=1; fail=$((fail + 1)); echo "$s" >> "$R/last-failed.new" ;;
+	esac
 	# against the last time this suite passed on this machine: a change of 20% or more is said aloud
 	note=""
-	if [ $rc = 0 ] && [ "${ran_all:-1}" = 1 ] && [ $par = 0 ] && [ -f "$R/check.tsv" ]; then
+	if [ $st = ok ] && [ "${ran_all:-1}" = 1 ] && [ $par = 0 ] && [ -f "$R/check.tsv" ]; then
 		note=$(awk -F'\t' -v s="$s" -v a="$arch" -v l="$libc" -v w="$secs" -v c="$cpu" '
 			$6 == s && $7 == "(all)" && $8 == "ok" && $4 == a && $5 == l && $9 + 0 > 0 && $11 !~ / j[0-9]/ { pw = $9; pc = $10 }
 			END {
@@ -334,8 +349,9 @@ for s in $WANT_S; do
 	# a run that skipped some backends has no timing of the whole suite to compare
 	if [ "${ran_all:-1}" = 1 ]; then emit "$s" "(all)" "$st" "$secs" "$cpu" "$([ $par -gt 0 ] && echo "$load j$par" || echo "$load")"; else emit "$s" "(all)" "$st" "-"; fi
 	[ -z "$note" ] || echo "$note"
+	[ $st = skip ] && grep -E 'SKIP' "$log" | sort -u | head -4 | sed 's/^/        /'
 	[ $rc = 0 ] || { grep -E "FAIL|error|^[-+][^-+]" "$log" | head -4 | sed 's/^/        /'; echo "        (log: $log)"; }
 done
 mv "$R/last-failed.new" "$R/last-failed"
-echo "-- $pass suites ok, $fail failed, $same unchanged   ($rev, $gen, $arch $libc)"
+echo "-- $pass suites ok, $fail failed, $skip with skips, $same unchanged   ($rev, $gen, $arch $libc)"
 [ $fail = 0 ]

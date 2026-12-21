@@ -4,6 +4,7 @@
 # as an assignment although both start with a colon; the output must be
 # tests/lookahead/expected.txt.
 #   HBNF=/path/to/hbnf sh tests/lookahead.sh      (default ./hbnf)
+. "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -44,7 +45,7 @@ root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.
 cat "$W/p.c" corpus/c/check.c > "$W/pm.c"
 cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "lookahead: FAIL (phrase, C: $(head -c 300 "$W/cc.err"))"; exit 1; }
 "$W/pcheck" "$W"/cases/c*.txt > "$W/p.out" 2>&1; verdicts c "$W/p.out"
-if command -v rustc > /dev/null 2>&1; then
+if have rustc; then
 	d=$W/rs; mkdir -p "$d"
 	"$CLI" tests/lookahead/phrase.hbnf --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "lookahead: FAIL (phrase does not generate for Rust: $(head -c 300 "$d/err"))"; fail=1; }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
@@ -52,7 +53,7 @@ if command -v rustc > /dev/null 2>&1; then
 		"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out"
 	else echo "lookahead: FAIL (phrase, Rust does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
 fi
-if command -v zig > /dev/null 2>&1; then
+if have zig; then
 	d=$W/zg; mkdir -p "$d"
 	"$CLI" tests/lookahead/phrase.hbnf --backend=zig > "$d/l.zig" 2> "$d/err" || { echo "lookahead: FAIL (phrase does not generate for Zig: $(head -c 300 "$d/err"))"; fail=1; }
 	: > "$d/files.txt"; k=1
@@ -66,7 +67,7 @@ if command -v zig > /dev/null 2>&1; then
 		"$d/m" > "$d/out" 2>&1; verdicts zig "$d/out"
 	else echo "lookahead: FAIL (phrase, Zig does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
 fi
-if command -v gnatmake > /dev/null 2>&1; then
+if have gnatmake; then
 	d=$W/ad; mkdir -p "$d"
 	"$CLI" tests/lookahead/phrase.hbnf --backend=ada --package=Lk > "$d/all.ada" 2> "$d/err" || { echo "lookahead: FAIL (phrase does not generate for Ada: $(head -c 300 "$d/err"))"; fail=1; }
 	root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')
