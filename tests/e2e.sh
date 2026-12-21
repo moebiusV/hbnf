@@ -31,7 +31,12 @@ newer_than_sources() { # $1 = binary
 }
 
 echo "== building generators =="
-gnatmake -q $A hbnf.adb -o /tmp/hbnf
+# hbnf has a C half (cli/), so it is built through its project file; the build tree is its own
+B=$(mktemp -d) || exit 1
+gprbuild -q -P hbnf.gpr -p -XLIBRARY_TYPE=static --relocate-build-tree="$B" --root-dir="$HERE" \
+	-bargs -static > "$B/build.out" 2>&1 || { grep -v '(style)' "$B/build.out" | head -20; echo "e2e: hbnf does not build"; exit 1; }
+cp "$B/hbnf" /tmp/hbnf || exit 1
+rm -rf "$B"
 gnatmake -q $A tests/gen_all.adb -o /tmp/gen_all
 for b in /tmp/hbnf /tmp/gen_all; do
 	newer_than_sources "$b" || {
@@ -139,10 +144,15 @@ echo "== RFC 5234 forms (tests/abnf.sh) =="
 HBNF=/tmp/hbnf sh tests/abnf.sh || rc=1
 
 echo "== the reader and emitters (tests/hbnf_emit_check.adb) =="
-gnatmake -q $A tests/hbnf_emit_check.adb -o /tmp/hbnf_emit_check \
-    && { /tmp/hbnf_emit_check tests/server.hbnf hbnf_schema.hbnf > /tmp/emit.out 2>&1; st=$?
-      grep -v '^ok:' /tmp/emit.out
-      [ $st = 0 ] || { echo "e2e: the emit check failed"; rc=1; }; }
+K=$(mktemp -d) || exit 1
+if gnatmake -q $A -D "$K" tests/hbnf_emit_check.adb -o "$K/hbnf_emit_check"; then
+    "$K/hbnf_emit_check" tests/server.hbnf hbnf_schema.hbnf > "$K/emit.out" 2>&1; st=$?
+    grep -v '^ok:' "$K/emit.out"
+    [ $st = 0 ] || { echo "e2e: the emit check failed"; rc=1; }
+else
+    echo "e2e: the emit check does not build"; rc=1
+fi
+rm -rf "$K"
 
 rm -f server.c server.rs server.zig server_schema.ads server_schema-parser.ads server_schema-parser.adb
 exit $rc
