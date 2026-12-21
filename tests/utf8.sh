@@ -21,7 +21,7 @@ nc=$i
 	|| { echo "utf8: FAIL (does not generate: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 cat "$W/p.c" corpus/c/check.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/m" 2> "$W/cc.txt" \
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/m" 2> "$W/cc.txt" \
 	|| { echo "utf8: FAIL (the C does not compile: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 "$W/m" "$W"/cases/c*.txt > "$W/out" 2>&1
 k=1

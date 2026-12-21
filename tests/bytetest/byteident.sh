@@ -67,15 +67,15 @@ sh "$here/strict-cc.sh" "$root" "$ntpd" "$scratch/parse.c"
 
 echo "== compiling (shared: config.c, log.c, shims, dump, harness) =="
 for f in config log; do
-	gcc -w -std=gnu11 -c $inc "$ntpd/$f.c" -o "$scratch/$f.o"
+	gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$ntpd/$f.c" -o "$scratch/$f.o"
 done
-gcc -w -std=gnu11 -c $inc "$here/ntpd-shims.c" -o "$scratch/shims.o"
-gcc -w -std=gnu11 -c $inc "$here/byteident/dump_ntpd_conf.c" -o "$scratch/dump.o"
-gcc -w -std=gnu11 -c $inc "$here/byteident/harness.c" -o "$scratch/harness.o"
-gcc -w -std=gnu11 -c $inc "$here/byteident/getaddrinfo_wrap.c" -o "$scratch/gaiwrap.o"
-gcc -w -std=gnu11 -c $inc "$scratch/parse_y.c" -o "$scratch/parse_y.o"
-gcc -w -std=gnu11 -c $inc -I "$repo/runtime" "$scratch/parse.c" -o "$scratch/parse.o"
-gcc -w -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_conf.c" -o "$scratch/hbnf_conf.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$here/ntpd-shims.c" -o "$scratch/shims.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$here/byteident/dump_ntpd_conf.c" -o "$scratch/dump.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$here/byteident/harness.c" -o "$scratch/harness.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$here/byteident/getaddrinfo_wrap.c" -o "$scratch/gaiwrap.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$scratch/parse_y.c" -o "$scratch/parse_y.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc -I "$repo/runtime" "$scratch/parse.c" -o "$scratch/parse.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_conf.c" -o "$scratch/hbnf_conf.o"
 
 echo "== linking =="
 wrap="-Wl,--wrap=getaddrinfo -Wl,--wrap=inet_pton"

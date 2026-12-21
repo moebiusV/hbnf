@@ -17,7 +17,7 @@ ${CC:-cc} -std=gnu11 -O2 -Iruntime tests/scalar/scalar-test.c -o "$W/st" 2> "$W/
 "$CLI" corpus/json/json-tape-values.hbnf --backend=c --root=json > "$W/v.c" 2> "$W/v.err" \
 	|| { echo "scalar: FAIL (json-tape-values does not generate: $(head -c 300 "$W/v.err"))"; exit 1; }
 cat "$W/v.c" tests/scalar/values-main.c > "$W/vm.c"
-${CC:-cc} -std=gnu11 -O1 -w -D_GNU_SOURCE -Iruntime -include stdlib.h -DOUT_T=json_t "$W/vm.c" -o "$W/vbin" 2> "$W/cc.err" \
+${CC:-cc} -std=gnu11 -O1 -Wall -Werror -Wno-unused-function -D_GNU_SOURCE -Iruntime -include stdlib.h -DOUT_T=json_t "$W/vm.c" -o "$W/vbin" 2> "$W/cc.err" \
 	|| { echo "scalar: FAIL (the values parser does not compile: $(head -c 300 "$W/cc.err"))"; exit 1; }
 python3 bench/formats/gen.py json 60000 > "$W/gen.json"
 for doc in tests/scalar/values.json "$W/gen.json"; do

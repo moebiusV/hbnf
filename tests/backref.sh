@@ -43,7 +43,7 @@ int main(void) {
     return bad != 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -w -o "$W/w" "$W/w.c" 2> "$W/cc2" || { echo "backref: FAIL (compile writer)"; head -5 "$W/cc2"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -o "$W/w" "$W/w.c" 2> "$W/cc2" || { echo "backref: FAIL (compile writer)"; head -5 "$W/cc2"; exit 1; }
 "$W/w" || { echo "backref: FAIL (writer)"; exit 1; }
 
 # The same in Rust, Zig and Ada: the lines C printed (tests/backref/main.{rs,zig,adb}).
@@ -96,7 +96,7 @@ parsers() {
 		c)
 			root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$d/p.c")
 			cat "$d/p.c" corpus/c/check.c > "$d/m.c"
-			cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+			cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 				|| { echo "backref: FAIL ($t, C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; continue; }
 			"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1 ;;
 		rust)

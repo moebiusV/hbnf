@@ -43,7 +43,7 @@ for spec in "c11 gnu11 - accept" "gnu99 gnu99 - accept" "pcc99 gnu11 - accept" "
 		|| { echo "sqlite: FAIL ($g does not generate: $(head -c 200 "$W/$g.err"))"; fail=1; continue; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/$g.c")
 	cat "$W/$g.c" corpus/c/check.c > "$W/m$g.c"
-	${CC:-cc} -O1 -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" -Itests/bsdinc "$W/m$g.c" -o "$W/check$g" 2> "$W/cc.err" \
+	${CC:-cc} -O1 -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" -Itests/bsdinc "$W/m$g.c" -o "$W/check$g" 2> "$W/cc.err" \
 		|| { echo "sqlite: FAIL ($g parser does not compile: $(head -c 200 "$W/cc.err"))"; fail=1; continue; }
 	gcc -E -std=$std $GNU "-D__attribute__(x)=" "-D__asm__(x)=" "-D__asm(x)=" -w -I"$SQ" "$SQ/sqlite3.c" > "$W/$g.i" 2> /dev/null \
 		|| { echo "sqlite: FAIL (gcc cannot preprocess sqlite3.c for $g)"; fail=1; continue; }

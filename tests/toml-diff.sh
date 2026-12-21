@@ -40,7 +40,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -O1 -w -Iruntime -o "$W/j" "$W/m.c" 2> "$W/cc" \
+cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/j" "$W/m.c" 2> "$W/cc" \
     || { echo "toml-diff: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 python3 -I tests/toml/oracle.py gen "$N" "$SEED" "$W/g" || exit 1
 python3 -I tests/toml/oracle.py mut "$N" "$SEED" "$W/m" || exit 1

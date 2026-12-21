@@ -21,7 +21,7 @@ for mode in fast plain; do
 		|| { echo "ladder: FAIL ($mode does not generate: $(head -c 300 "$W/$mode.err"))"; exit 1; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/$mode.c")
 	cat "$W/$mode.c" corpus/c/check.c > "$W/$mode-m.c"
-	${CC:-cc} -O1 -w -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$root" "$W/$mode-m.c" -o "$W/$mode-check" 2> "$W/cc.err" \
+	${CC:-cc} -O1 -Wall -Werror -Wno-unused-function -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$root" "$W/$mode-m.c" -o "$W/$mode-check" 2> "$W/cc.err" \
 		|| { echo "ladder: FAIL ($mode does not compile: $(head -c 300 "$W/cc.err"))"; exit 1; }
 	awk '/^static bool parse_/ {exit} {print}' "$W/$mode.c" > "$W/$mode-types.c"
 done

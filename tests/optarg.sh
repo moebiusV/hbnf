@@ -13,7 +13,7 @@ command -v cc > /dev/null 2>&1 || { echo "optarg: SKIP (no C compiler)"; exit 0;
 "$CLI" tests/optarg/toy.hbnf --backend=c > "$W/p.c" 2> "$W/err" || { echo "optarg: FAIL (does not generate: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 cat "$W/p.c" tests/optarg/main.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/m" 2> "$W/cc.txt" || { echo "optarg: FAIL (the C does not compile: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/m" 2> "$W/cc.txt" || { echo "optarg: FAIL (the C does not compile: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 fail=0; n=0
 # e N ARGUMENT...: the command line is refused, at argument N
 e() {

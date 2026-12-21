@@ -92,7 +92,7 @@ for b in $LIST; do
 	c)
 		root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$d/p.c")
 		cat "$d/p.c" corpus/c/check.c > "$d/m.c"
-		cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+		cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 			|| { echo "scope-facts: FAIL (C compile: $(head -c 300 "$d/cc.txt"))"; fail=1; continue; }
 		"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1 ;;
 	rust)
@@ -177,7 +177,7 @@ int main(void) {
     return 0;
 }
 EOF
-	cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$lint_root" "$W/lint_main.c" -o "$W/lint_bin" 2> "$W/lint.cc" \
+	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$lint_root" "$W/lint_main.c" -o "$W/lint_bin" 2> "$W/lint.cc" \
 		|| { echo "scope-facts: FAIL (lint compile: $(head -c 300 "$W/lint.cc"))"; fail=1; }
 	if [ -x "$W/lint_bin" ]; then
 		got=$("$W/lint_bin")

@@ -170,17 +170,17 @@ GEN_FLAGS=
 check_ada segwit_in segwit_in segwit_in_ada Segwit_In
 check net_cbuf "" "" net
 # Text and bit rules in one grammar (the generated text parser is not -Wextra clean)
-check mixed "" "" mixed -w
-check enumf "" "" enumf -w
-check mixed2 "" "" mixed2 -w
-check mixed3 "" "" mixed3 -w
-check mixed4 "" "" mixed4 -w
-check mixed7 "" "" mixed -w --writer
-check mixed8 "" "" mixed8 -w --writer
-check mixed5 "" "" mixed5 -w
-check mixed6 "" "" mixed6 -w
-check segwit "" "" segwit -w
-check mnemonic -lcrypto openssl/sha.h mnemonic -w
+check mixed "" "" mixed "-Wall -Werror -Wno-unused-function"
+check enumf "" "" enumf "-Wall -Werror -Wno-unused-function"
+check mixed2 "" "" mixed2 "-Wall -Werror -Wno-unused-function"
+check mixed3 "" "" mixed3 "-Wall -Werror -Wno-unused-function"
+check mixed4 "" "" mixed4 "-Wall -Werror -Wno-unused-function"
+check mixed7 "" "" mixed "-Wall -Werror -Wno-unused-function" --writer
+check mixed8 "" "" mixed8 "-Wall -Werror -Wno-unused-function" --writer
+check mixed5 "" "" mixed5 "-Wall -Werror -Wno-unused-function"
+check mixed6 "" "" mixed6 "-Wall -Werror -Wno-unused-function"
+check segwit "" "" segwit "-Wall -Werror -Wno-unused-function"
+check mnemonic -lcrypto openssl/sha.h mnemonic "-Wall -Werror -Wno-unused-function"
 
 # bip39: the word lists (RFCPLAN.md step 7b's acceptance test).  Every word of
 # every official list parses to its line number; English also against the
@@ -210,7 +210,7 @@ for lang in chinese_simplified chinese_traditional czech english french \
 		printf '    if (!bad) printf("2048 words at their index\\n");\n'
 		printf '    return bad != 0;\n}\n'
 	} > "$d/main.c"
-	if ! $CC -w -I"$d" -o "$d/main" "$d/main.c" 2> "$d/cc"; then
+	if ! $CC -Wall -Werror -Wno-unused-function -I"$d" -o "$d/main" "$d/main.c" 2> "$d/cc"; then
 		echo "FAIL bip39 $lang: cc: $(head -c 300 "$d/cc")"
 		fail=$((fail+1)); continue
 	fi
@@ -224,7 +224,7 @@ done
 d=$T/bip39_phrase; mkdir -p "$d"
 sed "s|\"../../grammars|\"$(pwd)/grammars|" tests/wire/bip39_phrase.hbnf > "$d/p.hbnf"
 if "$CLI" "$d/p.hbnf" --backend=c > "$d/bip39_phrase.c" 2> "$d/err" \
-   && $CC -w -I"$d" -o "$d/m" tests/wire/bip39_phrase_main.c 2> "$d/cc"; then
+   && $CC -Wall -Werror -Wno-unused-function -I"$d" -o "$d/m" tests/wire/bip39_phrase_main.c 2> "$d/cc"; then
 	"$d/m" > "$d/out" 2>&1; sed 's/^/    /' "$d/out"
 	if grep -q FAIL "$d/out"; then fail=$((fail+1)); else echo "PASS bip39 vectors"; fi
 else

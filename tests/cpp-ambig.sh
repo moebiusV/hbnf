@@ -46,7 +46,7 @@ variant() {   # NAME SEDSCRIPT: a copy of the reproducer, changed
 try() {       # TITLE GRAMMAR-FILE FLAGS EXPECTED
 	"$CLI" "$2" --backend=c $3 > "$W/t.c" 2> "$W/t.err" || { echo "cpp-ambig: FAIL (forks-block $1: $(head -c 200 "$W/t.err"))"; fail=1; return; }
 	cat "$W/t.c" corpus/c/check.c > "$W/t.m.c"
-	cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$(rootof "$W/t.c")" "$W/t.m.c" -o "$W/t" 2> "$W/t.cc" || { echo "cpp-ambig: FAIL (forks-block $1 does not compile)"; fail=1; return; }
+	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$(rootof "$W/t.c")" "$W/t.m.c" -o "$W/t" 2> "$W/t.cc" || { echo "cpp-ambig: FAIL (forks-block $1 does not compile)"; fail=1; return; }
 	printf '%s' 'class A { class T { } ; } ; A :: T x ;' > "$W/f.txt"
 	got=$("$W/t" "$W/f.txt" 2>&1 | cut -d' ' -f1)
 	[ "$got" = "$4" ] || { echo "cpp-ambig: FAIL (forks-block $1: \`$got\`, expected \`$4\`)"; fail=1; }
@@ -67,7 +67,7 @@ for mode in plain forks; do
 	flags=""; [ $mode = forks ] && flags="--forks --quiet-forks"
 	"$CLI" "$W/swapped.hbnf" --backend=c --ast-tools $flags > "$W/sw.c" 2> "$W/sw.err" || { echo "cpp-ambig: FAIL (swapped $mode: $(head -c 200 "$W/sw.err"))"; fail=1; continue; }
 	cat "$W/sw.c" tests/cpp-ambig/main.c > "$W/sw.m.c"
-	cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$(rootof "$W/sw.c")" -DWALK=walk_tu "$W/sw.m.c" -o "$W/sw" 2> "$W/sw.cc" || { echo "cpp-ambig: FAIL (swapped $mode does not compile)"; fail=1; continue; }
+	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$(rootof "$W/sw.c")" -DWALK=walk_tu "$W/sw.m.c" -o "$W/sw" 2> "$W/sw.cc" || { echo "cpp-ambig: FAIL (swapped $mode does not compile)"; fail=1; continue; }
 	printf '%s' 'class A { class T { } ; } ; A :: T x ;' > "$W/sw.txt"
 	got=$("$W/sw" "$W/sw.txt" 2>&1 | head -1)
 	want=bad; [ $mode = forks ] && want=var-decl

@@ -29,7 +29,7 @@ done < tests/scopes/scopes-cases.txt
 # the grammar as C++ (the std suite's way of compiling generated C)
 if command -v g++ > /dev/null 2>&1; then
 	cp "$W/p.c" "$W/pp.cc"
-	g++ -std=gnu++11 -D_GNU_SOURCE -fsyntax-only -w -x c++ "$W/pp.cc" 2> "$W/cxx.err" || { echo "scopes: FAIL (as C++: $(head -c 300 "$W/cxx.err"))"; fail=1; }
+	g++ -std=gnu++11 -D_GNU_SOURCE -fsyntax-only -Wall -Werror -Wno-unused-function -x c++ "$W/pp.cc" 2> "$W/cxx.err" || { echo "scopes: FAIL (as C++: $(head -c 300 "$W/cxx.err"))"; fail=1; }
 fi
 for f in tests/scopes/bad_*.hbnf; do
 	k=$(basename "$f" .hbnf); want=$(head -1 "tests/scopes/$k.want")

@@ -30,7 +30,7 @@ one() {
 			|| { echo "tapecap: FAIL ($t does not generate with --layout=$lay: $(head -c 300 "$d/err"))"; fail=1; continue; }
 		root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$d/p.c")
 		cat "$d/p.c" corpus/c/check.c > "$d/m.c"
-		cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+		cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 			|| { echo "tapecap: FAIL ($t, $lay: C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; continue; }
 		"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1
 		k=1
@@ -71,7 +71,7 @@ folder() {
 		"$CLI" "$g" --backend=c --layout=$lay --root=$root > "$d/p.c" 2> "$d/err" \
 			|| { echo "tapecap: FAIL ($t does not generate with --layout=$lay: $(head -c 300 "$d/err"))"; fail=1; continue; }
 		cat "$d/p.c" corpus/c/check.c > "$d/m.c"
-		cc -O1 -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$d/p.c")" \
+		cc -O1 -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$d/p.c")" \
 			"$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 			|| { echo "tapecap: FAIL ($t, $lay: C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; continue; }
 		for dir in "$@"; do
@@ -111,7 +111,7 @@ for g in abandon factored; do
 		|| { echo "tapecap: FAIL ($g.hbnf does not generate: $(head -c 300 "$W/$g.err"))"; fail=1; continue; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/$g.c")
 	cat "$W/$g.c" "$W/dump.c" > "$W/$g-d.c"
-	cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/$g-d.c" -o "$W/$g-d" 2> "$W/$g.cc" \
+	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/$g-d.c" -o "$W/$g-d" 2> "$W/$g.cc" \
 		|| { echo "tapecap: FAIL ($g.hbnf does not compile: $(head -c 300 "$W/$g.cc"))"; fail=1; continue; }
 done
 if [ -x "$W/abandon-d" ] && [ -x "$W/factored-d" ]; then
@@ -136,7 +136,7 @@ EOC
 "$CLI" corpus/xml/xml.hbnf --backend=c --layout=tape --root=document > "$W/xt.c" 2> "$W/xt.err" && {
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/xt.c")
 	cat "$W/xt.c" "$W/tags.c" > "$W/xt-d.c"
-	cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/xt-d.c" -o "$W/xt-d" 2> "$W/xt.cc" || { echo "tapecap: FAIL (xml tags driver: $(head -c 300 "$W/xt.cc"))"; fail=1; }
+	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/xt-d.c" -o "$W/xt-d" 2> "$W/xt.cc" || { echo "tapecap: FAIL (xml tags driver: $(head -c 300 "$W/xt.cc"))"; fail=1; }
 	got=$("$W/xt-d" '<a x="1">t<b/></a>' 2> /dev/null)
 	echo "$got" | grep -q '^document element qname attributes attribute qname .* content chardata element qname' \
 		|| { echo "tapecap: FAIL (the tape of an xml document lost words: $got)"; fail=1; }

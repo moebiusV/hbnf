@@ -15,7 +15,7 @@ build() {
 	"$CLI" "tests/charset/$1.hbnf" --backend=c > "$W/$1.c" 2> "$W/err" || { echo "charset: FAIL ($1 does not generate: $(head -c 300 "$W/err"))"; fail=1; return 1; }
 	root=$(grep -m1 '^bool parse_text(' "$W/$1.c" | sed 's/^bool parse_text(const char \*text, \(.*\) \*out,.*/\1/')
 	cat "$W/$1.c" tests/charset/main.c > "$W/$1m.c"
-	cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/$1m.c" -o "$W/$1" 2> "$W/cc" || { echo "charset: FAIL ($1: $(head -c 300 "$W/cc"))"; fail=1; return 1; }
+	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/$1m.c" -o "$W/$1" 2> "$W/cc" || { echo "charset: FAIL ($1: $(head -c 300 "$W/cc"))"; fail=1; return 1; }
 }
 # t TAG BYTES WANT SAID: the verdict (and message) and what stderr says
 t() {
@@ -47,7 +47,7 @@ fi
 printf 'charset "NOSUCH-9"\nprefix none\nwhitespace none\ntop = "a"\n' > "$W/nosuch.hbnf"
 "$CLI" "$W/nosuch.hbnf" --backend=c > "$W/nosuch.c" 2> /dev/null && {
 	cat "$W/nosuch.c" tests/charset/main.c > "$W/nm.c"
-	cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$(grep -m1 '^bool parse_text(' "$W/nosuch.c" | sed 's/^bool parse_text(const char \*text, \(.*\) \*out,.*/\1/')" "$W/nm.c" -o "$W/nosuch" 2> /dev/null
+	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$(grep -m1 '^bool parse_text(' "$W/nosuch.c" | sed 's/^bool parse_text(const char \*text, \(.*\) \*out,.*/\1/')" "$W/nm.c" -o "$W/nosuch" 2> /dev/null
 	n=$((n + 1)); printf 'a' > "$W/in"; got=$("$W/nosuch" "$W/in" 2> /dev/null | head -1)
 	[ "$got" = 'bad: the code page NOSUCH-9 is not known here 1:1' ] || { echo "charset: FAIL (an unknown code page: [$got])"; fail=1; }
 }

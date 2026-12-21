@@ -16,7 +16,7 @@ build() {
 	"$CLI" "$1" --backend=c > "$W/$2.c" 2> "$W/err" || { echo "inside: FAIL ($1 does not generate: $(head -c 300 "$W/err"))"; fail=1; return 1; }
 	root=$(grep -m1 '^bool parse_text(' "$W/$2.c" | sed 's/^bool parse_text(const char \*text, \(.*\) \*out,.*/\1/')
 	cat "$W/$2.c" corpus/c/check.c > "$W/$2m.c"
-	cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/$2m.c" -o "$W/$2" 2> "$W/cc" || { echo "inside: FAIL ($1: the C does not compile: $(head -c 300 "$W/cc"))"; fail=1; return 1; }
+	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/$2m.c" -o "$W/$2" 2> "$W/cc" || { echo "inside: FAIL ($1: the C does not compile: $(head -c 300 "$W/cc"))"; fail=1; return 1; }
 }
 # t TAG TEXT WANT: the verdict and, for bad, the line:col:offset and what was expected
 t() {

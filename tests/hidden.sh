@@ -41,7 +41,7 @@ if [ -s "$W/st.c" ]; then
 		&& { echo "hidden: FAIL (structure: the hidden rule is a field of the tree)"; fail=1; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/st.c")
 	cat "$W/st.c" corpus/c/check.c > "$W/stm.c"
-	cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/stm.c" -o "$W/st" 2> "$W/cc.txt" \
+	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/stm.c" -o "$W/st" 2> "$W/cc.txt" \
 		|| { echo "hidden: FAIL (structure: cc: $(head -c 300 "$W/cc.txt"))"; fail=1; }
 	for c in "ok abc:#12;xyz" "bad abc:#x;xyz" "bad abc:xyz"; do
 		printf '%s' "${c#* }" > "$W/t.txt"

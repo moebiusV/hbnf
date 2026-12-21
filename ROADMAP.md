@@ -183,7 +183,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 5. [x] §3.3 code hygiene: two stale "only the C backend" strings, 4 dead templates deleted, `Class_Kind` declared once in `hbnf_shape.ads`, the local path in `tests/lexer/look-ws.hbnf`, the unused `MODE r` branch.  (The audit's other string items no longer exist in the tree; the bounds comment of `hbnf_compilable.ads` is not verified.)
 6. [x] Honest test gates (2026-12-20): `cpp` has no fallback for a difference from gcc and needs the gcc its tables are of; a missing compiler is `SKIP` and `check.sh` records `skip`; `treesitter` fails on a refused program that parses; the HTML oracle excuses only the grammar's documented limits; `emit` checks what it used to discard; an expected refusal is no longer printed as `FAIL` on a `PASS` line (`abnf` had been failing behind those lines since `562186a`).
 7. [x] Numbers in range in Rust, Zig and Ada, as C since `21449df` (`tests/numbers.sh`, four backends).
-8. [ ] No bare `-w` in `tests/`.
+8. [x] No bare `-w` in `tests/`.
 
 ### Phase 1 — Islands, Switches, Scanner Fixes & Core Notation
 

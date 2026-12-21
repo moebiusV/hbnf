@@ -17,7 +17,7 @@ G=tests/column/records.hbnf
 "$CLI" $G --backend=c > "$W/p.c" 2> "$W/err" || { echo "column: FAIL (does not generate: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 cat "$W/p.c" corpus/c/check.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/m.c" -o "$W/check" 2> "$W/cc.txt" || { echo "column: FAIL (the C does not compile: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/m.c" -o "$W/check" 2> "$W/cc.txt" || { echo "column: FAIL (the C does not compile: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 while IFS="$(printf '\t')" read -r want text; do
 	n=$((n + 1)); printf '%b' "$text" > "$W/t.txt"
 	got=$("$W/check" "$W/t.txt" | cut -d' ' -f1)

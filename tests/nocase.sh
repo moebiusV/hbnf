@@ -34,7 +34,7 @@ t1=$(date +%s)
 [ $((t1 - t0)) -lt 10 ] || { echo "nocase: FAIL (generating took $((t1 - t0)) s)"; fail=1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 cat "$W/p.c" corpus/c/check.c > "$W/pm.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "nocase: FAIL (C: $(head -c 300 "$W/cc.err"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "nocase: FAIL (C: $(head -c 300 "$W/cc.err"))"; exit 1; }
 "$W/pcheck" "$W"/cases/c*.txt > "$W/p.out" 2>&1; verdicts c "$W/p.out"
 if have rustc; then
 	d=$W/rs; mkdir -p "$d"

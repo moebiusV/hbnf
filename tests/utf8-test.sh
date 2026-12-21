@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
     printf("FAIL %zu:%zu %s\n", l, c, err); return 1;
 }
 EOC
-	gcc -std=gnu11 -D_GNU_SOURCE -w -Itests/bsdinc "$W/m.c" -o "$W/t" || { echo "COMPILE FAIL"; exit 1; }
+	gcc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/m.c" -o "$W/t" || { echo "COMPILE FAIL"; exit 1; }
 }
 
 check() { # $1=expect(OK/FAIL) $2=input $3=label

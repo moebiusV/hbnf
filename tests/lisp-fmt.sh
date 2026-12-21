@@ -36,7 +36,7 @@ for g in lispfmt-cli sift-yaml lsp-json stdlib-meta scheme-index scheme-act; do
 done
 # the configuration file: grammar/sift-yaml.hbnf, with the program's functions printing what it reads
 cat "$W/regen/sift-yaml.c" corpus/lisp/tests/cfg-main.c > "$W/cfg-all.c"
-cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "$W/cfg-all.c" -o "$W/cfg" 2> "$W/err" || { echo "lisp-fmt: FAIL (configuration grammar does not compile: $(head -c 300 "$W/err"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$W/cfg-all.c" -o "$W/cfg" 2> "$W/err" || { echo "lisp-fmt: FAIL (configuration grammar does not compile: $(head -c 300 "$W/err"))"; exit 1; }
 # g EXPECTED CONTENT: what the configuration file reads from CONTENT (printf %b), or `error LINE:COL:` for a refused one (the first words are compared)
 g() {
 	want=$1; n=$((n + 1)); printf '%b' "$2" > "$W/cfg.yaml"
@@ -92,7 +92,7 @@ g "1:1 entry stdlib   - /x ...
 g "error 1:9:" 'stdlib: [/a/b, /c\n'
 # the header of the files of the standard library cache: grammar/stdlib-meta.hbnf, with the program's functions printing what they are told
 cat "$W/regen/stdlib-meta.c" corpus/lisp/tests/meta-main.c > "$W/meta-all.c"
-cc -std=gnu11 -D_GNU_SOURCE -w -I runtime -I corpus/lisp "$W/meta-all.c" -o "$W/meta" 2> "$W/err" || { echo "lisp-fmt: FAIL (header grammar does not compile: $(head -c 300 "$W/err"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime -I corpus/lisp "$W/meta-all.c" -o "$W/meta" 2> "$W/err" || { echo "lisp-fmt: FAIL (header grammar does not compile: $(head -c 300 "$W/err"))"; exit 1; }
 # m EXPECTED CONTENT: what the hooks are told by the header CONTENT (printf %b)
 m() {
 	want=$1; n=$((n + 1)); printf '%b' "$2" > "$W/meta.txt"
@@ -124,7 +124,7 @@ m "refused" ';; lispfmt: version 1 and more\n'
 # the command line of the formatter: grammar/lispfmt-cli.hbnf, with the program's functions printing what it reads
 "$CLI" corpus/lisp/grammar/lispfmt-cli.hbnf --backend=c > "$W/cli.c" 2> "$W/err" || { echo "lisp-fmt: FAIL (command-line grammar: $(head -c 300 "$W/err"))"; exit 1; }
 cat "$W/cli.c" corpus/lisp/tests/cli-main.c > "$W/cli-all.c"
-cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "$W/cli-all.c" -o "$W/cli" 2> "$W/err" || { echo "lisp-fmt: FAIL (command-line grammar does not compile: $(head -c 300 "$W/err"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$W/cli-all.c" -o "$W/cli" 2> "$W/err" || { echo "lisp-fmt: FAIL (command-line grammar does not compile: $(head -c 300 "$W/err"))"; exit 1; }
 # c EXPECTED ARGUMENT...: what the formatter's command line reads from the arguments
 c() {
 	want=$1; shift; n=$((n + 1))

@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -O1 -w -o "$W/j" "$W/m.c" 2> "$W/cc" \
+cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -o "$W/j" "$W/m.c" 2> "$W/cc" \
     || { echo "mustache-diff: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 "$PYTHON" -I tests/mustache/oracle.py gen "$N" "$SEED" "$W/g" || exit 1
 "$PYTHON" -I tests/mustache/oracle.py mut "$N" "$SEED" "$W/m" || exit 1

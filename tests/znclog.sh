@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
 }
 EOM
 cat "$W/p.c" "$W/main.c" > "$W/m.c"
-cc -O2 -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/znclog" 2> "$W/cc.txt" || { echo "znclog: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -O2 -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/znclog" 2> "$W/cc.txt" || { echo "znclog: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 fail=0; n=0
 # lines written out: a message, a notice, an action and the events, each with delimiters in the text
 cat > "$W/fixed.log" <<'EOF'

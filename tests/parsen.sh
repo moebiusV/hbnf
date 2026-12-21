@@ -12,7 +12,7 @@ command -v cc > /dev/null 2>&1 || { echo "parsen: SKIP (no C compiler)"; exit 0;
 "$CLI" tests/parsen/words.hbnf --backend=c > "$W/p.c" 2> "$W/err" || { echo "parsen: FAIL (does not generate: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 cat "$W/p.c" tests/parsen/main.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/m" 2> "$W/cc" || { echo "parsen: FAIL (the C does not compile: $(head -c 300 "$W/cc"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/m" 2> "$W/cc" || { echo "parsen: FAIL (the C does not compile: $(head -c 300 "$W/cc"))"; exit 1; }
 fail=0; n=0
 # c N-RESULT TEXT-RESULT BYTES: parse_text_n, then parse_text, of the bytes (printf %b)
 c() {
@@ -30,7 +30,7 @@ c ok bad 'abc\0'
 "$CLI" tests/parsen/rewind.hbnf --backend=c > "$W/r.c" 2> "$W/err" || { echo "parsen: FAIL (the rewrite grammar does not generate: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/r.c")
 cat "$W/r.c" tests/parsen/main.c > "$W/rm.c"
-cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/rm.c" -o "$W/rm" 2> "$W/cc" || { echo "parsen: FAIL (the rewrite C does not compile: $(head -c 300 "$W/cc"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/rm.c" -o "$W/rm" 2> "$W/cc" || { echo "parsen: FAIL (the rewrite C does not compile: $(head -c 300 "$W/cc"))"; exit 1; }
 r() {   # N-RESULT BYTES
 	n=$((n + 1)); printf '%b' "$2" > "$W/in"
 	got=$("$W/rm" "$W/in" | sed -n "s|^$W/in n ||p")

@@ -17,7 +17,7 @@ for v in plain compact; do
 	"$CLI" grammars/obconf_pfctl.hbnf --backend=c $flag > "$W/$v.c" || { echo "compact: FAIL (generate $v)"; exit 1; }
 	mkdir -p "$W/$v.d"
 	cat "$W/$v.c" bench/pfctl/time_hbnf.c > "$W/$v.d/m.c"
-	cc -O1 -std=gnu11 -w -I"$W/$v.d" -Itests/bsdinc "$W/$v.d/m.c" -o "$W/$v" || { echo "compact: FAIL (cc $v)"; exit 1; }
+	cc -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -I"$W/$v.d" -Itests/bsdinc "$W/$v.d/m.c" -o "$W/$v" || { echo "compact: FAIL (cc $v)"; exit 1; }
 done
 sh bench/gen.sh pfctl 20000 > "$W/in.txt"
 a=$("$W/plain" "$W/in.txt"); b=$("$W/compact" "$W/in.txt")

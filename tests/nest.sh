@@ -20,7 +20,7 @@ for mode in fast plain; do
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/$mode.c")
 	wr=$(sed -n 's/^static size_t write_\([A-Za-z0-9_]*\) (.*/\1/p' "$W/$mode.c" | head -1)
 	cat "$W/$mode.c" tests/nest/dump.c > "$W/$mode-m.c"
-	${CC:-cc} -O1 -w -std=gnu11 -D_GNU_SOURCE -include string.h "-DOUT_T=$root" "-DWRITE=write_$wr" "$W/$mode-m.c" -o "$W/$mode" 2> "$W/cc.err" \
+	${CC:-cc} -O1 -Wall -Werror -Wno-unused-function -std=gnu11 -D_GNU_SOURCE -include string.h "-DOUT_T=$root" "-DWRITE=write_$wr" "$W/$mode-m.c" -o "$W/$mode" 2> "$W/cc.err" \
 		|| { echo "nest: FAIL ($mode does not compile: $(head -c 300 "$W/cc.err"))"; exit 1; }
 	(cd "$W/in" && ls | sort -V | sed 's/^/in\//' > ../list; cd ..; xargs "$W/$mode" < list > "$W/$mode.out")
 done

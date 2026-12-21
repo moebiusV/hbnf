@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
     return bad;
 }
 EOC
-	if ! gcc -std=gnu11 -D_GNU_SOURCE -w -Itests/bsdinc "$W/$g.main.c" -o "$W/$g" 2>"$W/$g.err"; then
+	if ! gcc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/$g.main.c" -o "$W/$g" 2>"$W/$g.err"; then
 		echo "$g: FAIL (compile: $(grep -m1 error "$W/$g.err"))"; rc=1; continue
 	fi
 	nbad=0; wrong=""

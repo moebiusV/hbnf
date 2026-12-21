@@ -17,7 +17,7 @@ cp tutorial/main.* tutorial/tour.* tutorial/tools.* tutorial/generic.c "$W/"
 "$CLI" $G --backend=c --ast --ast-tools --spans --writer > "$W/shopping.c" || { echo "tutorial: FAIL (generate c)"; exit 1; }
 for prog in main generic tools; do
 	want=tutorial/expected.txt; [ $prog = generic ] && want=tutorial/generic.expected; [ $prog = tools ] && want=tutorial/tools.expected
-	if cc -w -o "$W/$prog" "$W/$prog.c" 2> "$W/cc.txt" && "$W/$prog" > "$W/$prog.out" 2>&1 \
+	if cc -Wall -Werror -Wno-unused-function -o "$W/$prog" "$W/$prog.c" 2> "$W/cc.txt" && "$W/$prog" > "$W/$prog.out" 2>&1 \
 	   && cmp -s "$W/$prog.out" $want; then
 		echo "PASS $prog.c"
 	else
@@ -25,7 +25,7 @@ for prog in main generic tools; do
 	fi
 done
 
-if cc -w -o "$W/tourc" "$W/tour.c" 2> "$W/cc.txt" && "$W/tourc" > "$W/tourc.out" 2>&1 \
+if cc -Wall -Werror -Wno-unused-function -o "$W/tourc" "$W/tour.c" 2> "$W/cc.txt" && "$W/tourc" > "$W/tourc.out" 2>&1 \
    && cmp -s "$W/tourc.out" tutorial/tour.expected; then
 	echo "PASS tour.c"
 else

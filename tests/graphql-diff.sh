@@ -31,7 +31,7 @@ int main(void) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -O1 -w -o "$W/g" "$W/m.c" 2> "$W/cc" \
+cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -o "$W/g" "$W/m.c" 2> "$W/cc" \
     || { echo "graphql-diff: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 python3 -I tests/graphql/oracle.py "$N" "$SEED" "$W/docs" || exit 1
 "$W/g" < "$W/docs" > "$W/out"

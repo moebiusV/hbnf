@@ -30,7 +30,7 @@ if want c && command -v cc > /dev/null 2>&1; then
 		"$CLI" $G --root=$root --backend=c > "$W/$root.c" 2> "$W/$root.err" || { echo "sgml: C FAIL (does not generate $root)"; rc=1; continue; }
 		r=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/$root.c")
 		cat "$W/$root.c" corpus/c/check.c > "$W/$root.m.c"
-		cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$r" "$W/$root.m.c" -o "$W/$root" || { echo "sgml: C FAIL (cc $root)"; rc=1; continue; }
+		cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$r" "$W/$root.m.c" -o "$W/$root" || { echo "sgml: C FAIL (cc $root)"; rc=1; continue; }
 	done
 	while IFS="$(printf '\t')" read -r name line reason; do
 		case $name in *.dtd) b=dtd ;; *) b=document ;; esac

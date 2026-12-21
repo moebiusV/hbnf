@@ -15,7 +15,7 @@ fail=0; n=0
 	|| { echo "markdown: FAIL (generate: $(head -c 300 "$W/gen.err"))"; exit 1; }
 [ -s "$W/gen.err" ] && { echo "markdown: FAIL (the generator warned: $(head -c 300 "$W/gen.err"))"; exit 1; }
 cat "$W/md.c" $G/typst.c > "$W/m.c"
-${CC:-cc} -O1 -std=gnu11 -w -D_GNU_SOURCE -Iruntime -DOUT_T=document_t -o "$W/md2typst" "$W/m.c" 2> "$W/cc.err" \
+${CC:-cc} -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -D_GNU_SOURCE -Iruntime -DOUT_T=document_t -o "$W/md2typst" "$W/m.c" 2> "$W/cc.err" \
 	|| { echo "markdown: FAIL (compile: $(head -c 300 "$W/cc.err"))"; exit 1; }
 
 for f in $G/tests/good/*.md; do
@@ -29,7 +29,7 @@ done
 
 # the same documents to HTML (corpus/markdown/html.c walks the same tape): NAME.html, byte for byte
 cat "$W/md.c" $G/html.c > "$W/h.c"
-${CC:-cc} -O1 -std=gnu11 -w -D_GNU_SOURCE -Iruntime -DOUT_T=document_t -o "$W/md2html" "$W/h.c" 2> "$W/cc.err" \
+${CC:-cc} -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -D_GNU_SOURCE -Iruntime -DOUT_T=document_t -o "$W/md2html" "$W/h.c" 2> "$W/cc.err" \
 	|| { echo "markdown: FAIL (compile html: $(head -c 300 "$W/cc.err"))"; exit 1; }
 for f in $G/tests/good/*.md; do
 	want=${f%.md}.html

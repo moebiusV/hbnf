@@ -17,7 +17,7 @@ D=corpus/c
 "$CLI" $D/c11.hbnf --backend=c > "$W/c11.c" 2> "$W/err" || { echo "c: FAIL (generate)"; grep -v warning "$W/err" | head -5; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/c11.c")
 cat "$W/c11.c" $D/check.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" -Itests/bsdinc "$W/m.c" -o "$W/check" || { echo "c: FAIL (cc)"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" -Itests/bsdinc "$W/m.c" -o "$W/check" || { echo "c: FAIL (cc)"; exit 1; }
 
 fail=0; n=0
 for kind in good bad; do
@@ -29,7 +29,7 @@ for kind in good bad; do
 			echo "FAIL $f: $kind file, the parser says $got"; "$W/check" "$f" | cut -c1-200; fail=$((fail + 1))
 		fi
 		if command -v gcc > /dev/null 2>&1; then
-			gcc -fsyntax-only -std=gnu11 -w "$f" > /dev/null 2>&1; r=$?
+			gcc -fsyntax-only -std=gnu11 -Wall -Werror -Wno-unused-function "$f" > /dev/null 2>&1; r=$?
 			if { [ $kind = good ] && [ $r -ne 0 ]; } || { [ $kind = bad ] && [ $r -eq 0 ]; }; then
 				echo "NOTE $f: gcc -fsyntax-only disagrees with the file's directory (rc $r)"
 			fi

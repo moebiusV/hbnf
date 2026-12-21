@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-	${CC:-cc} -std=gnu11 -D_GNU_SOURCE -O1 -w -Itests/bsdinc -Iruntime "$W/$goal.c" -o "$W/$goal" 2> "$W/cc.err" \
+	${CC:-cc} -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Itests/bsdinc -Iruntime "$W/$goal.c" -o "$W/$goal" 2> "$W/cc.err" \
 		|| { echo "js262: FAIL ($goal does not compile)"; head -5 "$W/cc.err"; exit 1; }
 done
 # one process for each file, and ten seconds for it: a few tests are exponential for a parser that tries a reading and then another

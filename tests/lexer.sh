@@ -14,7 +14,7 @@ fail=0
 "$CLI" tests/lexer/backslash.hbnf --backend=c > "$W/p.c" 2> "$W/err" || { echo "lexer: FAIL (backslash.hbnf: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 cat "$W/p.c" corpus/c/check.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/m.c" -o "$W/check" 2> "$W/cc.txt" || { echo "lexer: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/m.c" -o "$W/check" 2> "$W/cc.txt" || { echo "lexer: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 t() {   # WANT TEXT
 	printf '%s' "$2" > "$W/t.txt"
 	got=$("$W/check" "$W/t.txt" | cut -d' ' -f1)
@@ -30,7 +30,7 @@ t bad 'x'
 "$CLI" tests/lexer/chars.hbnf --backend=c > "$W/q.c" 2> "$W/err" || { echo "lexer: FAIL (chars.hbnf: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/q.c")
 cat "$W/q.c" corpus/c/check.c > "$W/mq.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/mq.c" -o "$W/checkq" 2> "$W/cc.txt" || { echo "lexer: FAIL (chars.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/mq.c" -o "$W/checkq" 2> "$W/cc.txt" || { echo "lexer: FAIL (chars.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 q() {   # WANT TEXT
 	printf '%s' "$2" > "$W/t.txt"
 	got=$("$W/checkq" "$W/t.txt" | cut -d' ' -f1)
@@ -45,7 +45,7 @@ q bad 'acc'
 "$CLI" tests/lexer/look-sequence.hbnf --backend=c > "$W/s.c" 2> "$W/err" || { echo "lexer: FAIL (look-sequence.hbnf: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/s.c")
 cat "$W/s.c" corpus/c/check.c > "$W/ms.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/ms.c" -o "$W/checks" 2> "$W/cc.txt" || { echo "lexer: FAIL (look-sequence.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/ms.c" -o "$W/checks" 2> "$W/cc.txt" || { echo "lexer: FAIL (look-sequence.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 for c in "ok ac" "bad ab"; do
 	printf '%s' "${c#* }" > "$W/t.txt"; got=$("$W/checks" "$W/t.txt" | cut -d' ' -f1)
 	[ "$got" = "${c%% *}" ] || { echo "lexer: FAIL (!( \"a\" \"b\" ) on [${c#* }] should be ${c%% *} and is $got)"; fail=1; }
@@ -54,7 +54,7 @@ done
 "$CLI" tests/lexer/hyper-case.hbnf --backend=c > "$W/h.c" 2> /dev/null || { echo "lexer: FAIL (hyper-case.hbnf does not generate)"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/h.c")
 cat "$W/h.c" corpus/c/check.c > "$W/mh.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/mh.c" -o "$W/checkh" 2> "$W/cc.txt" || { echo "lexer: FAIL (hyper-case.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/mh.c" -o "$W/checkh" 2> "$W/cc.txt" || { echo "lexer: FAIL (hyper-case.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 for c in "ok <a><b>" "ok <A><B>" "ok <a><B>" "bad <a><c>"; do
 	printf '%s' "${c#* }" > "$W/t.txt"; got=$("$W/checkh" "$W/t.txt" | cut -d' ' -f1)
 	[ "$got" = "${c%% *}" ] || { echo "lexer: FAIL (f(\"a\") under %i on [${c#* }] should be ${c%% *} and is $got)"; fail=1; }
@@ -63,7 +63,7 @@ done
 "$CLI" tests/lexer/word-group.hbnf --backend=c > "$W/w.c" 2> /dev/null || { echo "lexer: FAIL (word-group.hbnf does not generate)"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/w.c")
 cat "$W/w.c" corpus/c/check.c > "$W/mw.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/mw.c" -o "$W/checkw" 2> "$W/cc.txt" || { echo "lexer: FAIL (word-group.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/mw.c" -o "$W/checkw" 2> "$W/cc.txt" || { echo "lexer: FAIL (word-group.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 for c in "ok if abc" "ok if a-b" "bad ifx abc"; do
 	printf '%s' "${c#* }" > "$W/t.txt"; got=$("$W/checkw" "$W/t.txt" | cut -d' ' -f1)
 	[ "$got" = "${c%% *}" ] || { echo "lexer: FAIL (word-group on [${c#* }] should be ${c%% *} and is $got)"; fail=1; }
@@ -72,7 +72,7 @@ done
 "$CLI" tests/lexer/except-literal.hbnf --backend=c > "$W/e.c" 2> "$W/err" || { echo "lexer: FAIL (except-literal.hbnf: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/e.c")
 cat "$W/e.c" corpus/c/check.c > "$W/me.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/me.c" -o "$W/checke" 2> "$W/cc.txt" || { echo "lexer: FAIL (except-literal.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/me.c" -o "$W/checke" 2> "$W/cc.txt" || { echo "lexer: FAIL (except-literal.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 for c in "ok abc xy" "bad abc on" "ok onx a" "bad on"; do
 	printf '%s' "${c#* }" > "$W/t.txt"; got=$("$W/checke" "$W/t.txt" | cut -d' ' -f1)
 	[ "$got" = "${c%% *}" ] || { echo "lexer: FAIL (name - \"on\" on [${c#* }] should be ${c%% *} and is $got)"; fail=1; }
@@ -112,7 +112,7 @@ grep -q 'and_like_this_1' "$W/nc.c" && grep -q 'and_like_this_2' "$W/nc.c" \
 "$CLI" tests/lexer/island-host.hbnf --backend=c > "$W/i.c" 2> "$W/err" || { echo "lexer: FAIL (island-host.hbnf: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/i.c")
 cat "$W/i.c" corpus/c/check.c > "$W/mi.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/mi.c" -o "$W/checki" 2> "$W/cc.txt" || { echo "lexer: FAIL (island-host.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/mi.c" -o "$W/checki" 2> "$W/cc.txt" || { echo "lexer: FAIL (island-host.hbnf: cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 for c in "ok <a b a>" "ok <>" "bad <c>"; do
 	printf '%s' "${c#* }" > "$W/t.txt"; got=$("$W/checki" "$W/t.txt" | cut -d' ' -f1)
 	[ "$got" = "${c%% *}" ] || { echo "lexer: FAIL (island hyperrule on [${c#* }] should be ${c%% *} and is $got)"; fail=1; }

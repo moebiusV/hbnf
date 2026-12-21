@@ -15,7 +15,7 @@ fail=0; n=0
 "$CLI" tests/zignest/cond.hbnf --backend=zig > "$W/g.zig" 2> "$W/err" || { echo "zignest: FAIL (does not generate: $(head -c 300 "$W/err"))"; exit 1; }
 "$CLI" tests/zignest/cond.hbnf --backend=c > "$W/c.c" 2> "$W/err" || { echo "zignest: FAIL (C does not generate)"; exit 1; }
 cat "$W/c.c" corpus/c/check.c > "$W/cm.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/c.c")" "$W/cm.c" -o "$W/cchk" || { echo "zignest: FAIL (C does not compile)"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/c.c")" "$W/cm.c" -o "$W/cchk" || { echo "zignest: FAIL (C does not compile)"; exit 1; }
 
 # the memory: every input of inputs.txt, the verdicts as C gives them, and no LEAK
 mkdir -p "$W/leak"; cp "$W/g.zig" tests/zignest/leak_main.zig tests/zignest/inputs.txt "$W/leak/"

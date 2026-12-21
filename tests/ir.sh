@@ -13,7 +13,7 @@ fail=0; n=0
 HBNF=$CLI sh scripts/gen-ir.sh "$W/gen" > /dev/null 2>&1 && cmp -s "$W/gen/hbnf-ir.c" ir/hbnf-ir.c || { echo "ir: FAIL (ir/hbnf-ir.c is not what grammars/irops.hbnf makes: sh scripts/gen-ir.sh)"; fail=1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' ir/hbnf-ir.c)
 cat ir/hbnf-ir.c corpus/c/check.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/m.c" -o "$W/chk" > "$W/cc.out" 2>&1 || { echo "ir: FAIL (the reader does not compile)"; head -5 "$W/cc.out"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/m.c" -o "$W/chk" > "$W/cc.out" 2>&1 || { echo "ir: FAIL (the reader does not compile)"; head -5 "$W/cc.out"; exit 1; }
 ok=0; refused=0
 for g in tests/*/*.hbnf grammars/*.hbnf grammars/*/*.hbnf corpus/*/*.hbnf corpus/*/*/*.hbnf; do
 	"$CLI" "$g" --backend=ir > "$W/a.ir" 2> /dev/null || { refused=$((refused + 1)); continue; }

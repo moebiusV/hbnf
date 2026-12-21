@@ -69,17 +69,17 @@ echo "== the generated parser, built as unwind's sources are =="
 sh "$here/strict-cc.sh" "$root" "$unwind" "$scratch/parse.c"
 
 echo "== compiling =="
-gcc -w -std=gnu11 -c $inc "$unwind/log.c" -o "$scratch/log.o"
-gcc -w -std=gnu11 -c $inc "$t/harness.c" -o "$scratch/harness.o"
-gcc -w -std=gnu11 -c $inc "$t/shims.c" -o "$scratch/shims.o"
-gcc -w -std=gnu11 -c $inc "$here/byteident/getaddrinfo_wrap.c" -o "$scratch/gaiwrap.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$unwind/log.c" -o "$scratch/log.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$t/harness.c" -o "$scratch/harness.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$t/shims.c" -o "$scratch/shims.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$here/byteident/getaddrinfo_wrap.c" -o "$scratch/gaiwrap.o"
 # parse.y calls calloc, strdup, strlen, memset and strlcpy with no
 # <stdlib.h> or <string.h>: on OpenBSD another header brings them in, here
 # nothing does, and an implicit bsearch() truncated lookup()'s pointer.
-gcc -w -std=gnu11 -c $inc -include stdlib.h -include string.h \
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc -include stdlib.h -include string.h \
 	"$scratch/parse_y.c" -o "$scratch/parse_y.o"
-gcc -w -std=gnu11 -c $inc -I "$scratch" -I "$repo/runtime" "$scratch/parse.c" -o "$scratch/parse.o"
-gcc -w -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_conf.c" -o "$scratch/hbnf_conf.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc -I "$scratch" -I "$repo/runtime" "$scratch/parse.c" -o "$scratch/parse.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_conf.c" -o "$scratch/hbnf_conf.o"
 
 echo "== linking =="
 wrap="-Wl,--wrap=getaddrinfo -Wl,--wrap=inet_pton"

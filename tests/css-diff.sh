@@ -71,7 +71,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-    cc -std=gnu11 -D_GNU_SOURCE -O1 -w -Iruntime -o "$W/$1" "$W/$1.m.c" 2> "$W/$1.cc" \
+    cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/$1" "$W/$1.m.c" 2> "$W/$1.cc" \
         || { echo "css-diff: FAIL (compile $1)"; head -5 "$W/$1.cc"; exit 1; }
 }
 build stylesheet; build declaration-list; build selector-list; build component-value-list

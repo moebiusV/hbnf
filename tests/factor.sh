@@ -20,7 +20,7 @@ for g in ladder ladder-union ladder-look; do
 	[ ! -s "$W/err" ] || { echo "factor: FAIL ($g warns: $(head -c 300 "$W/err"))"; fail=1; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 	cat "$W/p.c" corpus/c/check.c > "$W/m.c"
-	${CC:-cc} -O1 -w -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$root" "$W/m.c" -o "$W/check" 2> "$W/cc.err" \
+	${CC:-cc} -O1 -Wall -Werror -Wno-unused-function -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$root" "$W/m.c" -o "$W/check" 2> "$W/cc.err" \
 		|| { echo "factor: FAIL ($g does not compile: $(head -c 300 "$W/cc.err"))"; exit 1; }
 	while IFS="$(printf '\t')" read -r want input; do
 		n=$((n + 1))

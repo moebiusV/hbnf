@@ -43,7 +43,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -O1 -w -Iruntime -o "$W/y" "$W/m.c" 2> "$W/cc" \
+cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/y" "$W/m.c" 2> "$W/cc" \
     || { echo "yaml-suite: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 find "$S" -name in.yaml | sort > "$W/all"
 xargs "$W/y" < "$W/all" > "$W/out"

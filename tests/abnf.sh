@@ -28,7 +28,7 @@ int main(int argc, char **argv) {
     printf("FAIL %zu:%zu %s\n", l, c, err); return 1;
 }
 EOC
-	gcc -std=gnu11 -D_GNU_SOURCE -w -Itests/bsdinc "$W/m.c" -o "$W/t" \
+	gcc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/m.c" -o "$W/t" \
 	    || { echo "  FAIL: $1 does not compile"; rc=1; return 1; }
 }
 
@@ -754,7 +754,7 @@ int main(int argc, char **argv) {
     printf("%s\n", out.x ? "set" : "null"); return 0;
 }
 EOC
-	if gcc -std=gnu11 -D_GNU_SOURCE -w -Itests/bsdinc "$W/rdm.c" -o "$W/rd"; then
+	if gcc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/rdm.c" -o "$W/rd"; then
 		for want in "(5):null" "((5)):set"; do
 			in=${want%%:*}; exp=${want##*:}
 			got=$("$W/rd" "$in" 2>&1)
@@ -792,7 +792,7 @@ int main(int argc, char **argv) {
     printf("a=%s b=%s\n", out.a ? "set" : "null", out.b ? "set" : "null"); return 0;
 }
 EOC
-	if gcc -std=gnu11 -D_GNU_SOURCE -w -Itests/bsdinc "$W/stm.c" -o "$W/st"; then
+	if gcc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/stm.c" -o "$W/st"; then
 		for want in "foo:a=null b=set" "foo):a=set b=null"; do
 			in=${want%%:*}; exp=${want#*:}
 			got=$("$W/st" "$in" 2>&1)
@@ -819,7 +819,7 @@ int main(int argc, char **argv) {
     printf("alt=%d a=%s\n", (int)out._alt, out._alt == 1 ? (out.a ? "set" : "null") : (out.b ? "b-set" : "b-null")); return 0;
 }
 EOC
-	if gcc -std=gnu11 -D_GNU_SOURCE -w -Itests/bsdinc "$W/stom.c" -o "$W/sto"; then
+	if gcc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/stom.c" -o "$W/sto"; then
 		for want in "foo:alt=2 a=b-set" "foo):alt=1 a=set"; do
 			in=${want%%:*}; exp=${want#*:}
 			got=$("$W/sto" "$in" 2>&1)
@@ -839,7 +839,7 @@ fi
 # list's head, which is two pointers.  It used to be emitted as one of the
 # list's nodes by value, which is the C that would not compile (step 9a).
 if "$CLI" tests/abnf/recursive-via-list.hbnf --backend=c > "$W/rl.c" 2>"$W/err.txt"; then
-	if gcc -c -w -o /dev/null -Itests/bsdinc -xc "$W/rl.c" 2>"$W/cc.txt"; then
+	if gcc -c -Wall -Werror -Wno-unused-function -o /dev/null -Itests/bsdinc -xc "$W/rl.c" 2>"$W/cc.txt"; then
 		echo "  PASS [a list breaks the cycle, and the C compiles]"
 	else
 		echo "  FAIL [a list breaks the cycle, and the C compiles]: $(grep -m1 error "$W/cc.txt")"; rc=1

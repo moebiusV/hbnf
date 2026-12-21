@@ -13,7 +13,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 "$CLI" corpus/algol60/algol60.hbnf --backend=c --writer --ast > "$W/a60.c" 2> "$W/err" \
     || { echo "algol60-pp: FAIL (generate: $(head -c 300 "$W/err"))"; exit 1; }
-cc -std=gnu11 -D_GNU_SOURCE -w -include "$W/a60.c" -o "$W/pp" corpus/algol60/pp.c 2> "$W/cc" \
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -include "$W/a60.c" -o "$W/pp" corpus/algol60/pp.c 2> "$W/cc" \
     || { echo "algol60-pp: FAIL (compile)"; head -8 "$W/cc"; exit 1; }
 fail=0; n=0
 for f in corpus/algol60/tests/good/*.a60; do

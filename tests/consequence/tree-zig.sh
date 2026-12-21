@@ -19,7 +19,7 @@ if [ -n "$zig_run" ]; then
 			(cd "$d" && sh -c "$zb") > "$d/cc.txt" 2>&1
 		else
 			docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e ZIG_GLOBAL_CACHE_DIR=/tmp/zc -e ZIG_LOCAL_CACHE_DIR=/tmp/zl \
-				-v "$d":/w -w /w ada-toolchain:edge-full sh -c "$zb" > "$d/cc.txt" 2>&1
+				-v "$d":/w -Wall -Werror -Wno-unused-function /w ada-toolchain:edge-full sh -c "$zb" > "$d/cc.txt" 2>&1
 		fi
 		if [ -x "$d/m" ]; then
 			while IFS="$(printf '\t')" read -r want a b; do

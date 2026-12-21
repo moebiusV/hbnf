@@ -65,7 +65,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -O1 -w -Iruntime -o "$W/j" "$W/m.c" 2> "$W/cc" \
+cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/j" "$W/m.c" 2> "$W/cc" \
     || { echo "js-diff: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 rc=0
 "$PY" -I tests/js/oracle.py gen "$N" "$SEED" "$W/g" 2> "$W/gen.err" || { echo "js-diff: FAIL (oracle gen)"; exit 1; }

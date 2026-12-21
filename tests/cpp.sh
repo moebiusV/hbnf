@@ -41,12 +41,12 @@ toks() { python3 tools/cpp_tokens.py; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 cp tests/cpp-main.c "$W/main.c"
 cat "$W/p.c" "$W/main.c" > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/pp" 2> "$W/cc.txt" || { echo "cpp: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/pp" 2> "$W/cc.txt" || { echo "cpp: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 # the C99 grammar, to read what comes out
 "$CLI" corpus/c/c99.hbnf --backend=c > "$W/c99.c" 2> "$W/err" || { echo "cpp: FAIL (c99 does not generate: $(head -c 300 "$W/err"))"; exit 1; }
 croot=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/c99.c")
 cat "$W/c99.c" corpus/c/check.c > "$W/cm.c"
-cc -O1 -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$croot" "$W/cm.c" -o "$W/c99" 2> "$W/cc.txt" || { echo "cpp: FAIL (cc c99: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -O1 -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$croot" "$W/cm.c" -o "$W/c99" 2> "$W/cc.txt" || { echo "cpp: FAIL (cc c99: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 
 # ---- the harness checks itself
 selftest() {   # text, want (the tokens, joined by blanks)
@@ -109,7 +109,7 @@ sed '/^;/! { /cpp_predef\|cpp_unsplice/! { s/ => / =>> /; s/^\( *\)=> /\1=>> /; 
 "$CLI" "$W/cpp-rewind.hbnf" --backend=c > "$W/rw.c" 2> "$W/err"
 if [ -s "$W/rw.c" ] && grep -q 'hbnf_reread (.*, 0);' "$W/rw.c"; then
 	cat "$W/rw.c" "$W/main.c" > "$W/rwm.c"
-	cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/rwm.c" -o "$W/pp-rewind" 2> "$W/cc.txt" || bad "cc rewind: $(head -c 300 "$W/cc.txt")"
+	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/rwm.c" -o "$W/pp-rewind" 2> "$W/cc.txt" || bad "cc rewind: $(head -c 300 "$W/cc.txt")"
 	for f in tests/cpp/*.c; do
 		first=$(head -1 "$f")
 		printf '%s' "$first" | grep -q 'no rewind' && continue

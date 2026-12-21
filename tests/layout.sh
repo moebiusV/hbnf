@@ -16,7 +16,7 @@ fail=0
 "$CLI" corpus/json/json.hbnf --backend=c --layout=tape > "$W/j.c" 2> "$W/j.err" \
 	|| { echo "layout: FAIL (json: $(head -c 300 "$W/j.err"))"; fail=1; }
 cat "$W/j.c" tests/layout/dump.c > "$W/jm.c"
-${CC:-cc} -O1 -std=gnu11 -w -D_GNU_SOURCE -Iruntime -DOUT_T=json_t -o "$W/j" "$W/jm.c" 2> "$W/cc.err" \
+${CC:-cc} -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -D_GNU_SOURCE -Iruntime -DOUT_T=json_t -o "$W/j" "$W/jm.c" 2> "$W/cc.err" \
 	|| { echo "layout: FAIL (json does not compile: $(head -c 300 "$W/cc.err"))"; fail=1; }
 if [ -x "$W/j" ]; then
 	"$W/j" tests/layout/small.json > "$W/small.out"
@@ -31,7 +31,7 @@ fi
 "$CLI" corpus/yaml/yaml.hbnf --backend=c --root=yaml --layout=tape > "$W/y.c" 2> "$W/y.err" \
 	|| { echo "layout: FAIL (yaml: $(head -c 300 "$W/y.err"))"; fail=1; }
 cat "$W/y.c" tests/layout/dump.c > "$W/ym.c"
-${CC:-cc} -O1 -std=gnu11 -w -D_GNU_SOURCE -Iruntime -DOUT_T=yaml_t -o "$W/yd" "$W/ym.c" 2> "$W/cc.err" \
+${CC:-cc} -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -D_GNU_SOURCE -Iruntime -DOUT_T=yaml_t -o "$W/yd" "$W/ym.c" 2> "$W/cc.err" \
 	|| { echo "layout: FAIL (yaml does not compile: $(head -c 300 "$W/cc.err"))"; fail=1; }
 if [ -x "$W/yd" ]; then
 	"$W/yd" tests/layout/small.yaml > "$W/small-yaml.out"
@@ -60,7 +60,7 @@ printf 'layout tape\nprefix none\nwhitespace none\ntop = "(" *( top ) ")"\n' > "
 	|| { echo "layout: FAIL (the C grammar as a tape does not generate: $(head -c 300 "$W/c11t.err"))"; fail=1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/c11t.c")
 cat "$W/c11t.c" corpus/c/check.c > "$W/c11tm.c"
-if ${CC:-cc} -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" -Iruntime -Itests/bsdinc "$W/c11tm.c" -o "$W/c11tcheck" 2> "$W/cc.err"; then
+if ${CC:-cc} -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" -Iruntime -Itests/bsdinc "$W/c11tm.c" -o "$W/c11tcheck" 2> "$W/cc.err"; then
 	for kind in good bad; do
 		for f in corpus/c/tests/$kind/*.c; do
 			got=$("$W/c11tcheck" "$f" | cut -d' ' -f1); want=ok; [ $kind = bad ] && want=bad
@@ -78,7 +78,7 @@ fi
 	|| { echo "layout: FAIL (tailq: $(head -c 300 "$W/tl.err" "$W/tf.err"))"; fail=1; }
 cmp -s "$W/tl.c" "$W/tf.c" || { echo "layout: FAIL (layout tailq and --layout=tailq make different parsers)"; fail=1; }
 grep -q 'TAILQ_INSERT_TAIL' "$W/tl.c" || { echo "layout: FAIL (layout tailq does not make TAILQ lists)"; fail=1; }
-${CC:-cc} -std=gnu11 -w -Itests/bsdinc -c -o "$W/tl.o" "$W/tl.c" 2> "$W/cc.err" \
+${CC:-cc} -std=gnu11 -Wall -Werror -Wno-unused-function -Itests/bsdinc -c -o "$W/tl.o" "$W/tl.c" 2> "$W/cc.err" \
 	|| { echo "layout: FAIL (tailq does not compile: $(head -c 300 "$W/cc.err"))"; fail=1; }
 "$CLI" tests/layout/tailq-special.hbnf --backend=c > "$W/ts.c" 2> "$W/ts.err" \
 	|| { echo "layout: FAIL (tailq special: $(head -c 300 "$W/ts.err"))"; fail=1; }
@@ -92,7 +92,7 @@ printf 'prefix none\nlayout nonesuch\ntop = "a"\n' > "$W/n.hbnf"
 "$CLI" tests/layout/rb.hbnf --backend=c > "$W/rb.c" 2> "$W/rb.err" \
 	|| { echo "layout: FAIL (rb does not generate: $(head -c 300 "$W/rb.err"))"; fail=1; }
 cat "$W/rb.c" tests/layout/rb-main.c > "$W/rbm.c"
-${CC:-cc} -std=gnu11 -w -Ilayouts/rb -o "$W/rbm" "$W/rbm.c" 2> "$W/cc.err" \
+${CC:-cc} -std=gnu11 -Wall -Werror -Wno-unused-function -Ilayouts/rb -o "$W/rbm" "$W/rbm.c" 2> "$W/cc.err" \
 	|| { echo "layout: FAIL (rb does not compile: $(head -c 300 "$W/cc.err"))"; fail=1; }
 if [ -x "$W/rbm" ]; then
 	words=$(awk 'BEGIN { srand(5); for (i = 0; i < 4000; i++) printf "w%d ", int(rand() * 700) }')
@@ -105,7 +105,7 @@ fi
 # plain pointers without the views): all must compile
 for fl in "--ast --ast-tools" --writer --compare --idref --parents --no-compact; do
 	"$CLI" tests/layout/rb.hbnf --backend=c $fl > "$W/rbf.c" 2> "$W/rbf.err" \
-		&& ${CC:-cc} -std=gnu11 -w -Ilayouts/rb -c -o "$W/rbf.o" "$W/rbf.c" 2> "$W/cc.err" \
+		&& ${CC:-cc} -std=gnu11 -Wall -Werror -Wno-unused-function -Ilayouts/rb -c -o "$W/rbf.o" "$W/rbf.c" 2> "$W/cc.err" \
 		|| { echo "layout: FAIL (rb with $fl: $(head -c 300 "$W/rbf.err" "$W/cc.err"))"; fail=1; }
 done
 printf 'prefix none\nlayout rb\ntop = "(" *( word ) ")"\n' > "$W/nokey.hbnf"
@@ -118,7 +118,7 @@ printf 'prefix none\nlayout rb\ntop = "(" *( word ) ")"\n' > "$W/nokey.hbnf"
 if [ -s "$W/lw.c" ]; then
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/lw.c")
 	cat "$W/lw.c" tests/layout/dump.c > "$W/lwm.c"
-	${CC:-cc} -std=gnu11 -D_GNU_SOURCE -w -Iruntime "-DOUT_T=$root" "$W/lwm.c" -o "$W/lw" 2> "$W/cc.err" \
+	${CC:-cc} -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Iruntime "-DOUT_T=$root" "$W/lwm.c" -o "$W/lw" 2> "$W/cc.err" \
 		|| { echo "layout: FAIL (look-writes does not compile: $(head -c 300 "$W/cc.err"))"; fail=1; }
 	if [ -x "$W/lw" ]; then
 		printf 'a1a2a3!' > "$W/lw.txt"

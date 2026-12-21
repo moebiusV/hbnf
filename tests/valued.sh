@@ -15,7 +15,7 @@ run() {
 	"$CLI" tests/valued/$n.hbnf --backend=c > "$W/$n.c" 2> "$W/$n.err" \
 		|| { echo "valued: FAIL ($n: $(head -c 200 "$W/$n.err"))"; fail=1; cat > /dev/null; return; }
 	cat tests/valued/driver.c >> "$W/$n.c"
-	${CC:-cc} -std=gnu11 -w -o "$W/$n" "$W/$n.c" 2> "$W/cc.err" \
+	${CC:-cc} -std=gnu11 -Wall -Werror -Wno-unused-function -o "$W/$n" "$W/$n.c" 2> "$W/cc.err" \
 		|| { echo "valued: FAIL ($n: does not compile: $(head -c 300 "$W/cc.err"))"; fail=1; cat > /dev/null; return; }
 	while IFS== read -r input want; do
 		got=$("$W/$n" "$input")

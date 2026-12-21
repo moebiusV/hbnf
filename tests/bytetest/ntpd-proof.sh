@@ -50,19 +50,19 @@ sh "$here/strict-cc.sh" "$root" "$ntpd" "$scratch/parse.c"
 echo "== compiling ntpd + imsg + the generated parser + shims =="
 for f in log config constraint util ntp ntp_msg server client sensors \
 	ntp_dns control ntpd; do
-	gcc -w -std=gnu11 -c $inc "$ntpd/$f.c" -o "$scratch/$f.o"
+	gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$ntpd/$f.c" -o "$scratch/$f.o"
 done
 for f in imsg imsg-buffer; do
-	gcc -w -std=gnu11 -c $inc -I "$root/lib/libutil" "$root/lib/libutil/$f.c" \
+	gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc -I "$root/lib/libutil" "$root/lib/libutil/$f.c" \
 		-o "$scratch/$f.o"
 done
-gcc -w -std=gnu11 -c $inc -I "$repo/runtime" "$scratch/parse.c" -o "$scratch/parse.o"
-gcc -w -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_conf.c" -o "$scratch/hbnf_conf.o"
-gcc -w -std=gnu11 -c $inc "$here/ntpd-shims.c" -o "$scratch/shims.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc -I "$repo/runtime" "$scratch/parse.c" -o "$scratch/parse.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_conf.c" -o "$scratch/hbnf_conf.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$here/ntpd-shims.c" -o "$scratch/shims.o"
 # glibc fills sockaddrs in its own layout (no sin_len, AF_INET6 = 10); the
 # wrappers rewrite them into OpenBSD's, as byteident.sh does, so host() and
 # parse.y's address-family checks read them correctly.
-gcc -w -std=gnu11 -c $inc "$here/byteident/getaddrinfo_wrap.c" \
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$here/byteident/getaddrinfo_wrap.c" \
 	-o "$scratch/gaiwrap.o"
 
 echo "== what the rest of ntpd needs from its parser =="

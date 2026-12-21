@@ -13,12 +13,17 @@ trap 'rm -rf "$W"' EXIT
 command -v cc > /dev/null 2>&1 || { echo "std: SKIP (no C compiler)"; exit 0; }
 cxx=1; command -v g++ > /dev/null 2>&1 || cxx=0
 fail=0; n=0
+# The first warning in $W/cc, status 0 when there is one.  -Werror is not used for one known case: --layout=tape on a grammar that
+# writes its own tape (json-tape.hbnf) defines TAPE_IS_OPENER and TAPE_IS_TEXT twice (open: should hbnf refuse it?).
+warned() { grep 'warning:' "$W/cc" | grep -v 'TAPE_IS_\(OPENER\|TEXT\).*redefined' | grep -m1 .; }
 while IFS= read -r line; do
 	[ -n "$line" ] || continue
 	set -- $line; g=$1; shift; n=$((n + 1)); f=$W/p$n.c
 	"$CLI" "$g" "$@" --backend=c > "$f" 2> "$W/err" || { echo "std: FAIL ($line does not generate: $(head -c 200 "$W/err"))"; fail=1; continue; }
-	cc -std=gnu99 -D_XOPEN_SOURCE=700 -Werror=implicit-function-declaration -w -I runtime -c "$f" -o /dev/null 2> "$W/cc" || { echo "std: FAIL ($line, C99: $(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
-	[ $cxx = 0 ] || g++ -x c++ -std=gnu++11 -D_XOPEN_SOURCE=700 -w -I runtime -fsyntax-only "$f" 2> "$W/cc" || { echo "std: FAIL ($line, C++: $(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
+	cc -std=gnu99 -D_XOPEN_SOURCE=700 -Werror=implicit-function-declaration -Wall -Wno-unused-function -I runtime -c "$f" -o /dev/null 2> "$W/cc" || { echo "std: FAIL ($line, C99: $(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
+	! warned || { echo "std: FAIL ($line, C99: $(warned | cut -c1-160))"; fail=1; }
+	[ $cxx = 0 ] || g++ -x c++ -std=gnu++11 -D_XOPEN_SOURCE=700 -Wall -Wno-unused-function -I runtime -fsyntax-only "$f" 2> "$W/cc" || { echo "std: FAIL ($line, C++: $(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
+	[ $cxx = 0 ] || ! warned || { echo "std: FAIL ($line, C++: $(warned | cut -c1-160))"; fail=1; }
 	rm -f "$f"
 done <<'GRAMMARS'
 corpus/json/json.hbnf

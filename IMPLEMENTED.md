@@ -138,6 +138,7 @@
 - [x] **OpenBSD `obconf` daemons** (`grammars/`, `bindings/`, `tests/bytetest/`): `bgpd`, `httpd`, `ldpd`, `ntpd`, `ospfd`, `pfctl`, `relayd`, `smtpd`, `vmctl` — byte-identical against OpenBSD `parse.y`, with C/Rust/Zig/Ada FFI bindings.
 
 ### Test, Benchmark & Packaging Tooling
+- [x] **Warnings on in tests:** the suites compile generated C with `-Wall -Werror -Wno-unused-function` (`std.sh` checks its warnings itself), and `tests/warnings.sh` fails on a bare `-w` to a C compiler.
 - [x] **Test suites (`tests/`):** Differential tests, round-trip checks, byte-identity suites, `check.sh`, `consequence.sh`, `setlogic.sh`, `column.sh`, `cpp.sh`, `cobol.sh`, `cobol-copy.sh`, `znclog.sh`, `emit.sh`, `wire.sh`, `layout.sh`, `tapecap.sh`, `upscope.sh`, `operators.sh`.
 - [x] **Benchmark harness (`bench/`):** `run.sh`, `libs.sh`, `cspeed.sh`, `scalar.sh`, `notation.sh`, `tokens.sh`, `xml-conformance.sh`, Haskell/Raku/ANTLR/PEG/yacc/tree-sitter comparisons, `update-docs.sh` doc-table updater.
 - [x] **Build & packaging:** `ada-toolchain` Docker image, Alpine Linux packaging (`aports`), static binary builds, `gprbuild`/`gnatmake` project files.

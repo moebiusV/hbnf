@@ -92,7 +92,7 @@ while IFS="$(printf '\t')" read -r name parsey struct header extras idirs; do
 		IFS=$oldIFS
 	fi
 
-	if gcc -w $inc "$probe" -o "$scratch/${name}.dump" 2>"$scratch/${name}.err"; then
+	if gcc -Wall -Werror -Wno-unused-function $inc "$probe" -o "$scratch/${name}.dump" 2>"$scratch/${name}.err"; then
 		printf 'conf %-24s ' "$struct"
 		"$scratch/${name}.dump"
 		pass=$((pass+1))

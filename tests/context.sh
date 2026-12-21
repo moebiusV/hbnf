@@ -26,7 +26,7 @@ fi
     || { echo "context: FAIL (ctxhash generate: $(head -c 300 "$W/err"))"; exit 1; }
 cat "$W/h.c" corpus/c/check.c > "$W/hm.c"
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/h.c")
-cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/hm.c" -o "$W/hash" 2> "$W/cc.txt" \
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/hm.c" -o "$W/hash" 2> "$W/cc.txt" \
     || { echo "context: FAIL (ctxhash compile)"; head -8 "$W/cc.txt"; exit 1; }
 printf 'xyz' > "$W/in.txt"
 "$W/hash" "$W/in.txt" > "$W/hash.out" 2>&1 \

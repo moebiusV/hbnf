@@ -17,7 +17,7 @@ D=corpus/cobol
 "$CLI" $D/cobol.hbnf --backend=c > "$W/cobol.c" 2> "$W/err" || { echo "cobol: FAIL (generate)"; grep -v warning "$W/err" | head -5; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/cobol.c")
 cat "$W/cobol.c" corpus/c/check.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/m.c" -o "$W/check" || { echo "cobol: FAIL (cc)"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/m.c" -o "$W/check" || { echo "cobol: FAIL (cc)"; exit 1; }
 
 fail=0; n=0; ref=0
 for kind in good bad; do
@@ -71,7 +71,7 @@ fi
 "$CLI" $D/cobol-fixed.hbnf --root=compilation-group --backend=c > "$W/fixed.c" 2> "$W/err" || { echo "cobol: FAIL (generate the fixed format)"; grep -v warning "$W/err" | head -5; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/fixed.c")
 cat "$W/fixed.c" corpus/c/check.c > "$W/mf.c"
-cc -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" "$W/mf.c" -o "$W/checkf" || { echo "cobol: FAIL (cc, fixed format)"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/mf.c" -o "$W/checkf" || { echo "cobol: FAIL (cc, fixed format)"; exit 1; }
 nf=0
 for kind in good bad; do
 	for f in $D/tests/fixed/$kind/*.cob; do

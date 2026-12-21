@@ -15,7 +15,7 @@ G=tests/operators/cxx-operators.hbnf
 "$CLI" $G --backend=c > "$W/o.c" 2> "$W/err" || { echo "operators: FAIL (does not generate: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/o.c")
 cat "$W/o.c" corpus/c/check.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -w -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/chk" 2> "$W/cc.txt" || { echo "operators: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/chk" 2> "$W/cc.txt" || { echo "operators: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 CASES="$W/cases.txt"
 cat > "$CASES" <<'EOF'
 ok	operator+;
