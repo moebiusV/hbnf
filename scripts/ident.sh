@@ -9,14 +9,19 @@ cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
-n=0; bad=0
-for g in tests/*/*.hbnf grammars/*.hbnf grammars/*/*.hbnf corpus/*/*.hbnf corpus/*/*/*.hbnf; do
+# one grammar under one set of options: a line when the two differ
+export OLD="$old" NEW="$new"
+one='w=$(mktemp -d); "$OLD" "$0" $1 > "$w/a" 2> "$w/ae"; a=$?; "$NEW" "$0" $1 > "$w/b" 2> "$w/be"; b=$?
+	[ $a = $b ] && cmp -s "$w/a" "$w/b" && cmp -s "$w/ae" "$w/be" || echo "ident: DIFFERS $0 $1"; rm -rf "$w"'
+# the largest grammars first, so that the slow ones do not run alone at the end
+for g in $(ls -S tests/*/*.hbnf grammars/*.hbnf grammars/*/*.hbnf corpus/*/*.hbnf corpus/*/*/*.hbnf); do
 	for o in "--backend=c" "--backend=rust" "--backend=zig" "--backend=ada" "--backend=c --ast" "--backend=c --writer" "--backend=rust --ast"; do
-		"$old" "$g" $o > "$W/a" 2> "$W/ae"; a=$?
-		"$new" "$g" $o > "$W/b" 2> "$W/be"; b=$?
-		n=$((n + 1))
-		[ $a = $b ] && cmp -s "$W/a" "$W/b" && cmp -s "$W/ae" "$W/be" || { echo "ident: DIFFERS $g $o"; bad=$((bad + 1)); }
+		printf '%s\0%s\0' "$g" "$o"
 	done
-done
+done > "$W/runs"
+n=$(($(tr -cd '\0' < "$W/runs" | wc -c) / 2))
+xargs -0 -n 2 -P "${JOBS:-$(nproc)}" sh -c "$one" < "$W/runs" 2>/dev/null > "$W/diffs" || true
+sort "$W/diffs"
+bad=$(grep -c . "$W/diffs")
 echo "ident: $n runs, $bad different"
-[ $bad = 0 ]
+[ "$bad" = 0 ]
