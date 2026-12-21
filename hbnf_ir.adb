@@ -751,14 +751,6 @@ package body HBNF_IR is
       then
          return null;
       end if;
-      --  a choice of single names is a union, which is not written this way yet
-      declare
-         Bs : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (R.Pattern);
-      begin
-         if (for all B of Bs => B.First = B.Last and then R.Pattern (B.First).Kind = Name) then
-            return null;
-         end if;
-      end;
       return Choice_Of (Rules, La, R, R.Pattern);
    end Plain_Choice;
 

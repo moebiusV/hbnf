@@ -61,6 +61,10 @@ case $got in *'(list 1 inf (seq (skip) (call item'*) ;; *) echo "ir: FAIL (a lis
 printf 'e = n | e "+" n\nn = u8\n' > "$W/lr.hbnf"
 got=$("$CLI" "$W/lr.hbnf" --backend=ir 2> /dev/null | sed -n '/rule e/,/rule n/p' | grep -E '^ +\((left-loop|branch)' | tr -d '\n' | tr -s ' ')
 case $got in *'(left-loop (branch 1'*'(branch 2'*) ;; *) echo "ir: FAIL (left recursion dumps as:$got)"; fail=1 ;; esac
+# a choice of single names: each branch one step
+printf 'doc = u8 | name\nname = 1*0x61..0x7A\n' > "$W/un.hbnf"
+got=$("$CLI" "$W/un.hbnf" --backend=ir 2> /dev/null | sed -n '/rule doc/,/rule name/p' | grep -E '^ +\((choose|branch|scan|call)' | tr -d '\n' | tr -s ' ')
+case $got in *'(choose (branch 1'*'(scan u8'*'(branch 2'*'(call name'*) ;; *) echo "ir: FAIL (a union dumps as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

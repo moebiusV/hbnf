@@ -157,10 +157,15 @@ and
 are hints: the bytes a branch's first and second byte can be, in hexadecimal, ranges with a hyphen (for a letter both cases are
 meant).  A backend that ignores them is still correct; the C backend dispatches and skips branches with them, the Rust backend
 does not use them.
+A choice of single names (\fBint | i64\fR) is this node too, each branch one
+.B call
+or
+.BR scan :
+a backend may read it as a value, the first that matches (a union), or as fields.  The C backend keeps a tagged union where the
+types differ, the Rust backend one integer: what must agree is what is accepted and which branch wins.
 Not yet written this way:
 .B /
-guards, and a choice of single names (a
-.BR union ).
+guards.
 .TP
 .BI "(call " rule ")"
 a use of another rule.

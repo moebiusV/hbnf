@@ -10408,35 +10408,63 @@ Plain_Scope;
             --  A scalar union (str | word, ipv4 | ipv6): try each branch as a
             --  single scalar read; the first that matches yields the value.
             declare
-               St : Natural := 1;
-            begin
-               for K in 1 .. Natural (P.Length) + 1 loop
-                  if K > Natural (P.Length) or else P (K).Kind = Alt then
-                     if St <= K - 1 then
-                        declare
-                           E : constant Element_Access := P (St);
-                        begin
-                           if E.Kind = Name
-                             and then Is_Core (To_String (E.Name))
-                           then
-                              Append (Buf, "    { size_t n = "
-                                & Scalar_Scan_Fn (Rules, To_String (E.Name))
-                                & "(p->text, p->pos, p->len); if (n"
-                                & Scalar_Guard (To_String (E.Name), "n")
-                                & ") { *out = "
-                                & Scalar_Value (To_String (E.Name), "n")
-                                & "; p->pos += n; return true; } }");
-                              Append (Buf, LF);
-                           elsif E.Kind = Name then
-                              Append (Buf, "    if (parse_rule_"
-                                & C_Name (To_String (E.Name)) & "(p, out)) return true;");
-                              Append (Buf, LF);
-                           end if;
-                        end;
-                     end if;
-                     St := K + 1;
+               use type HBNF_IR.Node_Access;
+               Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Choice (Rules, La, Idx);
+
+               --  One branch: the value of a core type scanned, or another rule's, the first that matches.
+               procedure Branch (Core : Boolean; Name : String) is
+               begin
+                  if Core then
+                     Append (Buf, "    { size_t n = " & Scalar_Scan_Fn (Rules, Name) & "(p->text, p->pos, p->len); if (n"
+                       & Scalar_Guard (Name, "n") & ") { *out = " & Scalar_Value (Name, "n") & "; p->pos += n; return true; } }");
+                  else
+                     Append (Buf, "    if (parse_rule_" & C_Name (Name) & "(p, out)) return true;");
                   end if;
-               end loop;
+                  Append (Buf, LF);
+               end Branch;
+            begin
+               if Node /= null then
+                  --  the branches in the order written, the steps they share put back in front of each
+                  for Br of HBNF_IR.Flattened (Node).Kids loop
+                     declare
+                        Step : constant HBNF_IR.Node_Access := Br.Kids (1).Kids.Last_Element;
+                     begin
+                        Branch (HBNF_IR.Op (Step) = "scan", HBNF_IR.Text (Step, 1));
+                     end;
+                  end loop;
+               else
+                  declare
+                     St : Natural := 1;
+                  begin
+                  for K in 1 .. Natural (P.Length) + 1 loop
+                     if K > Natural (P.Length) or else P (K).Kind = Alt then
+                        if St <= K - 1 then
+                           declare
+                              E : constant Element_Access := P (St);
+                           begin
+                              if E.Kind = Name
+                                and then Is_Core (To_String (E.Name))
+                              then
+                                 Append (Buf, "    { size_t n = "
+                                   & Scalar_Scan_Fn (Rules, To_String (E.Name))
+                                   & "(p->text, p->pos, p->len); if (n"
+                                   & Scalar_Guard (To_String (E.Name), "n")
+                                   & ") { *out = "
+                                   & Scalar_Value (To_String (E.Name), "n")
+                                   & "; p->pos += n; return true; } }");
+                                 Append (Buf, LF);
+                              elsif E.Kind = Name then
+                                 Append (Buf, "    if (parse_rule_"
+                                   & C_Name (To_String (E.Name)) & "(p, out)) return true;");
+                                 Append (Buf, LF);
+                              end if;
+                           end;
+                        end if;
+                        St := K + 1;
+                     end if;
+                  end loop;
+                  end;
+               end if;
             end;
             Append (Buf, "    fail(p, ""a " & NM & """, 0, p->text + p->pos, 0);");
             Append (Buf, LF);

@@ -4808,33 +4808,60 @@ package body HBNF_Rust is
             --  A scalar union (str | word, ipv4 | ipv6): try each branch as a
             --  single scalar read; the first that matches yields the value.
             declare
-               St : Natural := 1;
-            begin
-               for K in 1 .. Natural (P.Length) + 1 loop
-                  if K > Natural (P.Length) or else P (K).Kind = Alt then
-                     if St <= K - 1 then
-                        declare
-                           E : constant Element_Access := P (St);
-                        begin
-                           if E.Kind = Name
-                             and then Is_Core (To_String (E.Name))
-                           then
-                              Append (Buf, "    { let n = " & Scan_Call (To_String (E.Name))
-                                & "; if n > 0" & Scalar_Guard (To_String (E.Name))
-                                & " { let r = " & Scalar_Value (To_String (E.Name))
-                                & "; p.pos += n; return Ok(r); } }");
-                              Append (Buf, LF);
-                           elsif E.Kind = Name then
-                              Append (Buf, "    if let Ok(r) = parse_"
-                                & Rust_Snake (To_String (E.Name))
-                                & "(p) { return Ok(r); }");
-                              Append (Buf, LF);
-                           end if;
-                        end;
-                     end if;
-                     St := K + 1;
+               use type HBNF_IR.Node_Access;
+               Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Choice (Rules, HBNF_Lookahead.Analyze (Rules), Idx);
+
+               --  One branch: the value of a core type scanned, or another rule's, the first that matches.
+               procedure Branch (Core : Boolean; Name : String) is
+               begin
+                  if Core then
+                     Append (Buf, "    { let n = " & Scan_Call (Name) & "; if n > 0" & Scalar_Guard (Name)
+                       & " { let r = " & Scalar_Value (Name) & "; p.pos += n; return Ok(r); } }");
+                  else
+                     Append (Buf, "    if let Ok(r) = parse_" & Rust_Snake (Name) & "(p) { return Ok(r); }");
                   end if;
-               end loop;
+                  Append (Buf, LF);
+               end Branch;
+            begin
+               if Node /= null then
+                  for Br of HBNF_IR.Flattened (Node).Kids loop
+                     declare
+                        Step : constant HBNF_IR.Node_Access := Br.Kids (1).Kids.Last_Element;
+                     begin
+                        Branch (HBNF_IR.Op (Step) = "scan", HBNF_IR.Text (Step, 1));
+                     end;
+                  end loop;
+               else
+                  declare
+                     St : Natural := 1;
+                  begin
+                  for K in 1 .. Natural (P.Length) + 1 loop
+                     if K > Natural (P.Length) or else P (K).Kind = Alt then
+                        if St <= K - 1 then
+                           declare
+                              E : constant Element_Access := P (St);
+                           begin
+                              if E.Kind = Name
+                                and then Is_Core (To_String (E.Name))
+                              then
+                                 Append (Buf, "    { let n = " & Scan_Call (To_String (E.Name))
+                                   & "; if n > 0" & Scalar_Guard (To_String (E.Name))
+                                   & " { let r = " & Scalar_Value (To_String (E.Name))
+                                   & "; p.pos += n; return Ok(r); } }");
+                                 Append (Buf, LF);
+                              elsif E.Kind = Name then
+                                 Append (Buf, "    if let Ok(r) = parse_"
+                                   & Rust_Snake (To_String (E.Name))
+                                   & "(p) { return Ok(r); }");
+                                 Append (Buf, LF);
+                              end if;
+                           end;
+                        end if;
+                        St := K + 1;
+                     end if;
+                  end loop;
+                  end;
+               end if;
             end;
             Append (Buf, "    return Err(p.fail(""a " & NM & """));");
             Append (Buf, LF);

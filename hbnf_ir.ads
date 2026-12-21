@@ -97,7 +97,8 @@ package HBNF_IR is
    --  the shared steps once, then each item tried from just after them.  A backend may flatten that (Flattened).  The branches are tried in the order written; one that fails gives back its position, the contexts it
    --  bound and what its `into`s set.  N is the branch as written.  `starts` and `then` are hints: the bytes the first and second
    --  can be (both cases are meant for a letter); a backend that ignores them is still correct.
-   --  Not yet here: `/` guards, a choice of single names (a union).
+   --  A choice of single names (`x = int | i64`) is this node too, each branch one `call` or `scan`: a backend may read it as a
+   --  value, the first that matches (a union), or as fields.  Not yet here: `/` guards.
    function Plain_Choice
      (Rules : HBNF_Grammar.Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive) return Node_Access;
 

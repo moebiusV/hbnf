@@ -225,6 +225,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
      - [x] branches that begin alike (`shared` inside `choose`).
      - [x] a repeated item (`list`), a value or a group of plain runs.
      - [x] left recursion (`left-loop` in a `list`).
+     - [x] unions: a choice of single names is a `choose` of one-step branches; a backend reads it as a value or as fields.
      - [ ] unions, lists, sequences, ladders, valued rules.
    - **Nodes for sequences and choices (approved by the author 2026-12-21; `seq` is built, the rest follows in the order below).**  For `item = "new" name ";" | "new" num ";"`:
 
