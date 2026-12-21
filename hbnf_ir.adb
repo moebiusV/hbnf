@@ -7,6 +7,7 @@ pragma Ada_2022;
 --  copyright notice and this permission notice appear in all copies.
 
 with Ada.Characters.Latin_1;
+with HBNF_Shape;
 with HBNF_Wire;
 
 package body HBNF_IR is
@@ -46,6 +47,45 @@ package body HBNF_IR is
    begin
       N.Kids.Append (Kid);
    end Add;
+
+   function Op (N : Node_Access) return String is (To_String (N.Op));
+
+   function Text (N : Node_Access; I : Positive) return String is
+     (if I <= Natural (N.Atoms.Length) then To_String (N.Atoms (I).Text) else "");
+
+   function Has (N : Node_Access; S : String) return Boolean is
+     (for some A of N.Atoms => not A.Quoted and then To_String (A.Text) = S);
+
+   function Literal_Choice (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+      R : constant Rule := Rules (Idx);
+      N : Node_Access;
+   begin
+      if R.Jet_Code /= Null_Unbounded_String
+        or else not HBNF_Shape.Is_Pure_Literal_Alt (R.Pattern)
+        or else Is_Char_Rule (Rules, To_String (R.Name))
+      then
+         return null;
+      end if;
+      N := Make ("literals");
+      for E of R.Pattern loop
+         if E.Kind = Literal then
+            declare
+               L : constant Node_Access := Make ("lit");
+               S : constant String := To_String (E.Lit);
+            begin
+               Str (L, S);
+               if E.No_Case then
+                  Sym (L, "nocase");
+               end if;
+               Sym (L, (if Keyword_Literal (S) then "word"
+                        elsif Boundary_Literal (S) and then R.Whitespace /= Null_Unbounded_String then "boundary"
+                        else "bytes"));
+               Add (N, L);
+            end;
+         end if;
+      end loop;
+      return N;
+   end Literal_Choice;
 
    --  A string as irops.hbnf reads it: `"` and `\` and the control characters escaped, bytes of 0x80 and over as they are.
    function Quote (S : String) return String is
@@ -272,9 +312,11 @@ package body HBNF_IR is
    function Dump (Rules : Rule_Vectors.Vector) return Node_Access is
       Prog : constant Node_Access := Make ("program");
    begin
-      for R of Rules loop
+      for Idx in 1 .. Natural (Rules.Length) loop
          declare
+            R : constant Rule := Rules (Idx);
             N : constant Node_Access := Make ("rule");
+            Choice_Of_Literals : constant Node_Access := Literal_Choice (Rules, Idx);
          begin
             Sym (N, Symbol (To_String (R.Name)));
             if R.Whitespace /= Null_Unbounded_String then
@@ -293,6 +335,8 @@ package body HBNF_IR is
                   Str (J, To_String (R.Jet_Code));
                   Add (N, J);
                end;
+            elsif Choice_Of_Literals /= null then
+               Add (N, Choice_Of_Literals);
             else
                Add (N, Elements (R.Pattern, R.Whitespace /= Null_Unbounded_String));
             end if;

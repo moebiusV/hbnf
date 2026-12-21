@@ -55,4 +55,14 @@ package HBNF_IR is
    --  repeat written `(repeat MIN MAX x)` (MAX `inf` when unbounded) and an option `(opt x)`.
    function Dump (Rules : HBNF_Grammar.Rule_Vectors.Vector) return Node_Access;
 
+   --  Rule Idx as a choice of literals, or null when it is not one: `(literals (lit TEXT [nocase] MATCH)...)`, tried in the order
+   --  written, the value being the place of the one that matched.  MATCH says where the literal may end: `word` (the whole word at the
+   --  position is the literal), `boundary` (no word character may follow) or `bytes` (anywhere).
+   function Literal_Choice (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
+
+   --  Reading a node: its operation, its atom I ("" past the end) and whether one of its atoms is the symbol S.
+   function Op (N : Node_Access) return String;
+   function Text (N : Node_Access; I : Positive) return String;
+   function Has (N : Node_Access; S : String) return Boolean;
+
 end HBNF_IR;

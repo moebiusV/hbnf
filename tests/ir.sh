@@ -24,6 +24,11 @@ done
 [ $ok -ge 250 ] || { echo "ir: FAIL (only $ok grammars dumped; the repository has more than 250)"; fail=1; }
 "$CLI" tests/boundary/words.hbnf --backend=ir > "$W/b1.ir" 2> /dev/null; "$CLI" tests/boundary/words.hbnf --backend=ir > "$W/b2.ir" 2> /dev/null
 cmp -s "$W/b1.ir" "$W/b2.ir" && [ -s "$W/b1.ir" ] || { echo "ir: FAIL (the dump is not the same twice)"; fail=1; }
+# a choice of literals is the node the C and Rust backends write it from, each literal with where it may end
+printf 'top = *item\nitem = color word\ncolor = "red" | i"in" | "<"\n' > "$W/l.hbnf"
+got=$("$CLI" "$W/l.hbnf" --backend=ir 2> /dev/null | grep '^      (lit ' | tr -d '\n' | tr -s ' ')
+want=' (lit "red" word) (lit "in" nocase word) (lit "<" bytes)))'
+[ "$got" = "$want" ] || { echo "ir: FAIL (a choice of literals dumps as:$got)"; fail=1; }
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

@@ -741,6 +741,9 @@ package HBNF_Grammar is
    --  (`§26/34 & 51`).  A literal of one letter is a character (an alphabet).  The emitters add that the rule skips white space.
    function Boundary_Literal (Lit : String) return Boolean;
 
+   --  A literal the word scanner matches: letter- or `_`-led, and in the keyword table when there is one.
+   function Keyword_Literal (Lit : String) return Boolean;
+
    --  Does any phrase rule of Rules hold such a literal?  (A backend writes its whole-word matchers when it does.)
    function Uses_Boundary (Rules : Rule_Vectors.Vector) return Boolean;
 

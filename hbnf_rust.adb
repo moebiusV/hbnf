@@ -3,6 +3,7 @@ pragma Ada_2022;
 with Ada.Characters.Handling;
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
+with HBNF_IR;
 with HBNF_Template;
 with HBNF_Shape;
 with HBNF_Compilable;
@@ -2835,15 +2836,7 @@ package body HBNF_Rust is
       --  A letter-led literal is a keyword: matched by the `word` scanner, so
       --  `in` never matches the front of `input`.  Any other literal compares
       --  bytes.  (Same rule as the C backend's.)
-      function Is_Keyword_Lit (S : String) return Boolean is
-        (HBNF_Grammar.Keywords_Apply
-         and then S'Length > 0
-         and then (S (S'First) in 'a' .. 'z'
-                   or else S (S'First) in 'A' .. 'Z'
-                   or else S (S'First) = '_')
-         and then (HBNF_Grammar.Keyword_Table.Is_Empty
-                   or else HBNF_Grammar.Keyword_Table.Contains
-                             (To_Unbounded_String (S))));
+      function Is_Keyword_Lit (S : String) return Boolean renames HBNF_Grammar.Keyword_Literal;
 
       --  A letter-led literal of a phrase rule is a whole word (`§26/34 & 51`): see HBNF_Grammar.Boundary_Literal.
       function Lit_Fn (Owner : Natural; No_Case : Boolean; Lit : String) return String is
@@ -4494,41 +4487,34 @@ package body HBNF_Rust is
                Append (Buf, LF);
             end;
          elsif Is_Enum then
-            --  Each alternative matches its literal at the position, in order:
-            --  a keyword by the `word` scanner, any other literal by its bytes.
+            --  The IR's `literals`, lowered: one test each, in order, and the value is the place of the one that matched.
             declare
-               Lits   : String_Vectors.Vector;
-               Names  : String_Vectors.Vector;
-               St     : Natural := 1;
-               Branch : Natural := 0;
+               Node  : constant HBNF_IR.Node_Access := HBNF_IR.Literal_Choice (Rules, Idx);
+               Lits  : String_Vectors.Vector;
+               Names : String_Vectors.Vector;
+               Expected : U;
 
-               function Lit_At (L : Element_Access) return String is
-                  S  : constant String := To_String (L.Lit);
+               function Lit_At (K : HBNF_IR.Node_Access) return String is
+                  S  : constant String := HBNF_IR.Text (K, 1);
                   NL : constant String := Img (S'Length);
                   B  : constant String := "p.text.as_bytes()";
                   Sl : constant String := B & "[p.pos..p.pos + " & NL & "]";
                   Eq : constant String :=
-                    (if L.No_Case
+                    (if HBNF_IR.Has (K, "nocase")
                      then Sl & ".eq_ignore_ascii_case(""" & Rust_Escape (S)
                           & """.as_bytes())"
                      else Sl & " == *""" & Rust_Escape (S) & """.as_bytes()");
                begin
-                  if Is_Keyword_Lit (S) then
+                  if HBNF_IR.Has (K, "word") then
                      return "scan_word(" & B & ", p.pos, p.text.len()) == "
                        & NL & " && " & Eq;
                   end if;
                   return "p.pos + " & NL & " <= p.text.len() && " & Eq
-                    & (if HBNF_Grammar.Boundary_Literal (S) and then Rules (Idx).Whitespace /= Null_Unbounded_String
-                       then " && p.lit_end(" & NL & ")" else "");
+                    & (if HBNF_IR.Has (K, "boundary") then " && p.lit_end(" & NL & ")" else "");
                end Lit_At;
             begin
-               for K in 1 .. Natural (P.Length) + 1 loop
-                  if K > Natural (P.Length) or else P (K).Kind = Alt then
-                     if St <= K - 1 and then P (St).Kind = Literal then
-                        Lits.Append (P (St).Lit);
-                     end if;
-                     St := K + 1;
-                  end if;
+               for L of Node.Kids loop
+                  Lits.Append (To_Unbounded_String (HBNF_IR.Text (L, 1)));
                end loop;
                Names := Enum_Names (Lits);
 
@@ -4536,40 +4522,20 @@ package body HBNF_Rust is
                  & RT & """)); }");
                Append (Buf, LF);
                Append (Buf, "    let r = ");
-               St := 1;
-               for K in 1 .. Natural (P.Length) + 1 loop
-                  if K > Natural (P.Length) or else P (K).Kind = Alt then
-                     if St <= K - 1 and then P (St).Kind = Literal then
-                        Append (Buf, (if Branch = 0 then "if " else " else if ")
-                          & Lit_At (P (St)) & " { p.pos += "
-                          & Img (To_String (P (St).Lit)'Length) & "; "
-                          & RT & "::" & RT & "_"
-                          & To_String (Names (Branch + 1)) & " }");
-                        Branch := Branch + 1;
-                     end if;
-                     St := K + 1;
-                  end if;
+               for Branch in 1 .. Natural (Node.Kids.Length) loop
+                  declare
+                     K : constant HBNF_IR.Node_Access := Node.Kids (Branch);
+                  begin
+                     Append (Buf, (if Branch = 1 then "if " else " else if ")
+                       & Lit_At (K) & " { p.pos += "
+                       & Img (HBNF_IR.Text (K, 1)'Length) & "; "
+                       & RT & "::" & RT & "_"
+                       & To_String (Names (Branch)) & " }");
+                     Append (Expected, (if Branch = 1 then "" else " or ") & "`" & Rust_Escape (HBNF_IR.Text (K, 1)) & "`");
+                  end;
                end loop;
+               Append (Buf, " else { return Err(p.fail(""" & To_String (Expected) & """)); };");
             end;
-            Append (Buf, " else { return Err(p.fail(""");
-            declare
-               St    : Natural := 1;
-               First : Boolean := True;
-            begin
-               for K in 1 .. Natural (P.Length) + 1 loop
-                  if K > Natural (P.Length) or else P (K).Kind = Alt then
-                     if St <= K - 1 and then P (St).Kind = Literal then
-                        if not First then
-                           Append (Buf, " or ");
-                        end if;
-                        Append (Buf, "`" & Rust_Escape (To_String (P (St).Lit)) & "`");
-                        First := False;
-                     end if;
-                     St := K + 1;
-                  end if;
-               end loop;
-            end;
-            Append (Buf, """)); };");
             Append (Buf, LF);
             Append (Buf, "    Ok(r)");
             Append (Buf, LF);

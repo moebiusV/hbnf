@@ -58,6 +58,18 @@ an unordered union.
 .BI "(lit " """text""" " [nocase] [value " n "])"
 a literal.
 .TP
+.BI "(literals (lit " """text""" " [nocase] " match ")...)"
+a rule that is a choice of literals: they are tried in the order written, and the rule's value is the place of the one that matched.
+.I match
+says where the literal may end:
+.B word
+(the whole word at the position is the literal),
+.B boundary
+(no word character may follow) or
+.B bytes
+(anywhere).
+The C and Rust backends write such a rule from this node.
+.TP
 .BI "(call " rule ")"
 a use of another rule.
 .TP

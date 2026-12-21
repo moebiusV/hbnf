@@ -18000,6 +18000,12 @@ package body HBNF_Grammar is
    function Keywords_Apply return Boolean is
      (Words_Used or else not Keyword_Words.Is_Empty);
 
+   function Keyword_Literal (Lit : String) return Boolean is
+     (Keywords_Apply
+      and then Lit'Length > 0
+      and then Lit (Lit'First) in 'a' .. 'z' | 'A' .. 'Z' | '_'
+      and then (Keyword_Table.Is_Empty or else Keyword_Table.Contains (Ada.Strings.Unbounded.To_Unbounded_String (Lit))));
+
    function Boundary_Literal (Lit : String) return Boolean is
      (not Keywords_Apply
       and then Lit'Length > 1

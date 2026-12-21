@@ -5,6 +5,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with HBNF_IR;
 with HBNF_Template;
 with HBNF_Wire;
 with HBNF_Compilable;
@@ -124,15 +125,7 @@ package body HBNF_C is
    --  by a letter or underscore -- punctuation and digit-led literals are
    --  not atoms -- and, when the grammar has a `keywords` table, one in it.
    --  Any other literal is matched by its text and reserves nothing.
-   function Is_Keyword_Lit (S : String) return Boolean is
-     (HBNF_Grammar.Keywords_Apply
-      and then S'Length > 0
-      and then (S (S'First) in 'a' .. 'z'
-                or else S (S'First) in 'A' .. 'Z'
-                or else S (S'First) = '_')
-      and then (HBNF_Grammar.Keyword_Table.Is_Empty
-                or else HBNF_Grammar.Keyword_Table.Contains
-                          (To_Unbounded_String (S))));
+   function Is_Keyword_Lit (S : String) return Boolean renames HBNF_Grammar.Keyword_Literal;
 
    --  Escape a literal for embedding in a C string literal: backslash and
    --  double-quote take C escapes, the named controls map to their short
@@ -9925,97 +9918,51 @@ Plain_Scope;
                Append (Buf, LF);
             end;
          elsif Is_Enum then
+            --  The IR's `literals`, lowered: one test each, in order, and the value is the place of the one that matched.
             declare
+               Node  : constant HBNF_IR.Node_Access := HBNF_IR.Literal_Choice (Rules, Idx);
                Lits  : String_Vectors.Vector;
                Names : String_Vectors.Vector;
+               Expected : U;
             begin
-               --  Collect each alternative's literal, in order, for naming.
-               declare
-                  St : Natural := 1;
-               begin
-                  for K in 1 .. Natural (P.Length) + 1 loop
-                     if K > Natural (P.Length) or else P (K).Kind = Alt then
-                        if St <= K - 1 and then P (St).Kind = Literal then
-                           Lits.Append (P (St).Lit);
-                        end if;
-                        St := K + 1;
-                     end if;
-                  end loop;
-               end;
+               for L of Node.Kids loop
+                  Lits.Append (To_Unbounded_String (HBNF_IR.Text (L, 1)));
+               end loop;
                Names := Enum_Names (Lits);
-
-               --  Each alternative matches its literal at pos: a keyword by the
-               --  `word` scanner (so `in` never matches `input`), any other
-               --  literal by its bytes.
                Append (Buf, "    if (p->pos >= p->len) { fail(p, ""a " & CN
                  & """, 0, ""end of input"", 0); return false; }");
                Append (Buf, LF);
-               declare
-                  St     : Natural := 1;
-                  Branch : Natural := 0;
-               begin
-                  for K in 1 .. Natural (P.Length) + 1 loop
-                     if K > Natural (P.Length) or else P (K).Kind = Alt then
-                        if St <= K - 1 and then P (St).Kind = Literal then
-                           declare
-                              L  : constant String := To_String (P (St).Lit);
-                              NL : constant Natural := L'Length;
-                              Fn : constant String :=
-                                (if Is_Keyword_Lit (L) then Word_Scanner (Rules)
-                                 else "");
-                           begin
-                              Append (Buf, (if Branch = 0 then "    if ("
-                                            else "    else if ("));
-                              if Fn /= "" then
-                                 Append (Buf, "HBNF_WORD_AT(p, " & Fn & ") == "
-                                   & Img (NL) & " && ");
-                              else
-                                 Append (Buf, "p->pos + " & Img (NL)
-                                   & " <= p->len && ");
-                              end if;
-                              Append (Buf, (if P (St).No_Case then "strncasecmp"
-                                            elsif Fn /= "" then "memcmp"
-                                            else "strncmp")
-                                & "(p->text + p->pos, """
-                                & C_Escape (L) & """, " & Img (NL) & ") == 0"
-                                & (if Fn = "" and then Lit_Boundary (Idx, L)
-                                   then " && hbnf_lit_end(p, " & Img (NL) & ")" else "")
-                                & ") {");
-                              if Fn = "" and then Lit_Boundary (Idx, L) then
-                                 Bound_Used := True;
-                              end if;
-                              Append (Buf, LF);
-                              Append (Buf, "        p->pos += " & Img (NL)
-                                & "; *out = " & C_Ident (NM) & "_"
-                                & To_String (Names (Branch + 1))
-                                & "; return true; }");
-                              Append (Buf, LF);
-                              Branch := Branch + 1;
-                           end;
-                        end if;
-                        St := K + 1;
+               for Branch in 1 .. Natural (Node.Kids.Length) loop
+                  declare
+                     K      : constant HBNF_IR.Node_Access := Node.Kids (Branch);
+                     L      : constant String := HBNF_IR.Text (K, 1);
+                     NL     : constant Natural := L'Length;
+                     Word   : constant Boolean := HBNF_IR.Has (K, "word");
+                     Bounded : constant Boolean := HBNF_IR.Has (K, "boundary");
+                  begin
+                     Append (Buf, (if Branch = 1 then "    if (" else "    else if ("));
+                     if Word then
+                        Append (Buf, "HBNF_WORD_AT(p, " & Word_Scanner (Rules) & ") == " & Img (NL) & " && ");
+                     else
+                        Append (Buf, "p->pos + " & Img (NL) & " <= p->len && ");
                      end if;
-                  end loop;
-               end;
-               Append (Buf, "    else { fail(p, """);
-               declare
-                  St     : Natural := 1;
-                  First  : Boolean := True;
-               begin
-                  for K in 1 .. Natural (P.Length) + 1 loop
-                     if K > Natural (P.Length) or else P (K).Kind = Alt then
-                        if St <= K - 1 and then P (St).Kind = Literal then
-                           if not First then
-                              Append (Buf, " or ");
-                           end if;
-                           Append (Buf, "`" & C_Escape (To_String (P (St).Lit)) & "`");
-                           First := False;
-                        end if;
-                        St := K + 1;
+                     Append (Buf, (if HBNF_IR.Has (K, "nocase") then "strncasecmp"
+                                   elsif Word then "memcmp"
+                                   else "strncmp")
+                       & "(p->text + p->pos, """ & C_Escape (L) & """, " & Img (NL) & ") == 0"
+                       & (if Bounded then " && hbnf_lit_end(p, " & Img (NL) & ")" else "")
+                       & ") {");
+                     if Bounded then
+                        Bound_Used := True;
                      end if;
-                  end loop;
-               end;
-               Append (Buf, """, 0, p->text + p->pos, 0); return false; }");
+                     Append (Buf, LF);
+                     Append (Buf, "        p->pos += " & Img (NL) & "; *out = " & C_Ident (NM) & "_"
+                       & To_String (Names (Branch)) & "; return true; }");
+                     Append (Buf, LF);
+                     Append (Expected, (if Branch = 1 then "" else " or ") & "`" & C_Escape (L) & "`");
+                  end;
+               end loop;
+               Append (Buf, "    else { fail(p, """ & To_String (Expected) & """, 0, p->text + p->pos, 0); return false; }");
                Append (Buf, LF);
             end;
          elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
