@@ -1,9 +1,11 @@
 #!/bin/sh
 # A number is a number: every place that takes one reads decimal, 0x hex, 0b binary and 0o octal alike
 # (enum values, the bit a field starts at, widths, constants).
-# A number out of the range of its type (int, iN, uN) is not matched.
+# A number out of the range of its type (int, iN, uN) is not matched: the range cases run in C, Rust, Zig and Ada.
 #   HBNF=/path/to/hbnf sh tests/numbers.sh      (default ./hbnf)
 set -u
+. "$(dirname "$0")/have.sh"
+cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 CC=${CC:-gcc}
@@ -88,4 +90,112 @@ for x in e b r a; do
 	$CC -Wall -I"$T" -o "$T/$x" "$T/$x.c" 2> "$T/cc" || { echo "FAIL $x: cc"; cat "$T/cc"; rc=1; continue; }
 	"$T/$x" || rc=1
 done
+
+# the range cases in the other backends: the same texts, the same answers
+cat > "$T/cases" <<'M'
+1 i 9223372036854775807
+0 i 9223372036854775808
+1 i -9223372036854775808
+0 i -9223372036854775809
+0 i 999999999999999999999999999999
+1 s 127
+0 s 128
+1 s -128
+0 s -129
+1 u 255
+0 u 256
+0 u -1
+0 u -0
+1 q 18446744073709551615
+0 q 18446744073709551616
+1 t 9223372036854775807
+0 t 9223372036854775808
+M
+# run PROGRAM LABEL: each case is its argument; it prints 1 or 0
+run_cases() {
+	bad=0
+	while read -r want text; do
+		got=$("$1" "$text" 2>&1)
+		[ "$got" = "$want" ] || { echo "FAIL $text ($2): wanted $want, got $(echo "$got" | head -3)"; bad=1; }
+	done < "$T/cases"
+	[ $bad = 0 ] && echo "PASS range ($2)" || { echo "FAIL range ($2)"; rc=1; }
+}
+# alt PROGRAM LABEL: "300" is too big for u8, so the next alternative, u64, reads it
+run_alt() {
+	got=$("$1" 300 2>&1)
+	[ "$got" = "0 300" ] && echo "PASS range-alt ($2)" || { echo "FAIL range-alt ($2): $(echo "$got" | head -3)"; rc=1; }
+}
+gen() { # GRAMMAR BACKEND OUT [OPTION]
+	"$CLI" "tests/numbers/$1.hbnf" --backend="$2" ${4:-} > "$3" 2> "$T/err" || { echo "FAIL $1 generation ($2): $(cat "$T/err")"; rc=1; return 1; }
+}
+
+if have rustc; then
+	for g in range alt; do
+		d=$T/rust-$g; mkdir -p "$d"; src=$g; [ $g = alt ] && src=range-alt
+		gen $src rust "$d/p.rs" || continue
+		if [ $g = range ]; then body='println!("{}", p::parse_text(&a).is_ok() as u8);'
+		else body='match p::parse_text(&a) { Ok(d) => println!("{} {}", d.u8, d.u64), Err(_) => println!("refused") }'; fi
+		printf '#[allow(dead_code, unused)]\nmod p;\nfn main() { let a = std::env::args().nth(1).unwrap(); %s }\n' "$body" > "$d/main.rs"
+		(cd "$d" && rustc --edition 2021 -A warnings -o m main.rs > cc.txt 2>&1) || { echo "FAIL $g (rust compile): $(head -5 "$d/cc.txt")"; rc=1; continue; }
+		if [ $g = range ]; then run_cases "$d/m" Rust; else run_alt "$d/m" Rust; fi
+	done
+fi
+if have zig; then
+	for g in range alt; do
+		d=$T/zig-$g; mkdir -p "$d"; src=$g; [ $g = alt ] && src=range-alt
+		gen $src zig "$d/p.zig" || continue
+		if [ $g = range ]; then ok='"1\n", .{}'; no='"0\n", .{}'; else ok='"{d} {d}\n", .{ d.u8, d.u64 }'; no='"refused\n", .{}'; fi
+		cat > "$d/main.zig" <<M
+const std = @import("std");
+const p = @import("p.zig");
+pub fn main(init: std.process.Init) !void {
+    var it = init.minimal.args.iterate();
+    _ = it.next();
+    const a = it.next().?;
+    var err: [512]u8 = undefined;
+    var line: usize = 0;
+    var col: usize = 0;
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    if (p.parse_text(arena.allocator(), a, &err, &line, &col)) |d| {
+        _ = &d;
+        std.debug.print($ok);
+    } else |_| {
+        std.debug.print($no);
+    }
+}
+M
+		(cd "$d" && zig build-exe main.zig -femit-bin=m > cc.txt 2>&1) || { echo "FAIL $g (zig compile): $(head -5 "$d/cc.txt")"; rc=1; continue; }
+		if [ $g = range ]; then run_cases "$d/m" Zig; else run_alt "$d/m" Zig; fi
+	done
+fi
+if have gnatmake; then
+	for g in range alt; do
+		d=$T/ada-$g; mkdir -p "$d"; src=$g; [ $g = alt ] && src=range-alt
+		gen $src ada "$d/all.ada" --package=Num || continue
+		if [ $g = range ]; then ok='Put_Line ("1");'; no='Put_Line ("0");'
+		else ok='Put_Line (Trim (D.U8'"'"'Image, Both) \& " " \& Trim (D.U64'"'"'Image, Both));'; no='Put_Line ("refused");'; fi
+		ok=$(printf '%s' "$ok" | sed 's/\\&/\&/g')
+		cat > "$d/main.adb" <<M
+with Ada.Command_Line; use Ada.Command_Line;
+with Ada.Text_IO; use Ada.Text_IO;
+with Ada.Strings; use Ada.Strings;
+with Ada.Strings.Fixed; use Ada.Strings.Fixed;
+with Num; use Num;
+with Num.Parser; use Num.Parser;
+procedure Main is
+begin
+   declare
+      D : constant Doc_Type := Parse_Text (Argument (1));
+   begin
+      $ok
+   end;
+exception
+   when Parse_Error => $no
+end Main;
+M
+		(cd "$d" && gnatchop -w all.ada > /dev/null 2>&1 && gnatmake -q -gnat2022 main.adb -o m > cc.txt 2>&1) || { echo "FAIL $g (ada compile): $(head -5 "$d/cc.txt")"; rc=1; continue; }
+		if [ $g = range ]; then run_cases "$d/m" Ada; else run_alt "$d/m" Ada; fi
+	done
+fi
 exit $rc

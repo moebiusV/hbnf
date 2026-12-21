@@ -1911,6 +1911,52 @@ package body HBNF_Ada is
    function Preamble_Withs return String is (Preamble_Part (True));
    function Preamble_Body return String is (Preamble_Part (False));
 
+   --  The package body, with the Hbnf_Fits_ functions it calls declared
+   --  ahead of everything: one for each number type the grammar reads.
+   function With_Range_Helpers (Parser : String) return String is
+      After   : constant String := "   use Interfaces;";
+      At_Use  : constant Natural := Ada.Strings.Fixed.Index (Parser, After);
+      Helpers : Unbounded_String;
+
+      procedure Add (T : String; Unsigned : Boolean) is
+      begin
+         if Ada.Strings.Fixed.Index (Parser, "Hbnf_Fits_" & T & " (") = 0 then
+            return;
+         end if;
+         Append (Helpers, LF & LF
+           & "   --  Does the number S fit " & T & "?  One that does not is not matched." & LF
+           & "   function Hbnf_Fits_" & T & " (S : String) return Boolean is" & LF
+           & "      V : " & T & ";" & LF
+           & "   begin" & LF
+           & (if Unsigned
+              then "      if S (S'First) = '-' then" & LF
+                 & "         return False;" & LF
+                 & "      end if;" & LF
+              else "")
+           & "      V := " & T & "'Value (S);" & LF
+           & "      return V'Valid;" & LF
+           & "   exception" & LF
+           & "      when Constraint_Error =>" & LF
+           & "         return False;" & LF
+           & "   end Hbnf_Fits_" & T & ";");
+      end Add;
+   begin
+      Add ("Long_Long_Integer", False);
+      Add ("Integer_8", False);
+      Add ("Unsigned_8", True);
+      Add ("Integer_16", False);
+      Add ("Unsigned_16", True);
+      Add ("Integer_32", False);
+      Add ("Unsigned_32", True);
+      Add ("Integer_64", False);
+      Add ("Unsigned_64", True);
+      if Length (Helpers) = 0 then
+         return Parser;
+      end if;
+      return Parser (Parser'First .. At_Use + After'Length - 1) & To_String (Helpers)
+        & Parser (At_Use + After'Length .. Parser'Last);
+   end With_Range_Helpers;
+
    function Emit_Parser
      (Rules : HBNF_Grammar.Rule_Vectors.Vector; Package_Name : String)
       return String
@@ -2041,19 +2087,38 @@ package body HBNF_Ada is
          then Scan_Call (Rules, Name, "P.Text.all, P.Pos, Limit (P)")
          else Scan_Fn (Name) & " (P.Text.all, P.Pos, Limit (P))");
 
-      --  The condition that rejects a matched bareword that is a keyword: a
-      --  `word` must not swallow a directive's keyword.  N is the matched
-      --  length, the text starts at P.Pos.
+      --  The type a number of a core scalar (int / uN / iN) is read as, or
+      --  "" for another scalar.
+      function Number_Type (Name : String) return String is
+      begin
+         if Name = "int" then
+            return "Long_Long_Integer";
+         elsif Name'Length >= 2
+           and then (Name (Name'First) = 'u' or else Name (Name'First) = 'i')
+           and then (for all C of Name (Name'First + 1 .. Name'Last) => C in '0' .. '9')
+         then
+            return (if Name (Name'First) = 'u' then "Unsigned_" else "Integer_")
+              & Name (Name'First + 1 .. Name'Last);
+         end if;
+         return "";
+      end Number_Type;
+
+      --  The condition that rejects a matched bareword that is a keyword (a
+      --  `word` must not swallow a directive's keyword), or a number that does
+      --  not fit its type.  N is the matched length, the text starts at P.Pos.
       function Scalar_Reject (Name : String) return String is
         (if Name = "atom" or else Name = "word"
          then " or else Is_Keyword (P.Text (P.Pos .. P.Pos + N - 1))"
+         elsif Number_Type (Name) /= ""
+         then " or else not Hbnf_Fits_" & Number_Type (Name) & " (P.Text (P.Pos .. P.Pos + N - 1))"
          else "");
 
-      --  The positive form of Scalar_Reject, for a branch that accepts on N: a
-      --  matched bareword must not be a keyword either.
+      --  The positive form of Scalar_Reject, for a branch that accepts on N.
       function Scalar_Guard (Name : String) return String is
         (if Name = "atom" or else Name = "word"
          then " and then not Is_Keyword (P.Text (P.Pos .. P.Pos + N - 1))"
+         elsif Number_Type (Name) /= ""
+         then " and then Hbnf_Fits_" & Number_Type (Name) & " (P.Text (P.Pos .. P.Pos + N - 1))"
          else "");
 
       --  The Ada expression converting the matched text (length N, at P.Pos)
@@ -7560,7 +7625,7 @@ package body HBNF_Ada is
       Append (Bdy, "end " & Package_Name & ".Parser;");
       Append (Bdy, LF);
 
-      return To_String (Spec) & LF & To_String (Bdy);
+      return To_String (Spec) & LF & With_Range_Helpers (To_String (Bdy));
    end Emit_Parser;
 
 end HBNF_Ada;

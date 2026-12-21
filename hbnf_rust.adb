@@ -2792,17 +2792,29 @@ package body HBNF_Rust is
         ("scan_" & Rust_Snake (Core_Base (Name))
          & "(p.text.as_bytes(), p.pos, p.text.len())");
 
+      --  The type a number of a core scalar (int / uN / iN) is read as, or
+      --  "" for another scalar.
+      function Number_Type (Name : String) return String is
+        (if Name = "int" then "i64"
+         elsif Core_Base (Name) = "int" then Name
+         else "");
+
       --  The extra condition that rejects a matched bareword that is a
-      --  keyword (`word` must not swallow a directive's keyword), and its
-      --  positive form.  n is the matched length, the text starts at p.pos.
+      --  keyword (`word` must not swallow a directive's keyword), or a number
+      --  that does not fit its type, and its positive form.  n is the matched
+      --  length, the text starts at p.pos.
       function Scalar_Reject (Name : String) return String is
         (if Name = "atom" or else Name = "word"
          then " || is_keyword(&p.text[p.pos..p.pos + n])"
+         elsif Number_Type (Name) /= ""
+         then " || p.text[p.pos..p.pos + n].parse::<" & Number_Type (Name) & ">().is_err()"
          else "");
 
       function Scalar_Guard (Name : String) return String is
         (if Name = "atom" or else Name = "word"
          then " && !is_keyword(&p.text[p.pos..p.pos + n])"
+         elsif Number_Type (Name) /= ""
+         then " && p.text[p.pos..p.pos + n].parse::<" & Number_Type (Name) & ">().is_ok()"
          else "");
 
       --  The Rust expression that converts the matched text into a core value.

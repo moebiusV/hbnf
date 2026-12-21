@@ -2981,17 +2981,35 @@ package body HBNF_Zig is
         ("scan_" & Zig_Snake (Core_Base (Name))
          & "(p.text, p.pos, p.text.len)");
 
+      --  The type a number of a core scalar (int / uN / iN) is read as, or
+      --  "" for another scalar.
+      function Number_Type (Name : String) return String is
+        (if Name = "int" then "i64"
+         elsif Core_Base (Name) = "int" then Name
+         else "");
+
+      --  Whether the matched number does not fit its type: parseInt refuses
+      --  it.  An unsigned one takes no "-" at all (parseInt would take "-0").
+      function Unfit (Name : String) return String is
+        ("std.meta.isError(std.fmt.parseInt(" & Number_Type (Name)
+         & ", p.text[p.pos .. p.pos + n], 10))"
+         & (if Number_Type (Name) (Number_Type (Name)'First) = 'u'
+            then " or p.text[p.pos] == '-'" else ""));
+
       --  The extra condition that rejects a matched bareword that is a
-      --  keyword (`word` must not swallow a directive's keyword), and its
-      --  positive form.  n is the matched length, the text starts at p.pos.
+      --  keyword (`word` must not swallow a directive's keyword), or a number
+      --  that does not fit its type, and its positive form.  n is the matched
+      --  length, the text starts at p.pos.
       function Scalar_Reject (Name : String) return String is
         (if Name = "atom" or else Name = "word"
          then " or is_keyword(p.text[p.pos .. p.pos + n])"
+         elsif Number_Type (Name) /= "" then " or " & Unfit (Name)
          else "");
 
       function Scalar_Guard (Name : String) return String is
         (if Name = "atom" or else Name = "word"
          then " and !is_keyword(p.text[p.pos .. p.pos + n])"
+         elsif Number_Type (Name) /= "" then " and !(" & Unfit (Name) & ")"
          else "");
 
       --  The Zig expression that converts the matched text into a core value.
@@ -3009,7 +3027,7 @@ package body HBNF_Zig is
               & "std.mem.eql(u8, " & Sl & ", ""on"") or "
               & "std.mem.eql(u8, " & Sl & ", ""true""))";
          elsif Name = "int" then
-            return "std.fmt.parseInt(i64, " & Sl & ", 10) catch 0";
+            return "std.fmt.parseInt(i64, " & Sl & ", 10) catch unreachable";
          elsif Name'Length >= 2 then
             declare
                P : constant Character := Name (Name'First);
@@ -3019,7 +3037,7 @@ package body HBNF_Zig is
                  and then (for all C of R => C in '0' .. '9')
                then
                   return "std.fmt.parseInt(" & (if P = 'u' then "u" else "i")
-                    & R & ", " & Sl & ", 10) catch 0";
+                    & R & ", " & Sl & ", 10) catch unreachable";
                end if;
             end;
          end if;
