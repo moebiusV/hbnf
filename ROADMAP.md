@@ -219,7 +219,8 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
    - **How it moves (2026-12-21):** one rule kind at a time.  The node is built in `hbnf_ir.adb`, printed by `--backend=ir`, and lowered by C and by Rust; `scripts/ident.sh OLD NEW` must report no difference in any grammar's C or Rust.
      - [x] a choice of literals (`literals`).
      - [x] a use of one other name (`alias`).
-     - [ ] hand-written scanners, token rules, unions, lists, sequences, ladders, valued rules.
+     - [x] scanner rules (`token`, `native`); the scanner's own body is still written by each backend from the parser's elements.
+     - [ ] unions, lists, sequences, ladders, valued rules.
 2. [ ] **3.2 Migrate `layouts/` to rewrite grammars (`R709`):** Express `ast`, `tape` (including `str`/`bool`/`flag`/fixed-width numbers), `tailq`, `rb`, and custom opcode/SVG/table layouts (integrating `%role`/`%title` without Mustache) directly as rewrite grammars over Tier-1 Parser IR.
 3. [ ] **3.3 Migrate `languages/` (C, Rust, Zig, Ada) + sister language Core C4 (`R703`–`R704`, `R710`):** Port C first (byte-identical gate), then Rust (smallest, 5,446 LOC), then Zig, then Ada (including status-return API `R396` and full backend parity) as rewrite grammars over the layout-shaped Parser IR, alongside Core C4 as a sister language (`languages/c4/`). Delete `hbnf_{c,rust,zig,ada}.adb`, `hbnf_wire-*.adb`, and retire the 71 `templates/*.tmpl` files (`R583`, `R608`). Replace `Guess_Language` with real target-language `grammar.hbnf` parsing (`R703`).
 4. [ ] **3.4 Acceptance test — 5th language with zero Ada:** Add Go, Python, or Java strictly as a `languages/<lang>/` directory verified by corpus differential tests.

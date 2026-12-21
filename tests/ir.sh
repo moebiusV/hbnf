@@ -34,6 +34,11 @@ printf 'top = *item\nitem = a n k\na = pair\nn = u8\nk = pair - two\npair = "p" 
 got=$("$CLI" "$W/al.hbnf" --backend=ir 2> /dev/null | grep '^    (alias ' | tr -d '\n' | tr -s ' ')
 want=' (alias pair rule)) (alias u8 core)) (alias pair rule except two))'
 [ "$got" = "$want" ] || { echo "ir: FAIL (aliases dump as:$got)"; fail=1; }
+# a rule of characters is a scanner, and says whether it may match nothing
+printf 'top = name _sp\nname = 1*0x61..0x7A\n_sp = *0x20\n' > "$W/tk.hbnf"
+got=$("$CLI" "$W/tk.hbnf" --backend=ir 2> /dev/null | grep '^    (token' | tr -d '\n' | tr -s ' ')
+want=' (token (token (token may-be-empty'
+[ "$got" = "$want" ] || { echo "ir: FAIL (token rules dump as:$got)"; fail=1; }
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

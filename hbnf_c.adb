@@ -9679,35 +9679,30 @@ Plain_Scope;
             Emit_Valued (Idx, Buf, True);
             return;
          end if;
-         if R.Jet_Code /= Null_Unbounded_String then
-            --  A scanner action: run its hand-written scanner and yield the matched text.
-            Append (Buf, Fill ("c_rule_jet",
-              (H ("scan", "jet_" & C_Name (NM)),
-               H ("val", (if Views_On then "hbnf_mkstr(p->text + p->pos, n)"
-                          else "hbnf_str_append(p->text + p->pos, n)")),
-               H ("desc", "a " & NM))));
-            Append (Buf, LF);
-            return;
-         end if;
-         if Is_Char_Rule (Rules, NM) then
-            --  A character-level rule: run its scanner and yield the text.
-            --  A scanner that matches nothing fails the rule, unless the rule
-            --  is a single `*X`: a run that may be empty (`*LF`) matches the
-            --  empty string, and the phrase rule that named it goes on.
-            Append (Buf, Fill
-              ((if (Natural (P.Length) = 1 and then P (1).Min = 0)
-                   or else Null_Flags (Idx)
-                then "c_rule_scan_opt" else "c_rule_jet"),
-               (H ("scan", Rule_Scanner (Rules, NM)),
-                --  A hidden rule is matched and keeps nothing: its value is the
-                --  empty string, which costs no allocation.
-                H ("val", (if Is_Hidden (NM) then (if Views_On then "(hbnf_str)0" else """""")
-                           elsif Views_On then "hbnf_mkstr(p->text + p->pos, n)"
-                           else "hbnf_str_append(p->text + p->pos, n)")),
-                H ("desc", NM))));
-            Append (Buf, LF);
-            return;
-         end if;
+         declare
+            --  The IR's `native` or `token`, lowered: run the scanner and yield the matched text.
+            use type HBNF_IR.Node_Access;
+            Node : constant HBNF_IR.Node_Access := HBNF_IR.Scanner (Rules, Idx, Null_Flags (Idx));
+         begin
+            if Node /= null then
+               declare
+                  Native : constant Boolean := HBNF_IR.Op (Node) = "native";
+                  Hidden : constant Boolean := HBNF_IR.Has (Node, "hidden");
+               begin
+                  Append (Buf, Fill
+                    ((if HBNF_IR.Has (Node, "may-be-empty") then "c_rule_scan_opt" else "c_rule_jet"),
+                     (H ("scan", (if Native then "jet_" & C_Name (NM) else Rule_Scanner (Rules, NM))),
+                      --  A hidden rule is matched and keeps nothing: its value is the empty string, which costs
+                      --  no allocation.
+                      H ("val", (if Hidden then (if Views_On then "(hbnf_str)0" else """""")
+                                 elsif Views_On then "hbnf_mkstr(p->text + p->pos, n)"
+                                 else "hbnf_str_append(p->text + p->pos, n)")),
+                      H ("desc", (if Native then "a " else "") & NM))));
+                  Append (Buf, LF);
+                  return;
+               end;
+            end if;
+         end;
          if Is_List then
             declare
                E : constant Element_Access := P (1);

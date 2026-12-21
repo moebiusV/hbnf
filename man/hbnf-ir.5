@@ -84,6 +84,16 @@ refused when
 matches exactly the text it matched.
 The C and Rust backends write such a rule from this node.
 .TP
+.BI "(token [may-be-empty] [hidden] " body ")"
+a rule of characters, run as a scanner that yields the text it matched.  A match of nothing fails the rule unless it
+.BR may-be-empty ;
+.B hidden
+says nothing wants its text.
+.TP
+.BI "(native c " """code""" ")"
+a rule whose scanner is written by hand; it fails when it matches nothing.
+The C and Rust backends write both kinds of scanner rule from these nodes.
+.TP
 .BI "(call " rule ")"
 a use of another rule.
 .TP
@@ -97,8 +107,8 @@ when unbounded.
 .BI "(range " lo " " hi ")"
 a code-point range.
 .TP
-.BR "not-in" ", " bits ", " block ", " native ", " action
-a complement class, a bit field, a context or lookahead block, native code, a rule's action.
+.BR "not-in" ", " bits ", " block ", " action
+a complement class, a bit field, a context or lookahead block, a rule's action.
 .PP
 Later steps add the decided optimisations (dispatch, factoring, forks) and the tools; the list is frozen at the end of Phase 3.1.
 .SH EXAMPLE

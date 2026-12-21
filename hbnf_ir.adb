@@ -7,6 +7,7 @@ pragma Ada_2022;
 --  copyright notice and this permission notice appear in all copies.
 
 with Ada.Characters.Latin_1;
+with HBNF_Lookahead;
 with HBNF_Shape;
 with HBNF_Wire;
 
@@ -362,8 +363,30 @@ package body HBNF_IR is
       end;
    end Elements;
 
+   function Scanner (Rules : Rule_Vectors.Vector; Idx : Positive; May_Be_Empty : Boolean) return Node_Access is
+      R : constant Rule := Rules (Idx);
+      N : Node_Access;
+   begin
+      if R.Jet_Code /= Null_Unbounded_String then
+         N := Make ("native");
+         Sym (N, "c");
+         Str (N, To_String (R.Jet_Code));
+      elsif Is_Char_Rule (Rules, To_String (R.Name)) then
+         N := Make ("token");
+         if May_Be_Empty then
+            Sym (N, "may-be-empty");
+         end if;
+         if Is_Hidden (To_String (R.Name)) then
+            Sym (N, "hidden");
+         end if;
+         Add (N, Elements (R.Pattern, False));
+      end if;
+      return N;
+   end Scanner;
+
    function Dump (Rules : Rule_Vectors.Vector) return Node_Access is
       Prog : constant Node_Access := Make ("program");
+      Nullable : constant HBNF_Lookahead.Flags := HBNF_Lookahead.Nullable_Set (Rules);
    begin
       for Idx in 1 .. Natural (Rules.Length) loop
          declare
@@ -371,6 +394,7 @@ package body HBNF_IR is
             N : constant Node_Access := Make ("rule");
             Choice_Of_Literals : constant Node_Access := Literal_Choice (Rules, Idx);
             Alias              : constant Node_Access := Alias_Of (Rules, Idx);
+            Scanned            : constant Node_Access := Scanner (Rules, Idx, Nullable (Idx));
          begin
             Sym (N, To_String (R.Name));
             if R.Whitespace /= Null_Unbounded_String then
@@ -381,14 +405,8 @@ package body HBNF_IR is
                Sym (N, "left-bases");
                Num (N, R.Left_Bases);
             end if;
-            if R.Jet_Code /= Null_Unbounded_String then
-               declare
-                  J : constant Node_Access := Make ("native");
-               begin
-                  Sym (J, "c");
-                  Str (J, To_String (R.Jet_Code));
-                  Add (N, J);
-               end;
+            if Scanned /= null then
+               Add (N, Scanned);
             elsif Choice_Of_Literals /= null then
                Add (N, Choice_Of_Literals);
             elsif Alias /= null then

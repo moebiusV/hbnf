@@ -64,6 +64,11 @@ package HBNF_IR is
    --  core type, scanned in place; `rule`: that rule, run with ARGS, and with `except` refused when OTHER matches exactly its text.
    function Alias_Of (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
 
+   --  Rule Idx as a scanner, or null when it is not one: `(native c CODE)`, hand-written code, or `(token [may-be-empty] [hidden]
+   --  BODY)`, a rule of characters.  A scanner that matches nothing fails the rule unless it may be empty; a hidden rule's text is
+   --  not wanted by anything.  May_Be_Empty is whether the rule can match the empty string (HBNF_Lookahead.Nullable_Set).
+   function Scanner (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive; May_Be_Empty : Boolean) return Node_Access;
+
    --  The first string atom of a node, and the atom after the symbol S ("" when there is none).
    function Quoted_Text (N : Node_Access) return String;
    function Word_After (N : Node_Access; S : String) return String;

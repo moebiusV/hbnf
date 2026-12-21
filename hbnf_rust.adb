@@ -4331,29 +4331,33 @@ package body HBNF_Rust is
             return False;
          end Assigns;
       begin
-         if Is_Char_Rule (Rules, NM) or else R.Jet_Code /= Null_Unbounded_String
-         then
-            --  A char rule is a scanner: run it here and capture the text.  A
-            --  scanner action is its built-in scanner, or the stub for hand-written C.
-            Append (Buf, "    let n = "
-              & (if R.Jet_Code /= Null_Unbounded_String
-                 then Jet_Fn (NM) else Scan_Sel (Rules, NM))
-              & "(p.text.as_bytes(), p.pos, p.text.len());");
-            Append (Buf, LF);
-            if R.Jet_Code /= Null_Unbounded_String
-              or else not Can_Be_Empty (NM)
-            then
-               Append (Buf, "    if n == 0 { return Err(p.fail("""
-                 & (if R.Jet_Code /= Null_Unbounded_String then "a " else "")
-                 & NM & """)); }");
-               Append (Buf, LF);
+         declare
+            --  The IR's `native` or `token`, lowered: run the scanner here and capture the text.  `native` is its built-in
+            --  scanner, or the stub for hand-written C.
+            use type HBNF_IR.Node_Access;
+            Node : constant HBNF_IR.Node_Access := HBNF_IR.Scanner (Rules, Idx, Can_Be_Empty (NM));
+         begin
+            if Node /= null then
+               declare
+                  Native : constant Boolean := HBNF_IR.Op (Node) = "native";
+               begin
+                  Append (Buf, "    let n = "
+                    & (if Native then Jet_Fn (NM) else Scan_Sel (Rules, NM))
+                    & "(p.text.as_bytes(), p.pos, p.text.len());");
+                  Append (Buf, LF);
+                  if not HBNF_IR.Has (Node, "may-be-empty") then
+                     Append (Buf, "    if n == 0 { return Err(p.fail("""
+                       & (if Native then "a " else "") & NM & """)); }");
+                     Append (Buf, LF);
+                  end if;
+                  Append (Buf, "    let r = p.text[p.pos..p.pos + n].to_string(); p.pos += n;");
+                  Append (Buf, LF);
+                  Append (Buf, "    Ok(r)");
+                  Append (Buf, LF);
+                  return;
+               end;
             end if;
-            Append (Buf, "    let r = p.text[p.pos..p.pos + n].to_string(); p.pos += n;");
-            Append (Buf, LF);
-            Append (Buf, "    Ok(r)");
-            Append (Buf, LF);
-            return;
-         end if;
+         end;
          if Is_List then
             declare
                E : constant Element_Access := P (1);
