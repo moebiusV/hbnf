@@ -73,6 +73,9 @@ case $got in *'(bol)'*'(lit "x"'*'(eol)'*) ;; *) echo "ir: FAIL (bol and eol dum
 printf 'blk = name as t "{" "}" "END-" + $t\nname = 1*0x41..0x5A\n' > "$W/as.hbnf"
 got=$("$CLI" "$W/as.hbnf" --backend=ir 2> /dev/null | sed -n '/rule blk/,/rule name/p' | grep -E '^ +\((as|same)' | tr -d '\n' | tr -s ' ')
 case $got in *'(as t)'*'(same t front "END-" bytes)'*) ;; *) echo "ir: FAIL (as and same dump as:$got)"; fail=1 ;; esac
+# the contexts: a name is bound, then tested
+got=$("$CLI" tests/context/ctx.hbnf --backend=ir 2> /dev/null | grep -E '^ +\((bind|in-ctx)' | tr -d '\n' | tr -s ' ')
+case $got in *'(bind types "name")'*'(in-ctx types)'*) ;; *) echo "ir: FAIL (context steps dump as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

@@ -3189,6 +3189,43 @@ package body HBNF_Rust is
          Append (Buf, LF);
       end Put_Same;
 
+      --  `x ? types` / `x ?! types`, the IR's `in-ctx` / `not-in-ctx`: the text the step before matched, from st_ to k_, is (not) in the
+      --  context.  Pre: what finds st_ after the white space; Start: where the text began.
+      procedure Put_Ctx_Test (Is_Test : Boolean; Ctx, Pre, Start : String; Buf : in out U; Ind : String) is
+      begin
+         Append (Buf, Ind & "{ let k_ = p.pos; " & Pre & "let st_ = " & Start & "; p.pos = k_;");
+         Append (Buf, LF);
+         Append (Buf, Ind & "  if " & (if Is_Test then "!" else "") & "p.cx_has(" & Ctx_Const (Ctx) & ", &p.text[st_..k_]) {");
+         Append (Buf, LF);
+         Append (Buf, Ind & "    p.pos = st_; let e_ = p.fail(""a name " & (if Is_Test then "in `" else "not in `") & Ctx
+           & "`""); p.pos = k_; return Err(e_); } }");
+         Append (Buf, LF);
+      end Put_Ctx_Test;
+
+      --  `=> set += tag` / `set -= tag`, the IR's `add` / `remove`: the text kept as the tag (Cp: where, Cl: how long), in the set.
+      procedure Put_Ctx_Add (Is_Add : Boolean; Set, Cp, Cl : String; Buf : in out U; Ind : String) is
+      begin
+         Append (Buf, Ind & "{ let full_ = p.text; p.cx_" & (if Is_Add then "add(" else "del(") & Ctx_Const (Set) & ", &full_[" & Cp
+           & " .. " & Cp & " + " & Cl & "]); }");
+         Append (Buf, LF);
+      end Put_Ctx_Add;
+
+      --  `%bind ctx += field.path`, the IR's `bind`.  Dst: `r.` or `e.`.
+      procedure Put_Bind (Ctx, Path, Dst : String; Buf : in out U; Ind : String) is
+         R : Unbounded_String := To_Unbounded_String (Dst);
+         B : Natural := Path'First;
+      begin
+         for Q in Path'Range loop
+            if Path (Q) = '.' then
+               Append (R, Rust_Field (Path (B .. Q - 1)) & ".");
+               B := Q + 1;
+            end if;
+         end loop;
+         Append (R, Rust_Field (Path (B .. Path'Last)));
+         Append (Buf, Ind & "{ let v_ = " & To_String (R) & ".clone()" & "; p.cx_add(" & Ctx_Const (Ctx) & ", &v_); }");
+         Append (Buf, LF);
+      end Put_Bind;
+
       procedure Emit_Seq
         (Owner : Natural;
          Els : Element_Vectors.Vector; First, Last : Natural;
@@ -3630,19 +3667,11 @@ package body HBNF_Rust is
                         end if;
                      elsif E.Op in B_Test | B_Not_Test then
                         --  `x ? types` / `x ?! types`: the text x matched is (not) in the context
-                        Append (Buf, Ind & "{ let k_ = p.pos; "
-                          & (if Skips and then not Blanks_Before (K) then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
-                               & "; p.skip_ws(); " else "")
-                          & "let st_ = " & (if Skips and then not Blanks_Before (K) then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K)))
-                          & "; p.pos = k_;");
-                        Append (Buf, LF);
-                        Append (Buf, Ind & "  if " & (if E.Op = B_Test then "!" else "")
-                          & "p.cx_has(" & Ctx_Const (To_String (E.Ctx)) & ", &p.text[st_..k_]) {");
-                        Append (Buf, LF);
-                        Append (Buf, Ind & "    p.pos = st_; let e_ = p.fail(""a name "
-                          & (if E.Op = B_Test then "in `" else "not in `") & To_String (E.Ctx)
-                          & "`""); p.pos = k_; return Err(e_); } }");
-                        Append (Buf, LF);
+                        Put_Ctx_Test (E.Op = B_Test, To_String (E.Ctx),
+                                      (if Skips and then not Blanks_Before (K) then "p.pos = es_" & Sid & "_" & Img (Base_Of (K))
+                                         & "; p.skip_ws(); " else ""),
+                                      (if Skips and then not Blanks_Before (K) then "p.pos" else "es_" & Sid & "_" & Img (Base_Of (K))),
+                                      Buf, Ind);
                      elsif E.Op = B_Fact then
                         --  `=> tag.attr = tag2`: the text kept as tag2 is the attribute `attr` of the name kept as tag
                         Append (Buf, Ind & "{ let full_ = p.text; p.cx_fact_put(" & Ctx_Const (To_String (E.Path)) & ", "
@@ -3760,27 +3789,9 @@ package body HBNF_Rust is
                         end;
                      elsif E.Op in B_Add | B_Remove then
                         --  `=> set += tag` and `set -= tag`: the text kept as the tag (Ctx) goes into the set (Path), or out of it
-                        Append (Buf, Ind & "{ let full_ = p.text; p.cx_" & (if E.Op = B_Add then "add(" else "del(")
-                          & Ctx_Const (To_String (E.Path)) & ", &full_[" & Tag_Var ("cp", E.Ctx) & " .. "
-                          & Tag_Var ("cp", E.Ctx) & " + " & Tag_Var ("cl", E.Ctx) & "]); }");
-                        Append (Buf, LF);
+                        Put_Ctx_Add (E.Op = B_Add, To_String (E.Path), Tag_Var ("cp", E.Ctx), Tag_Var ("cl", E.Ctx), Buf, Ind);
                      elsif E.Op = B_Bind then
-                        declare
-                           Path : constant String := To_String (E.Path);
-                           R    : Unbounded_String := To_Unbounded_String (Dst);
-                           B    : Natural := Path'First;
-                        begin
-                           for Q in Path'Range loop
-                              if Path (Q) = '.' then
-                                 Append (R, Rust_Field (Path (B .. Q - 1)) & ".");
-                                 B := Q + 1;
-                              end if;
-                           end loop;
-                           Append (R, Rust_Field (Path (B .. Path'Last)));
-                           Append (Buf, Ind & "{ let v_ = " & To_String (R) & ".clone()"
-                             & "; p.cx_add(" & Ctx_Const (To_String (E.Ctx)) & ", &v_); }");
-                           Append (Buf, LF);
-                        end;
+                        Put_Bind (To_String (E.Ctx), To_String (E.Path), Dst, Buf, Ind);
                      elsif E.Op = B_Switch then
                         if E.Path = Null_Unbounded_String then
                            Append (Buf, Ind & "p.push_g("
@@ -4352,7 +4363,7 @@ package body HBNF_Rust is
                   Append (Buf, LF);
                   Pend := Null_Unbounded_String;
                end if;
-               if HBNF_IR.Op (Step) /= "as" then
+               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" then
                   Base := K;
                   Base_Blanks := Skips and then not Skip;
                   declare
@@ -4361,7 +4372,7 @@ package body HBNF_Rust is
                      if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "skip" then
                         Nxt := Nxt + 1;
                      end if;
-                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "as" then
+                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" then
                         Append (Buf, Ind & "let es_" & Sid & "_" & Img (K) & " = p.pos;");
                         Append (Buf, LF);
                      end if;
@@ -4381,7 +4392,16 @@ package body HBNF_Rust is
                   Append (Buf, LF);
                end if;
                Skip := False;
-               if HBNF_IR.Op (Step) = "as" then
+               if HBNF_IR.Op (Step) in "in-ctx" | "not-in-ctx" then
+                  Put_Ctx_Test (HBNF_IR.Op (Step) = "in-ctx", HBNF_IR.Text (Step, 1),
+                                (if Skips and then not Base_Blanks then "p.pos = es_" & Sid & "_" & Img (Base) & "; p.skip_ws(); " else ""),
+                                (if Skips and then not Base_Blanks then "p.pos" else "es_" & Sid & "_" & Img (Base)), Buf, Ind);
+               elsif HBNF_IR.Op (Step) in "add" | "remove" then
+                  Put_Ctx_Add (HBNF_IR.Op (Step) = "add", HBNF_IR.Text (Step, 1), Tag_Of ("cp", HBNF_IR.Text (Step, 2)),
+                               Tag_Of ("cl", HBNF_IR.Text (Step, 2)), Buf, Ind);
+               elsif HBNF_IR.Op (Step) = "bind" then
+                  Put_Bind (HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Dst, Buf, Ind);
+               elsif HBNF_IR.Op (Step) = "as" then
                   Append (Buf, Ind & "{ let k_ = p.pos; "
                     & (if Skips and then not Base_Blanks then "p.pos = es_" & Sid & "_" & Img (Base) & "; p.skip_ws(); " else "")
                     & "let st_ = " & (if Skips and then not Base_Blanks then "p.pos" else "es_" & Sid & "_" & Img (Base))

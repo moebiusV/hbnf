@@ -453,6 +453,10 @@ package body HBNF_IR is
    function Plain_Element (E : Element_Access) return Boolean is
      ((E.Kind in Literal | Name and then E.Min = 1 and then E.Max = 1)
       or else (E.Kind = Block and then E.Op in B_Bol | B_Eol)
+      or else (E.Kind = Block and then E.Op in B_Test | B_Not_Test and then E.Path = Null_Unbounded_String
+               and then To_String (E.Ctx) /= "hidden")
+      or else (E.Kind = Block and then E.Op in B_Add | B_Remove and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
+      or else (E.Kind = Block and then E.Op = B_Bind)
       or else (E.Kind = Block and then E.Op = B_As and then E.Id /= 1 and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
       or else (E.Kind = Block and then E.Op = B_Same and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
       or else (E.Kind = Block and then E.Op in B_Not | B_And
@@ -466,7 +470,30 @@ package body HBNF_IR is
       N      : constant Node_Access := Make ("seq");
    begin
       for I in First .. Last loop
-         if Els (I).Kind = Block and then Els (I).Op = B_As then
+         if Els (I).Kind = Block and then Els (I).Op in B_Test | B_Not_Test then
+            declare
+               Step : constant Node_Access := Make ((if Els (I).Op = B_Test then "in-ctx" else "not-in-ctx"));
+            begin
+               Sym (Step, To_String (Els (I).Ctx));
+               Add (N, Step);
+            end;
+         elsif Els (I).Kind = Block and then Els (I).Op in B_Add | B_Remove then
+            declare
+               Step : constant Node_Access := Make ((if Els (I).Op = B_Add then "add" else "remove"));
+            begin
+               Sym (Step, To_String (Els (I).Path));
+               Sym (Step, To_String (Els (I).Ctx));
+               Add (N, Step);
+            end;
+         elsif Els (I).Kind = Block and then Els (I).Op = B_Bind then
+            declare
+               Step : constant Node_Access := Make ("bind");
+            begin
+               Sym (Step, To_String (Els (I).Ctx));
+               Str (Step, To_String (Els (I).Path));
+               Add (N, Step);
+            end;
+         elsif Els (I).Kind = Block and then Els (I).Op = B_As then
             declare
                Step : constant Node_Access := Make ("as");
             begin
@@ -543,7 +570,7 @@ package body HBNF_IR is
         or else R.Pattern.Is_Empty
         or else Is_Char_Rule (Rules, To_String (R.Name))
         or else not (for all E of R.Pattern => Plain_Element (E))
-        or else (R.Pattern (1).Kind = Block and then R.Pattern (1).Op = B_As)
+        or else (R.Pattern (1).Kind = Block and then R.Pattern (1).Op in B_As | B_Test | B_Not_Test)
         or else (Natural (R.Pattern.Length) = 1 and then R.Pattern (1).Kind = Name)
       then
          return null;
@@ -817,7 +844,7 @@ package body HBNF_IR is
          N  : constant Node_Access := Make ("choose");
       begin
          if (for some B of Bs => B.Last < B.First)
-           or else (for some B of Bs => Els (B.First).Kind = Block and then Els (B.First).Op = B_As)
+           or else (for some B of Bs => Els (B.First).Kind = Block and then Els (B.First).Op in B_As | B_Test | B_Not_Test)
          then
             return null;
          end if;

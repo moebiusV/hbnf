@@ -6826,6 +6826,54 @@ package body HBNF_C is
          Append (Buf, LF);
       end Put_Same;
 
+      --  `? ctx` / `?! ctx`, the IR's `in-ctx` / `not-in-ctx`: the text the step before matched, from st_ to k_ (Span), is (not) in the context.
+      --  Scope: where to look, from a `within`, with its text in Within.
+      procedure Put_Ctx_Test (Is_Test : Boolean; Ctx, Scope, Within, Span : String; Buf : in out U; Ind, Fail : String) is
+      begin
+         Append (Buf, Ind & "{ " & Span);
+         Append (Buf, LF);
+         Append (Buf, Ind & "  if (" & (if Is_Test then "!" else "")
+           & (if Ctx = "hidden"
+              then "hbnf_hidden (p, st_, k_ - st_)) {"
+              elsif Within /= "" then
+                 "hbnf_ctx_has_in (CTX_" & C_Ident_Lower (Ctx) & ", " & Scope & ", p->text + st_, k_ - st_)) {"
+              else "hbnf_ctx_has (CTX_" & C_Ident_Lower (Ctx) & ", p->text + st_, k_ - st_)) {"));
+         Append (Buf, LF);
+         Append (Buf, Ind & "      p->pos = st_; fail(p, ""a name " & (if Is_Test then "in `" else "not in `") & Ctx & "`"
+           & (if Within /= "" then " within `" & Within & "`" else "")
+           & """, 0, p->text + st_, 0); p->pos = k_; " & Fail & " } }");
+         Append (Buf, LF);
+      end Put_Ctx_Test;
+
+      --  `=> set += tag` / `set -= tag`, the IR's `add` / `remove`: the text kept as the tag, in the set.
+      procedure Put_Ctx_Add (Is_Add : Boolean; Set, Cp, Cl : String; Buf : in out U; Ind : String) is
+      begin
+         Append (Buf, Ind & "hbnf_ctx_" & (if Is_Add then "add" else "del") & " (CTX_" & C_Ident_Lower (Set) & ", p->text + " & Cp & ", " & Cl & ");");
+         Append (Buf, LF);
+      end Put_Ctx_Add;
+
+      --  `%bind ctx += field.path`, the IR's `bind`: the value of the field goes into the context.  Acc: `r.` or `nn->`.
+      procedure Put_Bind (Ctx, Path, Acc : String; Buf : in out U; Ind : String) is
+         R : U := To_Unbounded_String (Acc);
+         B : Natural := Path'First;
+      begin
+         for K in Path'Range loop
+            if Path (K) = '.' then
+               Append (R, C_Field (Path (B .. K - 1)) & ".");
+               B := K + 1;
+            end if;
+         end loop;
+         Append (R, C_Field (Path (B .. Path'Last)));
+         if Views_On then
+            Append (Buf, Ind & "{ hbnf_str v_ = " & To_String (R) & "; if (v_) hbnf_ctx_add (CTX_" & C_Ident_Lower (Ctx)
+              & ", hbnf_sp (v_), hbnf_sn (v_)); }");
+         else
+            Append (Buf, Ind & "{ const char *v_ = " & To_String (R) & "; if (v_) hbnf_ctx_add (CTX_" & C_Ident_Lower (Ctx)
+              & ", v_, strlen (v_)); }");
+         end if;
+         Append (Buf, LF);
+      end Put_Bind;
+
       --  Emit matching + building for segment Els(First..Last), writing fields
       --  through the accessor Acc ("r." or "nn->").  On failure emits the
       --  `Fail` statement ("goto ..." or "p->pos = save; return false;").
@@ -7358,10 +7406,7 @@ package body HBNF_C is
                            declare
                               T : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
                            begin
-                              Append (Buf, Ind & "hbnf_ctx_" & (if E.Op = B_Add then "add" else "del")
-                                & " (CTX_" & C_Ident_Lower (To_String (E.Path)) & ", p->text + cp_" & T
-                                & ", cl_" & T & ");");
-                              Append (Buf, LF);
+                              Put_Ctx_Add (E.Op = B_Add, To_String (E.Path), "cp_" & T, "cl_" & T, Buf, Ind);
                            end;
                         when B_Fact =>
                            --  `=> tag.attr = tag2`: the text kept as tag2 is the attribute `attr` of the name kept as tag
@@ -7589,24 +7634,10 @@ Plain_Scope;
                         when B_Action =>
                            null;  --  lifted to a rule of its own before emission
                         when B_Test | B_Not_Test =>
-                           Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_"
-                             & Ctx_Img (Base_Of (K))));
-                           Append (Buf, LF);
-                           Append (Buf, Ind & "  if (" & (if E.Op = B_Test then "!" else "")
-                             & (if To_String (E.Ctx) = "hidden"
-                                then "hbnf_hidden (p, st_, k_ - st_)) {"
-                                elsif E.Path /= Null_Unbounded_String then
-                                   "hbnf_ctx_has_in (CTX_" & C_Ident_Lower (To_String (E.Ctx)) & ", " & Scope_Expr (To_String (E.Path))
-                                   & ", p->text + st_, k_ - st_)) {"
-                                else "hbnf_ctx_has (CTX_" & C_Ident_Lower (To_String (E.Ctx))
-                                     & ", p->text + st_, k_ - st_)) {"));
-                           Append (Buf, LF);
-                           Append (Buf, Ind & "      p->pos = st_; fail(p, ""a name "
-                             & (if E.Op = B_Test then "in `" else "not in `") & To_String (E.Ctx)
-                             & "`" & (if E.Path /= Null_Unbounded_String then " within `" & To_String (E.Path) & "`" else "")
-                             & """, 0, p->text + st_, 0); p->pos = k_; "
-                             & Fail & " } }");
-                           Append (Buf, LF);
+                           Put_Ctx_Test (E.Op = B_Test, To_String (E.Ctx),
+                                         (if E.Path /= Null_Unbounded_String then Scope_Expr (To_String (E.Path)) else ""),
+                                         To_String (E.Path),
+                                         Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), Buf, Ind, Fail);
                         when B_Both =>
                            --  `a intersect b` (CONTEXTS section 29, Q2): b, a rule, is read over exactly the text a matched
                            --  and must end where a ended
@@ -7703,21 +7734,7 @@ Plain_Scope;
                               Append (Buf, LF);
                            end;
                         when B_Bind =>
-                           if Views_On then
-                              --  the field is a slice of the input: its text is what is kept
-                              Append (Buf, Ind & "{ hbnf_str v_ = "
-                                & Path_C (To_String (E.Path)) & "; if (v_) "
-                                & "hbnf_ctx_add (CTX_"
-                                & C_Ident_Lower (To_String (E.Ctx))
-                                & ", hbnf_sp (v_), hbnf_sn (v_)); }");
-                           else
-                              Append (Buf, Ind & "{ const char *v_ = "
-                                & Path_C (To_String (E.Path)) & "; if (v_) "
-                                & "hbnf_ctx_add (CTX_"
-                                & C_Ident_Lower (To_String (E.Ctx))
-                                & ", v_, strlen (v_)); }");
-                           end if;
-                           Append (Buf, LF);
+                           Put_Bind (To_String (E.Ctx), To_String (E.Path), Acc, Buf, Ind);
                         when B_Bind_Code =>
                            Append (Buf, Ind & "{ " & Span_Of (Seg)
                              & "bindc_" & Ctx_Img (E.Id)
@@ -9576,7 +9593,6 @@ Plain_Scope;
          Ws   : constant Boolean := Rules (Idx).Whitespace /= Null_Unbounded_String;
          Raw_Es : U;                --  the starts of elements that are the white space rule itself: those blanks are read where they stand
          Base : Natural := 0;       --  the element an `as` is about: the last one that is not itself an `as`
-         Base_Skipped : Boolean := False;
 
          function Span_Of (Var : String) return String is
            ("size_t k_ = p->pos, st_ = " & Var & "; "
@@ -9607,17 +9623,16 @@ Plain_Scope;
                   Append (Buf, LF);
                   Pend := Null_Unbounded_String;
                end if;
-               if HBNF_IR.Op (Step) /= "as" then
+               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" then
                   Base := K;
-                  Base_Skipped := Skip;
-                  --  an `as` after this step asks where it began
+                  --  an `as` or a test of a context after this step asks where it began
                   declare
                      Nxt : Natural := Pos + 1;
                   begin
                      if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "skip" then
                         Nxt := Nxt + 1;
                      end if;
-                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "as" then
+                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" then
                         Append (Buf, Ind & "size_t __attribute__((unused)) es" & Sid & "_" & Ctx_Img (K) & ";  es" & Sid & "_"
                           & Ctx_Img (K) & " = p->pos;");
                         Append (Buf, LF);
@@ -9648,7 +9663,18 @@ Plain_Scope;
                   Append (Buf, LF);
                end if;
                Skip := False;
-               if HBNF_IR.Op (Step) = "as" then
+               if HBNF_IR.Op (Step) in "in-ctx" | "not-in-ctx" then
+                  Put_Ctx_Test (HBNF_IR.Op (Step) = "in-ctx", HBNF_IR.Text (Step, 1), "", "",
+                                Span_Of ("es" & Sid & "_" & Ctx_Img (Base)), Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) in "add" | "remove" then
+                  declare
+                     T : constant String := C_Ident_Lower (HBNF_IR.Text (Step, 2)) & "_" & Tsid;
+                  begin
+                     Put_Ctx_Add (HBNF_IR.Op (Step) = "add", HBNF_IR.Text (Step, 1), "cp_" & T, "cl_" & T, Buf, Ind);
+                  end;
+               elsif HBNF_IR.Op (Step) = "bind" then
+                  Put_Bind (HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Acc, Buf, Ind);
+               elsif HBNF_IR.Op (Step) = "as" then
                   declare
                      T : constant String := C_Ident_Lower (HBNF_IR.Text (Step, 1)) & "_" & Tsid;
                   begin

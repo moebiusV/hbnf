@@ -227,6 +227,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
      - [x] left recursion (`left-loop` in a `list`).
      - [x] unions: a choice of single names is a `choose` of one-step branches; a backend reads it as a value or as fields.
      - [x] context operations, first families: `bol`, `eol`, `ahead`, `not`, `as`, `same`.
+     - [x] contexts: `in-ctx`, `not-in-ctx`, `add`, `remove`, `bind` (not yet `within`, `hidden`, `%scope`, facts, `%exit`).
      - [ ] unions, lists, sequences, ladders, valued rules.
    - **Nodes for sequences and choices (approved by the author 2026-12-21; `seq` is built, the rest follows in the order below).**  For `item = "new" name ";" | "new" num ";"`:
 
