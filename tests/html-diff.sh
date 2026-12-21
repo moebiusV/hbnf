@@ -51,7 +51,7 @@ fail=0
 
 # (1) the folders: the grammar's verdict by the folder, and html5lib's where it can be asked
 oracle=1
-$PYTHON -c 'import html5lib' 2> /dev/null || { oracle=0; echo "html-diff: no python with html5lib (set PYTHON): the oracle is not asked"; }
+$PYTHON -c 'import html5lib' 2> /dev/null || { oracle=0; echo "html-diff: SKIP (no python with html5lib, set PYTHON: the oracle is not asked)"; }
 for d in good bad oracle-stricter; do
     case $d in good|oracle-stricter) wantg=1 ;; *) wantg=0 ;; esac
     case $d in good) wanto=1 ;; *) wanto=0 ;; esac

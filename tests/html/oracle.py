@@ -22,13 +22,28 @@ import os, random, re, sys
 # model (an element where it may not be, an end tag that closes nothing the tree builder opened, text where
 # only elements go), a duplicate attribute, a character reference that names nothing or something that must not
 # be written, a comment with "--" inside (the standard allows it).  A stray end tag is the grammar's to refuse
-# too (an element has the end tag its start tag had), but the tree builder says the same of an end tag that
-# follows an end tag the grammar lets be omitted, so "Unexpected end tag" counts here.
+# too (an element has the end tag its start tag had), so no "end tag" message is here as a whole.  Of the start
+# tags only these are what a syntax cannot see: a <head> or <body> after content that already implied it (which
+# content does that is the content model), and an element in a table that may not be there (foster parenting).
 MEANING = re.compile(
     r"Dropped duplicate attribute|Named entity|Numeric entity represents|Numeric entity couldn't"
     r"|Unexpected '-' after '--' found in comment|Unexpected ! after -- in comment|Unexpected character in comment found|Undefined error"
-    r"|Unexpected start tag|Unexpected end tag|End tag \(.*seen too early|violates step"
-    r"|Unexpected non-space|Missing end tag|Unexpected input|Unexpected image|phase|needs to be the first|non-html context")
+    r"|End tag \(.*seen too early|violates step"
+    r"|Unexpected start tag head\. Ignored|Unexpected start tag \(body\)\.|in table context caused voodoo mode"
+    r"|Unexpected non-space|Unexpected image|phase|needs to be the first|non-html context")
+
+def implied_close(t, msg):
+    """html5lib ignores an end tag because the element was already closed by what a syntax does not see (corpus/html/README.md,
+    "Not done": which parents and which content allow an end tag to be omitted).  Only when the text did open the element: a stray
+    end tag, with no start tag of its own, is the grammar's to refuse.  head, body and colgroup may have no start tag."""
+    m = re.match(r"Unexpected end tag \(([^)]+)\)\. Ignored", msg)
+    if not m:
+        return False
+    n = m.group(1).lower()
+    if n in ("head", "body", "colgroup"):
+        return True
+    tags = lambda pre: len(re.findall(pre + re.escape(n) + r"(?=[\s/>])", t, re.I))
+    return tags("<") >= tags("</")
 
 def verdict(b):
     if b[:3] == b"\xef\xbb\xbf":
@@ -41,7 +56,7 @@ def verdict(b):
     try:
         html5lib.HTMLParser(strict=True).parse(t)
     except Exception as e:
-        return 2 if MEANING.search(str(e)) else 0
+        return 2 if MEANING.search(str(e)) or implied_close(t, str(e)) else 0
     return 1
 
 def case_mismatch(b):
