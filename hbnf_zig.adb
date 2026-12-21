@@ -565,11 +565,14 @@ package body HBNF_Zig is
      (Rules : Rule_Vectors.Vector; Els : Element_Vectors.Vector) return String is
       T       : U := Null_Unbounded_String;
       Has_Alt : Boolean := False;
+      Named  : Boolean := False;   --  the branch has its name already
    begin
       for E of Els loop
          if E.Kind = Alt then
             Has_Alt := True;
-         elsif E.Kind = Name then
+            Named := False;
+      elsif E.Kind = Name and then not Named and then E.Min = 1 and then E.Max = 1 then
+         Named := True;
             declare
                R : constant String := Resolve_Type (Rules, To_String (E.Name));
             begin

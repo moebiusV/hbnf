@@ -1,0 +1,5 @@
+; a union is one name in each branch: `u8 u8 | u8` is a sequence or a single number, not a union, and the second
+; number is read (tests/numbers.sh)
+language C
+prefix none
+doc = u8 u8 | u8

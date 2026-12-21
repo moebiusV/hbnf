@@ -1,5 +1,5 @@
 #!/bin/sh
-# Do two hbnf binaries write the same parsers?  Every grammar of the repository, C and Rust, with and without the common options: the
+# Do two hbnf binaries write the same parsers?  Every grammar of the repository, the four backends, with and without the common options: the
 # output, the diagnostics and the status must be the same.  The gate for moving a code generator's decisions into the IR.
 #   sh scripts/ident.sh OLD-HBNF NEW-HBNF
 set -u
@@ -11,7 +11,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 n=0; bad=0
 for g in tests/*/*.hbnf grammars/*.hbnf grammars/*/*.hbnf corpus/*/*.hbnf corpus/*/*/*.hbnf; do
-	for o in "--backend=c" "--backend=rust" "--backend=c --ast" "--backend=c --writer" "--backend=rust --ast"; do
+	for o in "--backend=c" "--backend=rust" "--backend=zig" "--backend=ada" "--backend=c --ast" "--backend=c --writer" "--backend=rust --ast"; do
 		"$old" "$g" $o > "$W/a" 2> "$W/ae"; a=$?
 		"$new" "$g" $o > "$W/b" 2> "$W/be"; b=$?
 		n=$((n + 1))

@@ -111,14 +111,30 @@ cat > "$T/cases" <<'M'
 1 t 9223372036854775807
 0 t 9223372036854775808
 M
+cat > "$T/seq-cases" <<'M'
+1 12 34
+1 12
+0 12 34 5
+0 300
+M
+"$CLI" tests/numbers/seq-alt.hbnf --backend=c > "$T/seq.c" 2> "$T/err" || { echo "FAIL seq-alt generation: $(cat "$T/err")"; exit 1; }
+cat > "$T/s.c" <<'M'
+#include <stdio.h>
+#include "seq.c"
+int main(int argc, char **argv) {
+	doc_t out; char err[128]; size_t line, col;
+	printf("%d\n", !!parse_text(argv[1], &out, err, sizeof err, &line, &col));
+	return 0;
+}
+M
 # run PROGRAM LABEL: each case is its argument; it prints 1 or 0
 run_cases() {
 	bad=0
 	while read -r want text; do
 		got=$("$1" "$text" 2>&1)
 		[ "$got" = "$want" ] || { echo "FAIL $text ($2): wanted $want, got $(echo "$got" | head -3)"; bad=1; }
-	done < "$T/cases"
-	[ $bad = 0 ] && echo "PASS range ($2)" || { echo "FAIL range ($2)"; rc=1; }
+	done < "$T/${3:-cases}"
+	[ $bad = 0 ] && echo "PASS ${4:-range} ($2)" || { echo "FAIL ${4:-range} ($2)"; rc=1; }
 }
 # alt PROGRAM LABEL: "300" is too big for u8, so the next alternative, u64, reads it
 run_alt() {
@@ -129,22 +145,25 @@ gen() { # GRAMMAR BACKEND OUT [OPTION]
 	"$CLI" "tests/numbers/$1.hbnf" --backend="$2" ${4:-} > "$3" 2> "$T/err" || { echo "FAIL $1 generation ($2): $(cat "$T/err")"; rc=1; return 1; }
 }
 
+if $CC -Wall -I"$T" -o "$T/s" "$T/s.c" 2> "$T/cc"; then run_cases "$T/s" C seq-cases seq-alt
+else echo "FAIL seq-alt: cc"; cat "$T/cc"; rc=1; fi
+
 if have rustc; then
-	for g in range alt; do
-		d=$T/rust-$g; mkdir -p "$d"; src=$g; [ $g = alt ] && src=range-alt
+	for g in range alt seq; do
+		d=$T/rust-$g; mkdir -p "$d"; src=$g; [ $g = alt ] && src=range-alt; [ $g = seq ] && src=seq-alt
 		gen $src rust "$d/p.rs" || continue
-		if [ $g = range ]; then body='println!("{}", p::parse_text(&a).is_ok() as u8);'
+		if [ $g != alt ]; then body='println!("{}", p::parse_text(&a).is_ok() as u8);'
 		else body='match p::parse_text(&a) { Ok(d) => println!("{} {}", d.u8, d.u64), Err(_) => println!("refused") }'; fi
 		printf '#[allow(dead_code, unused)]\nmod p;\nfn main() { let a = std::env::args().nth(1).unwrap(); %s }\n' "$body" > "$d/main.rs"
 		(cd "$d" && rustc --edition 2021 -A warnings -o m main.rs > cc.txt 2>&1) || { echo "FAIL $g (rust compile): $(head -5 "$d/cc.txt")"; rc=1; continue; }
-		if [ $g = range ]; then run_cases "$d/m" Rust; else run_alt "$d/m" Rust; fi
+		case $g in range) run_cases "$d/m" Rust ;; seq) run_cases "$d/m" Rust seq-cases seq-alt ;; alt) run_alt "$d/m" Rust ;; esac
 	done
 fi
 if have zig; then
-	for g in range alt; do
-		d=$T/zig-$g; mkdir -p "$d"; src=$g; [ $g = alt ] && src=range-alt
+	for g in range alt seq; do
+		d=$T/zig-$g; mkdir -p "$d"; src=$g; [ $g = alt ] && src=range-alt; [ $g = seq ] && src=seq-alt
 		gen $src zig "$d/p.zig" || continue
-		if [ $g = range ]; then ok='"1\n", .{}'; no='"0\n", .{}'; else ok='"{d} {d}\n", .{ d.u8, d.u64 }'; no='"refused\n", .{}'; fi
+		if [ $g != alt ]; then ok='"1\n", .{}'; no='"0\n", .{}'; else ok='"{d} {d}\n", .{ d.u8, d.u64 }'; no='"refused\n", .{}'; fi
 		cat > "$d/main.zig" <<M
 const std = @import("std");
 const p = @import("p.zig");
@@ -166,14 +185,14 @@ pub fn main(init: std.process.Init) !void {
 }
 M
 		(cd "$d" && zig build-exe main.zig -femit-bin=m > cc.txt 2>&1) || { echo "FAIL $g (zig compile): $(head -5 "$d/cc.txt")"; rc=1; continue; }
-		if [ $g = range ]; then run_cases "$d/m" Zig; else run_alt "$d/m" Zig; fi
+		case $g in range) run_cases "$d/m" Zig ;; seq) run_cases "$d/m" Zig seq-cases seq-alt ;; alt) run_alt "$d/m" Zig ;; esac
 	done
 fi
 if have gnatmake; then
-	for g in range alt; do
-		d=$T/ada-$g; mkdir -p "$d"; src=$g; [ $g = alt ] && src=range-alt
+	for g in range alt seq; do
+		d=$T/ada-$g; mkdir -p "$d"; src=$g; [ $g = alt ] && src=range-alt; [ $g = seq ] && src=seq-alt
 		gen $src ada "$d/all.ada" --package=Num || continue
-		if [ $g = range ]; then ok='Put_Line ("1");'; no='Put_Line ("0");'
+		if [ $g != alt ]; then ok='Put_Line ("1");'; no='Put_Line ("0");'
 		else ok='Put_Line (Trim (D.U8'"'"'Image, Both) \& " " \& Trim (D.U64'"'"'Image, Both));'; no='Put_Line ("refused");'; fi
 		ok=$(printf '%s' "$ok" | sed 's/\\&/\&/g')
 		cat > "$d/main.adb" <<M
@@ -195,7 +214,7 @@ exception
 end Main;
 M
 		(cd "$d" && gnatchop -w all.ada > /dev/null 2>&1 && gnatmake -q -gnat2022 main.adb -o m > cc.txt 2>&1) || { echo "FAIL $g (ada compile): $(head -5 "$d/cc.txt")"; rc=1; continue; }
-		if [ $g = range ]; then run_cases "$d/m" Ada; else run_alt "$d/m" Ada; fi
+		case $g in range) run_cases "$d/m" Ada ;; seq) run_cases "$d/m" Ada seq-cases seq-alt ;; alt) run_alt "$d/m" Ada ;; esac
 	done
 fi
 exit $rc
