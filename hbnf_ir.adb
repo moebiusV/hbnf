@@ -8,6 +8,7 @@ pragma Ada_2022;
 
 with Ada.Characters.Latin_1;
 with HBNF_Lookahead;
+with HBNF_Compilable;
 with HBNF_Shape;
 with HBNF_Wire;
 
@@ -404,14 +405,16 @@ package body HBNF_IR is
       return False;
    end Skips_Itself;
 
-   --  The steps of the elements First .. Last of rule R: literals and names, each once.
-   function Steps (Rules : Rule_Vectors.Vector; R : Rule; First, Last : Natural) return Node_Access is
+   --  The steps of the elements First .. Last of Els, in rule R: literals and names, each once.
+   function Steps
+     (Rules : Rule_Vectors.Vector; R : Rule; Els : Element_Vectors.Vector; First, Last : Natural) return Node_Access
+   is
       Phrase : constant Boolean := R.Whitespace /= Null_Unbounded_String;
       N      : constant Node_Access := Make ("seq");
    begin
       for I in First .. Last loop
          declare
-            E      : constant Element_Access := R.Pattern (I);
+            E      : constant Element_Access := Els (I);
             Blanks : constant Boolean := Is_Blanks_Element (R, E);
             Own    : constant Boolean :=
               Phrase and then E.Kind = Name and then not Core_Type (To_String (E.Name))
@@ -459,7 +462,7 @@ package body HBNF_IR is
       then
          return null;
       end if;
-      return Steps (Rules, R, 1, Natural (R.Pattern.Length));
+      return Steps (Rules, R, R.Pattern, 1, Natural (R.Pattern.Length));
    end Plain_Sequence;
 
    function Image_Of (T : Byte_Set) return String is
@@ -641,8 +644,8 @@ package body HBNF_IR is
 
    --  The unit U of the plan of rule R's alternatives, as an item of a `choose`.
    function Unit_Node
-     (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; R : Rule; Pl : HBNF_Lookahead.Plan;
-      Bs : HBNF_Lookahead.Bounds_Vectors.Vector; U : Positive) return Node_Access
+     (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; R : Rule; Els : Element_Vectors.Vector;
+      Pl : HBNF_Lookahead.Plan; Bs : HBNF_Lookahead.Bounds_Vectors.Vector; U : Positive) return Node_Access
    is
       Nd : constant HBNF_Lookahead.Unit := Pl.Units (U);
    begin
@@ -650,9 +653,9 @@ package body HBNF_IR is
          declare
             N : constant Node_Access := Make ("shared");
          begin
-            Add (N, Steps (Rules, R, Nd.First, Nd.Last));
+            Add (N, Steps (Rules, R, Els, Nd.First, Nd.Last));
             for K of Nd.Kids loop
-               Add (N, Unit_Node (Rules, La, R, Pl, Bs, K));
+               Add (N, Unit_Node (Rules, La, R, Els, Pl, Bs, K));
             end loop;
             return N;
          end;
@@ -664,7 +667,7 @@ package body HBNF_IR is
       begin
          Num (Br, Nd.Br);
          --  the bytes are those of the whole alternative, shared steps and all
-         Branch_Bytes (Rules, La, R.Pattern, Bs (Nd.Br), Starts, Has_Starts, Guard, Has_Guard, Second, Has_Then);
+         Branch_Bytes (Rules, La, Els, Bs (Nd.Br), Starts, Has_Starts, Guard, Has_Guard, Second, Has_Then);
          if Has_Starts then
             Sym (Br, "starts");
             Str (Br, Image_Of (Starts));
@@ -673,7 +676,7 @@ package body HBNF_IR is
             Sym (Br, "then");
             Str (Br, Image_Of (Second));
          end if;
-         Add (Br, Steps (Rules, R, Nd.First, Nd.Last));
+         Add (Br, Steps (Rules, R, Els, Nd.First, Nd.Last));
          return Br;
       end;
    end Unit_Node;
@@ -709,41 +712,103 @@ package body HBNF_IR is
       return Flat;
    end Flattened;
 
+   --  The alternatives Els of rule R as a `choose`, or null when a part is not a plain run.
+   function Choice_Of
+     (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; R : Rule; Els : Element_Vectors.Vector) return Node_Access
+   is
+   begin
+      if (for some E of Els =>
+            (E.Kind not in Literal | Name | Alt)
+            or else (E.Kind = Alt and then E.Guard /= 0)
+            or else (E.Kind /= Alt and then (E.Min /= 1 or else E.Max /= 1)))
+      then
+         return null;
+      end if;
+      declare
+         Bs : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (Els);
+         Pl : constant HBNF_Lookahead.Plan := HBNF_Lookahead.Factor (Els);
+         N  : constant Node_Access := Make ("choose");
+      begin
+         if (for some B of Bs => B.Last < B.First) then
+            return null;
+         end if;
+         for U of Pl.Top loop
+            Add (N, Unit_Node (Rules, La, R, Els, Pl, Bs, U));
+         end loop;
+         return N;
+      end;
+   end Choice_Of;
+
    function Plain_Choice (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive) return Node_Access is
       R : constant Rule := Rules (Idx);
    begin
       if R.Jet_Code /= Null_Unbounded_String
         or else not (for some E of R.Pattern => E.Kind = Alt)
-        or else (for some E of R.Pattern =>
-                   (E.Kind not in Literal | Name | Alt)
-                   or else (E.Kind = Alt and then E.Guard /= 0)
-                   or else (E.Kind /= Alt and then (E.Min /= 1 or else E.Max /= 1)))
         or else HBNF_Shape.Is_Pure_Literal_Alt (R.Pattern)
         or else Is_Char_Rule (Rules, To_String (R.Name))
       then
          return null;
       end if;
+      --  a choice of single names is a union, which is not written this way yet
       declare
-         Bs    : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (R.Pattern);
-         Pl    : constant HBNF_Lookahead.Plan := HBNF_Lookahead.Factor (R.Pattern);
-         N     : constant Node_Access := Make ("choose");
-         Names : Boolean := True;    --  every branch is one name
+         Bs : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (R.Pattern);
       begin
-         for B of Bs loop
-            if B.Last < B.First then
-               return null;
-            end if;
-            Names := Names and then B.First = B.Last and then R.Pattern (B.First).Kind = Name;
-         end loop;
-         if Names then
+         if (for all B of Bs => B.First = B.Last and then R.Pattern (B.First).Kind = Name) then
             return null;
          end if;
-         for U of Pl.Top loop
-            Add (N, Unit_Node (Rules, La, R, Pl, Bs, U));
-         end loop;
+      end;
+      return Choice_Of (Rules, La, R, R.Pattern);
+   end Plain_Choice;
+
+   function Plain_List (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive) return Node_Access is
+      R : constant Rule := Rules (Idx);
+   begin
+      if R.Jet_Code /= Null_Unbounded_String
+        or else Natural (R.Pattern.Length) /= 1
+        or else (R.Pattern (1).Min = 1 and then R.Pattern (1).Max = 1)
+        or else R.Left_Bases > 0
+        or else Is_Char_Rule (Rules, To_String (R.Name))
+      then
+         return null;
+      end if;
+      declare
+         E    : constant Element_Access := R.Pattern (1);
+         N    : constant Node_Access := Make ("list");
+         Item : Node_Access;
+      begin
+         if E.Kind = Name and then not Is_Hidden (To_String (E.Name)) then
+            declare
+               Step : constant Node_Access := Make ((if Core_Type (To_String (E.Name)) then "scan" else "call"));
+            begin
+               Item := Make ("seq");
+               if R.Whitespace /= Null_Unbounded_String then
+                  Add (Item, Make ("skip"));
+               end if;
+               Sym (Step, To_String (E.Name));
+               if E.Args /= Null_Unbounded_String then
+                  Str (Step, To_String (E.Args));
+               end if;
+               Add (Item, Step);
+            end;
+         elsif E.Kind = Group then
+            Item := Choice_Of (Rules, La, R, E.Items);
+         end if;
+         if Item = null then
+            return null;
+         end if;
+         Num (N, E.Min);
+         if E.Max < 0 then
+            Sym (N, "inf");
+         else
+            Num (N, E.Max);
+         end if;
+         if HBNF_Compilable.Repeated_Body_Nullable (Rules, E) then
+            Sym (N, "empty-ok");
+         end if;
+         Add (N, Item);
          return N;
       end;
-   end Plain_Choice;
+   end Plain_List;
 
    function Dump (Rules : Rule_Vectors.Vector) return Node_Access is
       Prog : constant Node_Access := Make ("program");
@@ -759,6 +824,7 @@ package body HBNF_IR is
             Scanned            : constant Node_Access := Scanner (Rules, Idx, Nullable (Idx));
             Sequence           : constant Node_Access := Plain_Sequence (Rules, Idx);
             Choice             : constant Node_Access := Plain_Choice (Rules, La, Idx);
+            Repetition         : constant Node_Access := Plain_List (Rules, La, Idx);
          begin
             Sym (N, To_String (R.Name));
             if R.Whitespace /= Null_Unbounded_String then
@@ -779,6 +845,8 @@ package body HBNF_IR is
                Add (N, Sequence);
             elsif Choice /= null then
                Add (N, Choice);
+            elsif Repetition /= null then
+               Add (N, Repetition);
             else
                Add (N, Elements (R.Pattern, R.Whitespace /= Null_Unbounded_String));
             end if;

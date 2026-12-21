@@ -104,6 +104,13 @@ package HBNF_IR is
    --  A `choose` with every `shared` written out: the branches in the order written, each with all its steps.
    function Flattened (Choice : Node_Access) return Node_Access;
 
+   --  A rule that is one repeated item, or null when it is not one of these: `(list MIN MAX|inf [empty-ok] BODY)`.  BODY is what
+   --  one entry reads: `(seq [(skip)] (call NAME ["ARGS"]))` or `(seq [(skip)] (scan TYPE))`, the entry being that value, or a
+   --  `choose` for a group, whose `into`s are the entry's fields.  With `empty-ok` the body can match nothing: an iteration may
+   --  begin at the end of the text, and one that reads nothing is the last.  Not yet here: left recursion.
+   function Plain_List
+     (Rules : HBNF_Grammar.Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive) return Node_Access;
+
    --  The first string atom of a node, and the atom after the symbol S ("" when there is none).
    function Quoted_Text (N : Node_Access) return String;
    function Word_After (N : Node_Access; S : String) return String;

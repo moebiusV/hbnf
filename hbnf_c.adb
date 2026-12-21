@@ -9557,9 +9557,8 @@ Plain_Scope;
       --  Before: how many elements of the rule come before these.  Skipped: white space has been passed here already.
       procedure Lower_Sequence
         (Idx : Positive; Node : HBNF_IR.Node_Access; Acc : String; Buf : in out U; Fail : String; Before : Natural := 0;
-         Skipped : Boolean := False)
+         Skipped : Boolean := False; Ind : String := "    ")
       is
-         Ind  : constant String := "    ";
          Sid  : constant String := Ctx_Img (Ctx_Seq + 1);
          Pend : U;
          Skip : Boolean := False;
@@ -9627,15 +9626,16 @@ Plain_Scope;
       --  it, and a branch the next one or two bytes rule out is stepped over (both in the quiet pass only).
       procedure Lower_Choice
         (Owner : Positive; Node : HBNF_IR.Node_Access; Buf : in out U; Free, Clears : String;
-         Alts : String_Vectors.Vector; Unwind : Boolean)
+         Alts : String_Vectors.Vector; Unwind : Boolean; Tags : String_Vectors.Vector;
+         Acc : String := "r."; Ok : String := "ok"; Ind : String := "    ")
       is
          Flat  : constant HBNF_IR.Node_Access := HBNF_IR.Flattened (Node);
-         Ind   : constant String := "    ";
          R     : constant Rule := Rules (Owner);
          Ws    : constant Boolean := R.Whitespace /= Null_Unbounded_String;
          Binds : constant Boolean := Ctx_On and then Rule_Binds (Owner);
          NBr   : constant Positive := Natural (Flat.Kids.Length);
-         Tags  : constant String_Vectors.Vector := Leading_Tags (R.Pattern);
+         --  one branch has nothing to pass white space for once
+         Hoist : constant Boolean := Ws and then NBr > 1;
          Dsp   : array (0 .. 255) of Natural := [others => 0];
          Entry_Used, Skip_Used : array (1 .. NBr) of Boolean := [others => False];
          Disp   : Boolean := False;
@@ -9715,16 +9715,16 @@ Plain_Scope;
             N : constant Positive := Positive'Value (HBNF_IR.Text (Br, 1));
          begin
             if (Ast_On or else Is_Choice (R) or else Overlay_Of (Owner)) and then Natural (Alts.Length) >= N then
-               Append (Buf, Ind & "r._alt = " & To_String (Alts (N)) & ";");
+               Append (Buf, Ind & Acc & "_alt = " & To_String (Alts (N)) & ";");
                Append (Buf, LF);
             end if;
             if Kinded (X) then
                Append (Buf, Fill ("c_alt_kind",
-                 (H ("ind", Ind), H ("acc", "r."), H ("prefix", C_Ident (C_Name (To_String (R.Name)))),
+                 (H ("ind", Ind), H ("acc", Acc), H ("prefix", C_Ident (C_Name (To_String (R.Name)))),
                   H ("tag", Tag_Name (Tags, To_Unbounded_String (HBNF_IR.Text (Lead (X), 1)))))));
                Append (Buf, LF);
             end if;
-            Append (Buf, Ind & "goto ok;");
+            Append (Buf, Ind & "goto " & Ok & ";");
             Append (Buf, LF);
          end Matched;
 
@@ -9735,7 +9735,7 @@ Plain_Scope;
             procedure Steps_Of (Seq : HBNF_IR.Node_Access; Skipped : Boolean) is
             begin
                if not Seq.Kids.Is_Empty then
-                  Lower_Sequence (Owner, Seq, "r.", Buf, Failg, Offset (X) + Depth, Skipped);
+                  Lower_Sequence (Owner, Seq, Acc, Buf, Failg, Offset (X) + Depth, Skipped, Ind);
                end if;
             end Steps_Of;
          begin
@@ -9766,7 +9766,7 @@ Plain_Scope;
                   Append (Buf, Ind & "hbnf_mark_t cm_" & Id & "_;");
                   Append (Buf, LF);
                end if;
-               Steps_Of (Item.Kids (1), Top and Ws);
+               Steps_Of (Item.Kids (1), Top and Hoist);
                Append (Buf, Ind & "pf_" & Id & "_ = p->pos;");
                if Unwind then
                   Append (Buf, " pa_" & Id & "_ = hbnf_amark();");
@@ -9791,7 +9791,7 @@ Plain_Scope;
                         end if;
                         Fields_Of (Item.Kids (K), Done);
                         for F of Done loop
-                           Append (Buf, " memset(&r." & To_String (F) & ", 0, sizeof r." & To_String (F) & ");");
+                           Append (Buf, " memset(&" & Acc & To_String (F) & ", 0, sizeof " & Acc & To_String (F) & ");");
                         end loop;
                         Append (Buf, Clears & ";" & (if Unwind then " hbnf_arena_back(pa_" & Id & "_);" else ""));
                         Append (Buf, LF);
@@ -9813,7 +9813,7 @@ Plain_Scope;
             begin
                if not Done.Contains (To_Unbounded_String (F)) then
                   Done.Append (To_Unbounded_String (F));
-                  Append (Buf, "; memset(&r." & F & ", 0, sizeof r." & F & ")");
+                  Append (Buf, "; memset(&" & Acc & F & ", 0, sizeof " & Acc & F & ")");
                end if;
             end Clear;
          begin
@@ -9861,7 +9861,7 @@ Plain_Scope;
             Append (Buf, Ind & "hbnf_mark_t __attribute__((unused)) " & To_String (Cx) & ";  " & To_String (Cx) & " = hbnf_mark();");
             Append (Buf, LF);
          end if;
-         if Ws then
+         if Hoist then
             Append (Buf, Ind & "skip_ws(p);");
             Append (Buf, LF);
             Append (Buf, Ind & "save = p->pos;");
@@ -9914,7 +9914,7 @@ Plain_Scope;
                   Append (Buf, "alt_skip_" & Img (X) & ": ;");
                   Append (Buf, LF);
                end if;
-               if Disp and then not Ws then
+               if Disp and then not Hoist then
                   declare
                      Has1 : Boolean := False;
                      Has2 : constant Boolean := HBNF_IR.Has (Item, "then");
@@ -9947,7 +9947,8 @@ Plain_Scope;
                   end;
                end if;
                if HBNF_IR.Op (Item) = "branch" then
-                  Lower_Sequence (Owner, Item.Kids (1), "r.", Buf, "goto alt_fail_" & Img (X) & ";", Offset (X), Skipped => Ws);
+                  Lower_Sequence (Owner, Item.Kids (1), Acc, Buf, "goto alt_fail_" & Img (X) & ";", Offset (X), Skipped => Hoist,
+                                  Ind => Ind);
                   Matched (Item, X);
                   Append (Buf, "alt_fail_" & Img (X) & ": __attribute__((unused));");
                   Append (Buf, LF);
@@ -10007,15 +10008,34 @@ Plain_Scope;
             end if;
          end;
          if Is_List then
+            --  The IR's `list`, lowered; a repetition it does not yet hold (and one to be retried) is read from the element.
             declare
+               use type HBNF_IR.Node_Access;
                E : constant Element_Access := P (1);
+               List : constant HBNF_IR.Node_Access :=
+                 (if Forks_On then null else HBNF_IR.Plain_List (Rules, La, Idx));
+               Item : constant HBNF_IR.Node_Access :=
+                 (if List = null then null else List.Kids (1));
+               --  one value an entry: its step
+               One : constant HBNF_IR.Node_Access :=
+                 (if Item /= null and then HBNF_IR.Op (Item) = "seq" then Item.Kids.Last_Element else null);
+               One_Name : constant String :=
+                 (if One /= null then HBNF_IR.Text (One, 1) elsif E.Kind = Name then To_String (E.Name) else "");
+               Empty_Ok : constant Boolean :=
+                 (if List = null then Repeated_Body_Nullable (Rules, E) else HBNF_IR.Has (List, "empty-ok"));
+               Min : constant Natural :=
+                 (if List = null then E.Min else Natural'Value (HBNF_IR.Text (List, 1)));
+               Listed_Max : constant Integer :=
+                 (if List = null then E.Max
+                  elsif HBNF_IR.Text (List, 2) = "inf" then -1
+                  else Integer'Value (HBNF_IR.Text (List, 2)));
                --  With `statements` the root list is read one statement at
                --  a time, and a statement is one entry, as each of parse.y's
                --  `grammar : grammar entry '\n'` productions is.
                Max : constant Integer :=
                  (if Idx = 1 and then HBNF_Grammar.Statements then 1
-                  else E.Max);
-               Bounded : constant Boolean := E.Min > 0 or else Max >= 0;
+                  else Listed_Max);
+               Bounded : constant Boolean := Min > 0 or else Max >= 0;
                Nums : constant String_Vectors.Vector :=
                  (if E.Kind = Group then Numeric_Fields (E.Items)
                   else String_Vectors.Empty_Vector);
@@ -10034,7 +10054,7 @@ Plain_Scope;
                   Append (Buf, "    size_t count = 0;");
                   Append (Buf, LF);
                end if;
-               if E.Min > 0 then
+               if Min > 0 then
                   Append (Buf, "    size_t start = p->pos;");
                   Append (Buf, LF);
                end if;
@@ -10049,7 +10069,7 @@ Plain_Scope;
                --  (`1*x` over an empty `x` is satisfied by no input at all).
                declare
                   At_End : constant String :=
-                    (if Repeated_Body_Nullable (Rules, E) then ""
+                    (if Empty_Ok then ""
                      else "p->pos < p->len");
                begin
                   if Max >= 0 then
@@ -10087,16 +10107,16 @@ Plain_Scope;
                --  Emit_Alternation paths lead with it themselves (Emit_Seq)
                --  or hoist it over the branches (Emit_Linear), so emitting
                --  it for them too left two skip_ws calls in a row.
-               if Ws and then E.Kind = Name then
+               if (if One /= null then HBNF_IR.Op (Item.Kids (1)) = "skip" else Ws and then E.Kind = Name) then
                   Append (Buf, "        skip_ws(p);");
                   Append (Buf, LF);
                end if;
                Emit_Number_Deferrals (Nums, Buf, "        ");
-               if E.Kind = Name and then Is_Core (To_String (E.Name)) then
+               if One_Name /= "" and then Is_Core (One_Name) then
                   --  A list of a core type (`1*word`): scan it in place;
                   --  there is no parse_rule_ function for a core type.
                   declare
-                     NM : constant String := To_String (E.Name);
+                     NM : constant String := One_Name;
                   begin
                      Append (Buf, Fill ("c_rule_list_core",
                        (H ("scan", Scalar_Scan_Fn (Rules, NM)),
@@ -10106,12 +10126,15 @@ Plain_Scope;
                         H ("desc", Core_Desc (NM)))));
                   end;
                   Append (Buf, LF);
-               elsif E.Kind = Name then
-                  Append (Buf, Fill ("c_rule_list_name",
-                    (1 => H ("call", Rule_Call
-                       (To_String (R.Name), E,
-                        "parse_rule_" & C_Name (To_String (E.Name))
-                        & "(p, &nn->" & C_Field (To_String (E.Name)) & ")")))));
+               elsif One_Name /= "" then
+                  declare
+                     Into : constant String := "parse_rule_" & C_Name (One_Name) & "(p, &nn->" & C_Field (One_Name) & ")";
+                  begin
+                     Append (Buf, Fill ("c_rule_list_name",
+                       (1 => H ("call",
+                          (if One = null then Rule_Call (To_String (R.Name), E, Into)
+                           else Rule_Call_Named (To_String (R.Name), One_Name, HBNF_IR.Quoted_Text (One), Into))))));
+                  end;
                   Append (Buf, LF);
                elsif R.Left_Bases > 0 then
                   --  Left recursion, as a loop: the first entry is a base,
@@ -10149,6 +10172,10 @@ Plain_Scope;
                      Tags : constant String_Vectors.Vector :=
                        Leading_Tags (E.Items);
                   begin
+                     if Item /= null then
+                        Lower_Choice (Idx, Item, Buf, "free_" & CN & "_fields(nn)", Num_Clears (Nums), Rule_Alts (R, True),
+                                      May_Alloc (Idx), Tags, Acc => "nn->", Ok => "have", Ind => "        ");
+                     else
                      Emit_Alternation
                        (Idx, E.Items, "nn->",
                         "free_" & CN & "_fields(nn)", Num_Clears (Nums),
@@ -10157,6 +10184,7 @@ Plain_Scope;
                         Buf, "        ", Ws => Ws,
                         Alts => Rule_Alts (R, True),
                         Unwind => May_Alloc (Idx));
+                     end if;
                   end;
                end if;
                Append (Buf, "        "
@@ -10190,7 +10218,7 @@ Plain_Scope;
                end if;
                --  What is repeated can match nothing: an iteration that did
                --  not advance would match the same nothing again, forever.
-               if Repeated_Body_Nullable (Rules, E) then
+               if Empty_Ok then
                   Append (Buf, "        if (p->pos == save) break;");
                   Append (Buf, LF);
                end if;
@@ -10199,17 +10227,17 @@ Plain_Scope;
                --  (the arena hands out memory it cleared once, so what goes back is cleared again)
                Append (Buf, "    if (open_ && ac_ && hbnf_arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }");
                Append (Buf, LF);
-               if E.Min > 0 then
+               if Min > 0 then
                   --  The root's free_ also frees the arena, which the
                   --  error message still reads: free just the nodes there.
                   if Idx = 1 then
-                     Append (Buf, "    if (count < " & Img (E.Min) & ") { "
+                     Append (Buf, "    if (count < " & Img (Min) & ") { "
                        & C_Type_Name (NM) & " *dn = " & L_First ("&head", Rule => NM)
                        & ", *dx; while (dn) { dx = " & L_Next ("dn", Rule => NM)
                        & "; free_" & CN & "_fields(dn); dn = dx; }"
                        & " p->pos = start; return false; }");
                   else
-                     Append (Buf, "    if (count < " & Img (E.Min) & ") { "
+                     Append (Buf, "    if (count < " & Img (Min) & ") { "
                        & (if Keeps_Tail (NM) then "" else "head.head = bh_; ")
                        & "free_" & CN & "(&head); p->pos = start; return false; }");
                   end if;
@@ -10443,7 +10471,7 @@ Plain_Scope;
                   --  retries (--forks) are the C backend's own, still written from the elements
                   if Node /= null and then not Forks_On then
                      Lower_Choice (Idx, Node, Buf, "free_" & CN & "_fields(&r)", Num_Clears (Nums), Rule_Alts (R, False),
-                                   May_Alloc (Idx));
+                                   May_Alloc (Idx), Leading_Tags (P));
                   else
                      Emit_Alternation (Idx, P, "r.",
                                        "free_" & CN & "_fields(&r)", Num_Clears (Nums),

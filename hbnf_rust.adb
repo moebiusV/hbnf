@@ -4354,9 +4354,14 @@ package body HBNF_Rust is
 
       --  The IR's `choose`, lowered: each item a closure that returns whether it matched, tried in order; a failed one puts back
       --  what it took.  A `shared` item reads its steps, then tries its items in turn, each from just after them.
-      procedure Lower_Choice (Idx : Positive; Node : HBNF_IR.Node_Access; Reset : String; Buf : in out U; Ind : String) is
+      procedure Lower_Choice
+        (Idx : Positive; Node : HBNF_IR.Node_Access; Reset : String; Buf : in out U; Ind : String; Acc : String := "r.")
+      is
          Flat       : constant HBNF_IR.Node_Access := HBNF_IR.Flattened (Node);
-         Tagged_Alt : constant Boolean := (Writer_On or else Ast_On) and then Struct_Alt (Rules (Idx), Analyze (Rules, Idx));
+         Tagged_Alt : constant Boolean :=
+           (Writer_On or else Ast_On)
+           and then (if Acc = "r." then Struct_Alt (Rules (Idx), Analyze (Rules, Idx))
+                     else Entry_Alt (Rules (Idx), Analyze (Rules, Idx)));
          Next       : Positive := 1;    --  the number of the next branch in the order written
 
          function Reads (Seq : HBNF_IR.Node_Access) return Natural is
@@ -4406,7 +4411,7 @@ package body HBNF_Rust is
             procedure Steps_Of (Seq : HBNF_IR.Node_Access) is
             begin
                if not Seq.Kids.Is_Empty then
-                  Lower_Sequence (Idx, Seq, "r.", Buf, Ind2 & "    ", Offset (X) + Depth);
+                  Lower_Sequence (Idx, Seq, Acc, Buf, Ind2 & "    ", Offset (X) + Depth);
                end if;
             end Steps_Of;
          begin
@@ -4415,7 +4420,7 @@ package body HBNF_Rust is
             if HBNF_IR.Op (Item) = "branch" then
                Steps_Of (Item.Kids (1));
                if Tagged_Alt then
-                  Append (Buf, Ind2 & "    r._alt = " & HBNF_IR.Text (Item, 1) & ";");
+                  Append (Buf, Ind2 & "    " & Acc & "_alt = " & HBNF_IR.Text (Item, 1) & ";");
                   Append (Buf, LF);
                end if;
                Append (Buf, Ind2 & "    Ok(())");
@@ -4439,7 +4444,7 @@ package body HBNF_Rust is
                      begin
                         Fields_Of (Item.Kids (K), Done);
                         for F of Done loop
-                           Append (Buf, " r." & To_String (F) & " = Default::default();");
+                           Append (Buf, " " & Acc & To_String (F) & " = Default::default();");
                         end loop;
                      end;
                      Append (Buf, LF);
@@ -4527,22 +4532,37 @@ package body HBNF_Rust is
             end if;
          end;
          if Is_List then
+            --  The IR's `list`, lowered; a repetition it does not yet hold is read from the element.
             declare
+               use type HBNF_IR.Node_Access;
                E : constant Element_Access := P (1);
+               List : constant HBNF_IR.Node_Access := HBNF_IR.Plain_List (Rules, HBNF_Lookahead.Analyze (Rules), Idx);
+               Item : constant HBNF_IR.Node_Access := (if List = null then null else List.Kids (1));
+               One : constant HBNF_IR.Node_Access :=
+                 (if Item /= null and then HBNF_IR.Op (Item) = "seq" then Item.Kids.Last_Element else null);
+               One_Name : constant String :=
+                 (if One /= null then HBNF_IR.Text (One, 1) elsif E.Kind = Name then To_String (E.Name) else "");
+               Empty_Ok : constant Boolean :=
+                 (if List = null then Repeated_Body_Nullable (Rules, E) else HBNF_IR.Has (List, "empty-ok"));
+               Min : constant Natural := (if List = null then E.Min else Natural'Value (HBNF_IR.Text (List, 1)));
+               Max : constant Integer :=
+                 (if List = null then E.Max
+                  elsif HBNF_IR.Text (List, 2) = "inf" then -1
+                  else Integer'Value (HBNF_IR.Text (List, 2)));
                --  Repetition bounds, as the C backend enforces them.
                Max_Stop : constant String :=
-                 (if E.Max >= 0
-                  then (if E.Max = 0
+                 (if Max >= 0
+                  then (if Max = 0
                         --  `0x`: none at all.  `r.len() >= 0` is always true,
                         --  and rustc's -D warnings refuses the comparison.
                         then "if true { break"
-                        else "if r.len() >= " & Img (Natural (E.Max))
+                        else "if r.len() >= " & Img (Natural (Max))
                              & " { break")
                   else "");
             begin
                Append (Buf, "    let mut r = Vec::new();");
                Append (Buf, LF);
-               if E.Min > 0 then
+               if Min > 0 then
                   Append (Buf, "    let start = p.pos;");
                   Append (Buf, LF);
                end if;
@@ -4558,35 +4578,36 @@ package body HBNF_Rust is
                   end if;
                   Append (Buf, "        let save = p.pos;");
                   Append (Buf, LF);
-                  if R.Whitespace /= Null_Unbounded_String then
+                  if (if One /= null then HBNF_IR.Op (Item.Kids (1)) = "skip" else R.Whitespace /= Null_Unbounded_String) then
                      Append (Buf, "        p.skip_ws();");
                      Append (Buf, LF);
                   end if;
-                  if not Repeated_Body_Nullable (Rules, E) then
+                  if not Empty_Ok then
                      Append (Buf, "        if p.pos >= p.text.len() { p.pos = save; break; }");
                      Append (Buf, LF);
                   end if;
-                  if Is_Core (To_String (E.Name)) then
+                  if Is_Core (One_Name) then
                      --  A list of a core type (`*word`): read the text in
                      --  place; there is no parse_ function for a core type.
-                     Append (Buf, "        let n = " & Scan_Call (To_String (E.Name)) & ";");
+                     Append (Buf, "        let n = " & Scan_Call (One_Name) & ";");
                      Append (Buf, LF);
-                     Append (Buf, "        if n == 0" & Scalar_Reject (To_String (E.Name))
+                     Append (Buf, "        if n == 0" & Scalar_Reject (One_Name)
                        & " { p.pos = save; break; }");
                      Append (Buf, LF);
-                     Append (Buf, "        r.push(" & Scalar_Value (To_String (E.Name))
+                     Append (Buf, "        r.push(" & Scalar_Value (One_Name)
                        & "); p.pos += n;");
                      Append (Buf, LF);
                   else
                      Append (Buf, "        match "
-                       & Rule_Call (To_String (R.Name), E,
-                                    Rule_Fn (Rust_Snake (To_String (E.Name))) & "(p)")
+                       & (if One = null then Rule_Call (To_String (R.Name), E, Rule_Fn (Rust_Snake (One_Name)) & "(p)")
+                           else Rule_Call_Named (To_String (R.Name), One_Name, HBNF_IR.Quoted_Text (One),
+                                                 Rule_Fn (Rust_Snake (One_Name)) & "(p)"))
                        & " { Ok(v) => r.push(v), Err(_) => { p.pos = save; break; } }");
                      Append (Buf, LF);
                   end if;
                   --  What is repeated can match nothing: an iteration that
                   --  did not advance would match the same nothing again.
-                  if Repeated_Body_Nullable (Rules, E) then
+                  if Empty_Ok then
                      Append (Buf, "        if p.pos == save { break; }");
                      Append (Buf, LF);
                   end if;
@@ -4625,6 +4646,10 @@ package body HBNF_Rust is
                                         else "e = " & RT & "Entry::default()"), Buf,
                                        "            ",
                                        Natural (Alt_Labels_Count (Base_Branches (R))));
+                  elsif Item /= null then
+                     Lower_Choice (Idx, Item,
+                                   (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()"), Buf,
+                                   "            ", Acc => "e.");
                   else
                      Emit_Alternation (Idx, E.Items, "e.",
                                        (if Lit_Only (E.Items) then ""
@@ -4647,15 +4672,15 @@ package body HBNF_Rust is
                   end if;
                   Append (Buf, "        r.push(e);");
                   Append (Buf, LF);
-                  if Repeated_Body_Nullable (Rules, E) then
+                  if Empty_Ok then
                      Append (Buf, "        if p.pos == save { break; }");
                      Append (Buf, LF);
                   end if;
                   Append (Buf, "    }");
                   Append (Buf, LF);
                end if;
-               if E.Min > 0 then
-                  Append (Buf, "    if r.len() < " & Img (E.Min)
+               if Min > 0 then
+                  Append (Buf, "    if r.len() < " & Img (Min)
                     & " { p.pos = start; return Err(p.fail(""a " & NM & """)); }");
                   Append (Buf, LF);
                end if;

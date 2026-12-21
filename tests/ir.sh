@@ -53,6 +53,10 @@ want=' (branch 1 starts "3c" then "41-5a 61-7a" (branch 2 starts "6e"'
 printf 'item = "new" name ";" | "new" u8 ";"\nname = 1*0x61..0x7A\n' > "$W/sh.hbnf"
 got=$("$CLI" "$W/sh.hbnf" --backend=ir 2> /dev/null | grep -E '^ +\((shared|branch|lit|call|scan)' | tr -d '\n' | tr -s ' ')
 case $got in *'(shared'*'(lit "new"'*'(branch 1'*'(call name'*'(branch 2'*'(scan u8'*) ;; *) echo "ir: FAIL (a shared beginning dumps as:$got)"; fail=1 ;; esac
+# a repeated item: its bounds, and what one entry reads
+printf 'top = 1*item\nitem = "n" u8 ";"\n' > "$W/li.hbnf"
+got=$("$CLI" "$W/li.hbnf" --backend=ir 2> /dev/null | sed -n '/rule top/,/rule item/p' | grep -E '^ +\((list|seq|skip|call)' | tr -d '\n' | tr -s ' ')
+case $got in *'(list 1 inf (seq (skip) (call item'*) ;; *) echo "ir: FAIL (a list dumps as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

@@ -110,6 +110,29 @@ the white space passed before it is given back when it matched nothing.
 The C and Rust backends write such a rule from this node (C writes it from the grammar's elements when the rule is to be retried,
 .BR \-\-forks ).
 .TP
+.BI "(list " min " " max " [empty-ok] " body ")"
+a rule that is one repeated item,
+.I max
+being a number or
+.BR inf .
+.I body
+is what one entry reads: a
+.B seq
+of one
+.B call
+or
+.BR scan ,
+after a
+.B skip
+where white space is passed over, the entry being that value; or a
+.B choose
+for a group, whose
+.BR into s
+are the entry's fields.  With
+.B empty-ok
+the body can match nothing: an iteration may begin at the end of the text, and one that reads nothing is the last.  Left
+recursion is not yet written this way.
+.TP
 .BI "(choose " item "...)"
 an ordered choice whose branches are plain runs.  An item is
 .BI "(branch " n " [starts " """bytes""" "] [then " """bytes""" "] " seq ")"
