@@ -12443,8 +12443,12 @@ begin
             end if;
             Append (Res, "static size_t scan_" & C_Name (NM) & (if Fast then "_full" else "")
               & "(const char *s, size_t pos, size_t len) {" & LF
-              & "    size_t i = pos, best = 0;" & LF
-              & (if Wide then "    uint32_t c; size_t n;" & LF else "    unsigned c;" & LF));
+              --  (a scanner none of whose states reads a byte needs only `i`)
+              & (if (for some S of D =>
+                       not (S.Accepting and then S.Edges.Is_Empty))
+                 then "    size_t i = pos, best = 0;" & LF
+                      & (if Wide then "    uint32_t c; size_t n;" & LF else "    unsigned c;" & LF)
+                 else "    size_t i = pos;" & LF));
          end;
          --  the runs: a state that loops on itself over ASCII bytes
          for St in 1 .. Natural (D.Length) loop
@@ -12489,9 +12493,13 @@ begin
                   end if;
                end loop;
                Run := Count >= 8 and then not Loops (0);
-               --  a label only where an edge leads to the state (the start state often has none)
+               --  a label only where a `goto` leads to the state (the start state often has none,
+               --  and a run takes its own loop without one)
                if (for some S2 in 1 .. Natural (D.Length) =>
-                     (for some E of D (S2).Edges => E.To = St))
+                     (for some E of D (S2).Edges =>
+                        E.To = St
+                        and then ((E.Lo <= 127 and then not (S2 = St and then Run))
+                                  or else (Wide and then E.Hi >= 128))))
                then
                   Append (Res, "S" & N (St - 1) & ":" & LF);
                end if;
