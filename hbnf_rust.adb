@@ -4352,40 +4352,120 @@ package body HBNF_Rust is
          end if;
       end Lower_Sequence;
 
-      --  The IR's `choose`, lowered: each branch a closure over its `seq`, tried in order; a failed one puts back what it took.
+      --  The IR's `choose`, lowered: each item a closure that returns whether it matched, tried in order; a failed one puts back
+      --  what it took.  A `shared` item reads its steps, then tries its items in turn, each from just after them.
       procedure Lower_Choice (Idx : Positive; Node : HBNF_IR.Node_Access; Reset : String; Buf : in out U; Ind : String) is
-         Before : Natural := 0;
+         Flat       : constant HBNF_IR.Node_Access := HBNF_IR.Flattened (Node);
          Tagged_Alt : constant Boolean := (Writer_On or else Ast_On) and then Struct_Alt (Rules (Idx), Analyze (Rules, Idx));
-         X      : Natural := 0;
+         Next       : Positive := 1;    --  the number of the next branch in the order written
+
+         function Reads (Seq : HBNF_IR.Node_Access) return Natural is
+            N : Natural := 0;
+         begin
+            for S of Seq.Kids loop
+               if HBNF_IR.Op (S) /= "skip" then
+                  N := N + 1;
+               end if;
+            end loop;
+            return N;
+         end Reads;
+
+         --  How many elements of the rule come before the branch X.
+         function Offset (X : Positive) return Natural is
+            N : Natural := 0;
+         begin
+            for Y in 1 .. X - 1 loop
+               N := N + Reads (Flat.Kids (Y).Kids (1)) + 1;
+            end loop;
+            return N;
+         end Offset;
+
+         --  The fields the item sets.
+         procedure Fields_Of (Item : HBNF_IR.Node_Access; Done : in out String_Vectors.Vector) is
+         begin
+            if HBNF_IR.Op (Item) = "seq" then
+               for S of Item.Kids loop
+                  declare
+                     F : constant String := HBNF_IR.Word_After (S, "into");
+                  begin
+                     if F /= "" and then not Done.Contains (To_Unbounded_String (Rust_Field (F))) then
+                        Done.Append (To_Unbounded_String (Rust_Field (F)));
+                     end if;
+                  end;
+               end loop;
+            else
+               for K of Item.Kids loop
+                  Fields_Of (K, Done);
+               end loop;
+            end if;
+         end Fields_Of;
+
+         procedure Item_Node (Item : HBNF_IR.Node_Access; Depth : Natural; Ind2, Open, Close : String) is
+            X : constant Positive := Next;
+
+            procedure Steps_Of (Seq : HBNF_IR.Node_Access) is
+            begin
+               if not Seq.Kids.Is_Empty then
+                  Lower_Sequence (Idx, Seq, "r.", Buf, Ind2 & "    ", Offset (X) + Depth);
+               end if;
+            end Steps_Of;
+         begin
+            Append (Buf, Ind2 & Open & "|| -> Result<(), ParseError> {");
+            Append (Buf, LF);
+            if HBNF_IR.Op (Item) = "branch" then
+               Steps_Of (Item.Kids (1));
+               if Tagged_Alt then
+                  Append (Buf, Ind2 & "    r._alt = " & HBNF_IR.Text (Item, 1) & ";");
+                  Append (Buf, LF);
+               end if;
+               Append (Buf, Ind2 & "    Ok(())");
+               Append (Buf, LF);
+               Next := Next + 1;
+            else
+               Steps_Of (Item.Kids (1));
+               Append (Buf, Ind2 & "    let pf_ = p.pos;");
+               Append (Buf, LF);
+               if Ctx_On then
+                  Append (Buf, Ind2 & "    let cp_ = p.cx_mark();");
+                  Append (Buf, LF);
+               end if;
+               for K in 2 .. Natural (Item.Kids.Length) loop
+                  if K < Natural (Item.Kids.Length) then
+                     Item_Node (Item.Kids (K), Depth + Reads (Item.Kids (1)), Ind2 & "    ", "if (",
+                                ")().is_ok() { return Ok(()); }");
+                     Append (Buf, Ind2 & "    p.pos = pf_;" & (if Ctx_On then " p.cx_reset(&cp_);" else ""));
+                     declare
+                        Done : String_Vectors.Vector;
+                     begin
+                        Fields_Of (Item.Kids (K), Done);
+                        for F of Done loop
+                           Append (Buf, " r." & To_String (F) & " = Default::default();");
+                        end loop;
+                     end;
+                     Append (Buf, LF);
+                  else
+                     Item_Node (Item.Kids (K), Depth + Reads (Item.Kids (1)), Ind2 & "    ", "(", ")()");
+                  end if;
+               end loop;
+            end if;
+            Append (Buf, Ind2 & "}" & Close);
+            Append (Buf, LF);
+         end Item_Node;
+
+         First : Boolean := True;
       begin
          if Ctx_On then
             Append (Buf, Ind & "let cm_ = p.cx_mark();");
             Append (Buf, LF);
          end if;
-         for Br of Node.Kids loop
-            X := X + 1;
-            if X > 1 then
+         for Item of Node.Kids loop
+            if not First then
                Append (Buf, Ind & "p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "")
                  & (if Reset = "" then "" else " " & Reset & ";"));
                Append (Buf, LF);
             end if;
-            Append (Buf, Ind & "if (|| -> Result<(), ParseError> {");
-            Append (Buf, LF);
-            Lower_Sequence (Idx, Br.Kids (1), "r.", Buf, Ind & "    ", Before);
-            for S of Br.Kids (1).Kids loop
-               if HBNF_IR.Op (S) /= "skip" then
-                  Before := Before + 1;
-               end if;
-            end loop;
-            Before := Before + 1;
-            if Tagged_Alt then
-               Append (Buf, Ind & "    r._alt = " & HBNF_IR.Text (Br, 1) & ";");
-               Append (Buf, LF);
-            end if;
-            Append (Buf, Ind & "    Ok(())");
-            Append (Buf, LF);
-            Append (Buf, Ind & "})().is_ok() { break 'alt; }");
-            Append (Buf, LF);
+            First := False;
+            Item_Node (Item, 0, Ind, "if (", ")().is_ok() { break 'alt; }");
          end loop;
       end Lower_Choice;
 

@@ -49,6 +49,10 @@ printf 'item = "<" name ";" | "n" u8\nname = 1*0x61..0x7A\n' > "$W/ch.hbnf"
 got=$("$CLI" "$W/ch.hbnf" --backend=ir 2> /dev/null | grep '^      (branch' | tr -d '\n' | tr -s ' ')
 want=' (branch 1 starts "3c" then "41-5a 61-7a" (branch 2 starts "6e"'
 [ "$got" = "$want" ] || { echo "ir: FAIL (the branches of a choice dump as:$got)"; fail=1; }
+# branches that begin alike: the shared steps once
+printf 'item = "new" name ";" | "new" u8 ";"\nname = 1*0x61..0x7A\n' > "$W/sh.hbnf"
+got=$("$CLI" "$W/sh.hbnf" --backend=ir 2> /dev/null | grep -E '^ +\((shared|branch|lit|call|scan)' | tr -d '\n' | tr -s ' ')
+case $got in *'(shared'*'(lit "new"'*'(branch 1'*'(call name'*'(branch 2'*'(scan u8'*) ;; *) echo "ir: FAIL (a shared beginning dumps as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

@@ -639,6 +639,76 @@ package body HBNF_IR is
       Has_Second := Has_Second and then (for some V in Second'Range => not Second (V));
    end Branch_Bytes;
 
+   --  The unit U of the plan of rule R's alternatives, as an item of a `choose`.
+   function Unit_Node
+     (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; R : Rule; Pl : HBNF_Lookahead.Plan;
+      Bs : HBNF_Lookahead.Bounds_Vectors.Vector; U : Positive) return Node_Access
+   is
+      Nd : constant HBNF_Lookahead.Unit := Pl.Units (U);
+   begin
+      if Nd.Kind in HBNF_Lookahead.Run then
+         declare
+            N : constant Node_Access := Make ("shared");
+         begin
+            Add (N, Steps (Rules, R, Nd.First, Nd.Last));
+            for K of Nd.Kids loop
+               Add (N, Unit_Node (Rules, La, R, Pl, Bs, K));
+            end loop;
+            return N;
+         end;
+      end if;
+      declare
+         Br                              : constant Node_Access := Make ("branch");
+         Starts, Guard, Second           : Byte_Set;
+         Has_Starts, Has_Guard, Has_Then : Boolean;
+      begin
+         Num (Br, Nd.Br);
+         --  the bytes are those of the whole alternative, shared steps and all
+         Branch_Bytes (Rules, La, R.Pattern, Bs (Nd.Br), Starts, Has_Starts, Guard, Has_Guard, Second, Has_Then);
+         if Has_Starts then
+            Sym (Br, "starts");
+            Str (Br, Image_Of (Starts));
+         end if;
+         if Has_Then then
+            Sym (Br, "then");
+            Str (Br, Image_Of (Second));
+         end if;
+         Add (Br, Steps (Rules, R, Nd.First, Nd.Last));
+         return Br;
+      end;
+   end Unit_Node;
+
+   function Flattened (Choice : Node_Access) return Node_Access is
+      Flat : constant Node_Access := Make ("choose");
+
+      procedure Walk (Item : Node_Access; Before : Node_Vectors.Vector) is
+         All_Steps : Node_Vectors.Vector := Before;
+      begin
+         if Op (Item) = "shared" then
+            All_Steps.Append (Item.Kids (1).Kids);
+            for K in 2 .. Natural (Item.Kids.Length) loop
+               Walk (Item.Kids (K), All_Steps);
+            end loop;
+         else
+            declare
+               Br  : constant Node_Access := Make ("branch");
+               Seq : constant Node_Access := Make ("seq");
+            begin
+               Br.Atoms := Item.Atoms;
+               All_Steps.Append (Item.Kids (1).Kids);
+               Seq.Kids := All_Steps;
+               Add (Br, Seq);
+               Add (Flat, Br);
+            end;
+         end if;
+      end Walk;
+   begin
+      for Item of Choice.Kids loop
+         Walk (Item, Node_Vectors.Empty_Vector);
+      end loop;
+      return Flat;
+   end Flattened;
+
    function Plain_Choice (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive) return Node_Access is
       R : constant Rule := Rules (Idx);
    begin
@@ -659,11 +729,6 @@ package body HBNF_IR is
          N     : constant Node_Access := Make ("choose");
          Names : Boolean := True;    --  every branch is one name
       begin
-         for U of Pl.Top loop
-            if Pl.Units (U).Kind in HBNF_Lookahead.Run then
-               return null;
-            end if;
-         end loop;
          for B of Bs loop
             if B.Last < B.First then
                return null;
@@ -673,25 +738,8 @@ package body HBNF_IR is
          if Names then
             return null;
          end if;
-         for K in 1 .. Natural (Bs.Length) loop
-            declare
-               Br                              : constant Node_Access := Make ("branch");
-               Starts, Guard, Second           : Byte_Set;
-               Has_Starts, Has_Guard, Has_Then : Boolean;
-            begin
-               Num (Br, K);
-               Branch_Bytes (Rules, La, R.Pattern, Bs (K), Starts, Has_Starts, Guard, Has_Guard, Second, Has_Then);
-               if Has_Starts then
-                  Sym (Br, "starts");
-                  Str (Br, Image_Of (Starts));
-               end if;
-               if Has_Then then
-                  Sym (Br, "then");
-                  Str (Br, Image_Of (Second));
-               end if;
-               Add (Br, Steps (Rules, R, Bs (K).First, Bs (K).Last));
-               Add (N, Br);
-            end;
+         for U of Pl.Top loop
+            Add (N, Unit_Node (Rules, La, R, Pl, Bs, U));
          end loop;
          return N;
       end;

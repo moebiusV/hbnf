@@ -9622,30 +9622,31 @@ Plain_Scope;
          end if;
       end Lower_Sequence;
 
-      --  The IR's `choose`, lowered: the branches in order, each a `seq`; a failed one puts back what it took.  The C backend's own
+      --  The IR's `choose`, lowered: the items in order; a failed one puts back what it took.  The C backend's own
       --  here: white space is passed once before them all, a switch on the first byte jumps to the first branch that can begin with
       --  it, and a branch the next one or two bytes rule out is stepped over (both in the quiet pass only).
       procedure Lower_Choice
         (Owner : Positive; Node : HBNF_IR.Node_Access; Buf : in out U; Free, Clears : String;
          Alts : String_Vectors.Vector; Unwind : Boolean)
       is
+         Flat  : constant HBNF_IR.Node_Access := HBNF_IR.Flattened (Node);
          Ind   : constant String := "    ";
          R     : constant Rule := Rules (Owner);
          Ws    : constant Boolean := R.Whitespace /= Null_Unbounded_String;
          Binds : constant Boolean := Ctx_On and then Rule_Binds (Owner);
-         NBr   : constant Positive := Natural (Node.Kids.Length);
+         NBr   : constant Positive := Natural (Flat.Kids.Length);
          Tags  : constant String_Vectors.Vector := Leading_Tags (R.Pattern);
          Dsp   : array (0 .. 255) of Natural := [others => 0];
          Entry_Used, Skip_Used : array (1 .. NBr) of Boolean := [others => False];
          Disp   : Boolean := False;
          Cx     : U;
-         Before : Natural := 0;
+         Run_Seq : Natural := 0;
 
          --  The steps of branch X that read something.
          function Count (X : Positive) return Natural is
             N : Natural := 0;
          begin
-            for S of Node.Kids (X).Kids (1).Kids loop
+            for S of Flat.Kids (X).Kids (1).Kids loop
                if HBNF_IR.Op (S) /= "skip" then
                   N := N + 1;
                end if;
@@ -9654,17 +9655,154 @@ Plain_Scope;
          end Count;
 
          function Literals_Only (X : Positive) return Boolean is
-           (for all S of Node.Kids (X).Kids (1).Kids => HBNF_IR.Op (S) in "skip" | "lit");
+           (for all S of Flat.Kids (X).Kids (1).Kids => HBNF_IR.Op (S) in "skip" | "lit");
 
          --  The first step of branch X that reads something.
          function Lead (X : Positive) return HBNF_IR.Node_Access is
-            S : constant HBNF_IR.Node_Vectors.Vector := Node.Kids (X).Kids (1).Kids;
+            S : constant HBNF_IR.Node_Vectors.Vector := Flat.Kids (X).Kids (1).Kids;
          begin
             return (if HBNF_IR.Op (S (1)) = "skip" then S (2) else S (1));
          end Lead;
 
          function Kinded (X : Positive) return Boolean is
            (not Tags.Is_Empty and then HBNF_IR.Op (Lead (X)) = "lit");
+
+         --  How many elements of the rule come before the branch X.
+         function Offset (X : Positive) return Natural is
+            N : Natural := 0;
+         begin
+            for Y in 1 .. X - 1 loop
+               N := N + Count (Y) + 1;
+            end loop;
+            return N;
+         end Offset;
+
+         function Leaves (Item : HBNF_IR.Node_Access) return Positive is
+            N : Natural := 0;
+         begin
+            if HBNF_IR.Op (Item) = "branch" then
+               return 1;
+            end if;
+            for K in 2 .. Natural (Item.Kids.Length) loop
+               N := N + Leaves (Item.Kids (K));
+            end loop;
+            return N;
+         end Leaves;
+
+         --  The fields the item sets, numbers apart (they are deferred).
+         procedure Fields_Of (Item : HBNF_IR.Node_Access; Done : in out String_Vectors.Vector) is
+         begin
+            if HBNF_IR.Op (Item) = "seq" then
+               for S of Item.Kids loop
+                  declare
+                     F : constant String := HBNF_IR.Word_After (S, "into");
+                  begin
+                     if F /= "" and then not Is_Number (F) and then not Done.Contains (To_Unbounded_String (C_Field (F)))
+                     then
+                        Done.Append (To_Unbounded_String (C_Field (F)));
+                     end if;
+                  end;
+               end loop;
+            else
+               for K of Item.Kids loop
+                  Fields_Of (K, Done);
+               end loop;
+            end if;
+         end Fields_Of;
+
+         --  The alternative is matched: say which it was.
+         procedure Matched (Br : HBNF_IR.Node_Access; X : Positive) is
+            N : constant Positive := Positive'Value (HBNF_IR.Text (Br, 1));
+         begin
+            if (Ast_On or else Is_Choice (R) or else Overlay_Of (Owner)) and then Natural (Alts.Length) >= N then
+               Append (Buf, Ind & "r._alt = " & To_String (Alts (N)) & ";");
+               Append (Buf, LF);
+            end if;
+            if Kinded (X) then
+               Append (Buf, Fill ("c_alt_kind",
+                 (H ("ind", Ind), H ("acc", "r."), H ("prefix", C_Ident (C_Name (To_String (R.Name)))),
+                  H ("tag", Tag_Name (Tags, To_Unbounded_String (HBNF_IR.Text (Lead (X), 1)))))));
+               Append (Buf, LF);
+            end if;
+            Append (Buf, Ind & "goto ok;");
+            Append (Buf, LF);
+         end Matched;
+
+         --  An item whose first branch is X, Depth steps of which are read.  Shared steps are read once; each item under them
+         --  is tried from just after, and one that fails puts back only what it took.
+         procedure Item_Node (Item : HBNF_IR.Node_Access; X : Positive; Depth : Natural; Failg : String; Top : Boolean) is
+
+            procedure Steps_Of (Seq : HBNF_IR.Node_Access; Skipped : Boolean) is
+            begin
+               if not Seq.Kids.Is_Empty then
+                  Lower_Sequence (Owner, Seq, "r.", Buf, Failg, Offset (X) + Depth, Skipped);
+               end if;
+            end Steps_Of;
+         begin
+            if HBNF_IR.Op (Item) = "branch" then
+               Steps_Of (Item.Kids (1), False);
+               Matched (Item, X);
+               return;
+            end if;
+            Run_Seq := Run_Seq + 1;
+            declare
+               Id     : constant String := "r" & Img (Run_Seq);
+               Read   : Natural := Depth;
+               Next   : Positive := X;
+               Last_K : constant Natural := Natural (Item.Kids.Length);
+            begin
+               for S of Item.Kids (1).Kids loop
+                  if HBNF_IR.Op (S) /= "skip" then
+                     Read := Read + 1;
+                  end if;
+               end loop;
+               Append (Buf, Ind & "size_t pf_" & Id & "_;  pf_" & Id & "_ = 0;");
+               Append (Buf, LF);
+               if Unwind then
+                  Append (Buf, Ind & "hbnf_amark_t pa_" & Id & "_ __attribute__((unused));");
+                  Append (Buf, LF);
+               end if;
+               if Binds then
+                  Append (Buf, Ind & "hbnf_mark_t cm_" & Id & "_;");
+                  Append (Buf, LF);
+               end if;
+               Steps_Of (Item.Kids (1), Top and Ws);
+               Append (Buf, Ind & "pf_" & Id & "_ = p->pos;");
+               if Unwind then
+                  Append (Buf, " pa_" & Id & "_ = hbnf_amark();");
+               end if;
+               Append (Buf, LF);
+               if Binds then
+                  Append (Buf, Ind & "cm_" & Id & "_ = hbnf_mark();");
+                  Append (Buf, LF);
+               end if;
+               for K in 2 .. Last_K loop
+                  if K < Last_K then
+                     declare
+                        Fl   : constant String := "sfail_" & Id & "_" & Img (K - 1);
+                        Done : String_Vectors.Vector;
+                     begin
+                        Item_Node (Item.Kids (K), Next, Read, "goto " & Fl & ";", False);
+                        Append (Buf, Fl & ":");
+                        Append (Buf, LF);
+                        Append (Buf, Ind & "p->pos = pf_" & Id & "_;");
+                        if Binds then
+                           Append (Buf, " hbnf_reset (&cm_" & Id & "_);");
+                        end if;
+                        Fields_Of (Item.Kids (K), Done);
+                        for F of Done loop
+                           Append (Buf, " memset(&r." & To_String (F) & ", 0, sizeof r." & To_String (F) & ");");
+                        end loop;
+                        Append (Buf, Clears & ";" & (if Unwind then " hbnf_arena_back(pa_" & Id & "_);" else ""));
+                        Append (Buf, LF);
+                     end;
+                  else
+                     Item_Node (Item.Kids (K), Next, Read, Failg, False);
+                  end if;
+                  Next := Next + Leaves (Item.Kids (K));
+               end loop;
+            end;
+         end Item_Node;
 
          --  What the failed branch X set is put back.
          procedure Put_Back (X : Positive) is
@@ -9684,7 +9822,7 @@ Plain_Scope;
                Append (Buf, LF);
             end if;
             Append (Buf, Ind & "p->pos = save; " & (if Lits then "" else Free));
-            for S of Node.Kids (X).Kids (1).Kids loop
+            for S of Flat.Kids (X).Kids (1).Kids loop
                if HBNF_IR.Word_After (S, "into") /= "" and then not Is_Number (HBNF_IR.Word_After (S, "into")) then
                   Clear (C_Field (HBNF_IR.Word_After (S, "into")));
                end if;
@@ -9699,7 +9837,7 @@ Plain_Scope;
          if NBr >= 3 then
             for X in 1 .. NBr loop
                declare
-                  Br  : constant HBNF_IR.Node_Access := Node.Kids (X);
+                  Br  : constant HBNF_IR.Node_Access := Flat.Kids (X);
                   Set : constant HBNF_IR.Byte_Set :=
                     (if HBNF_IR.Has (Br, "starts") then HBNF_IR.Set_Of (HBNF_IR.Word_After (Br, "starts")) else [others => True]);
                begin
@@ -9756,10 +9894,14 @@ Plain_Scope;
             Append (Buf, Ind & "}");
             Append (Buf, LF);
          end if;
-         for X in 1 .. NBr loop
+         --  dispatching, each branch is jumped to, so nothing is shared
+         declare
+            Items : constant HBNF_IR.Node_Vectors.Vector := (if Disp then Flat.Kids else Node.Kids);
+            Next  : Positive := 1;
+         begin
+         for Item of Items loop
             declare
-               Br : constant HBNF_IR.Node_Access := Node.Kids (X);
-               N  : constant Positive := Positive'Value (HBNF_IR.Text (Br, 1));
+               X : constant Positive := Next;
             begin
                if X > 1 then
                   Put_Back (X - 1);
@@ -9775,13 +9917,13 @@ Plain_Scope;
                if Disp and then not Ws then
                   declare
                      Has1 : Boolean := False;
-                     Has2 : constant Boolean := HBNF_IR.Has (Br, "then");
+                     Has2 : constant Boolean := HBNF_IR.Has (Item, "then");
                      G1   : HBNF_IR.Byte_Set := [others => True];
                      Target : constant String :=
                        (if X < NBr then "alt_skip_" & Img (X + 1) else "alt_fail_" & Img (X));
                   begin
-                     if HBNF_IR.Has (Br, "starts") and then HBNF_IR.Word_After (Br, "starts") /= "" then
-                        G1 := HBNF_IR.Both_Cases (HBNF_IR.Set_Of (HBNF_IR.Word_After (Br, "starts")));
+                     if HBNF_IR.Has (Item, "starts") and then HBNF_IR.Word_After (Item, "starts") /= "" then
+                        G1 := HBNF_IR.Both_Cases (HBNF_IR.Set_Of (HBNF_IR.Word_After (Item, "starts")));
                         Has1 := (for some B in G1'Range => not G1 (B));
                      end if;
                      if Has1 or else Has2 then
@@ -9795,7 +9937,7 @@ Plain_Scope;
                         end if;
                         if Has2 then
                            Append (Buf, " static const unsigned char gc" & Img (X) & "_[256] = {"
-                             & Table_Text (HBNF_IR.Set_Of (HBNF_IR.Word_After (Br, "then")))
+                             & Table_Text (HBNF_IR.Set_Of (HBNF_IR.Word_After (Item, "then")))
                              & "}; if (p->pos + 1 < p->len && !gc" & Img (X)
                              & "_[(unsigned char)p->text[p->pos + 1]]) goto " & Target & ";");
                         end if;
@@ -9804,24 +9946,25 @@ Plain_Scope;
                      end if;
                   end;
                end if;
-               Lower_Sequence (Owner, Br.Kids (1), "r.", Buf, "goto alt_fail_" & Img (X) & ";", Before, Skipped => Ws);
-               Before := Before + Count (X) + 1;
-               if (Ast_On or else Is_Choice (R) or else Overlay_Of (Owner)) and then Natural (Alts.Length) >= N then
-                  Append (Buf, Ind & "r._alt = " & To_String (Alts (N)) & ";");
+               if HBNF_IR.Op (Item) = "branch" then
+                  Lower_Sequence (Owner, Item.Kids (1), "r.", Buf, "goto alt_fail_" & Img (X) & ";", Offset (X), Skipped => Ws);
+                  Matched (Item, X);
+                  Append (Buf, "alt_fail_" & Img (X) & ": __attribute__((unused));");
                   Append (Buf, LF);
-               end if;
-               if Kinded (X) then
-                  Append (Buf, Fill ("c_alt_kind",
-                    (H ("ind", Ind), H ("acc", "r."), H ("prefix", C_Ident (C_Name (To_String (R.Name)))),
-                     H ("tag", Tag_Name (Tags, To_Unbounded_String (HBNF_IR.Text (Lead (X), 1)))))));
+                  Next := X + 1;
+               else
+                  Next := X + Leaves (Item);
+                  Item_Node (Item, X, 0, "goto alt_fail_" & Img (Next - 1) & ";", Top => True);
+                  Append (Buf, "alt_fail_" & Img (Next - 1) & ": __attribute__((unused));");
                   Append (Buf, LF);
+                  if Binds then
+                     Append (Buf, Ind & "(void) " & To_String (Cx) & ";");
+                     Append (Buf, LF);
+                  end if;
                end if;
-               Append (Buf, Ind & "goto ok;");
-               Append (Buf, LF);
-               Append (Buf, "alt_fail_" & Img (X) & ": __attribute__((unused));");
-               Append (Buf, LF);
             end;
          end loop;
+         end;
       end Lower_Choice;
 
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
