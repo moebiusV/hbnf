@@ -648,16 +648,19 @@ package body HBNF_Zig is
          return (Kind        => Scalar,
                  Inline_Type => To_Unbounded_String (Emit_Value_Type (R)));
       end if;
-      if Is_Char_Rule (Rules, To_String (R.Name)) then
-         --  A character-level rule compiles to a scanner and a token; its
-         --  value is the matched text, so it is a scalar string.
-         return (Kind        => Scalar,
-                 Inline_Type => To_Unbounded_String ("[]const u8"));
-      end if;
-      if R.Jet_Code /= Null_Unbounded_String then
-         return (Kind        => Scalar,
-                 Inline_Type => To_Unbounded_String ("[]const u8"));
-      end if;
+      declare
+         Ty : constant HBNF_IR.Node_Access := HBNF_IR.Scalar_Type (Rules, Idx);
+      begin
+         if HBNF_IR."/=" (Ty, null) then
+            if HBNF_IR.Op (Ty) = "ref" then
+               return (Kind => Scalar,
+                       Inline_Type => To_Unbounded_String (Zig_Type_Of (Rules, HBNF_IR.Text (Ty, 1))));
+            else
+               return (Kind        => Scalar,
+                       Inline_Type => To_Unbounded_String ("[]const u8"));
+            end if;
+         end if;
+      end;
       if Natural (P.Length) = 1 then
          declare
             E : constant Element_Access := P (1);
@@ -687,12 +690,7 @@ package body HBNF_Zig is
             end if;
 
             --  Single element, no repetition.
-            if E.Kind = Name then
-               return (Kind => Scalar,
-                       Inline_Type =>
-                         To_Unbounded_String
-                           (Zig_Type_Of (Rules, To_String (E.Name))));
-            elsif E.Kind = Group then
+            if E.Kind = Group then
                declare
                   Members : Member_Vectors.Vector;
                   Lits    : String_Vectors.Vector;
@@ -701,9 +699,6 @@ package body HBNF_Zig is
                   Collect (E.Items, Members, Lits, Has_Alt);
                   return (Kind => Struct, Members => Members);
                end;
-            else
-               return (Kind        => Scalar,
-                       Inline_Type => To_Unbounded_String ("[]const u8"));
             end if;
          end;
       end if;

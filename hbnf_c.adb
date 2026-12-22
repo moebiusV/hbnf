@@ -1492,17 +1492,38 @@ package body HBNF_C is
                  Inline_Type => To_Unbounded_String (Emit_Value_Type (R)),
                  others      => <>);
       end if;
-      if R.Jet_Code /= Null_Unbounded_String then
-         return (Kind        => Scalar,
-                 Inline_Type => To_Unbounded_String ("const char *"),
+      declare
+         Ty : constant HBNF_IR.Node_Access := HBNF_IR.Scalar_Type (Rules, Idx);
+      begin
+         if HBNF_IR."/=" (Ty, null) then
+            if HBNF_IR.Op (Ty) = "ref" then
+               declare
+                  Ref : constant String := HBNF_IR.Text (Ty, 1);
+                  T   : constant Natural := Find (Rules, Ref);
+                  Names_List : constant Boolean :=
+                    T /= 0
+                    and then Rules (T).Jet_Code = Null_Unbounded_String
+                    and then not Is_Char_Rule (Rules, Ref)
+                    and then Natural (Rules (T).Pattern.Length) = 1
+                    and then (Rules (T).Pattern (1).Min /= 1
+                              or else Rules (T).Pattern (1).Max /= 1);
+               begin
+                  --  An alias of a list rule stands for the list itself: its head struct.
+                  return (Kind => Scalar,
+                          Inline_Type =>
+                            To_Unbounded_String
+                              (if Names_List
+                               then "struct " & Pfx & C_Name (Ref) & "_list"
+                               else C_Type_Of (Rules, Ref)),
+                          others      => <>);
+               end;
+            else
+               return (Kind        => Scalar,
+                       Inline_Type => To_Unbounded_String ("const char *"),
                  others      => <>);
-      end if;
-      if Is_Char_Rule (Rules, To_String (R.Name)) then
-         --  A char-level rule is a token definition, like a scanner action.
-         return (Kind        => Scalar,
-                 Inline_Type => To_Unbounded_String ("const char *"),
-                 others      => <>);
-      end if;
+            end if;
+         end if;
+      end;
       if Natural (P.Length) = 1 then
          declare
             E : constant Element_Access := P (1);
@@ -1533,30 +1554,7 @@ package body HBNF_C is
                end if;
             end if;
 
-            if E.Kind = Name then
-               declare
-                  T : constant Natural := Find (Rules, To_String (E.Name));
-                  Names_List : constant Boolean :=
-                    T /= 0
-                    and then Rules (T).Jet_Code = Null_Unbounded_String
-                    and then not Is_Char_Rule (Rules, To_String (E.Name))
-                    and then Natural (Rules (T).Pattern.Length) = 1
-                    and then (Rules (T).Pattern (1).Min /= 1
-                              or else Rules (T).Pattern (1).Max /= 1);
-               begin
-                  --  An alias of a list rule stands for the list itself: its
-                  --  head struct, as a field naming the list would hold, not
-                  --  the list's node type.
-                  return (Kind        => Scalar,
-                          Inline_Type =>
-                            To_Unbounded_String
-                              (if Names_List
-                               then "struct " & Pfx & C_Name (To_String (E.Name))
-                                    & "_list"
-                               else C_Type_Of (Rules, To_String (E.Name))),
-                          others      => <>);
-               end;
-            elsif E.Kind = Group then
+            if E.Kind = Group then
                declare
                   Members : Member_Vectors.Vector;
                   Lits    : String_Vectors.Vector;
@@ -1566,10 +1564,6 @@ package body HBNF_C is
                   return (Kind => Struct, Members => Members,
                           Tags => Leading_Tags (E.Items));
                end;
-            else
-               return (Kind        => Scalar,
-                       Inline_Type => To_Unbounded_String ("const char *"),
-                       others      => <>);
             end if;
          end;
       end if;
@@ -2269,19 +2263,39 @@ package body HBNF_C is
                     Inline_Type => To_Unbounded_String (Emit_Value_Type (R)),
                     others      => <>);
          end if;
+         declare
+            Ty : constant HBNF_IR.Node_Access := HBNF_IR.Scalar_Type (Rules, Idx);
+         begin
+            if HBNF_IR."/=" (Ty, null) then
+               if HBNF_IR.Op (Ty) = "ref" then
+                  declare
+                     Ref : constant String := HBNF_IR.Text (Ty, 1);
+                     T   : constant Natural := Find (Ref);
+                     Names_List : constant Boolean :=
+                       T /= 0
+                       and then Rules (T).Jet_Code = Null_Unbounded_String
+                       and then not Is_Char_Rule (Rules, Ref)
+                       and then Natural (Rules (T).Pattern.Length) = 1
+                       and then (Rules (T).Pattern (1).Min /= 1
+                                 or else Rules (T).Pattern (1).Max /= 1);
+                  begin
+                     --  An alias of a list rule stands for the list itself: its head struct.
+                     return (Kind => Scalar,
+                             Inline_Type =>
+                               To_Unbounded_String
+                                 (if Names_List
+                                  then "struct " & Pfx & C_Name (Ref) & "_list"
+                                  else C_Type_Of (Ref)),
+                             others      => <>);
+                  end;
+               else
+                  return (Kind        => Scalar,
+                          Inline_Type => To_Unbounded_String ("const char *"),
+                 others      => <>);
+               end if;
+            end if;
+         end;
 
-         if R.Jet_Code /= Null_Unbounded_String then
-            --  A scanner action reads its own token kind and yields the matched text.
-            return (Kind        => Scalar,
-                    Inline_Type => To_Unbounded_String ("const char *"),
-                    others      => <>);
-         end if;
-         if Is_Char_Rule (Rules, To_String (R.Name)) then
-            --  A char-level rule is a token definition, like a scanner action.
-            return (Kind        => Scalar,
-                    Inline_Type => To_Unbounded_String ("const char *"),
-                    others      => <>);
-         end if;
          if Natural (P.Length) = 1 then
             declare
                E : constant Element_Access := P (1);
@@ -2314,28 +2328,7 @@ package body HBNF_C is
                end if;
 
                --  Single element, no repetition.
-               if E.Kind = Name then
-                  declare
-                     T : constant Natural := Find (To_String (E.Name));
-                     Names_List : constant Boolean :=
-                       T /= 0
-                       and then Rules (T).Jet_Code = Null_Unbounded_String
-                       and then not Is_Char_Rule (Rules, To_String (E.Name))
-                       and then Natural (Rules (T).Pattern.Length) = 1
-                       and then (Rules (T).Pattern (1).Min /= 1
-                                 or else Rules (T).Pattern (1).Max /= 1);
-                  begin
-                     --  An alias of a list rule stands for the list itself.
-                     return (Kind => Scalar,
-                             Inline_Type =>
-                               To_Unbounded_String
-                                 (if Names_List
-                                  then "struct " & Pfx & C_Name (To_String (E.Name))
-                                       & "_list"
-                                  else C_Type_Of (To_String (E.Name))),
-                             others      => <>);
-                  end;
-               elsif E.Kind = Group then
+               if E.Kind = Group then
                   declare
                      Members : Member_Vectors.Vector;
                      Lits    : String_Vectors.Vector;
@@ -2345,10 +2338,6 @@ package body HBNF_C is
                      return (Kind => Struct, Members => Members,
                              Tags => Leading_Tags (E.Items));
                   end;
-               else
-                  return (Kind        => Scalar,
-                          Inline_Type => To_Unbounded_String ("const char *"),
-                          others      => <>);
                end if;
             end;
          end if;

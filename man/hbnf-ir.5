@@ -137,6 +137,13 @@ After the rules, the program holds one
 for each rule that is a choice of literals: the type of its value.  The variants stand in the order written; \fIn\fR is the number the author
 gave the alternative (\fB"icmp"@1\fR) and is left out when there is none (when one alternative has a number, all have, the others counting on from the one before).  A backend names the variants in its own way and writes the type in
 its own idiom.
+.PP
+A rule whose value is text, or another rule's value, has
+.BI "(type " name " (text))"
+(a scanner, a token rule, or one element that is not a name) or
+.BI "(type " name " (ref " other "))"
+(one name).  A backend writes the type its own way: a string, or the type it writes for the other rule.
+.PP
 The C and Rust backends write such a rule from this node (C writes it from the grammar's elements when the rule is to be retried,
 .BR \-\-forks ).
 .TP

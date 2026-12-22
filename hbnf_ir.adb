@@ -114,6 +114,28 @@ package body HBNF_IR is
       return N;
    end Enum_Type;
 
+   function Scalar_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+      R : constant Rule := Rules (Idx);
+      P : constant Element_Vectors.Vector := R.Pattern;
+   begin
+      if HBNF_Grammar.Runs_Emits (R) then
+         return null;
+      elsif R.Jet_Code /= Null_Unbounded_String or else Is_Char_Rule (Rules, To_String (R.Name)) then
+         return Make ("text");
+      elsif Natural (P.Length) = 1 and then P (1).Min = 1 and then P (1).Max = 1 and then P (1).Kind /= Group then
+         if P (1).Kind = Name then
+            declare
+               N : constant Node_Access := Make ("ref");
+            begin
+               Sym (N, To_String (P (1).Name));
+               return N;
+            end;
+         end if;
+         return Make ("text");
+      end if;
+      return null;
+   end Scalar_Type;
+
    function Variant_Literals (Enum : Node_Access) return HBNF_Shape.String_Vectors.Vector is
       R : HBNF_Shape.String_Vectors.Vector;
    begin
@@ -1023,13 +1045,14 @@ package body HBNF_IR is
       for Idx in 1 .. Natural (Rules.Length) loop
          declare
             Enum : constant Node_Access := Enum_Type (Rules, Idx);
+            Body_Of : constant Node_Access := (if Enum /= null then Enum else Scalar_Type (Rules, Idx));
          begin
-            if Enum /= null then
+            if Body_Of /= null then
                declare
                   T : constant Node_Access := Make ("type");
                begin
                   Sym (T, To_String (Rules (Idx).Name));
-                  Add (T, Enum);
+                  Add (T, Body_Of);
                   Add (Prog, T);
                end;
             end if;

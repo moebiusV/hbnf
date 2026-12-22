@@ -80,6 +80,10 @@ case $got in *'(bind types "name")'*'(in-ctx types)'*) ;; *) echo "ir: FAIL (con
 printf 'whitespace none\ntop = kind ";"\nkind = "red" | "green"@5 | "blue"\n' > "$W/en.hbnf"
 got=$("$CLI" "$W/en.hbnf" --backend=ir 2> /dev/null | sed -n '/(type kind/,$p' | tr -d '\n' | tr -s ' ')
 case $got in *'(type kind (enum (variant "red" 0) (variant "green" 5) (variant "blue" 6)))'*) ;; *) echo "ir: FAIL (enum type dumps as:$got)"; fail=1 ;; esac
+# a rule that is one name, or one thing that is not a name, has a scalar type
+printf 'whitespace ws\ntop = a d ";"\nws = *( " " )\na = b\nb = c "y" | "z" c\nc = int\nd = "q"\n' > "$W/sc.hbnf"
+got=$("$CLI" "$W/sc.hbnf" --backend=ir 2> /dev/null | sed -n '/(type ws/,$p' | tr -d '\n' | tr -s ' ')
+case $got in *'(type a (ref b)) (type c (ref int)) (type d (text))'*) ;; *) echo "ir: FAIL (scalar types dump as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

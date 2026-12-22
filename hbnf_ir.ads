@@ -69,6 +69,11 @@ package HBNF_IR is
    function Variant_Literals (Enum : Node_Access) return HBNF_Shape.String_Vectors.Vector;
    function Variant_Value (Enum : Node_Access; K : Positive) return Integer;   --  -1: no number was given
 
+   --  The type of a rule whose value is text or another rule's value, or null: `(text)` for a scanner, a token rule or a single
+   --  element that is not a name, `(ref NAME)` for a single name.  The program holds it as `(type NAME (text))` or `(type NAME (ref OTHER))`.
+   --  A backend picks the type it writes for text (a string) and for a reference (the other rule's type, in its own idiom).
+   function Scalar_Type (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
+
    --  Rule Idx as a use of one other name, or null when it is not one: `(alias NAME core|rule ["ARGS"] [except OTHER])`.  `core`: a
    --  core type, scanned in place; `rule`: that rule, run with ARGS, and with `except` refused when OTHER matches exactly its text.
    function Alias_Of (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
