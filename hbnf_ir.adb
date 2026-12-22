@@ -136,6 +136,58 @@ package body HBNF_IR is
       return null;
    end Scalar_Type;
 
+   --  The flat elements, with Alt separators, of the rule whose entry is one of several alternatives.
+   function Alt_Elements (R : Rule) return Element_Vectors.Vector is
+      P : constant Element_Vectors.Vector := R.Pattern;
+   begin
+      if Natural (P.Length) = 1 then
+         if P (1).Kind = Group then
+            return P (1).Items;
+         end if;
+         return Element_Vectors.Empty_Vector;
+      end if;
+      return P;
+   end Alt_Elements;
+
+   --  `(alt (field NAME [list])...)` for each alternative of Els, when Els has more than one.
+   procedure Add_Alts (N : Node_Access; Els : Element_Vectors.Vector) is
+      Cur : Element_Vectors.Vector;
+
+      procedure Flush is
+         Ms   : HBNF_Shape.Member_Vectors.Vector;
+         Lits : HBNF_Shape.String_Vectors.Vector;
+         Ha   : Boolean := False;
+         A    : constant Node_Access := Make ("alt");
+      begin
+         HBNF_Shape.Collect (Cur, Ms, Lits, Ha);
+         for M of Ms loop
+            declare
+               F : constant Node_Access := Make ("field");
+            begin
+               Sym (F, To_String (M.Name));
+               if M.Is_List then
+                  Sym (F, "list");
+               end if;
+               Add (A, F);
+            end;
+         end loop;
+         Add (N, A);
+         Cur.Clear;
+      end Flush;
+   begin
+      if not (for some E of Els => E.Kind = Alt) then
+         return;
+      end if;
+      for E of Els loop
+         if E.Kind = Alt then
+            Flush;
+         else
+            Cur.Append (E);
+         end if;
+      end loop;
+      Flush;
+   end Add_Alts;
+
    function Union_Refs (Els : Element_Vectors.Vector) return HBNF_Shape.String_Vectors.Vector is
       Refs    : HBNF_Shape.String_Vectors.Vector;
       Has_Alt : Boolean := False;
@@ -176,6 +228,7 @@ package body HBNF_IR is
             Add (N, Item);
          end;
       end loop;
+      Add_Alts (N, R.Pattern);
       return N;
    end Union_Type;
 
@@ -214,6 +267,7 @@ package body HBNF_IR is
             Add (N, F);
          end;
       end loop;
+      Add_Alts (N, Alt_Elements (R));
       return N;
    exception
       when Parse_Error =>
@@ -254,6 +308,7 @@ package body HBNF_IR is
                   Add (Item, F);
                end;
             end loop;
+            Add_Alts (Item, Alt_Elements (R));
          end;
       else
          Item := Make ("text");
@@ -285,7 +340,7 @@ package body HBNF_IR is
             declare
                Nm : constant Unbounded_String := To_Unbounded_String (Text (Item, 1));
             begin
-               if not HBNF_Grammar.Is_Hidden (To_String (Nm)) and then not HBNF_Shape.Contains (Members, Nm) then
+               if Op (Item) = "ref" and then not HBNF_Grammar.Is_Hidden (To_String (Nm)) and then not HBNF_Shape.Contains (Members, Nm) then
                   Members.Append (HBNF_Shape.Member'(Name => Nm, Is_List => False,
                                                   Partial => HBNF_Compilable.Partly_Held (Rules (Idx).Pattern, To_String (Nm))));
                end if;
@@ -298,12 +353,57 @@ package body HBNF_IR is
             Src : constant Node_Access := (if Ty /= null then Ty else Li.Kids.First_Element);
          begin
             for F of Src.Kids loop
-               Members.Append (HBNF_Shape.Member'(Name => To_Unbounded_String (Text (F, 1)), Is_List => Text (F, 2) = "list",
+               if Op (F) = "field" then
+                  Members.Append (HBNF_Shape.Member'(Name => To_Unbounded_String (Text (F, 1)), Is_List => Text (F, 2) = "list",
                                                   Partial => Text (F, 2) = "partial"));
+               end if;
             end loop;
          end;
       end if;
    end Collect_Fields;
+
+   function Branch_Members (Rules : Rule_Vectors.Vector; Idx : Positive) return HBNF_Shape.Branch_Vectors.Vector is
+      Res : HBNF_Shape.Branch_Vectors.Vector;
+      Ty  : Node_Access := Struct_Type (Rules, Idx);
+      Src : Node_Access;
+   begin
+      if Ty /= null then
+         Src := Ty;
+      else
+         Ty := List_Type (Rules, Idx);
+         if Ty /= null and then Item_Op (Ty) = "struct" then
+            Src := Ty.Kids.First_Element;
+         else
+            Src := Union_Type (Rules, Idx);
+         end if;
+      end if;
+      if Src /= null and then (for some K of Src.Kids => Op (K) = "alt") then
+         for K of Src.Kids loop
+            if Op (K) = "alt" then
+               declare
+                  Ms : HBNF_Shape.Member_Vectors.Vector;
+               begin
+                  for F of K.Kids loop
+                     Ms.Append (HBNF_Shape.Member'(Name => To_Unbounded_String (Text (F, 1)), Is_List => Text (F, 2) = "list",
+                                                   Partial => False));
+                  end loop;
+                  Res.Append (Ms);
+               end;
+            end if;
+         end loop;
+      else
+         --  no alternative: one branch holding every member, as `Collect` of the whole pattern gives
+         declare
+            Ms   : HBNF_Shape.Member_Vectors.Vector;
+            Lits : HBNF_Shape.String_Vectors.Vector;
+            Ha   : Boolean := False;
+         begin
+            HBNF_Shape.Collect (Alt_Elements (Rules (Idx)), Ms, Lits, Ha);
+            Res.Append (Ms);
+         end;
+      end if;
+      return Res;
+   end Branch_Members;
 
    function Variant_Literals (Enum : Node_Access) return HBNF_Shape.String_Vectors.Vector is
       R : HBNF_Shape.String_Vectors.Vector;

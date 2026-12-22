@@ -1701,7 +1701,6 @@ package body HBNF_C is
    --  is still named as it was (`n->alias`), but is the field of the alternative taken only: `_alt` says which.
    --  Where something reads the fields as a struct (Is_Choice names the tools), or an action may, the
    --  node keeps a field for each.
-   package Branch_Vectors is new Ada.Containers.Vectors (Positive, Member_Vectors.Vector, Member_Vectors."=");
 
    --  The flat elements, with Alt separators, of the rule whose entry is one of several alternatives.
    function Alt_Elements (R : Rule) return Element_Vectors.Vector is
@@ -1716,31 +1715,6 @@ package body HBNF_C is
       return P;
    end Alt_Elements;
 
-   --  The members each alternative holds, in the order of the alternatives.
-   function Branch_Members (Els : Element_Vectors.Vector) return Branch_Vectors.Vector is
-      Res : Branch_Vectors.Vector;
-      Cur : Element_Vectors.Vector;
-
-      procedure Flush is
-         Ms   : Member_Vectors.Vector;
-         Lits : String_Vectors.Vector;
-         Ha   : Boolean := False;
-      begin
-         Collect (Cur, Ms, Lits, Ha);
-         Res.Append (Ms);
-         Cur.Clear;
-      end Flush;
-   begin
-      for E of Els loop
-         if E.Kind = Alt then
-            Flush;
-         else
-            Cur.Append (E);
-         end if;
-      end loop;
-      Flush;
-      return Res;
-   end Branch_Members;
 
    function Is_Numeric_Name (N : String) return Boolean is
      (N = "int"
@@ -1848,14 +1822,14 @@ package body HBNF_C is
                   if Natural (R.Pattern.Length) = 1 then
                      return False;           --  a group written as the whole pattern is read by its own code
                   end if;
-                  Overlay_Slots (Info.Members, Branch_Members (Els), Slot, Cnt);
+                  Overlay_Slots (Info.Members, HBNF_IR.Branch_Members (Rules, Idx), Slot, Cnt);
                   return Cnt < Natural (Info.Members.Length)
                     and then (Overlay_Force or else (Natural (Info.Members.Length) - Cnt) * 8 >= Overlay_Min);
                when List =>
                   if Info.Elem_Members.Is_Empty or else not Info.Tags.Is_Empty then
                      return False;
                   end if;
-                  Overlay_Slots (Info.Elem_Members, Branch_Members (Els), Slot, Cnt);
+                  Overlay_Slots (Info.Elem_Members, HBNF_IR.Branch_Members (Rules, Idx), Slot, Cnt);
                   return Cnt < Natural (Info.Elem_Members.Length)
                     and then (Overlay_Force or else (Natural (Info.Elem_Members.Length) - Cnt) * 8 >= Overlay_Min);
                when others =>
@@ -1939,7 +1913,7 @@ package body HBNF_C is
                   Slot : Natural_Vectors.Vector;
                   Cnt  : Natural;
                begin
-                  Overlay_Slots (Info.Members, Branch_Members (Alt_Elements (Rules (J))), Slot, Cnt);
+                  Overlay_Slots (Info.Members, HBNF_IR.Branch_Members (Rules, J), Slot, Cnt);
                   for S in 0 .. Cnt - 1 loop
                      declare
                         Mx : Natural := 0;
@@ -2549,7 +2523,7 @@ package body HBNF_C is
             Slot : Natural_Vectors.Vector;
             Cnt  : Natural;
          begin
-            Overlay_Slots (Ms, Branch_Members (Alt_Elements (R)), Slot, Cnt);
+            Overlay_Slots (Ms, HBNF_IR.Branch_Members (Rules, Idx), Slot, Cnt);
             for S in 0 .. Cnt - 1 loop
                declare
                   In_Slot : Natural := 0;
@@ -2811,7 +2785,7 @@ package body HBNF_C is
                declare
                   K : Natural := 0;
                begin
-                  for Br of Branch_Members (Alt_Elements (Rules (Idx))) loop
+                  for Br of HBNF_IR.Branch_Members (Rules, Idx) loop
                      K := K + 1;
                      Append (Buf, Ind & "case " & Img (K) & ":" & LF);
                      for M of Br loop
@@ -2863,7 +2837,7 @@ package body HBNF_C is
                   declare
                      K : Natural := 0;
                   begin
-                     for Br of Branch_Members (Alt_Elements (Rules (Idx))) loop
+                     for Br of HBNF_IR.Branch_Members (Rules, Idx) loop
                         K := K + 1;
                         Append (Buf, "    case " & Img (K) & ":" & LF);
                         for M of Br loop
@@ -2925,7 +2899,7 @@ package body HBNF_C is
                   declare
                      K : Natural := 0;
                   begin
-                     for Br of Branch_Members (Alt_Elements (Rules (Idx))) loop
+                     for Br of HBNF_IR.Branch_Members (Rules, Idx) loop
                         K := K + 1;
                         Append (Buf, "    case " & Img (K) & ":" & LF);
                         for M of Br loop
@@ -4313,7 +4287,7 @@ package body HBNF_C is
                declare
                   K : Natural := 0;
                begin
-                  for Br of Branch_Members (Alt_Elements (Rules (Idx))) loop
+                  for Br of HBNF_IR.Branch_Members (Rules, Idx) loop
                      K := K + 1;
                      Append (Buf, "    case " & Img (K) & ":" & LF);
                      for M of Br loop
@@ -4596,7 +4570,7 @@ package body HBNF_C is
                         declare
                            K : Natural := 0;
                         begin
-                           for Br of Branch_Members (Alt_Elements (Rules (I))) loop
+                           for Br of HBNF_IR.Branch_Members (Rules, I) loop
                               K := K + 1;
                               Append (Buf, "    case " & Img (K) & ":" & LF);
                               for M of Br loop

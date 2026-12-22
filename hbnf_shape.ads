@@ -41,6 +41,8 @@ package HBNF_Shape is
       Partial : Boolean := False;   --  held by only some of the alternatives of a choice (the IR's `partial`)
    end record;
    package Member_Vectors is new Ada.Containers.Vectors (Positive, Member);
+   --  The members each alternative of a choice holds, in the order of the alternatives.
+   package Branch_Vectors is new Ada.Containers.Vectors (Positive, Member_Vectors.Vector, Member_Vectors."=");
 
    function Contains (V : Member_Vectors.Vector; S : U) return Boolean;
 

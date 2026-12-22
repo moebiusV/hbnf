@@ -150,7 +150,10 @@ a field for each rule the pattern names (a rule hidden from the tree has none), 
 .B list
 when it is repeated and
 .B partial
-when only some of the alternatives of a choice hold it (a backend may hold such a field apart, so that a node costs the alternative taken).  A rule that is a choice of names only (a union) has no struct type.
+when only some of the alternatives of a choice hold it (a backend may hold such a field apart, so that a node costs the alternative taken).
+When the pattern is a choice (\fBa | b\fR) the struct, the union and the item of a list of groups also hold one
+.BI "(alt (field " name " [list])...)"
+for each alternative, in order: the fields that alternative sets.  A backend that lets the alternatives share space uses them.  A rule that is a choice of names only (a union) has no struct type.
 .PP
 A rule that is one repeated item has
 .BI "(type " name " (list " item "))"

@@ -91,6 +91,10 @@ package HBNF_IR is
    --  The names of a pattern that is a choice of names only (each branch one name, written once, or none), in order; empty when it is not.
    function Union_Refs (Els : HBNF_Grammar.Element_Vectors.Vector) return HBNF_Shape.String_Vectors.Vector;
 
+   --  The fields each alternative of a choice holds, in the order of the alternatives: the `(alt (field NAME [list])...)` nodes of the rule's
+   --  struct, union or list-item type, which the type holds when the pattern has an alternative (`a | b`); else one branch with every field.
+   function Branch_Members (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return HBNF_Shape.Branch_Vectors.Vector;
+
    --  What `HBNF_Shape.Collect` gives for Els (the pattern of rule Idx, or a group in it), with the fields read from the rule's struct
    --  type when it has one.
    procedure Collect_Fields
