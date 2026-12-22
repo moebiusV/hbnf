@@ -228,7 +228,8 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
      - [x] unions: a choice of single names is a `choose` of one-step branches; a backend reads it as a value or as fields.
      - [x] context operations, first families: `bol`, `eol`, `ahead`, `not`, `as`, `same`.
      - [x] contexts: `in-ctx`, `not-in-ctx`, `add`, `remove`, `bind`, `scope` (not yet `within`, `hidden`, `%scope(N)`, facts, `%exit`).
-     - [ ] unions, lists, sequences, ladders, valued rules.
+     - [ ] valued rules (`name :: Type = ...`, `%emit`): held back until Core C4 (3.5).  The type is written in the target's own syntax (`uint64_t`) and `%emit` is the author's raw C or Rust, both of which the charter keeps out of the IR; the pieces that are neither (`%scope(N)`, facts, `%exit`, `within`, `hidden`) wait for the same reason or because only C has them.
+     - Ladders, forks and the quiet pass are not in the IR on purpose (C-only, derivable), so this list is complete for what C and Rust share without raw code.
    - **Nodes for sequences and choices (approved by the author 2026-12-21; `seq` is built, the rest follows in the order below).**  For `item = "new" name ";" | "new" num ";"`:
 
      ```
