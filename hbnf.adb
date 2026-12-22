@@ -20,6 +20,7 @@ with HBNF_Compilable;
 with HBNF_Tree_Sitter;
 with HBNF_C;
 with HBNF_IR;
+with HBNF_Layout;
 with HBNF_Rust;
 with HBNF_Zig;
 with HBNF_Ada;
@@ -706,7 +707,7 @@ begin
          end if;
       end if;
       if B /= "tree-sitter" then
-         HBNF_IR.Use_Program (Rules);
+         HBNF_IR.Install_Program (Rules, HBNF_Layout.Apply ("ast", HBNF_IR.Program_Types (Rules)));
          HBNF_Compilable.Check (Rules, B);
          if B = "c" then
             HBNF_Compilable.Check_Names (Rules, B, HBNF_Shape.C_Name'Access);

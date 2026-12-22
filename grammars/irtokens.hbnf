@@ -1,0 +1,10 @@
+; irtokens.hbnf -- the two tokens of irops.hbnf, a symbol and a string.  No blank is allowed inside either, so this file skips none
+; (`whitespace none`); without it the blanks between the atoms of a node were skipped inside a symbol and `(type a (ref b))` read as one word.
+whitespace none
+prefix none
+
+sym     = 1*symchar
+symchar = 0x21 | 0x23..0x27 | 0x2A..0x3A | 0x3C..0x5B | 0x5D..0x7E | 0x80..0x10FFFF | 0x5C ( "x" HEX HEX | "e" )
+string  = 0x22 *strchar 0x22
+strchar = ~( 0x22 | 0x5C ) | 0x5C ( 0x22 | 0x5C | "n" | "t" | "r" | "x" HEX HEX )
+HEX     = 0x30..0x39 | 0x41..0x46 | 0x61..0x66

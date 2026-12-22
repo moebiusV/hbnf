@@ -1,0 +1,2 @@
+; layouts/ast/ir.hbnf -- the layout `ast`, as a pass over the IR text (ROADMAP 3.2, E1): the grammar of the text, and no rewrite yet
+include "../../grammars/irops.hbnf"

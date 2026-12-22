@@ -373,19 +373,58 @@ package body HBNF_IR is
    function Union_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
      (if Cached (Rules, Idx) then Of_Kind (Cache_Types (Idx), "union") else Make_Union_Type (Rules, Idx));
 
-   procedure Use_Program (Rules : Rule_Vectors.Vector) is
-      Types : Type_Vectors.Vector;
+   function Program_Types (Rules : Rule_Vectors.Vector) return Node_Access is
+      Result : constant Node_Access := Make ("types");
+   begin
+      Cache_On := False;
+      for Idx in 1 .. Natural (Rules.Length) loop
+         declare
+            Body_Of : constant Node_Access := Type_Of (Rules, Idx);
+         begin
+            if Body_Of /= null then
+               declare
+                  T : constant Node_Access := Make ("type");
+               begin
+                  Sym (T, To_String (Rules (Idx).Name));
+                  Add (T, Body_Of);
+                  Add (Result, T);
+               end;
+            end if;
+         end;
+      end loop;
+      return Result;
+   end Program_Types;
+
+   procedure Install_Program (Rules : Rule_Vectors.Vector; Types : Node_Access) is
+      Found : Type_Vectors.Vector;
    begin
       Cache_On := False;
       Cache_Names.Clear;
       Cache_Sizes.Clear;
       for Idx in 1 .. Natural (Rules.Length) loop
-         Types.Append (Type_Of (Rules, Idx));
+         Found.Append (null);
          Cache_Names.Append (Rules (Idx).Name);
          Cache_Sizes.Append (Natural (Rules (Idx).Pattern.Length));
       end loop;
-      Cache_Types := Types;
+      for T of Types.Kids loop
+         declare
+            Name : constant String := Text (T, 1);
+         begin
+            for Idx in 1 .. Natural (Rules.Length) loop
+               if To_String (Rules (Idx).Name) = Name and then Found (Idx) = null then
+                  Found.Replace_Element (Idx, T.Kids.First_Element);
+                  exit;
+               end if;
+            end loop;
+         end;
+      end loop;
+      Cache_Types := Found;
       Cache_On := True;
+   end Install_Program;
+
+   procedure Use_Program (Rules : Rule_Vectors.Vector) is
+   begin
+      Install_Program (Rules, Program_Types (Rules));
    end Use_Program;
 
    procedure Collect_Fields
