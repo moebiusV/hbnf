@@ -2613,16 +2613,16 @@ package body HBNF_C is
                Append (Buf, LF);
             when Enum =>
                declare
-                  Names : constant String_Vectors.Vector := Enum_Names (Info.Literals);
+                  Ty    : constant HBNF_IR.Node_Access := HBNF_IR.Enum_Type (Rules, Idx);
+                  Lits  : constant String_Vectors.Vector := HBNF_IR.Variant_Literals (Ty);
+                  Names : constant String_Vectors.Vector := Enum_Names (Lits);
                   Items : U;
                   --  The values follow the numbers the author gave the
                   --  alternatives, or their order as written, not the order
                   --  the parser tries them in (see Enum_Value).
-                  Count : constant Natural := Natural (Info.Literals.Length);
+                  Count : constant Natural := Natural (Lits.Length);
                   Vals  : constant Value_Array (1 .. Count) :=
-                    [for K in 1 .. Count =>
-                       Enum_Value (To_String (R.Name),
-                                   To_String (Info.Literals (K)))];
+                    [for K in 1 .. Count => HBNF_IR.Variant_Value (Ty, K)];
                   Ord   : constant Order_Array := Enum_Order (Vals);
                begin
                   for J in 1 .. Count loop

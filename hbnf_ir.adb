@@ -91,6 +91,44 @@ package body HBNF_IR is
       return N;
    end Literal_Choice;
 
+   function Enum_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+      Lits : constant Node_Access := Literal_Choice (Rules, Idx);
+      N    : Node_Access;
+   begin
+      if Lits = null or else HBNF_Grammar.Value_Type (To_String (Rules (Idx).Name)) /= "" then
+         return null;
+      end if;
+      N := Make ("enum");
+      for L of Lits.Kids loop
+         declare
+            V : constant Node_Access := Make ("variant");
+            Value : constant Integer := HBNF_Grammar.Enum_Value (To_String (Rules (Idx).Name), Text (L, 1));
+         begin
+            Str (V, Text (L, 1));
+            if Value >= 0 then
+               Num (V, Value);
+            end if;
+            Add (N, V);
+         end;
+      end loop;
+      return N;
+   end Enum_Type;
+
+   function Variant_Literals (Enum : Node_Access) return HBNF_Shape.String_Vectors.Vector is
+      R : HBNF_Shape.String_Vectors.Vector;
+   begin
+      for V of Enum.Kids loop
+         R.Append (To_Unbounded_String (Text (V, 1)));
+      end loop;
+      return R;
+   end Variant_Literals;
+
+   function Variant_Value (Enum : Node_Access; K : Positive) return Integer is
+      Num : constant String := Text (Enum.Kids (K), 2);
+   begin
+      return (if Num = "" then -1 else Integer'Value (Num));
+   end Variant_Value;
+
    function Core_Type (Name : String) return Boolean renames HBNF_Grammar.Core_Type_Name;
 
    function Alias_Of (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
@@ -980,6 +1018,21 @@ package body HBNF_IR is
                end;
             end if;
             Add (Prog, N);
+         end;
+      end loop;
+      for Idx in 1 .. Natural (Rules.Length) loop
+         declare
+            Enum : constant Node_Access := Enum_Type (Rules, Idx);
+         begin
+            if Enum /= null then
+               declare
+                  T : constant Node_Access := Make ("type");
+               begin
+                  Sym (T, To_String (Rules (Idx).Name));
+                  Add (T, Enum);
+                  Add (Prog, T);
+               end;
+            end if;
          end;
       end loop;
       return Prog;

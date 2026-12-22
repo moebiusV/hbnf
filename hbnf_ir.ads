@@ -10,6 +10,7 @@ with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 with HBNF_Grammar;
 with HBNF_Lookahead;
+with HBNF_Shape;
 
 --  HBNF_IR: the Tier-1 Parser IR (roadmap Phase 3.1; grammars/irops.hbnf is its grammar, hbnf-ir(5) its description).
 --
@@ -60,6 +61,13 @@ package HBNF_IR is
    --  written, the value being the place of the one that matched.  MATCH says where the literal may end: `word` (the whole word at the
    --  position is the literal), `boundary` (no word character may follow) or `bytes` (anywhere).
    function Literal_Choice (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
+
+   --  The type a rule that is a choice of literals makes, or null: `(enum (variant TEXT [N])...)`, the variants in the order written, N the
+   --  number the author gave the alternative (`"icmp"@1`), left out when none was given.  The program holds it as `(type NAME (enum ...))`
+   --  after the rules.  A backend names the variants in its own way and writes the type in its own idiom.
+   function Enum_Type (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
+   function Variant_Literals (Enum : Node_Access) return HBNF_Shape.String_Vectors.Vector;
+   function Variant_Value (Enum : Node_Access; K : Positive) return Integer;   --  -1: no number was given
 
    --  Rule Idx as a use of one other name, or null when it is not one: `(alias NAME core|rule ["ARGS"] [except OTHER])`.  `core`: a
    --  core type, scanned in place; `rule`: that rule, run with ARGS, and with `except` refused when OTHER matches exactly its text.

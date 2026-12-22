@@ -76,6 +76,10 @@ case $got in *'(as t)'*'(same t front "END-" bytes)'*) ;; *) echo "ir: FAIL (as 
 # the contexts: a name is bound, then tested
 got=$("$CLI" tests/context/ctx.hbnf --backend=ir 2> /dev/null | grep -E '^ +\((bind|in-ctx)' | tr -d '\n' | tr -s ' ')
 case $got in *'(bind types "name")'*'(in-ctx types)'*) ;; *) echo "ir: FAIL (context steps dump as:$got)"; fail=1 ;; esac
+# a choice of literals makes an enum type
+printf 'whitespace none\ntop = kind ";"\nkind = "red" | "green"@5 | "blue"\n' > "$W/en.hbnf"
+got=$("$CLI" "$W/en.hbnf" --backend=ir 2> /dev/null | sed -n '/(type kind/,$p' | tr -d '\n' | tr -s ' ')
+case $got in *'(type kind (enum (variant "red" 0) (variant "green" 5) (variant "blue" 6)))'*) ;; *) echo "ir: FAIL (enum type dumps as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))
