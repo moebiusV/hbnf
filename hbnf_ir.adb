@@ -136,26 +136,48 @@ package body HBNF_IR is
       return null;
    end Scalar_Type;
 
-   --  Every branch of the pattern is one name, written once: the shape of a union.
-   function Names_Only (P : Element_Vectors.Vector) return Boolean is
-      Branches : Natural := 1;
-      Count    : Natural := 0;
+   function Union_Refs (Els : Element_Vectors.Vector) return HBNF_Shape.String_Vectors.Vector is
+      Refs    : HBNF_Shape.String_Vectors.Vector;
+      Has_Alt : Boolean := False;
+      Named   : Boolean := False;   --  the branch has its name already
    begin
-      for E of P loop
+      for E of Els loop
          if E.Kind = Alt then
-            if Count /= 1 then
-               return False;
-            end if;
-            Branches := Branches + 1;
-            Count := 0;
-         elsif E.Kind = Name and then E.Min = 1 and then E.Max = 1 then
-            Count := Count + 1;
+            Has_Alt := True;
+            Named := False;
+         elsif E.Kind = Name and then not Named and then E.Min = 1 and then E.Max = 1 then
+            Named := True;
+            Refs.Append (E.Name);
          else
-            return False;
+            return HBNF_Shape.String_Vectors.Empty_Vector;
          end if;
       end loop;
-      return Branches > 1 and then Count = 1;
-   end Names_Only;
+      return (if Has_Alt then Refs else HBNF_Shape.String_Vectors.Empty_Vector);
+   end Union_Refs;
+
+   function Names_Only (P : Element_Vectors.Vector) return Boolean is (not Union_Refs (P).Is_Empty);
+
+   function Union_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+      R : constant Rule := Rules (Idx);
+      Refs : constant HBNF_Shape.String_Vectors.Vector := Union_Refs (R.Pattern);
+      N : Node_Access;
+   begin
+      if Refs.Is_Empty or else HBNF_Grammar.Runs_Emits (R) or else R.Jet_Code /= Null_Unbounded_String
+        or else Is_Char_Rule (Rules, To_String (R.Name)) or else Natural (R.Pattern.Length) = 1
+      then
+         return null;
+      end if;
+      N := Make ("union");
+      for X of Refs loop
+         declare
+            Item : constant Node_Access := Make ("ref");
+         begin
+            Sym (Item, To_String (X));
+            Add (N, Item);
+         end;
+      end loop;
+      return N;
+   end Union_Type;
 
    function Struct_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
       R : constant Rule := Rules (Idx);
@@ -196,6 +218,53 @@ package body HBNF_IR is
          return null;
    end Struct_Type;
 
+   function List_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+      R : constant Rule := Rules (Idx);
+      P : constant Element_Vectors.Vector := R.Pattern;
+      N : Node_Access;
+      Item : Node_Access;
+   begin
+      if HBNF_Grammar.Runs_Emits (R) or else R.Jet_Code /= Null_Unbounded_String or else Is_Char_Rule (Rules, To_String (R.Name))
+        or else Natural (P.Length) /= 1 or else (P (1).Min = 1 and then P (1).Max = 1)
+      then
+         return null;
+      end if;
+      N := Make ("list");
+      if P (1).Kind = Name then
+         Item := Make ("ref");
+         Sym (Item, To_String (P (1).Name));
+      elsif P (1).Kind = Group then
+         declare
+            Members : HBNF_Shape.Member_Vectors.Vector;
+            Lits    : HBNF_Shape.String_Vectors.Vector;
+            Has_Alt : Boolean := False;
+         begin
+            HBNF_Shape.Collect (P (1).Items, Members, Lits, Has_Alt);
+            Item := Make ("struct");
+            for M of Members loop
+               declare
+                  F : constant Node_Access := Make ("field");
+               begin
+                  Sym (F, To_String (M.Name));
+                  if M.Is_List then
+                     Sym (F, "list");
+                  end if;
+                  Add (Item, F);
+               end;
+            end loop;
+         end;
+      else
+         Item := Make ("text");
+      end if;
+      Add (N, Item);
+      return N;
+   exception
+      when Parse_Error =>
+         return null;
+   end List_Type;
+
+   function Item_Op (List : Node_Access) return String is (Op (List.Kids.First_Element));
+
    procedure Collect_Fields
      (Rules   : Rule_Vectors.Vector;
       Idx     : Positive;
@@ -205,13 +274,30 @@ package body HBNF_IR is
       Has_Alt : in out Boolean)
    is
       Ty : constant Node_Access := Struct_Type (Rules, Idx);
+      Li : constant Node_Access := (if Ty = null then List_Type (Rules, Idx) else null);
+      Un : constant Node_Access := (if Ty = null and then Li = null then Union_Type (Rules, Idx) else null);
    begin
-      if Ty = null then
+      if Un /= null then
+         --  one field for each name, once, and none for a name hidden from the tree
+         for Item of Un.Kids loop
+            declare
+               Nm : constant Unbounded_String := To_Unbounded_String (Text (Item, 1));
+            begin
+               if not HBNF_Grammar.Is_Hidden (To_String (Nm)) and then not HBNF_Shape.Contains (Members, Nm) then
+                  Members.Append (HBNF_Shape.Member'(Name => Nm, Is_List => False));
+               end if;
+            end;
+         end loop;
+      elsif Ty = null and then (Li = null or else Item_Op (Li) /= "struct") then
          HBNF_Shape.Collect (Els, Members, Lits, Has_Alt);
       else
-         for F of Ty.Kids loop
-            Members.Append (HBNF_Shape.Member'(Name => To_Unbounded_String (Text (F, 1)), Is_List => Text (F, 2) = "list"));
-         end loop;
+         declare
+            Src : constant Node_Access := (if Ty /= null then Ty else Li.Kids.First_Element);
+         begin
+            for F of Src.Kids loop
+               Members.Append (HBNF_Shape.Member'(Name => To_Unbounded_String (Text (F, 1)), Is_List => Text (F, 2) = "list"));
+            end loop;
+         end;
       end if;
    end Collect_Fields;
 
@@ -1126,7 +1212,9 @@ package body HBNF_IR is
             Enum : constant Node_Access := Enum_Type (Rules, Idx);
             Scalar : constant Node_Access := (if Enum /= null then null else Scalar_Type (Rules, Idx));
             Body_Of : constant Node_Access :=
-              (if Enum /= null then Enum elsif Scalar /= null then Scalar else Struct_Type (Rules, Idx));
+              (if Enum /= null then Enum elsif Scalar /= null then Scalar
+               elsif Struct_Type (Rules, Idx) /= null then Struct_Type (Rules, Idx)
+               elsif List_Type (Rules, Idx) /= null then List_Type (Rules, Idx) else Union_Type (Rules, Idx));
          begin
             if Body_Of /= null then
                declare

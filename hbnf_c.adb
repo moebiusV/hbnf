@@ -1318,27 +1318,20 @@ package body HBNF_C is
       Has_Alt : Boolean := False;
       Named  : Boolean := False;   --  the branch has its name already
    begin
-      for E of Els loop
-         if E.Kind = Alt then
-            Has_Alt := True;
-            Named := False;
-      elsif E.Kind = Name and then not Named and then E.Min = 1 and then E.Max = 1 then
-         Named := True;
-            declare
-               R : constant String := Resolve_Type (Rules, To_String (E.Name));
-            begin
-               if R = "" then
-                  return "";
-               end if;
-               if T = Null_Unbounded_String then
-                  T := To_Unbounded_String (R);
-               elsif To_String (T) /= R then
-                  return "";
-               end if;
-            end;
-         else
-            return "";
-         end if;
+      for N of HBNF_IR.Union_Refs (Els) loop
+         declare
+            R : constant String := Resolve_Type (Rules, To_String (N));
+         begin
+            if R = "" then
+               return "";
+            end if;
+            if T = Null_Unbounded_String then
+               T := To_Unbounded_String (R);
+            elsif To_String (T) /= R then
+               return "";
+            end if;
+         end;
+         Has_Alt := True;
       end loop;
       if Has_Alt and then T /= Null_Unbounded_String then
          return To_String (T);
@@ -1527,14 +1520,15 @@ package body HBNF_C is
       if Natural (P.Length) = 1 then
          declare
             E : constant Element_Access := P (1);
+            L : constant HBNF_IR.Node_Access := HBNF_IR.List_Type (Rules, Idx);
          begin
-            if E.Min /= 1 or else E.Max /= 1 then
-               if E.Kind = Name then
+            if HBNF_IR."/=" (L, null) then
+               if HBNF_IR.Item_Op (L) = "ref" then
                   return (Kind        => List,
                           Elem_Name    => E.Name,
                           Elem_Members => Member_Vectors.Empty_Vector,
                           others       => <>);
-               elsif E.Kind = Group then
+               elsif HBNF_IR.Item_Op (L) = "struct" then
                   declare
                      Members : Member_Vectors.Vector;
                      Lits    : String_Vectors.Vector;
@@ -2207,28 +2201,21 @@ package body HBNF_C is
          Has_Alt : Boolean := False;
          Named  : Boolean := False;   --  the branch has its name already
       begin
-         for E of Els loop
-            if E.Kind = Alt then
-               Has_Alt := True;
-               Named := False;
-         elsif E.Kind = Name and then not Named and then E.Min = 1 and then E.Max = 1 then
-            Named := True;
-               declare
-                  R : constant String := Resolve_Type (To_String (E.Name));
-               begin
-                  if R = "" then
-                     return "";
-                  end if;
-                  if T = Null_Unbounded_String then
-                     T := To_Unbounded_String (R);
-                  elsif To_String (T) /= R then
-                     return "";
-                  end if;
-               end;
-            else
+         for N of HBNF_IR.Union_Refs (Els) loop
+         declare
+            R : constant String := Resolve_Type (To_String (N));
+         begin
+            if R = "" then
                return "";
             end if;
-         end loop;
+            if T = Null_Unbounded_String then
+               T := To_Unbounded_String (R);
+            elsif To_String (T) /= R then
+               return "";
+            end if;
+         end;
+         Has_Alt := True;
+      end loop;
          if Has_Alt and then T /= Null_Unbounded_String then
             return To_String (T);
          end if;
@@ -2299,15 +2286,16 @@ package body HBNF_C is
          if Natural (P.Length) = 1 then
             declare
                E : constant Element_Access := P (1);
+            L : constant HBNF_IR.Node_Access := HBNF_IR.List_Type (Rules, Idx);
             begin
                --  Repetition => a list.
-               if E.Min /= 1 or else E.Max /= 1 then
-                  if E.Kind = Name then
+               if HBNF_IR."/=" (L, null) then
+                  if HBNF_IR.Item_Op (L) = "ref" then
                      return (Kind        => List,
                              Elem_Name    => E.Name,
                              Elem_Members => Member_Vectors.Empty_Vector,
                              others       => <>);
-                  elsif E.Kind = Group then
+                  elsif HBNF_IR.Item_Op (L) = "struct" then
                      declare
                         Members : Member_Vectors.Vector;
                         Lits    : String_Vectors.Vector;
@@ -5950,28 +5938,21 @@ package body HBNF_C is
          Has_Alt : Boolean := False;
          Named  : Boolean := False;   --  the branch has its name already
       begin
-         for E of Els loop
-            if E.Kind = Alt then
-               Has_Alt := True;
-               Named := False;
-         elsif E.Kind = Name and then not Named and then E.Min = 1 and then E.Max = 1 then
-            Named := True;
-               declare
-                  R : constant String := Resolve_Type (To_String (E.Name));
-               begin
-                  if R = "" then
-                     return "";
-                  end if;
-                  if T = Null_Unbounded_String then
-                     T := To_Unbounded_String (R);
-                  elsif To_String (T) /= R then
-                     return "";
-                  end if;
-               end;
-            else
+         for N of HBNF_IR.Union_Refs (Els) loop
+         declare
+            R : constant String := Resolve_Type (To_String (N));
+         begin
+            if R = "" then
                return "";
             end if;
-         end loop;
+            if T = Null_Unbounded_String then
+               T := To_Unbounded_String (R);
+            elsif To_String (T) /= R then
+               return "";
+            end if;
+         end;
+         Has_Alt := True;
+      end loop;
          if Has_Alt and then T /= Null_Unbounded_String then
             return To_String (T);
          end if;

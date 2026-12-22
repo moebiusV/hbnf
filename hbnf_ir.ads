@@ -79,6 +79,18 @@ package HBNF_IR is
    --  a scalar or a list.  A pattern that names a rule twice in one alternative has no type here: the backend refuses it, as it did.
    function Struct_Type (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
 
+   --  The type of a rule that is one repeated item, or null: `(list (ref NAME))` for a name, `(list (struct (field NAME [list])...))` for a
+   --  group, `(list (text))` for anything else.  Item_Op says which: "ref", "struct" or "text".
+   function List_Type (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
+   function Item_Op (List : Node_Access) return String;
+
+   --  The type of a rule that is a choice of names only, or null: `(union (ref NAME)...)`, the names in the order written.  What a backend
+   --  makes of it is its own: one value when every name has the same type, else a tagged one with a field for each name.
+   function Union_Type (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
+
+   --  The names of a pattern that is a choice of names only (each branch one name, written once, or none), in order; empty when it is not.
+   function Union_Refs (Els : HBNF_Grammar.Element_Vectors.Vector) return HBNF_Shape.String_Vectors.Vector;
+
    --  What `HBNF_Shape.Collect` gives for Els (the pattern of rule Idx, or a group in it), with the fields read from the rule's struct
    --  type when it has one.
    procedure Collect_Fields

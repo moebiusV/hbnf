@@ -88,6 +88,13 @@ case $got in *'(type a (ref b)) (type b (struct (field c))) (type c (ref int)) (
 printf 'whitespace ws\ntop = a d ";"\nws = *( " " )\na = b | c\nb = c "y" | "z" d\nc = int\nd = "q"\n' > "$W/st.hbnf"
 got=$("$CLI" "$W/st.hbnf" --backend=ir 2> /dev/null | sed -n '/(type top/,$p' | tr -d '\n' | tr -s ' ')
 case $got in *'(type top (struct (field a) (field d)))'*'(type b (struct (field c) (field d)))'*) ;; *) echo "ir: FAIL (struct types dump as:$got)"; fail=1 ;; esac
+# a rule that is one repeated item has a list type
+printf 'whitespace ws\ntop = a b ";"\nws = *( " " )\na = *d\nb = *( d "," )\nd = int\n' > "$W/li.hbnf"
+got=$("$CLI" "$W/li.hbnf" --backend=ir 2> /dev/null | sed -n '/(type a/,$p' | tr -d '\n' | tr -s ' ')
+case $got in *'(type a (list (ref d))) (type b (list (struct (field d))))'*) ;; *) echo "ir: FAIL (list types dump as:$got)"; fail=1 ;; esac
+# a choice of names only has a union type
+got=$("$CLI" "$W/st.hbnf" --backend=ir 2> /dev/null | sed -n '/(type a/,$p' | tr -d '\n' | tr -s ' ')
+case $got in *'(type a (union (ref b) (ref c)))'*) ;; *) echo "ir: FAIL (union type dumps as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

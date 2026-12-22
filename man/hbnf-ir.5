@@ -150,6 +150,21 @@ a field for each rule the pattern names (a rule hidden from the tree has none), 
 .B list
 when it is repeated.  A rule that is a choice of names only (a union) has no struct type.
 .PP
+A rule that is one repeated item has
+.BI "(type " name " (list " item "))"
+where the item is
+.BI "(ref " other ")"
+for a name,
+.BI "(struct (field " name " [list])...)"
+for a group, and
+.B (text)
+for anything else.
+.PP
+A rule that is a choice of names only has
+.BI "(type " name " (union (ref " first ") (ref " second ")...))"
+the names in the order written.  What a backend makes of it is its own: one value when every name has the same type, or a tagged
+one with a field for each name.
+.PP
 The C and Rust backends write such a rule from this node (C writes it from the grammar's elements when the rule is to be retried,
 .BR \-\-forks ).
 .TP
