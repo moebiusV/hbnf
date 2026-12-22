@@ -74,8 +74,8 @@ package HBNF_IR is
    --  A backend picks the type it writes for text (a string) and for a reference (the other rule's type, in its own idiom).
    function Scalar_Type (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
 
-   --  The type of a rule that keeps fields, or null: `(struct (field NAME [list])...)`, a field for each rule the pattern names (a name
-   --  hidden from the tree has none), `list` when it is repeated.  Not for a rule that is a choice of names only (a union), an enum,
+   --  The type of a rule that keeps fields, or null: `(struct (field NAME [list|partial])...)`, a field for each rule the pattern names (a name
+   --  hidden from the tree has none), `list` when it is repeated, `partial` when only some alternatives of a choice hold it.  Not for a rule that is a choice of names only (a union), an enum,
    --  a scalar or a list.  A pattern that names a rule twice in one alternative has no type here: the backend refuses it, as it did.
    function Struct_Type (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
 

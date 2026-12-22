@@ -145,10 +145,12 @@ A rule whose value is text, or another rule's value, has
 (one name).  A backend writes the type its own way: a string, or the type it writes for the other rule.
 .PP
 A rule that keeps fields has
-.BI "(type " name " (struct (field " name " [list])...))"
+.BI "(type " name " (struct (field " name " [list|partial])...))"
 a field for each rule the pattern names (a rule hidden from the tree has none), marked
 .B list
-when it is repeated.  A rule that is a choice of names only (a union) has no struct type.
+when it is repeated and
+.B partial
+when only some of the alternatives of a choice hold it (a backend may hold such a field apart, so that a node costs the alternative taken).  A rule that is a choice of names only (a union) has no struct type.
 .PP
 A rule that is one repeated item has
 .BI "(type " name " (list " item "))"

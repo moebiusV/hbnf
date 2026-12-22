@@ -2050,8 +2050,7 @@ package body HBNF_C is
                   begin
                      for M of Info.Members loop
                         if not M.Is_List and then Resolve (M.Name) > 0
-                          and then HBNF_Compilable.Partly_Held
-                                     (Rules (I).Pattern, To_String (M.Name))
+                          and then M.Partial
                           and then not (By_Value_Small
                                         and then (Is_Choice (Rules (I)) or else Is_Overlay (Rules, I))
                                         and then (Size_Est (Resolve (M.Name), 0) <= Small_Node
@@ -3406,8 +3405,7 @@ package body HBNF_C is
                      declare
                         One : Member_Vectors.Vector;
                      begin
-                        One.Append (Member'(Name => Info.Elem_Name,
-                                            Is_List => False));
+                        One.Append (Member'(Name => Info.Elem_Name, Is_List => False, Partial => False));
                         Branch (I, One, To_String (R.Name));
                      end;
                   else
@@ -13399,7 +13397,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
                if Info.Elem_Members.Is_Empty then
                   if Info.Elem_Name /= Null_Unbounded_String then
                      M.Append
-                       (Member'(Name => Info.Elem_Name, Is_List => False));
+                       (Member'(Name => Info.Elem_Name, Is_List => False, Partial => False));
                   end if;
                else
                   return Info.Elem_Members;
@@ -13707,7 +13705,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
                if Info.Elem_Members.Is_Empty then
                   if Info.Elem_Name /= Null_Unbounded_String then
                      M.Append
-                       (Member'(Name => Info.Elem_Name, Is_List => False));
+                       (Member'(Name => Info.Elem_Name, Is_List => False, Partial => False));
                   end if;
                else
                   return Info.Elem_Members;

@@ -208,6 +208,8 @@ package body HBNF_IR is
             Sym (F, To_String (M.Name));
             if M.Is_List then
                Sym (F, "list");
+            elsif HBNF_Compilable.Partly_Held (R.Pattern, To_String (M.Name)) then
+               Sym (F, "partial");
             end if;
             Add (N, F);
          end;
@@ -284,7 +286,8 @@ package body HBNF_IR is
                Nm : constant Unbounded_String := To_Unbounded_String (Text (Item, 1));
             begin
                if not HBNF_Grammar.Is_Hidden (To_String (Nm)) and then not HBNF_Shape.Contains (Members, Nm) then
-                  Members.Append (HBNF_Shape.Member'(Name => Nm, Is_List => False));
+                  Members.Append (HBNF_Shape.Member'(Name => Nm, Is_List => False,
+                                                  Partial => HBNF_Compilable.Partly_Held (Rules (Idx).Pattern, To_String (Nm))));
                end if;
             end;
          end loop;
@@ -295,7 +298,8 @@ package body HBNF_IR is
             Src : constant Node_Access := (if Ty /= null then Ty else Li.Kids.First_Element);
          begin
             for F of Src.Kids loop
-               Members.Append (HBNF_Shape.Member'(Name => To_Unbounded_String (Text (F, 1)), Is_List => Text (F, 2) = "list"));
+               Members.Append (HBNF_Shape.Member'(Name => To_Unbounded_String (Text (F, 1)), Is_List => Text (F, 2) = "list",
+                                                  Partial => Text (F, 2) = "partial"));
             end loop;
          end;
       end if;

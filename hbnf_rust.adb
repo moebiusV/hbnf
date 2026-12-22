@@ -799,8 +799,7 @@ package body HBNF_Rust is
                   begin
                      for M of Info.Members loop
                         if not M.Is_List and then Resolve (M.Name) > 0
-                          and then HBNF_Compilable.Partly_Held
-                                     (Rules (I).Pattern, To_String (M.Name))
+                          and then M.Partial
                         then
                            declare
                               Have : Boolean := False;

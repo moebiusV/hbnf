@@ -148,13 +148,13 @@ package body HBNF_Shape is
                               if Members (K).Name = E.Name then
                                  Members.Replace_Element
                                    (K,
-                                    Member'(Name => E.Name, Is_List => True));
+                                    Member'(Name => E.Name, Is_List => True, Partial => False));
                               end if;
                            end loop;
                         end if;
                      else
                         Members.Append
-                          (Member'(Name => E.Name, Is_List => Is_List));
+                          (Member'(Name => E.Name, Is_List => Is_List, Partial => False));
                      end if;
                   end if;
                end;

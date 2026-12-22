@@ -787,6 +787,13 @@ package body HBNF_Zig is
          return 0;
       end Resolve;
 
+      --  Whether only some alternatives of the choice that owns this member hold it (the IR's `partial`).
+      function Is_Partial (Owner : Natural; Member : U) return Boolean is
+         Info : constant Rule_Info := Infos (Owner);
+      begin
+         return Info.Kind = Struct and then (for some M of Info.Members => M.Name = Member and then M.Partial);
+      end Is_Partial;
+
       --  The by-value edges of the tree-type graph, for the one cycle
       --  detector in HBNF_Compilable.  Only a struct's non-list member and a
       --  scalar's alias are edges: a list field holds a `[]T` slice, which is
@@ -856,8 +863,7 @@ package body HBNF_Zig is
          if Compact_On then
             for X of E_All loop
                if X.Member /= Null_Unbounded_String
-                 and then HBNF_Compilable.Partly_Held
-                            (Rules (X.Owner).Pattern, To_String (X.Member))
+                 and then Is_Partial (X.Owner, X.Member)
                then
                   declare
                      Have : Boolean := False;

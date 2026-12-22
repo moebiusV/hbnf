@@ -38,6 +38,7 @@ package HBNF_Shape is
    type Member is record
       Name    : U;
       Is_List : Boolean;
+      Partial : Boolean := False;   --  held by only some of the alternatives of a choice (the IR's `partial`)
    end record;
    package Member_Vectors is new Ada.Containers.Vectors (Positive, Member);
 

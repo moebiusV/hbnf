@@ -5190,7 +5190,7 @@ package body HBNF_Ada is
                         begin
                            for M of Info.Elem_Members loop
                               Free_Member
-                                (I, (Name => M.Name, Is_List => False),
+                                (I, (Name => M.Name, Is_List => False, Partial => False),
                                  "E.", Inner, Held => True);
                            end loop;
                            if To_String (Inner) /= "" then
@@ -5439,7 +5439,7 @@ package body HBNF_Ada is
                         begin
                            for M of Info.Elem_Members loop
                               Act_Member
-                                (I, (Name => M.Name, Is_List => False),
+                                (I, (Name => M.Name, Is_List => False, Partial => False),
                                  "E.", Inner, Held => True);
                            end loop;
                            Append (Inner, Action_Of (I, "E", "      "));
