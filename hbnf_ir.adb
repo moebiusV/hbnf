@@ -457,6 +457,7 @@ package body HBNF_IR is
                and then To_String (E.Ctx) /= "hidden")
       or else (E.Kind = Block and then E.Op in B_Add | B_Remove and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
       or else (E.Kind = Block and then E.Op = B_Bind)
+      or else (E.Kind = Block and then E.Op = B_Scope and then E.Path = Null_Unbounded_String)
       or else (E.Kind = Block and then E.Op = B_As and then E.Id /= 1 and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
       or else (E.Kind = Block and then E.Op = B_Same and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
       or else (E.Kind = Block and then E.Op in B_Not | B_And
@@ -485,6 +486,8 @@ package body HBNF_IR is
                Sym (Step, To_String (Els (I).Ctx));
                Add (N, Step);
             end;
+         elsif Els (I).Kind = Block and then Els (I).Op = B_Scope then
+            Add (N, Make ("scope"));
          elsif Els (I).Kind = Block and then Els (I).Op = B_Bind then
             declare
                Step : constant Node_Access := Make ("bind");

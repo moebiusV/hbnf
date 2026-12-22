@@ -9591,6 +9591,7 @@ Plain_Scope;
          K    : Natural := Before;  --  the element of the rule a step is
          Tsid : constant String := (if Tag_Sid /= Null_Unbounded_String then To_String (Tag_Sid) else Sid);
          Ws   : constant Boolean := Rules (Idx).Whitespace /= Null_Unbounded_String;
+         Scopes : String_Vectors.Vector;   --  the marks of the `scope` steps, ended with the run
          Raw_Es : U;                --  the starts of elements that are the white space rule itself: those blanks are read where they stand
          Base : Natural := 0;       --  the element an `as` is about: the last one that is not itself an `as`
 
@@ -9663,7 +9664,11 @@ Plain_Scope;
                   Append (Buf, LF);
                end if;
                Skip := False;
-               if HBNF_IR.Op (Step) in "in-ctx" | "not-in-ctx" then
+               if HBNF_IR.Op (Step) = "scope" then
+                  Scopes.Append (To_Unbounded_String ("sc" & Sid & "_" & Ctx_Img (K)));
+                  Append (Buf, Ind & "hbnf_mark_t sc" & Sid & "_" & Ctx_Img (K) & ";  sc" & Sid & "_" & Ctx_Img (K) & " = hbnf_mark();");
+                  Append (Buf, LF);
+               elsif HBNF_IR.Op (Step) in "in-ctx" | "not-in-ctx" then
                   Put_Ctx_Test (HBNF_IR.Op (Step) = "in-ctx", HBNF_IR.Text (Step, 1), "", "",
                                 Span_Of ("es" & Sid & "_" & Ctx_Img (Base)), Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) in "add" | "remove" then
@@ -9727,6 +9732,11 @@ Plain_Scope;
             Append (Buf, Ind & To_String (Pend));
             Append (Buf, LF);
          end if;
+         --  what a `scope` bound ends with the run
+         for I in reverse 1 .. Natural (Scopes.Length) loop
+            Append (Buf, Ind & "hbnf_scope_end (&" & To_String (Scopes (I)) & ");");
+            Append (Buf, LF);
+         end loop;
       end Lower_Sequence;
 
       --  The IR's `choose`, lowered: the items in order; a failed one puts back what it took.  The C backend's own

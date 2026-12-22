@@ -77,7 +77,8 @@ package HBNF_IR is
    --  long its text is, as TAG; and `(same TAG [front "TEXT" word|bytes] [nocase])`, the text kept as TAG again, here, after the
    --  front text if there is one; and the contexts: `(in-ctx NAME)` / `(not-in-ctx NAME)`, a test that the text of the step before is (not)
    --  in the context NAME; `(add SET TAG)` / `(remove SET TAG)`, the text kept as TAG goes into the context SET or out of it;
-   --  `(bind NAME "FIELD.PATH")`, the value of that field goes into the context NAME.  With
+   --  `(bind NAME "FIELD.PATH")`, the value of that field goes into the context NAME; and `(scope)`, what is bound after it ends with
+   --  the run of steps it is in.  With
    --  `skip-back-if-empty` the white space the step before passed is given back when the rule matched nothing.
    function Plain_Sequence (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
 

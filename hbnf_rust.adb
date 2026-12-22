@@ -4332,6 +4332,7 @@ package body HBNF_Rust is
         (Idx : Positive; Node : HBNF_IR.Node_Access; Dst : String; Buf : in out U; Ind : String := "    "; Before : Natural := 0)
       is
          Skips : constant Boolean := Rules (Idx).Whitespace /= Null_Unbounded_String;
+         Scopes : String_Vectors.Vector;   --  the marks of the `scope` steps, ended with the run
          Base  : Natural := 0;        --  the element an `as` is about: the last one that is not itself an `as`
          Base_Blanks : Boolean := False;   --  it is the white space rule itself: those blanks are read where they stand
 
@@ -4392,7 +4393,12 @@ package body HBNF_Rust is
                   Append (Buf, LF);
                end if;
                Skip := False;
-               if HBNF_IR.Op (Step) in "in-ctx" | "not-in-ctx" then
+               if HBNF_IR.Op (Step) = "scope" then
+                  Scope_Seq := Scope_Seq + 1;
+                  Scopes.Append (To_Unbounded_String ("sc_" & Img (Scope_Seq)));
+                  Append (Buf, Ind & "let sc_" & Img (Scope_Seq) & " = p.cx_mark();");
+                  Append (Buf, LF);
+               elsif HBNF_IR.Op (Step) in "in-ctx" | "not-in-ctx" then
                   Put_Ctx_Test (HBNF_IR.Op (Step) = "in-ctx", HBNF_IR.Text (Step, 1),
                                 (if Skips and then not Base_Blanks then "p.pos = es_" & Sid & "_" & Img (Base) & "; p.skip_ws(); " else ""),
                                 (if Skips and then not Base_Blanks then "p.pos" else "es_" & Sid & "_" & Img (Base)), Buf, Ind);
@@ -4443,6 +4449,11 @@ package body HBNF_Rust is
             Append (Buf, Ind & To_String (Pend));
             Append (Buf, LF);
          end if;
+         --  what a `scope` bound ends with the run
+         for Q in reverse 1 .. Natural (Scopes.Length) loop
+            Append (Buf, Ind & "p.cx_scope_end(&" & To_String (Scopes (Q)) & ");");
+            Append (Buf, LF);
+         end loop;
       end Lower_Sequence;
 
       --  The IR's `choose`, lowered: each item a closure that returns whether it matched, tried in order; a failed one puts back

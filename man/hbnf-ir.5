@@ -128,7 +128,9 @@ and
 .BI "(remove " set " " tag ")"
 put the text kept as the tag into the context or take it out; and
 .BI "(bind " name " """field.path""" ")"
-puts the value of that field into the context.  (A test with a \fBwithin\fR scope, and the context \fBhidden\fR, are not yet written this way.)
+puts the value of that field into the context; and
+.B (scope)
+makes what is bound after it end with the run of steps it is in.  (A test with a \fBwithin\fR scope, the context \fBhidden\fR, and the named \fB%scope(\fIN\fB)\fR are not yet written this way.)
 The C and Rust backends write such a rule from this node (C writes it from the grammar's elements when the rule is to be retried,
 .BR \-\-forks ).
 .TP
