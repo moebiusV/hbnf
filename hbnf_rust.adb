@@ -642,7 +642,7 @@ package body HBNF_Rust is
                      Lits    : String_Vectors.Vector;
                      Has_Alt : Boolean := False;
                   begin
-                     Collect (E.Items, Members, Lits, Has_Alt);
+                     HBNF_IR.Collect_Fields (Rules, Idx, E.Items, Members, Lits, Has_Alt);
                      return (Kind        => List,
                              Elem_Name    => Null_Unbounded_String,
                              Elem_Members => Members);
@@ -661,7 +661,7 @@ package body HBNF_Rust is
                   Lits    : String_Vectors.Vector;
                   Has_Alt : Boolean := False;
                begin
-                  Collect (E.Items, Members, Lits, Has_Alt);
+                  HBNF_IR.Collect_Fields (Rules, Idx, E.Items, Members, Lits, Has_Alt);
                   return (Kind => Struct, Members => Members);
                end;
             end if;
@@ -673,7 +673,7 @@ package body HBNF_Rust is
          Lits    : String_Vectors.Vector;
          Has_Alt : Boolean := False;
       begin
-         Collect (P, Members, Lits, Has_Alt);
+         HBNF_IR.Collect_Fields (Rules, Idx, P, Members, Lits, Has_Alt);
          if Members.Is_Empty and then Is_Pure_Literal_Alt (P) then
             return (Kind => Enum, Literals => Lits);
          else

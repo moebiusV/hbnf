@@ -144,6 +144,12 @@ A rule whose value is text, or another rule's value, has
 .BI "(type " name " (ref " other "))"
 (one name).  A backend writes the type its own way: a string, or the type it writes for the other rule.
 .PP
+A rule that keeps fields has
+.BI "(type " name " (struct (field " name " [list])...))"
+a field for each rule the pattern names (a rule hidden from the tree has none), marked
+.B list
+when it is repeated.  A rule that is a choice of names only (a union) has no struct type.
+.PP
 The C and Rust backends write such a rule from this node (C writes it from the grammar's elements when the rule is to be retried,
 .BR \-\-forks ).
 .TP

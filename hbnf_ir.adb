@@ -136,6 +136,85 @@ package body HBNF_IR is
       return null;
    end Scalar_Type;
 
+   --  Every branch of the pattern is one name, written once: the shape of a union.
+   function Names_Only (P : Element_Vectors.Vector) return Boolean is
+      Branches : Natural := 1;
+      Count    : Natural := 0;
+   begin
+      for E of P loop
+         if E.Kind = Alt then
+            if Count /= 1 then
+               return False;
+            end if;
+            Branches := Branches + 1;
+            Count := 0;
+         elsif E.Kind = Name and then E.Min = 1 and then E.Max = 1 then
+            Count := Count + 1;
+         else
+            return False;
+         end if;
+      end loop;
+      return Branches > 1 and then Count = 1;
+   end Names_Only;
+
+   function Struct_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+      R : constant Rule := Rules (Idx);
+      P : constant Element_Vectors.Vector := R.Pattern;
+      Members : HBNF_Shape.Member_Vectors.Vector;
+      Lits    : HBNF_Shape.String_Vectors.Vector;
+      Has_Alt : Boolean := False;
+      N       : Node_Access;
+   begin
+      if HBNF_Grammar.Runs_Emits (R) or else R.Jet_Code /= Null_Unbounded_String or else Is_Char_Rule (Rules, To_String (R.Name)) then
+         return null;
+      elsif Natural (P.Length) = 1 then
+         if P (1).Kind /= Group or else P (1).Min /= 1 or else P (1).Max /= 1 then
+            return null;
+         end if;
+         HBNF_Shape.Collect (P (1).Items, Members, Lits, Has_Alt);
+      else
+         if HBNF_Shape.Is_Pure_Literal_Alt (P) or else Names_Only (P) then
+            return null;
+         end if;
+         HBNF_Shape.Collect (P, Members, Lits, Has_Alt);
+      end if;
+      N := Make ("struct");
+      for M of Members loop
+         declare
+            F : constant Node_Access := Make ("field");
+         begin
+            Sym (F, To_String (M.Name));
+            if M.Is_List then
+               Sym (F, "list");
+            end if;
+            Add (N, F);
+         end;
+      end loop;
+      return N;
+   exception
+      when Parse_Error =>
+         return null;
+   end Struct_Type;
+
+   procedure Collect_Fields
+     (Rules   : Rule_Vectors.Vector;
+      Idx     : Positive;
+      Els     : Element_Vectors.Vector;
+      Members : in out HBNF_Shape.Member_Vectors.Vector;
+      Lits    : in out HBNF_Shape.String_Vectors.Vector;
+      Has_Alt : in out Boolean)
+   is
+      Ty : constant Node_Access := Struct_Type (Rules, Idx);
+   begin
+      if Ty = null then
+         HBNF_Shape.Collect (Els, Members, Lits, Has_Alt);
+      else
+         for F of Ty.Kids loop
+            Members.Append (HBNF_Shape.Member'(Name => To_Unbounded_String (Text (F, 1)), Is_List => Text (F, 2) = "list"));
+         end loop;
+      end if;
+   end Collect_Fields;
+
    function Variant_Literals (Enum : Node_Access) return HBNF_Shape.String_Vectors.Vector is
       R : HBNF_Shape.String_Vectors.Vector;
    begin
@@ -1045,7 +1124,9 @@ package body HBNF_IR is
       for Idx in 1 .. Natural (Rules.Length) loop
          declare
             Enum : constant Node_Access := Enum_Type (Rules, Idx);
-            Body_Of : constant Node_Access := (if Enum /= null then Enum else Scalar_Type (Rules, Idx));
+            Scalar : constant Node_Access := (if Enum /= null then null else Scalar_Type (Rules, Idx));
+            Body_Of : constant Node_Access :=
+              (if Enum /= null then Enum elsif Scalar /= null then Scalar else Struct_Type (Rules, Idx));
          begin
             if Body_Of /= null then
                declare

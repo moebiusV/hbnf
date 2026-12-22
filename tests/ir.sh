@@ -83,7 +83,11 @@ case $got in *'(type kind (enum (variant "red" 0) (variant "green" 5) (variant "
 # a rule that is one name, or one thing that is not a name, has a scalar type
 printf 'whitespace ws\ntop = a d ";"\nws = *( " " )\na = b\nb = c "y" | "z" c\nc = int\nd = "q"\n' > "$W/sc.hbnf"
 got=$("$CLI" "$W/sc.hbnf" --backend=ir 2> /dev/null | sed -n '/(type ws/,$p' | tr -d '\n' | tr -s ' ')
-case $got in *'(type a (ref b)) (type c (ref int)) (type d (text))'*) ;; *) echo "ir: FAIL (scalar types dump as:$got)"; fail=1 ;; esac
+case $got in *'(type a (ref b)) (type b (struct (field c))) (type c (ref int)) (type d (text))'*) ;; *) echo "ir: FAIL (scalar types dump as:$got)"; fail=1 ;; esac
+# a rule that keeps fields has a struct type
+printf 'whitespace ws\ntop = a d ";"\nws = *( " " )\na = b | c\nb = c "y" | "z" d\nc = int\nd = "q"\n' > "$W/st.hbnf"
+got=$("$CLI" "$W/st.hbnf" --backend=ir 2> /dev/null | sed -n '/(type top/,$p' | tr -d '\n' | tr -s ' ')
+case $got in *'(type top (struct (field a) (field d)))'*'(type b (struct (field c) (field d)))'*) ;; *) echo "ir: FAIL (struct types dump as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

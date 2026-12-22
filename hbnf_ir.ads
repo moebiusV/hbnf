@@ -74,6 +74,21 @@ package HBNF_IR is
    --  A backend picks the type it writes for text (a string) and for a reference (the other rule's type, in its own idiom).
    function Scalar_Type (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
 
+   --  The type of a rule that keeps fields, or null: `(struct (field NAME [list])...)`, a field for each rule the pattern names (a name
+   --  hidden from the tree has none), `list` when it is repeated.  Not for a rule that is a choice of names only (a union), an enum,
+   --  a scalar or a list.  A pattern that names a rule twice in one alternative has no type here: the backend refuses it, as it did.
+   function Struct_Type (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
+
+   --  What `HBNF_Shape.Collect` gives for Els (the pattern of rule Idx, or a group in it), with the fields read from the rule's struct
+   --  type when it has one.
+   procedure Collect_Fields
+     (Rules   : HBNF_Grammar.Rule_Vectors.Vector;
+      Idx     : Positive;
+      Els     : HBNF_Grammar.Element_Vectors.Vector;
+      Members : in out HBNF_Shape.Member_Vectors.Vector;
+      Lits    : in out HBNF_Shape.String_Vectors.Vector;
+      Has_Alt : in out Boolean);
+
    --  Rule Idx as a use of one other name, or null when it is not one: `(alias NAME core|rule ["ARGS"] [except OTHER])`.  `core`: a
    --  core type, scanned in place; `rule`: that rule, run with ARGS, and with `except` refused when OTHER matches exactly its text.
    function Alias_Of (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;
