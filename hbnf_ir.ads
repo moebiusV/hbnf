@@ -57,6 +57,11 @@ package HBNF_IR is
    --  repeat written `(repeat MIN MAX x)` (MAX `inf` when unbounded) and an option `(opt x)`.
    function Dump (Rules : HBNF_Grammar.Rule_Vectors.Vector) return Node_Access;
 
+   --  Build the types of Rules once: after this, `Enum_Type`, `Scalar_Type`, `Struct_Type`, `List_Type` and `Union_Type` look them up in
+   --  the program tree instead of making them again, and `Dump` prints the same nodes.  A rule that is not the one built for (another
+   --  name, or a pattern of another length) is made afresh, so a vector of other rules is still right.  The layout pass (3.2) runs here.
+   procedure Use_Program (Rules : HBNF_Grammar.Rule_Vectors.Vector);
+
    --  Rule Idx as a choice of literals, or null when it is not one: `(literals (lit TEXT [nocase] MATCH)...)`, tried in the order
    --  written, the value being the place of the one that matched.  MATCH says where the literal may end: `word` (the whole word at the
    --  position is the literal), `boundary` (no word character may follow) or `bytes` (anywhere).

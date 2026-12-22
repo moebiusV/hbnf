@@ -706,6 +706,7 @@ begin
          end if;
       end if;
       if B /= "tree-sitter" then
+         HBNF_IR.Use_Program (Rules);
          HBNF_Compilable.Check (Rules, B);
          if B = "c" then
             HBNF_Compilable.Check_Names (Rules, B, HBNF_Shape.C_Name'Access);

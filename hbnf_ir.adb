@@ -7,6 +7,7 @@ pragma Ada_2022;
 --  copyright notice and this permission notice appear in all copies.
 
 with Ada.Characters.Latin_1;
+with Ada.Containers.Vectors;
 with HBNF_Lookahead;
 with HBNF_Compilable;
 with HBNF_Shape;
@@ -91,7 +92,7 @@ package body HBNF_IR is
       return N;
    end Literal_Choice;
 
-   function Enum_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+   function Make_Enum_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
       Lits : constant Node_Access := Literal_Choice (Rules, Idx);
       N    : Node_Access;
    begin
@@ -112,9 +113,9 @@ package body HBNF_IR is
          end;
       end loop;
       return N;
-   end Enum_Type;
+   end Make_Enum_Type;
 
-   function Scalar_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+   function Make_Scalar_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
       R : constant Rule := Rules (Idx);
       P : constant Element_Vectors.Vector := R.Pattern;
    begin
@@ -134,7 +135,7 @@ package body HBNF_IR is
          return Make ("text");
       end if;
       return null;
-   end Scalar_Type;
+   end Make_Scalar_Type;
 
    --  The flat elements, with Alt separators, of the rule whose entry is one of several alternatives.
    function Alt_Elements (R : Rule) return Element_Vectors.Vector is
@@ -209,7 +210,7 @@ package body HBNF_IR is
 
    function Names_Only (P : Element_Vectors.Vector) return Boolean is (not Union_Refs (P).Is_Empty);
 
-   function Union_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+   function Make_Union_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
       R : constant Rule := Rules (Idx);
       Refs : constant HBNF_Shape.String_Vectors.Vector := Union_Refs (R.Pattern);
       N : Node_Access;
@@ -230,9 +231,9 @@ package body HBNF_IR is
       end loop;
       Add_Alts (N, R.Pattern);
       return N;
-   end Union_Type;
+   end Make_Union_Type;
 
-   function Struct_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+   function Make_Struct_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
       R : constant Rule := Rules (Idx);
       P : constant Element_Vectors.Vector := R.Pattern;
       Members : HBNF_Shape.Member_Vectors.Vector;
@@ -272,9 +273,9 @@ package body HBNF_IR is
    exception
       when Parse_Error =>
          return null;
-   end Struct_Type;
+   end Make_Struct_Type;
 
-   function List_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+   function Make_List_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
       R : constant Rule := Rules (Idx);
       P : constant Element_Vectors.Vector := R.Pattern;
       N : Node_Access;
@@ -318,9 +319,74 @@ package body HBNF_IR is
    exception
       when Parse_Error =>
          return null;
-   end List_Type;
+   end Make_List_Type;
 
    function Item_Op (List : Node_Access) return String is (Op (List.Kids.First_Element));
+
+   --  ---- The program tree: the type of every rule, built once by Use_Program.
+   package Type_Vectors is new Ada.Containers.Vectors (Positive, Node_Access);
+   package Count_Vectors is new Ada.Containers.Vectors (Positive, Natural);
+   Cache_On    : Boolean := False;
+   Cache_Names : HBNF_Shape.String_Vectors.Vector;
+   Cache_Sizes : Count_Vectors.Vector;
+   Cache_Types : Type_Vectors.Vector;
+
+   function Cached (Rules : Rule_Vectors.Vector; Idx : Positive) return Boolean is
+     (Cache_On and then Natural (Rules.Length) = Natural (Cache_Types.Length)
+      and then Rules (Idx).Name = Cache_Names (Idx)
+      and then Natural (Rules (Idx).Pattern.Length) = Cache_Sizes (Idx));
+
+   --  The type of rule Idx, whichever kind: the one the program holds, or made.
+   function Type_Of (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+      T : Node_Access;
+   begin
+      if Cached (Rules, Idx) then
+         return Cache_Types (Idx);
+      end if;
+      T := Make_Enum_Type (Rules, Idx);
+      if T = null then
+         T := Make_Scalar_Type (Rules, Idx);
+      end if;
+      if T = null then
+         T := Make_Struct_Type (Rules, Idx);
+      end if;
+      if T = null then
+         T := Make_List_Type (Rules, Idx);
+      end if;
+      if T = null then
+         T := Make_Union_Type (Rules, Idx);
+      end if;
+      return T;
+   end Type_Of;
+
+   function Of_Kind (T : Node_Access; A, B : String := "") return Node_Access is
+     (if T /= null and then (Op (T) = A or else (B /= "" and then Op (T) = B)) then T else null);
+
+   function Enum_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+     (if Cached (Rules, Idx) then Of_Kind (Cache_Types (Idx), "enum") else Make_Enum_Type (Rules, Idx));
+   function Scalar_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+     (if Cached (Rules, Idx) then Of_Kind (Cache_Types (Idx), "text", "ref") else Make_Scalar_Type (Rules, Idx));
+   function Struct_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+     (if Cached (Rules, Idx) then Of_Kind (Cache_Types (Idx), "struct") else Make_Struct_Type (Rules, Idx));
+   function List_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+     (if Cached (Rules, Idx) then Of_Kind (Cache_Types (Idx), "list") else Make_List_Type (Rules, Idx));
+   function Union_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
+     (if Cached (Rules, Idx) then Of_Kind (Cache_Types (Idx), "union") else Make_Union_Type (Rules, Idx));
+
+   procedure Use_Program (Rules : Rule_Vectors.Vector) is
+      Types : Type_Vectors.Vector;
+   begin
+      Cache_On := False;
+      Cache_Names.Clear;
+      Cache_Sizes.Clear;
+      for Idx in 1 .. Natural (Rules.Length) loop
+         Types.Append (Type_Of (Rules, Idx));
+         Cache_Names.Append (Rules (Idx).Name);
+         Cache_Sizes.Append (Natural (Rules (Idx).Pattern.Length));
+      end loop;
+      Cache_Types := Types;
+      Cache_On := True;
+   end Use_Program;
 
    procedure Collect_Fields
      (Rules   : Rule_Vectors.Vector;
