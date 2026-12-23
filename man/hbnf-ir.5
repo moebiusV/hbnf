@@ -166,8 +166,10 @@ for a group, and
 for anything else.
 .PP
 A rule that is a choice of names only has
-.BI "(type " name " (union (ref " first ") (ref " second ")...))"
-the names in the order written.  What a backend makes of it is its own: one value when every name has the same type, or a tagged
+.BI "(type " name " (union (ref " first " [partial]) (ref " second " [partial])...))"
+the names in the order written; a name that only some of the alternatives hold is marked
+.B partial
+as a field is.  What a backend makes of it is its own: one value when every name has the same type, or a tagged
 one with a field for each name.
 .PP
 The C and Rust backends write such a rule from this node (C writes it from the grammar's elements when the rule is to be retried,
@@ -247,6 +249,43 @@ a code-point range.
 a complement class, a bit field, a context or lookahead block, a rule's action.
 .PP
 Later steps add the decided optimisations (dispatch, factoring, forks) and the tools; the list is frozen at the end of Phase 3.1.
+.SH LAYOUTS
+A layout is a grammar over this text, in
+.IR layouts/NAME/ir.hbnf ,
+that hbnf reads the type nodes through before a backend writes from them.
+Its parser is made by hbnf from the grammar and kept in the tree
+.RI ( layouts/NAME/ir.c ,
+.BR "sh scripts/gen-layouts.sh" ),
+so building needs no hbnf; the rules of every layout are
+.BR form ,
+.BR op
+and
+.BR value ,
+and a rewrite
+.RB ( => )
+in one of them changes the text before the tree is read.
+.TP
+.B ast
+No rewrite: the types as the program says them.
+.TP
+.B nocompact
+.RB ( --no-compact ;
+and C's
+.BR --forks )
+Reads
+.B (field NAME partial)
+again as
+.BR "(field NAME)" ,
+so no field is held behind a pointer for being in only some alternatives.
+.TP
+.B nooverlay
+.RB ( --no-overlay )
+Reads
+.B (alt ...)
+again as nothing, so a backend that lets the alternatives of a choice share space (C's overlaid nodes) has one branch holding every field.
+.PP
+.B tests/layout-ir.sh
+shows that the layout with no rewrite gives back the IR of every grammar of the repository, and what each of the other two changes.
 .SH EXAMPLE
 .nf
 (rule stmt phrase ws

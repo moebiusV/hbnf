@@ -78,6 +78,7 @@ procedure Hbnf is
    Compare      : Boolean := False;
    Forks        : Boolean := False;
    Compact      : Boolean := True;
+   No_Overlay   : Boolean := False;
    Views        : Boolean := False;   --  --views given
    No_Views     : Boolean := False;   --  --no-views given
    Ts_Conflicts : Unbounded_String;
@@ -291,6 +292,7 @@ begin
          elsif A = "--no-unwind" then
             HBNF_C.Set_Unwind (False);
          elsif A = "--no-overlay" then
+            No_Overlay := True;
             HBNF_C.Set_Overlay (False);
          elsif A'Length > 14 and then A (A'First .. A'First + 13) = "--overlay-min=" then
             HBNF_C.Set_Overlay_Min (Natural'Value (A (A'First + 14 .. A'Last)));
@@ -409,10 +411,9 @@ begin
          Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
          return;
       end if;
-      --  Compact nodes: the C, Rust and Zig backends take the flag; the others ignore it.
+      --  Compact nodes are a mark in the type tree (`partial`), which the layout `nocompact` takes away; C also keeps, for the
+      --  allocation of a field that breaks a cycle, whether the compact form is wanted.
       HBNF_C.Set_Compact (Compact and then not Forks);
-      HBNF_Rust.Set_Compact (Compact);
-      HBNF_Zig.Set_Compact (Compact);
       HBNF_C.Set_Forks (Forks, Quiet);
       HBNF_Compilable.Allow_Shadowing (Forks);
       if HBNF_Grammar.Uses_Backref
@@ -707,7 +708,24 @@ begin
          end if;
       end if;
       if B /= "tree-sitter" then
-         HBNF_IR.Install_Program (Rules, HBNF_Layout.Apply ("ast", HBNF_IR.Program_Types (Rules)));
+         declare
+            --  The layouts of the types (layouts/): the flags that change the shape of a type choose which rewrites run.
+            Types : HBNF_IR.Node_Access := HBNF_IR.Program_Types (Rules);
+            Plain : Boolean := True;
+         begin
+            if not Compact or else (B = "c" and then Forks) then
+               Types := HBNF_Layout.Apply ("nocompact", Types);
+               Plain := False;
+            end if;
+            if No_Overlay then
+               Types := HBNF_Layout.Apply ("nooverlay", Types);
+               Plain := False;
+            end if;
+            if Plain then
+               Types := HBNF_Layout.Apply ("ast", Types);
+            end if;
+            HBNF_IR.Install_Program (Rules, Types);
+         end;
          HBNF_Compilable.Check (Rules, B);
          if B = "c" then
             HBNF_Compilable.Check_Names (Rules, B, HBNF_Shape.C_Name'Access);

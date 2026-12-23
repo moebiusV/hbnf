@@ -1,7 +1,12 @@
 /* print.c -- tests/layout-ir.sh: read the IR text on the standard input through the layout named on the command line, and print the tree in
    the form HBNF_IR.Image prints (one node to a line when it has children, two blanks of indent to a level, atoms quoted and escaped as
-   hbnf-ir(5) says), so that the output can be compared with the input byte for byte.  Built after cli/hbnf-layout.c. */
-#include "../../cli/hbnf-layout.c"
+   hbnf-ir(5) says), so that the output can be compared with the input byte for byte.  Built with the files of cli/hbnf-layout*.c. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+int hbnf_layout_run(const char *name, const char *text, size_t len, void (*enter)(const char *, size_t),
+                    void (*atom)(const char *, size_t, int), void (*leave)(void), char *err, size_t errlen);
 
 static int depth;
 

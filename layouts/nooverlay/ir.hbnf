@@ -1,0 +1,15 @@
+; layouts/nooverlay/ir.hbnf -- the layout `nooverlay` (`--no-overlay`): the alternatives of a choice are not in the type, so a backend that
+; lets the fields of the alternatives share space (C's overlaid nodes) has one branch holding every field.
+; The grammar of the text is grammars/irops.hbnf, with one rewrite: `(alt ...)` is read again as nothing.
+; The parser made of this file is layouts/nooverlay/ir.c: sh scripts/gen-layouts.sh
+prefix none
+whitespace ws
+include "../../grammars/irtokens.hbnf"
+
+top   = form
+form  = alternative | "(" op *value *form ")"
+alternative = "(" "alt" *field ")" => ""
+field = "(" "field" sym *sym ")"
+op    = sym
+value = sym | string
+ws    = *( " " | 0x0A | 0x0D | 0x09 )

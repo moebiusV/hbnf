@@ -226,6 +226,9 @@ package body HBNF_IR is
             Item : constant Node_Access := Make ("ref");
          begin
             Sym (Item, To_String (X));
+            if HBNF_Compilable.Partly_Held (R.Pattern, To_String (X)) then
+               Sym (Item, "partial");
+            end if;
             Add (N, Item);
          end;
       end loop;
@@ -446,8 +449,7 @@ package body HBNF_IR is
                Nm : constant Unbounded_String := To_Unbounded_String (Text (Item, 1));
             begin
                if Op (Item) = "ref" and then not HBNF_Grammar.Is_Hidden (To_String (Nm)) and then not HBNF_Shape.Contains (Members, Nm) then
-                  Members.Append (HBNF_Shape.Member'(Name => Nm, Is_List => False,
-                                                  Partial => HBNF_Compilable.Partly_Held (Rules (Idx).Pattern, To_String (Nm))));
+                  Members.Append (HBNF_Shape.Member'(Name => Nm, Is_List => False, Partial => Text (Item, 2) = "partial"));
                end if;
             end;
          end loop;

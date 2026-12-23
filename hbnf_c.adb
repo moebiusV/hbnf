@@ -1793,7 +1793,7 @@ package body HBNF_C is
    function Is_Overlay (Rules : Rule_Vectors.Vector; Idx : Natural) return Boolean is
       R : constant Rule := Rules (Idx);
    begin
-      if not Overlay_On or else Choice_Off or else Spans_On or else Parents_On
+      if Choice_Off or else Spans_On or else Parents_On
         or else Forks_On or else Writer_On or else Has_Listops
         or else HBNF_Grammar.List_Override ("key") /= "" or else HBNF_Grammar.Layout = "tape"
         or else R.Action_Code /= Null_Unbounded_String
@@ -2016,41 +2016,39 @@ package body HBNF_C is
          --  this field) is held by pointer, so a node costs the alternative
          --  taken.  A field every alternative has, or a rule that is one
          --  sequence, is always there, and stays by value.
-         if Compact_On then
-            for I in 1 .. N loop
-               if Infos (I).Kind = Struct then
-                  declare
-                     Info : constant Rule_Info := Infos (I);
-                  begin
-                     for M of Info.Members loop
-                        if not M.Is_List and then Resolve (M.Name) > 0
-                          and then M.Partial
-                          and then not (By_Value_Small
-                                        and then (Is_Choice (Rules (I)) or else Is_Overlay (Rules, I))
-                                        and then (Size_Est (Resolve (M.Name), 0) <= Small_Node
-                                                  or else (Is_Choice (Rules (I)) and then Within (I, Pack_Node))))
-                        then
-                           declare
-                              Have : Boolean := False;
-                           begin
-                              for X of R loop
-                                 if X.Owner = I and then X.Member = M.Name then
-                                    Have := True;
-                                 end if;
-                              end loop;
-                              if not Have then
-                                 R.Append
-                                   (By_Value_Edge'
-                                      (Owner => I, Member => M.Name,
-                                       Target => Resolve (M.Name)));
+         for I in 1 .. N loop
+            if Infos (I).Kind = Struct then
+               declare
+                  Info : constant Rule_Info := Infos (I);
+               begin
+                  for M of Info.Members loop
+                     if not M.Is_List and then Resolve (M.Name) > 0
+                       and then M.Partial
+                       and then not (By_Value_Small
+                                     and then (Is_Choice (Rules (I)) or else Is_Overlay (Rules, I))
+                                     and then (Size_Est (Resolve (M.Name), 0) <= Small_Node
+                                               or else (Is_Choice (Rules (I)) and then Within (I, Pack_Node))))
+                     then
+                        declare
+                           Have : Boolean := False;
+                        begin
+                           for X of R loop
+                              if X.Owner = I and then X.Member = M.Name then
+                                 Have := True;
                               end if;
-                           end;
-                        end if;
-                     end loop;
-                  end;
-               end if;
-            end loop;
-         end if;
+                           end loop;
+                           if not Have then
+                              R.Append
+                                (By_Value_Edge'
+                                   (Owner => I, Member => M.Name,
+                                    Target => Resolve (M.Name)));
+                           end if;
+                        end;
+                     end if;
+                  end loop;
+               end;
+            end if;
+         end loop;
          return R;
       end;
    end Back_Edges_C;

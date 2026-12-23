@@ -1,2 +1,4 @@
-; layouts/ast/ir.hbnf -- the layout `ast`, as a pass over the IR text (ROADMAP 3.2, E1): the grammar of the text, and no rewrite yet
+; layouts/ast/ir.hbnf -- the layout `ast`, as a pass over the Parser IR text (ROADMAP 3.2): the IR as it is, with no rewrite, so that
+; the types the backends read are what the program says.  The grammar of the text is grammars/irops.hbnf.
+; The parser made of this file is layouts/ast/ir.c: sh scripts/gen-layouts.sh
 include "../../grammars/irops.hbnf"

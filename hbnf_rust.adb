@@ -289,8 +289,6 @@ package body HBNF_Rust is
       Ast_On := On;
    end Set_Ast;
 
-   Compact_On : Boolean := True;
-
    --  Contexts (RFCPLAN.md decision 13): named sets of names the parser keeps while it
    --  reads, which a `%bind` adds to, a `?` asks, and a failed branch, rule or `%scope`
    --  puts back to what they were.
@@ -302,11 +300,6 @@ package body HBNF_Rust is
      (HBNF_Grammar.Jet_Body (Nm, HBNF_Grammar.Rust_Target) /= "");
    function Ctx_Const (Name : String) return String is
      ("CTX_" & Ada.Characters.Handling.To_Upper (Rust_Snake (Name)));
-
-   procedure Set_Compact (On : Boolean) is
-   begin
-      Compact_On := On;
-   end Set_Compact;
 
    procedure Set_Parents (On : Boolean) is
    begin
@@ -791,37 +784,35 @@ package body HBNF_Rust is
       begin
          --  Compact nodes: a struct-valued field that only some of a choice's
          --  alternatives hold is boxed too (as in the C backend).
-         if Compact_On then
-            for I in 1 .. N loop
-               if Infos (I).Kind = Struct then
-                  declare
-                     Info : constant Rule_Info := Infos (I);
-                  begin
-                     for M of Info.Members loop
-                        if not M.Is_List and then Resolve (M.Name) > 0
-                          and then M.Partial
-                        then
-                           declare
-                              Have : Boolean := False;
-                           begin
-                              for X of R loop
-                                 if X.Owner = I and then X.Member = M.Name then
-                                    Have := True;
-                                 end if;
-                              end loop;
-                              if not Have then
-                                 R.Append
-                                   (HBNF_Compilable.By_Value_Edge'
-                                      (Owner => I, Member => M.Name,
-                                       Target => Resolve (M.Name)));
+         for I in 1 .. N loop
+            if Infos (I).Kind = Struct then
+               declare
+                  Info : constant Rule_Info := Infos (I);
+               begin
+                  for M of Info.Members loop
+                     if not M.Is_List and then Resolve (M.Name) > 0
+                       and then M.Partial
+                     then
+                        declare
+                           Have : Boolean := False;
+                        begin
+                           for X of R loop
+                              if X.Owner = I and then X.Member = M.Name then
+                                 Have := True;
                               end if;
-                           end;
-                        end if;
-                     end loop;
-                  end;
-               end if;
-            end loop;
-         end if;
+                           end loop;
+                           if not Have then
+                              R.Append
+                                (HBNF_Compilable.By_Value_Edge'
+                                   (Owner => I, Member => M.Name,
+                                    Target => Resolve (M.Name)));
+                           end if;
+                        end;
+                     end if;
+                  end loop;
+               end;
+            end if;
+         end loop;
          return R;
       end;
    end Back_Edges_Rust;

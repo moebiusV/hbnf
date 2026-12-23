@@ -19,7 +19,7 @@ for g in layouts/*/ir.hbnf; do
 	cmp -s "$W/gen/$n/ir.c" "layouts/$n/ir.c" || { echo "layout-ir: FAIL (layouts/$n/ir.c is not what $g makes: sh scripts/gen-layouts.sh)"; fail=1; }
 done
 
-cc -std=gnu11 -w -D_GNU_SOURCE -Itests/bsdinc tests/layout/print.c -o "$W/print" 2> "$W/cc" || { echo "layout-ir: FAIL (cc)"; head -5 "$W/cc"; exit 1; }
+cc -std=gnu11 -w -D_GNU_SOURCE -Itests/bsdinc tests/layout/print.c cli/hbnf-layout.c cli/hbnf-layout-*.c -o "$W/print" 2> "$W/cc" || { echo "layout-ir: FAIL (cc)"; head -5 "$W/cc"; exit 1; }
 total=0
 same=0
 names=
@@ -39,5 +39,73 @@ for f in $(git ls-files '*.hbnf' | sort); do
 		fi
 	done
 done
-[ "$fail" = 0 ] && echo "layout-ir: OK ($same of $total IR texts come through the identity layouts unchanged)"
+
+# The layouts with a rewrite, on a sample whose answer is written here, and on the IR of every grammar: `nocompact` takes the word `partial`
+# from the fields and changes nothing else; `nooverlay` leaves no `(alt`, and a text with none in it comes out as it went in.
+cat > "$W/sample" <<'EOF'
+(types
+  (type b
+    (struct
+      (field c partial)
+      (field d partial)
+      (alt
+        (field c))
+      (alt
+        (field d list))))
+  (type e
+    (list
+      (struct
+        (field f partial)
+        (alt
+          (field f))))))
+EOF
+cat > "$W/sample.nocompact" <<'EOF'
+(types
+  (type b
+    (struct
+      (field c)
+      (field d)
+      (alt
+        (field c))
+      (alt
+        (field d list))))
+  (type e
+    (list
+      (struct
+        (field f)
+        (alt
+          (field f))))))
+EOF
+cat > "$W/sample.nooverlay" <<'EOF'
+(types
+  (type b
+    (struct
+      (field c partial)
+      (field d partial)))
+  (type e
+    (list
+      (struct
+        (field f partial)))))
+EOF
+for n in nocompact nooverlay; do
+	if "$W/print" "$n" < "$W/sample" > "$W/got" 2> "$W/err" && cmp -s "$W/got" "$W/sample.$n"; then
+		total=$((total+1)); same=$((same+1))
+	else
+		echo "layout-ir: FAIL ($n on the sample: $(head -1 "$W/err"))"; diff "$W/sample.$n" "$W/got" | head -6; fail=1
+	fi
+done
+rew=0
+for f in $(git ls-files '*.hbnf' | sort); do
+	"$CLI" "$f" --backend=ir > "$W/in" 2> /dev/null || continue
+	rew=$((rew+1))
+	sed 's/^\( *(\(field\|ref\) [^ ()]*\) partial)/\1)/' "$W/in" > "$W/want"
+	if "$W/print" nocompact < "$W/in" > "$W/out" 2> "$W/err" && [ "$(cat "$W/want")" = "$(cat "$W/out")" ]; then :; else
+		echo "layout-ir: FAIL (nocompact on $f: $(head -1 "$W/err"))"; fail=1
+	fi
+	if "$W/print" nooverlay < "$W/in" > "$W/out" 2> "$W/err" && ! grep -q '(alt' "$W/out" \
+	   && { grep -q '(alt' "$W/in" || [ "$(cat "$W/in")" = "$(cat "$W/out")" ]; } && "$W/print" ast < "$W/out" > /dev/null 2>&1; then :; else
+		echo "layout-ir: FAIL (nooverlay on $f: $(head -1 "$W/err"))"; fail=1
+	fi
+done
+[ "$fail" = 0 ] && echo "layout-ir: OK ($same of $total IR texts come through the identity layouts unchanged; the layouts with a rewrite on a sample and on $rew more)"
 exit $fail

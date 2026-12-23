@@ -12,6 +12,9 @@
 ; and the control characters are written `\xHH` (and the empty symbol `\e`).  A string is in double quotes, with `\"` `\\` `\n` `\t` `\r`
 ; and `\xHH` for what cannot stand as it is; bytes of 0x80 and over stand as they are.  Blanks and line ends between the parts are free.
 ;
+; (The rule is called `form` and not `node`: a rule named `node` makes the generated C declare `node_kind_t` twice, once for its alternatives and once
+; for the visit and map functions.)
+;
 ; hbnf is Ada and reads this form with the C of this parser (ir/hbnf-ir.c, committed so that building needs no hbnf); regenerate it with
 ;
 ;   sh scripts/gen-ir.sh
@@ -19,8 +22,8 @@ prefix none
 whitespace ws
 include "irtokens.hbnf"
 
-top     = node
-node    = "(" op *value *node ")"
+top     = form
+form    = "(" op *value *form ")"
 op      = sym
 value   = sym | string
 ws      = *( " " | 0x0A | 0x0D | 0x09 )

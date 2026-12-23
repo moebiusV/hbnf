@@ -201,13 +201,13 @@ static void free_arena(void) {
     hbnf_scratch_len = hbnf_scratch_cap = 0;
 }
 
-typedef struct node_s node_t;
-typedef struct node_1_s node_1_t;
-struct node_1_list { struct node_1_s *head; };
-typedef struct node_2_s node_2_t;
-struct node_2_list { struct node_2_s *head; };
+typedef struct form_s form_t;
+typedef struct form_1_s form_1_t;
+struct form_1_list { struct form_1_s *head; };
+typedef struct form_2_s form_2_t;
+struct form_2_list { struct form_2_s *head; };
 
-typedef node_t top_t;
+typedef form_t top_t;
 
 typedef hbnf_str value_t;
 
@@ -243,127 +243,127 @@ typedef hbnf_str sym_t;
 
 typedef hbnf_str op_t;
 
-struct node_s {
+struct form_s {
     op_t op;
-    struct node_1_list node_1;
-    struct node_2_list node_2;
+    struct form_1_list form_1;
+    struct form_2_list form_2;
 };
 
-struct node_1_s {
-    struct node_1_s *_link;
+struct form_1_s {
+    struct form_1_s *_link;
     value_t value;
 };
 
-struct node_2_s {
-    struct node_2_s *_link;
-    node_t node;
+struct form_2_s {
+    struct form_2_s *_link;
+    form_t form;
 };
 
 /* ---- AST traversal (visit) and transform (map) ---- */
 typedef enum {
-    NODE_NODE,
-    NODE_NODE_1,
-    NODE_NODE_2
+    NODE_FORM,
+    NODE_FORM_1,
+    NODE_FORM_2
 } node_kind_t;
 
 typedef void (*visit_fn)(const void *node, node_kind_t kind, void *ctx);
 typedef void (*map_fn)(void *node, node_kind_t kind, void *ctx);
 
-static void __attribute__((unused)) visit_node(const node_t *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_node(node_t *, map_fn f, void *ctx);
-static void __attribute__((unused)) visit_node_1(const struct node_1_list *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_node_1(struct node_1_list *, map_fn f, void *ctx);
-static void __attribute__((unused)) visit_node_2(const struct node_2_list *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_node_2(struct node_2_list *, map_fn f, void *ctx);
+static void __attribute__((unused)) visit_form(const form_t *, visit_fn f, void *ctx);
+static void __attribute__((unused)) map_form(form_t *, map_fn f, void *ctx);
+static void __attribute__((unused)) visit_form_1(const struct form_1_list *, visit_fn f, void *ctx);
+static void __attribute__((unused)) map_form_1(struct form_1_list *, map_fn f, void *ctx);
+static void __attribute__((unused)) visit_form_2(const struct form_2_list *, visit_fn f, void *ctx);
+static void __attribute__((unused)) map_form_2(struct form_2_list *, map_fn f, void *ctx);
 
-static void visit_node(const node_t *n, visit_fn f, void *ctx) {
+static void visit_form(const form_t *n, visit_fn f, void *ctx) {
     if (!n) return;
-    f(n, NODE_NODE, ctx);
-    visit_node_1(&n->node_1, f, ctx);
-    visit_node_2(&n->node_2, f, ctx);
+    f(n, NODE_FORM, ctx);
+    visit_form_1(&n->form_1, f, ctx);
+    visit_form_2(&n->form_2, f, ctx);
 }
 
-static void map_node(node_t *n, map_fn f, void *ctx) {
+static void map_form(form_t *n, map_fn f, void *ctx) {
     if (!n) return;
-    map_node_1(&n->node_1, f, ctx);
-    map_node_2(&n->node_2, f, ctx);
-    f(n, NODE_NODE, ctx);
+    map_form_1(&n->form_1, f, ctx);
+    map_form_2(&n->form_2, f, ctx);
+    f(n, NODE_FORM, ctx);
 }
 
-static void visit_node_1(const struct node_1_list *head, visit_fn f, void *ctx) {
-    const node_1_t *n;
+static void visit_form_1(const struct form_1_list *head, visit_fn f, void *ctx) {
+    const form_1_t *n;
     for (n = (head)->head; n; n = n->_link) {
-        f(n, NODE_NODE_1, ctx);
+        f(n, NODE_FORM_1, ctx);
     }
 }
 
-static void map_node_1(struct node_1_list *head, map_fn f, void *ctx) {
-    node_1_t *n;
+static void map_form_1(struct form_1_list *head, map_fn f, void *ctx) {
+    form_1_t *n;
     for (n = (head)->head; n; n = n->_link) {
-        f(n, NODE_NODE_1, ctx);
+        f(n, NODE_FORM_1, ctx);
     }
 }
 
-static void visit_node_2(const struct node_2_list *head, visit_fn f, void *ctx) {
-    const node_2_t *n;
+static void visit_form_2(const struct form_2_list *head, visit_fn f, void *ctx) {
+    const form_2_t *n;
     for (n = (head)->head; n; n = n->_link) {
-        f(n, NODE_NODE_2, ctx);
-        visit_node(&n->node, f, ctx);
+        f(n, NODE_FORM_2, ctx);
+        visit_form(&n->form, f, ctx);
     }
 }
 
-static void map_node_2(struct node_2_list *head, map_fn f, void *ctx) {
-    node_2_t *n;
+static void map_form_2(struct form_2_list *head, map_fn f, void *ctx) {
+    form_2_t *n;
     for (n = (head)->head; n; n = n->_link) {
-        map_node(&n->node, f, ctx);
-        f(n, NODE_NODE_2, ctx);
+        map_form(&n->form, f, ctx);
+        f(n, NODE_FORM_2, ctx);
     }
 }
 
 
 /* ---- free (drop a parsed tree) ---- */
-static void free_node_fields(node_t *n);
-static void free_node(node_t *n);
-static void free_node_1_fields(node_1_t *n);
-static void free_node_1(struct node_1_list *head);
-static void free_node_2_fields(node_2_t *n);
-static void free_node_2(struct node_2_list *head);
+static void free_form_fields(form_t *n);
+static void free_form(form_t *n);
+static void free_form_1_fields(form_1_t *n);
+static void free_form_1(struct form_1_list *head);
+static void free_form_2_fields(form_2_t *n);
+static void free_form_2(struct form_2_list *head);
 
-static void free_node_fields(node_t *n) {
+static void free_form_fields(form_t *n) {
     if (!n) return;
-    free_node_1(&n->node_1);
-    free_node_2(&n->node_2);
+    free_form_1(&n->form_1);
+    free_form_2(&n->form_2);
 }
 
-static void free_node(node_t *n) {
+static void free_form(form_t *n) {
     if (!n) return;
-    free_node_fields(n);
+    free_form_fields(n);
 }
 
-static void free_node_1_fields(node_1_t *n) {
+static void free_form_1_fields(form_1_t *n) {
     if (!n) return;
 }
 
-static void free_node_1(struct node_1_list *head) {
-    node_1_t *n = (head)->head, *next;
+static void free_form_1(struct form_1_list *head) {
+    form_1_t *n = (head)->head, *next;
     while (n) {
         next = (n)->_link;
-        free_node_1_fields(n);
+        free_form_1_fields(n);
         n = next;
     }
     (head)->head = NULL;
 }
 
-static void free_node_2_fields(node_2_t *n) {
+static void free_form_2_fields(form_2_t *n) {
     if (!n) return;
-    free_node(&n->node);
+    free_form(&n->form);
 }
 
-static void free_node_2(struct node_2_list *head) {
-    node_2_t *n = (head)->head, *next;
+static void free_form_2(struct form_2_list *head) {
+    form_2_t *n = (head)->head, *next;
     while (n) {
         next = (n)->_link;
-        free_node_2_fields(n);
+        free_form_2_fields(n);
         n = next;
     }
     (head)->head = NULL;
@@ -575,9 +575,9 @@ static inline void skip_ws(parser_t *p) {
 static bool parse_rule_top(parser_t *p, top_t *out);
 static bool parse_body_top(parser_t *p, top_t *out);
 #define parse_rule_top(p_, o_) ((p_)->quiet ? parse_body_top((p_), (o_)) : (parse_rule_top)((p_), (o_)))
-static bool parse_rule_node(parser_t *p, node_t *out);
-static bool parse_body_node(parser_t *p, node_t *out);
-#define parse_rule_node(p_, o_) ((p_)->quiet ? parse_body_node((p_), (o_)) : (parse_rule_node)((p_), (o_)))
+static bool parse_rule_form(parser_t *p, form_t *out);
+static bool parse_body_form(parser_t *p, form_t *out);
+#define parse_rule_form(p_, o_) ((p_)->quiet ? parse_body_form((p_), (o_)) : (parse_rule_form)((p_), (o_)))
 static bool parse_rule_op(parser_t *p, op_t *out);
 static bool parse_body_op(parser_t *p, op_t *out);
 #define parse_rule_op(p_, o_) ((p_)->quiet ? parse_body_op((p_), (o_)) : (parse_rule_op)((p_), (o_)))
@@ -590,12 +590,12 @@ static bool parse_body_sym(parser_t *p, sym_t *out);
 static bool parse_rule_string(parser_t *p, string_t *out);
 static bool parse_body_string(parser_t *p, string_t *out);
 #define parse_rule_string(p_, o_) ((p_)->quiet ? parse_body_string((p_), (o_)) : (parse_rule_string)((p_), (o_)))
-static bool parse_rule_node_1(parser_t *p, struct node_1_list *out);
-static bool parse_body_node_1(parser_t *p, struct node_1_list *out);
-#define parse_rule_node_1(p_, o_) ((p_)->quiet ? parse_body_node_1((p_), (o_)) : (parse_rule_node_1)((p_), (o_)))
-static bool parse_rule_node_2(parser_t *p, struct node_2_list *out);
-static bool parse_body_node_2(parser_t *p, struct node_2_list *out);
-#define parse_rule_node_2(p_, o_) ((p_)->quiet ? parse_body_node_2((p_), (o_)) : (parse_rule_node_2)((p_), (o_)))
+static bool parse_rule_form_1(parser_t *p, struct form_1_list *out);
+static bool parse_body_form_1(parser_t *p, struct form_1_list *out);
+#define parse_rule_form_1(p_, o_) ((p_)->quiet ? parse_body_form_1((p_), (o_)) : (parse_rule_form_1)((p_), (o_)))
+static bool parse_rule_form_2(parser_t *p, struct form_2_list *out);
+static bool parse_body_form_2(parser_t *p, struct form_2_list *out);
+#define parse_rule_form_2(p_, o_) ((p_)->quiet ? parse_body_form_2((p_), (o_)) : (parse_rule_form_2)((p_), (o_)))
 
 static bool parse_body_top(parser_t *p, top_t *out);
 static bool (parse_rule_top)(parser_t *p, top_t *out) {
@@ -608,40 +608,40 @@ static bool (parse_rule_top)(parser_t *p, top_t *out) {
     return ok_;
 }
 static inline bool parse_body_top(parser_t *p, top_t *out) {
-    return parse_rule_node(p, out);
+    return parse_rule_form(p, out);
 }
 #undef r
 
-static bool parse_body_node(parser_t *p, node_t *out);
-static bool (parse_rule_node)(parser_t *p, node_t *out) {
+static bool parse_body_form(parser_t *p, form_t *out);
+static bool (parse_rule_form)(parser_t *p, form_t *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  2; p->stkpos[p->depth] = p->pos; }
     p->depth++;
-    ok_ = parse_body_node(p, out);
+    ok_ = parse_body_form(p, out);
     p->depth--;
     return ok_;
 }
-static inline bool parse_body_node(parser_t *p, node_t *out) {
+static inline bool parse_body_form(parser_t *p, form_t *out) {
     size_t save = p->pos;
 
 #define r (*out)
     skip_ws(p);
-    if (!expect_lit(p, "(", 1)) { free_node_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!expect_lit(p, "(", 1)) { free_form_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     skip_ws(p);
-    if (!parse_rule_op(p, &r.op)) { free_node_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!parse_rule_op(p, &r.op)) { free_form_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     size_t sb1_3, sa1_3;  sb1_3 = p->pos;
     skip_ws(p);
     sa1_3 = p->pos;
-    if (!parse_rule_node_1(p, &r.node_1)) { free_node_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!parse_rule_form_1(p, &r.form_1)) { free_form_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (p->pos == sa1_3) p->pos = sb1_3;
     size_t sb1_4, sa1_4;  sb1_4 = p->pos;
     skip_ws(p);
     sa1_4 = p->pos;
-    if (!parse_rule_node_2(p, &r.node_2)) { free_node_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!parse_rule_form_2(p, &r.form_2)) { free_form_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     if (p->pos == sa1_4) p->pos = sb1_4;
     skip_ws(p);
-    if (!expect_lit(p, ")", 1)) { free_node_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!expect_lit(p, ")", 1)) { free_form_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
@@ -721,23 +721,23 @@ static inline bool parse_body_string(parser_t *p, string_t *out) {
 }
 #undef r
 
-static bool parse_body_node_1(parser_t *p, struct node_1_list *out);
-static bool (parse_rule_node_1)(parser_t *p, struct node_1_list *out) {
+static bool parse_body_form_1(parser_t *p, struct form_1_list *out);
+static bool (parse_rule_form_1)(parser_t *p, struct form_1_list *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  20; p->stkpos[p->depth] = p->pos; }
     p->depth++;
-    ok_ = parse_body_node_1(p, out);
+    ok_ = parse_body_form_1(p, out);
     p->depth--;
     return ok_;
 }
-static inline bool parse_body_node_1(parser_t *p, struct node_1_list *out) {
-    struct node_1_list head;
-    struct node_1_s *bh_ = NULL, **bt_ = &bh_;
+static inline bool parse_body_form_1(parser_t *p, struct form_1_list *out) {
+    struct form_1_list head;
+    struct form_1_s *bh_ = NULL, **bt_ = &bh_;
     hbnf_chunk *ac_ = NULL; size_t au_ = 0; int open_ = 0;
     while (p->pos < p->len) {
         ac_ = hbnf_arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
-        node_1_t *nn = (node_1_t *)hbnf_alloc(sizeof(*nn));
+        form_1_t *nn = (form_1_t *)hbnf_alloc(sizeof(*nn));
         if (!nn) hbnf_oom();
         size_t save = p->pos;
         skip_ws(p);
@@ -752,28 +752,28 @@ have:
 }
 #undef r
 
-static bool parse_body_node_2(parser_t *p, struct node_2_list *out);
-static bool (parse_rule_node_2)(parser_t *p, struct node_2_list *out) {
+static bool parse_body_form_2(parser_t *p, struct form_2_list *out);
+static bool (parse_rule_form_2)(parser_t *p, struct form_2_list *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  21; p->stkpos[p->depth] = p->pos; }
     p->depth++;
-    ok_ = parse_body_node_2(p, out);
+    ok_ = parse_body_form_2(p, out);
     p->depth--;
     return ok_;
 }
-static bool parse_body_node_2(parser_t *p, struct node_2_list *out) {
+static bool parse_body_form_2(parser_t *p, struct form_2_list *out) {
     if (p->quiet) HBNF_STACK_GUARD(p);
-    struct node_2_list head;
-    struct node_2_s *bh_ = NULL, **bt_ = &bh_;
+    struct form_2_list head;
+    struct form_2_s *bh_ = NULL, **bt_ = &bh_;
     hbnf_chunk *ac_ = NULL; size_t au_ = 0; int open_ = 0;
     while (p->pos < p->len) {
         ac_ = hbnf_arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
-        node_2_t *nn = (node_2_t *)hbnf_alloc(sizeof(*nn));
+        form_2_t *nn = (form_2_t *)hbnf_alloc(sizeof(*nn));
         if (!nn) hbnf_oom();
         size_t save = p->pos;
         skip_ws(p);
-        if (parse_rule_node(p, &nn->node)) goto have;
+        if (parse_rule_form(p, &nn->form)) goto have;
         p->pos = save; break;
 have:
         *bt_ = nn; bt_ = &(nn)->_link;
@@ -787,7 +787,7 @@ have:
 /* The rules a path names, by number (a rule the reader made up for a group or an option is left out). */
 static const char *const hbnf_rn[] = { NULL,
 "top",
-"node",
+"form",
 "op",
 "value",
 NULL,

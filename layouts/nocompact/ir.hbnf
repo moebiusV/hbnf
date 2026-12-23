@@ -1,0 +1,15 @@
+; layouts/nocompact/ir.hbnf -- the layout `nocompact` (`--no-compact`): a field that only some alternatives of a choice hold is no longer marked
+; `partial`, so a backend that holds such a field by pointer (compact nodes) holds it as every other field.
+; The grammar of the text is grammars/irops.hbnf, with one rewrite: `(field NAME partial)` is read again as `(field NAME)`, and so is `(ref NAME partial)`.
+; The parser made of this file is layouts/nocompact/ir.c: sh scripts/gen-layouts.sh
+prefix none
+whitespace ws
+include "../../grammars/irtokens.hbnf"
+
+top   = form
+form  = partial | "(" op *value *form ")"
+partial = "(" "field" sym as N "partial" ")" => "(field " N ")"
+        | "(" "ref" sym as N "partial" ")" => "(ref " N ")"
+op    = sym
+value = sym | string
+ws    = *( " " | 0x0A | 0x0D | 0x09 )

@@ -730,8 +730,6 @@ package body HBNF_Zig is
    function Is_By_Value (Info : Rule_Info) return Boolean is
      (Info.Kind = Struct);
 
-   Compact_On : Boolean := True;
-
    --  Contexts (RFCPLAN.md decision 13): named sets of names the parser keeps while it
    --  reads, which a `%bind` adds to, a `?` asks, and a failed branch, rule or `%scope`
    --  puts back to what they were.
@@ -744,11 +742,6 @@ package body HBNF_Zig is
    function Ctx_Const (Name : String) return String is
      ("CTX_" & Ada.Characters.Handling.To_Upper (Zig_Snake (Name)));
    Cx_Seq : Natural := 0;   --  a name for each mark, since a Zig scope may not shadow
-
-   procedure Set_Compact (On : Boolean) is
-   begin
-      Compact_On := On;
-   end Set_Compact;
 
    --  The by-value edges of the tree-type graph, for the one cycle detector
    --  in HBNF_Compilable; the edges it picks to make indirect come back.
@@ -860,26 +853,24 @@ package body HBNF_Zig is
       begin
          --  Compact nodes: a struct-valued field that only some of a choice's
          --  alternatives hold is held behind a pointer too (as in C and Rust).
-         if Compact_On then
-            for X of E_All loop
-               if X.Member /= Null_Unbounded_String
-                 and then Is_Partial (X.Owner, X.Member)
-               then
-                  declare
-                     Have : Boolean := False;
-                  begin
-                     for Y of R loop
-                        if Y.Owner = X.Owner and then Y.Member = X.Member then
-                           Have := True;
-                        end if;
-                     end loop;
-                     if not Have then
-                        R.Append (X);
+         for X of E_All loop
+            if X.Member /= Null_Unbounded_String
+              and then Is_Partial (X.Owner, X.Member)
+            then
+               declare
+                  Have : Boolean := False;
+               begin
+                  for Y of R loop
+                     if Y.Owner = X.Owner and then Y.Member = X.Member then
+                        Have := True;
                      end if;
-                  end;
-               end if;
-            end loop;
-         end if;
+                  end loop;
+                  if not Have then
+                     R.Append (X);
+                  end if;
+               end;
+            end if;
+         end loop;
          return R;
       end;
    end Back_Edges_Zig;

@@ -94,7 +94,7 @@ got=$("$CLI" "$W/li.hbnf" --backend=ir 2> /dev/null | sed -n '/(type a/,$p' | tr
 case $got in *'(type a (list (ref d))) (type b (list (struct (field d))))'*) ;; *) echo "ir: FAIL (list types dump as:$got)"; fail=1 ;; esac
 # a choice of names only has a union type
 got=$("$CLI" "$W/st.hbnf" --backend=ir 2> /dev/null | sed -n '/(type a/,$p' | tr -d '\n' | tr -s ' ')
-case $got in *'(type a (union (ref b) (ref c) (alt (field b)) (alt (field c))))'*) ;; *) echo "ir: FAIL (union type dumps as:$got)"; fail=1 ;; esac
+case $got in *'(type a (union (ref b partial) (ref c partial) (alt (field b)) (alt (field c))))'*) ;; *) echo "ir: FAIL (union type dumps as:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))
