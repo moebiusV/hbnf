@@ -290,8 +290,13 @@ package body HBNF_Zig is
       return 0;
    end Find;
 
-   Writer_On    : Boolean := False;   --  --writer: write_<root>
-   Ast_On       : Boolean := False;   --  --ast: the walker and the dump
+   --  The user's choices that change what is written, from the `(options ...)` of the program (HBNF_IR.Option): --writer, --ast, --spans,
+   --  --parents.  A text action needs the spans as if --spans were given (Force_Spans).
+   Spans_Forced_By_Action : Boolean := False;
+   function Writer_On return Boolean is (HBNF_IR.Option ("writer"));
+   function Ast_On return Boolean is (HBNF_IR.Option ("ast"));
+   function Spans_On return Boolean is (HBNF_IR.Option ("spans") or else Spans_Forced_By_Action);
+   function Parents_On return Boolean is (HBNF_IR.Option ("parents"));
    Bref_Seq     : Natural := 0;       --  numbers the sequences that have `as` / `$K`
    --  Where each tag a `->` template may name was declared in the alternative being written: the tag and the
    --  number of the sequence that holds its variables (a tag bound in a group is in the group's sequence).
@@ -349,33 +354,11 @@ package body HBNF_Zig is
    --  Whether the rule's own alternatives hold a `->`.
    function Has_Tree_Top (V : HBNF_Grammar.Element_Vectors.Vector) return Boolean is
      (for some E of V => E.Kind = HBNF_Grammar.Block and then E.Op = HBNF_Grammar.B_Tree);
-   Spans_On     : Boolean := False;   --  --spans: where each node is in the text
-   Parents_On   : Boolean := False;   --  --parents: which node holds each node
    Hosted_Types : U;
    Hosted_Walks : U;                --  the bit rules with a walk_<rule>, space-separated
    Hosted_Acts  : Boolean := False; --  some %action to run after the text is read
    Hosted_Code  : U;
    Is_Hosted    : Boolean := False;
-
-   procedure Set_Writer (On : Boolean) is
-   begin
-      Writer_On := On;
-   end Set_Writer;
-
-   procedure Set_Ast (On : Boolean) is
-   begin
-      Ast_On := On;
-   end Set_Ast;
-
-   procedure Set_Spans (On : Boolean) is
-   begin
-      Spans_On := On;
-   end Set_Spans;
-
-   procedure Set_Parents (On : Boolean) is
-   begin
-      Parents_On := On;
-   end Set_Parents;
 
    procedure Set_Hosted (Types, Code : String; Walks : String := "") is
    begin
@@ -989,7 +972,7 @@ package body HBNF_Zig is
    function Force_Spans (Rules : Rule_Vectors.Vector) return Boolean is
    begin
       if Any_Text_Action (Rules) and then not Is_Hosted then
-         Spans_On := True;
+         Spans_Forced_By_Action := True;
       end if;
       return Spans_On;
    end Force_Spans;

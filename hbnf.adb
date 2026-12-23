@@ -256,15 +256,9 @@ begin
          elsif A = "--ebnf" then
             HBNF_Grammar.Set_Ebnf (True);
          elsif A = "--spans" then
-            HBNF_C.Set_Spans (True);
-            HBNF_Rust.Set_Spans (True);
-            HBNF_Zig.Set_Spans (True);
-            HBNF_Ada.Set_Spans (True);
+            HBNF_IR.Set_Option ("spans");
          elsif A = "--parents" then
-            HBNF_C.Set_Parents (True);
-            HBNF_Rust.Set_Parents (True);
-            HBNF_Zig.Set_Parents (True);
-            HBNF_Ada.Set_Parents (True);
+            HBNF_IR.Set_Option ("parents");
          elsif A'Length >= 14 and then A (1 .. 14) = "--ts-conflicts" then
             Ts_Conflicts := To_Unbounded_String
               ((if A'Length > 15 and then A (15) = '=' then A (16 .. A'Last) else ""));
@@ -311,19 +305,13 @@ begin
          elsif A = "--paths" then
             HBNF_C.Set_Paths (True);
          elsif A = "--ast-tools" then
-            HBNF_C.Set_Ast_Tools (True);
+            HBNF_IR.Set_Option ("ast-tools");
          elsif A = "--ast" then
             Tree_Tools := True;
-            HBNF_C.Set_Ast (True);
-            HBNF_Rust.Set_Ast (True);
-            HBNF_Zig.Set_Ast (True);
-            HBNF_Ada.Set_Ast (True);
+            HBNF_IR.Set_Option ("ast");
          elsif A = "--writer" then
             Tree_Tools := True;
-            HBNF_C.Set_Writer (True);
-            HBNF_Zig.Set_Writer (True);
-            HBNF_Rust.Set_Writer (True);
-            HBNF_Ada.Set_Writer (True);
+            HBNF_IR.Set_Option ("writer");
          elsif A = "--idref" then
             Idref := True;
             HBNF_C.Set_Choice (False);

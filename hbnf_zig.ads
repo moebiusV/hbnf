@@ -18,16 +18,6 @@ package HBNF_Zig is
    --  of the bit rules, are added to the types, and Code, their readers and
    --  writers, to the parser, which then has a bit offset in its octet.  The
    --  text rules call a bit rule as they call a text rule, parse_<rule> (p).
-   --  --writer: also emit write_<root>, the tree written back as text.
-   procedure Set_Writer (On : Boolean);
-
-   --  --ast: also emit the walker and the dump (node_walk, node_dump, ...).
-   procedure Set_Ast (On : Boolean);
-
-   --  --spans and --parents: also where each node is in the text (node_span,
-   --  node_where) and which node holds it (Parents, link_<root>).
-   procedure Set_Spans (On : Boolean);
-   procedure Set_Parents (On : Boolean);
 
    procedure Set_Hosted (Types, Code : String; Walks : String := "");
    --  Walks: the bit rules that have a walk_<rule> (they hold an %action),

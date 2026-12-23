@@ -461,18 +461,21 @@ package body HBNF_C is
    Hosted_Code  : Unbounded_String;
 
    Hosted_Actions : Boolean := False;
-   Writer_On      : Boolean := False;
+   --  The user's choices that change what is written, from the `(options ...)` of the program (HBNF_IR.Option): --writer, --ast, --ast-tools,
+   --  --spans, --parents.  --ast is also on when the writer, the tools or the parents need the walker.
+   function Writer_On return Boolean is (HBNF_IR.Option ("writer"));
+   function Ast_Tools_On return Boolean is (HBNF_IR.Option ("ast-tools"));
+   function Ast_On return Boolean is
+     (HBNF_IR.Option ("ast") or else HBNF_IR.Option ("parents") or else HBNF_IR.Option ("writer") or else Ast_Tools_On);
+   function Spans_On return Boolean is (HBNF_IR.Option ("spans"));
+   function Parents_On return Boolean is (HBNF_IR.Option ("parents"));
    --  --ast: which alternative a node took is recorded (`_alt`), and the tables
    --  and walker of Emit_Ast are generated.  Off, the output is as it was.
-   Ast_On         : Boolean := False;
-   Ast_Tools_On   : Boolean := False;
    --  --paths: the parser keeps the stack of rules it is in, and an error says
    --  which they were (in statement > block > arg).
    Paths_On       : Boolean := False;
    --  --spans: every node records where it is in the text (_pos, _end);
    --  --parents: and which node holds it (_up, _upk, set by node_link).
-   Spans_On       : Boolean := False;
-   Parents_On     : Boolean := False;
 
    Forks_On       : Boolean := False;
    Compact_On     : Boolean := True;
@@ -532,44 +535,10 @@ package body HBNF_C is
       Quiet_Forks := Quiet;
    end Set_Forks;
 
-   procedure Set_Spans (On : Boolean) is
-   begin
-      Spans_On := On;
-   end Set_Spans;
-
-   procedure Set_Parents (On : Boolean) is
-   begin
-      Parents_On := On;
-      if On then
-         Ast_On := True;
-      end if;
-   end Set_Parents;
-
    procedure Set_Paths (On : Boolean) is
    begin
       Paths_On := On;
    end Set_Paths;
-
-   procedure Set_Writer (On : Boolean) is
-   begin
-      Writer_On := On;
-      if On then
-         Ast_On := True;
-      end if;
-   end Set_Writer;
-
-   procedure Set_Ast (On : Boolean) is
-   begin
-      Ast_On := On;
-   end Set_Ast;
-
-   procedure Set_Ast_Tools (On : Boolean) is
-   begin
-      Ast_Tools_On := On;
-      if On then
-         Ast_On := True;
-      end if;
-   end Set_Ast_Tools;
 
    procedure Set_Hosted (Types, Code : String; Actions : Boolean := False) is
    begin

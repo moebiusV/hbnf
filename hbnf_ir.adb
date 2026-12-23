@@ -376,10 +376,49 @@ package body HBNF_IR is
    function Union_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
      (if Cached (Rules, Idx) then Of_Kind (Cache_Types (Idx), "union") else Make_Union_Type (Rules, Idx));
 
+   Chosen    : HBNF_Shape.String_Vectors.Vector;   --  the options the command line gave
+   Installed : HBNF_Shape.String_Vectors.Vector;   --  the options of the installed program
+
+   function Has_Word (V : HBNF_Shape.String_Vectors.Vector; Name : String) return Boolean is
+     (for some W of V => To_String (W) = Name);
+
+   procedure Set_Option (Name : String; On : Boolean := True) is
+   begin
+      if On and then not Has_Word (Chosen, Name) then
+         Chosen.Append (To_Unbounded_String (Name));
+      elsif not On then
+         for I in reverse 1 .. Natural (Chosen.Length) loop
+            if To_String (Chosen (I)) = Name then
+               Chosen.Delete (I);
+            end if;
+         end loop;
+      end if;
+   end Set_Option;
+
+   function Option (Name : String) return Boolean is (Has_Word ((if Cache_On then Installed else Chosen), Name));
+
+   --  `(options NAME...)`, or null when there is none.
+   function Options_Node (V : HBNF_Shape.String_Vectors.Vector) return Node_Access is
+      N : Node_Access;
+   begin
+      if V.Is_Empty then
+         return null;
+      end if;
+      N := Make ("options");
+      for W of V loop
+         Sym (N, To_String (W));
+      end loop;
+      return N;
+   end Options_Node;
+
    function Program_Types (Rules : Rule_Vectors.Vector) return Node_Access is
       Result : constant Node_Access := Make ("types");
+      Opts   : constant Node_Access := Options_Node (Chosen);
    begin
       Cache_On := False;
+      if Opts /= null then
+         Add (Result, Opts);
+      end if;
       for Idx in 1 .. Natural (Rules.Length) loop
          declare
             Body_Of : constant Node_Access := Type_Of (Rules, Idx);
@@ -409,11 +448,17 @@ package body HBNF_IR is
          Cache_Names.Append (Rules (Idx).Name);
          Cache_Sizes.Append (Natural (Rules (Idx).Pattern.Length));
       end loop;
+      Installed.Clear;
       for T of Types.Kids loop
          declare
-            Name : constant String := Text (T, 1);
+            Name : constant String := (if Op (T) = "type" then Text (T, 1) else "");
          begin
-            for Idx in 1 .. Natural (Rules.Length) loop
+            if Op (T) = "options" then
+               for K in 1 .. Natural (T.Atoms.Length) loop
+                  Installed.Append (To_Unbounded_String (Text (T, K)));
+               end loop;
+            end if;
+            for Idx in 1 .. (if Op (T) = "type" then Natural (Rules.Length) else 0) loop
                if To_String (Rules (Idx).Name) = Name and then Found (Idx) = null then
                   Found.Replace_Element (Idx, T.Kids.First_Element);
                   exit;
@@ -1438,6 +1483,13 @@ package body HBNF_IR is
             end if;
          end;
       end loop;
+      declare
+         Opts : constant Node_Access := Options_Node (if Cache_On then Installed else Chosen);
+      begin
+         if Opts /= null then
+            Add (Prog, Opts);
+         end if;
+      end;
       return Prog;
    end Dump;
 

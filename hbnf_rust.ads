@@ -20,16 +20,6 @@ package HBNF_Rust is
    --  `&[u8]`): a bit rule reads any octet, and the text rules see it as text
    --  where they read.  A text rule calls a bit rule as it calls a text rule,
    --  parse_<rule> (p).
-   --  --writer: also emit write_<root>, the tree written back as text.
-   procedure Set_Writer (On : Boolean);
-
-   --  --ast: also emit the walker and the dump (node_walk, node_dump, ...).
-   procedure Set_Ast (On : Boolean);
-
-   --  --spans and --parents: also where each node is in the text (node_span,
-   --  node_where) and which node holds it (Parents, link_<root>).
-   procedure Set_Spans (On : Boolean);
-   procedure Set_Parents (On : Boolean);
 
    procedure Set_Hosted (Types, Code : String; Walks : String := "");
    --  Walks: the bit rules that have a walk_<rule> (they hold an %action),

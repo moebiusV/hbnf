@@ -95,6 +95,11 @@ case $got in *'(type a (list (ref d))) (type b (list (struct (field d))))'*) ;; 
 # a choice of names only has a union type
 got=$("$CLI" "$W/st.hbnf" --backend=ir 2> /dev/null | sed -n '/(type a/,$p' | tr -d '\n' | tr -s ' ')
 case $got in *'(type a (union (ref b partial) (ref c partial) (alt (field b)) (alt (field c))))'*) ;; *) echo "ir: FAIL (union type dumps as:$got)"; fail=1 ;; esac
+# the options of the person are the last node, in the order of asking
+got=$("$CLI" "$W/st.hbnf" --backend=ir --spans --writer 2> /dev/null | tr -d '\n' | tr -s ' ')
+case $got in *'(options spans writer))') ;; *) echo "ir: FAIL (options dump as:$got)"; fail=1 ;; esac
+got=$("$CLI" "$W/st.hbnf" --backend=ir 2> /dev/null | tr -d '\n' | tr -s ' ')
+case $got in *'(options'*) echo "ir: FAIL (options in a dump of a run with none:$got)"; fail=1 ;; esac
 # texts with a fault are refused
 t() {
 	n=$((n + 1))

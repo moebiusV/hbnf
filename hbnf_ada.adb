@@ -259,8 +259,13 @@ package body HBNF_Ada is
       return 0;
    end Find;
 
-   Writer_On    : Boolean := False;   --  --writer: Write_<root>
-   Ast_On       : Boolean := False;   --  --ast: the walker and the dump
+   --  The user's choices that change what is written, from the `(options ...)` of the program (HBNF_IR.Option): --writer, --ast, --spans,
+   --  --parents.  A text action needs the spans as if --spans were given (Force_Spans).
+   Spans_Forced_By_Action : Boolean := False;
+   function Writer_On return Boolean is (HBNF_IR.Option ("writer"));
+   function Ast_On return Boolean is (HBNF_IR.Option ("ast"));
+   function Spans_On return Boolean is (HBNF_IR.Option ("spans") or else Spans_Forced_By_Action);
+   function Parents_On return Boolean is (HBNF_IR.Option ("parents"));
    Bref_Seq     : Natural := 0;       --  numbers the sequences that have `as` / `$K`
    --  `->` (the tree rewrite): the tags a rewriting alternative reads, as the sequence that declared them
    --  numbers them (a tag bound inside a group is read by the template at the end of the alternative), and
@@ -269,8 +274,6 @@ package body HBNF_Ada is
    Ovr_Sid      : array (1 .. 32) of Unbounded_String;
    Ovr_N        : Natural := 0;
    Tree_Emitted : Natural := 0;
-   Spans_On     : Boolean := False;   --  --spans: where each node is in the text
-   Parents_On   : Boolean := False;   --  --parents: which node holds each node
    Hosted_Types : U;
    Hosted_Spec  : U;
    Hosted_Withs : U;
@@ -278,26 +281,6 @@ package body HBNF_Ada is
    Hosted_Walks : U;                --  " rule=Walk_Proc", for each bit rule that has one
    Hosted_Acts  : Boolean := False; --  some %action to run after the text is read
    Is_Hosted    : Boolean := False;
-
-   procedure Set_Writer (On : Boolean) is
-   begin
-      Writer_On := On;
-   end Set_Writer;
-
-   procedure Set_Ast (On : Boolean) is
-   begin
-      Ast_On := On;
-   end Set_Ast;
-
-   procedure Set_Spans (On : Boolean) is
-   begin
-      Spans_On := On;
-   end Set_Spans;
-
-   procedure Set_Parents (On : Boolean) is
-   begin
-      Parents_On := On;
-   end Set_Parents;
 
    procedure Set_Hosted (Types, Spec, Withs, Code : String; Walks : String := "") is
    begin
@@ -918,7 +901,7 @@ package body HBNF_Ada is
    function Force_Spans (Rules : Rule_Vectors.Vector) return Boolean is
    begin
       if Any_Text_Action (Rules) and then not Is_Hosted then
-         Spans_On := True;
+         Spans_Forced_By_Action := True;
       end if;
       return Spans_On;
    end Force_Spans;

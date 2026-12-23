@@ -249,6 +249,20 @@ a code-point range.
 a complement class, a bit field, a context or lookahead block, a rule's action.
 .PP
 Later steps add the decided optimisations (dispatch, factoring, forks) and the tools; the list is frozen at the end of Phase 3.1.
+.SH OPTIONS
+The choices of the person that change what a backend writes are not decisions of the generator, and they are in the program as the last node:
+.PP
+.BI "(options " word "...)"
+The words are
+.BR spans ,
+.BR parents ,
+.BR ast ,
+.BR ast-tools
+and
+.BR writer ,
+those the command line gave (\fB--spans\fR and so on), in that order of asking.
+A program with none has no node.
+A layout reads and may rewrite them like any node, and a backend reads the installed program's.
 .SH LAYOUTS
 A layout is a grammar over this text, in
 .IR layouts/NAME/ir.hbnf ,

@@ -19,16 +19,6 @@ package HBNF_Ada is
    --  its body and Code to the body, after the forward declarations of the
    --  rules.  The parser then has a bit offset in its octet, and a text rule
    --  calls a bit rule as it calls a text rule, Parse_<rule> (P).
-   --  --writer: also emit Write_<root>, the tree written back as text.
-   procedure Set_Writer (On : Boolean);
-
-   --  --ast: also emit the walker and the dump (Node_Walk, Node_Dump, ...).
-   procedure Set_Ast (On : Boolean);
-
-   --  --spans and --parents: also where each node is in the text (Node_Span,
-   --  Node_Where) and which node holds it (Parents, Link_<Root>).
-   procedure Set_Spans (On : Boolean);
-   procedure Set_Parents (On : Boolean);
 
    procedure Set_Hosted (Types, Spec, Withs, Code : String; Walks : String := "");
    --  Walks: "rule=Walk_Proc" for each bit rule that holds an %action, space-separated;

@@ -77,29 +77,14 @@ package HBNF_C is
    function Value_Free
      (Rules : HBNF_Grammar.Rule_Vectors.Vector; Name : String) return String;
 
-   --  --writer: the generated code also has write_<root>, the tree as text
-   --  (RFCPLAN.md 7c), and the parser records which alternative it took.
-   procedure Set_Writer (On : Boolean);
-
-   --  --ast: record which alternative each node took (`_alt`) and generate
-   --  the tables and the walker (node_walk, node_kids, node_dump, ...).
-   procedure Set_Ast (On : Boolean);
-
-   --  --ast-tools: also node_kids, node_dump, node_equal and dump_<root>.
-   procedure Set_Ast_Tools (On : Boolean);
 
    --  --paths: an error message says which rules the parser was in.
    procedure Set_Paths (On : Boolean);
 
-   --  --spans: every node has _pos and _end, its place in the text; with --ast,
-   --  node_span and node_where.  --parents: every node has _up and _upk, set by
-   --  node_link (and link_<root> for a list root); node_parent reads them.
-   procedure Set_Spans (On : Boolean);
    --  --forks: a rule whose alternatives can start alike is retried with the
    --  next alternative when something later in the same sequence fails
    --  (RFCPLAN.md decision 14).  Quiet: the forks are not listed on stderr.
    procedure Set_Forks (On : Boolean; Quiet : Boolean := False);
-   procedure Set_Parents (On : Boolean);
    --  Compact (the default; --no-compact turns it off): a struct that gathers several rules' fields (a choice of
    --  statements, of options) holds each as a pointer, allocated from the arena
    --  when that alternative is the one taken, so the node costs the one

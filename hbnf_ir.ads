@@ -65,6 +65,12 @@ package HBNF_IR is
    procedure Install_Program (Rules : HBNF_Grammar.Rule_Vectors.Vector; Types : Node_Access);
    procedure Use_Program (Rules : HBNF_Grammar.Rule_Vectors.Vector);
 
+   --  The user's choices that change what a backend writes (`--spans`, `--parents`, `--ast`, `--ast-tools`, `--writer`): not decisions of
+   --  the generator but of the person, so they are in the program as `(options spans writer)`, where a layout can read them.  The command line
+   --  `Set_Option`s them before the program is made; once a program is installed, `Option` reads that program's, and before, the choices.
+   procedure Set_Option (Name : String; On : Boolean := True);
+   function Option (Name : String) return Boolean;
+
    --  Rule Idx as a choice of literals, or null when it is not one: `(literals (lit TEXT [nocase] MATCH)...)`, tried in the order
    --  written, the value being the place of the one that matched.  MATCH says where the literal may end: `word` (the whole word at the
    --  position is the literal), `boundary` (no word character may follow) or `bytes` (anywhere).
