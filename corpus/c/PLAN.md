@@ -12,6 +12,16 @@
 
 ---
 
+## Preprocessor redesign (the author, 2026-12-23; details tbd)
+
+- [ ] **Every C grammar includes the preprocessor.** `cpp` passes its AST directly down to the C parser: one program, no text handed between two passes, as the first C compiler had its preprocessor inside one binary.
+- [ ] **Cut `cpp.hbnf` down with the rewrite rules.** Interleaving native code and grammar rules is the intended use; the measure is total lines.
+- [ ] **Tables do not count toward the line limit.** `cpp-gnu.hbnf` is mostly constants and defines a compiler brings with it (predefined macros, the `__has_*` answers).
+- [ ] **Find the common core.** Compare GCC, LLVM/Clang, PCC and TinyCC (`tcc`) preprocessor output on various platforms.
+- [ ] **Document the "hidden" stuff:** what each preprocessor brings to the table beyond the common core, per compiler and platform.
+
+---
+
 ## Remaining Work (Ordered)
 
 1. [ ] **Close remaining `cpp.hbnf` vs. GCC 16.2 diffs (180/565 `gcc.dg/cpp`):**
@@ -27,7 +37,7 @@
    - Differential-test against `gcc -std=c17` / `-std=c23` and `clang`.
 3. [ ] **Multi-backend parity:**
    - Verify C typedef contexts in Rust, Zig, and Ada (`ROADMAP.md` Phase 4).
-   - Reduce native C in `cpp.hbnf` (currently ~1,190 of 1,409 lines) once rewrite/pipeline facilities mature, and confirm with the author whether generated tables in `cpp-gnu.hbnf` and native C count toward the 5,000-line soft limit (`ROADMAP.md` §6 Q5).
+   - Reduce native C in `cpp.hbnf` (currently ~1,190 of 1,409 lines) once rewrite/pipeline facilities mature (generated tables do not count toward the line limit; the author, 2026-12-23).
 4. [ ] **Downstream compiler experiments (after front ends):**
    - Wire C grammar `%action`/`%emit` into LLVM ORC JIT and `liblld` (`RFCPLAN` step 16).
    - Exploratory: `c79` front end targeting C4.
