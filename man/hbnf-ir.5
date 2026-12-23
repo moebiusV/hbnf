@@ -133,10 +133,13 @@ puts the value of that field into the context; and
 makes what is bound after it end with the run of steps it is in.  (A test with a \fBwithin\fR scope, the context \fBhidden\fR, and the named \fB%scope(\fIN\fB)\fR are not yet written this way.)
 .PP
 After the rules, the program holds one
-.BI "(type " name " (enum (variant " """text""" " [" n "])...))"
+.BI "(type " name " (enum [field-target] (variant " """text""" " [" n "])...))"
 for each rule that is a choice of literals: the type of its value.  The variants stand in the order written; \fIn\fR is the number the author
 gave the alternative (\fB"icmp"@1\fR) and is left out when there is none (when one alternative has a number, all have, the others counting on from the one before).  A backend names the variants in its own way and writes the type in
 its own idiom.
+The word
+.B field-target
+marks an enum that a bit field is typed by (\fBsub:4 of op-code\fR): a backend reads and writes it by number.
 .PP
 A rule whose value is text, or another rule's value, has
 .BI "(type " name " (text))"

@@ -100,6 +100,9 @@ package body HBNF_IR is
          return null;
       end if;
       N := Make ("enum");
+      if HBNF_Grammar.Is_Enum_Field_Target (To_String (Rules (Idx).Name)) then
+         Sym (N, "field-target");   --  a bit field is typed by it: a backend reads and writes it by number
+      end if;
       for L of Lits.Kids loop
          declare
             V : constant Node_Access := Make ("variant");

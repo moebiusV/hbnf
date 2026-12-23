@@ -991,7 +991,7 @@ package body HBNF_Rust is
                      Derive : constant String := "#[derive(Default)]";
                      K0     : constant Natural := Ada.Strings.Fixed.Index (Text, Derive);
                   begin
-                     if K0 > 0 and then HBNF_Grammar.Is_Enum_Field_Target (To_String (R.Name)) then
+                     if K0 > 0 and then HBNF_IR.Has (Ty, "field-target") then
                         --  a record of bits holds it, and that derives Debug, Clone and PartialEq
                         Append (Buf, Text (Text'First .. K0 - 1) & "#[derive(Debug, Clone, Copy, PartialEq, Default)]"
                                 & Text (K0 + Derive'Length .. Text'Last));
@@ -1000,7 +1000,7 @@ package body HBNF_Rust is
                      end if;
                   end;
                   --  a bit field typed by this enum (`sub:4 of op-code`) reads and writes it by number
-                  if HBNF_Grammar.Is_Enum_Field_Target (To_String (R.Name)) then
+                  if HBNF_IR.Has (Ty, "field-target") then
                      declare
                         From_Arms, To_Arms : Unbounded_String;
                         function Img (X : Integer) return String is
