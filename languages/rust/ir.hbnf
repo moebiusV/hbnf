@@ -1,0 +1,4 @@
+; languages/rust/ir.hbnf -- the first pass of the Rust language (ROADMAP 3.3): the program's types, neutral IR text (hbnf-ir(5)), rewritten
+; into the shape Rust wants.  It has no rewrite yet, so what it writes is what it reads.
+; The parser made of this file is languages/rust/ir.c: sh scripts/gen-languages.sh
+include "../../grammars/irops.hbnf"

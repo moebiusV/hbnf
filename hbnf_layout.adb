@@ -54,6 +54,16 @@ package body HBNF_Layout is
       Err : System.Address; Err_Len : Interfaces.C.size_t) return Interfaces.C.int
    with Import, Convention => C, External_Name => "hbnf_layout_run";
 
+   function Exists (Name : String) return Boolean is
+      function Has (Name : Interfaces.C.Strings.chars_ptr) return Interfaces.C.int
+      with Import, Convention => C, External_Name => "hbnf_layout_has";
+      C_Name : Interfaces.C.Strings.chars_ptr := Interfaces.C.Strings.New_String (Name);
+      Found  : constant Boolean := Has (C_Name) /= 0;
+   begin
+      Interfaces.C.Strings.Free (C_Name);
+      return Found;
+   end Exists;
+
    function Apply (Name : String; Program : Node_Access) return Node_Access is
       Text : constant String := Image (Program);
       Err  : aliased String (1 .. 1024) := [others => ASCII.NUL];

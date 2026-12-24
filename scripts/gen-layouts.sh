@@ -8,9 +8,10 @@ cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 OUT=${1:-layouts}
+mkdir -p tmp
 for g in layouts/*/ir.hbnf; do
 	n=$(basename "$(dirname "$g")")
-	W=$(mktemp -d)
+	W=$(mktemp -d "$(pwd)/tmp/gen.XXXXXX")
 	"$CLI" "$g" --backend=c > "$W/ir.c"
 	mkdir -p "$OUT/$n"
 	cp "$W/ir.c" "$OUT/$n/ir.c"

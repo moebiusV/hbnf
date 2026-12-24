@@ -1,0 +1,4 @@
+; languages/rust/print.hbnf -- the second pass of the Rust language (ROADMAP 3.3): the Rust-shaped IR of ir.hbnf rewritten into
+; `(text NAME "...")` nodes, each the Rust source of the type NAME.  It has no rewrite yet.
+; The parser made of this file is languages/rust/print.c: sh scripts/gen-languages.sh
+include "../../grammars/irops.hbnf"
