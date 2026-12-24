@@ -6880,8 +6880,7 @@ package body HBNF_C is
          Needs_Seg : constant Boolean := Seg_Var = "" and then
            (for some K in First .. Last =>
               Els (K).Kind = Block
-              and then (Els (K).Op in B_Where | B_Bind_Code | B_Reread
-                        or else (Els (K).Op in B_Tree | B_Yield and then HBNF_Grammar.Nested_Rewrite_Rule /= "")));
+              and then Els (K).Op in B_Where | B_Bind_Code | B_Reread);
 
          --  `Acc` is `r.` or `nn->`; the node as a pointer.
          function Node_Ptr return String is
@@ -7527,7 +7526,7 @@ Plain_Scope;
                                    & "of its own, for `layout tailq` or for `layout rb`";
                               end if;
                               --  where rewrites nest, the text this one stands for is kept, for a `->>` around it
-                              Append (Buf, Ind & "{ " & (if Nested then Span_Of (Seg) else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
+                              Append (Buf, Ind & "{ " & (if Nested then Span_Of ("save") else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
                               Append (Buf, LF);
                               Append (Buf, Template_Stmts (To_String (E.Code), Rewritten => Nested));
                               Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);");
@@ -7583,7 +7582,7 @@ Plain_Scope;
                                   "rule `" & To_String (Rules (Owner).Name) & "` has a `->` and its node is not a node of "
                                    & "the tree: `->` is not built for `layout tape`, `layout tailq` or `layout rb`";
                               end if;
-                              Append (Buf, Ind & "{ " & (if Nested then Span_Of (Seg) else "") & "hbnf_sb sb_ = { 0, 0, 0 };" & LF);
+                              Append (Buf, Ind & "{ " & (if Nested then Span_Of ("save") else "") & "hbnf_sb sb_ = { 0, 0, 0 };" & LF);
                               Append (Buf, Template_Stmts (To_String (E.Code), Rewritten => Nested));
                               Append (Buf, Ind & "  { char *t_ = (char *)hbnf_alloc (sb_.n + 1);" & LF
                                 & Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF

@@ -39,6 +39,8 @@ doc   = "<" *item as V ">"       ->> "[" caps(V) "]"
 item  = "(" *item as V ")"       ->> "{" twice(V) "}"
       | "{" *item "|" *item "}"
       | "^" %scope *inner "$"
+      | "," "k" low ";"          ->> "{" "A|A" "}"
+      | "," "k" low              ->> "{" "B|B" "}"
       | "'" q
       | low
       | up
