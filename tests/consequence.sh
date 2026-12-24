@@ -183,6 +183,24 @@ if [ -s "$d/p.c" ]; then
 		done < tests/consequence/tree-cases.txt
 	fi
 fi
+# tree-nested.hbnf: a tag over text that a `->` rewrote holds the rewritten text; C only, the others refuse it by rule name
+n=tree-nested; d=$W/$n; mkdir -p "$d"
+"$CLI" tests/consequence/$n.hbnf --backend=c --ast-tools > "$d/p.c" 2> "$d/err" \
+	|| { echo "consequence: FAIL ($n does not generate: $(head -c 300 "$d/err"))"; fail=1; }
+sed 's/cond_t/doc_t/; s/dump_cond/dump_doc/' tests/consequence/tree-driver.c | cat "$d/p.c" - > "$d/m.c"
+cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+	|| { echo "consequence: FAIL ($n: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; }
+while IFS="$(printf '\t')" read -r want a b; do
+	total=$((total + 1))
+	got=$("$d/m" "$a" "$b" | cut -d: -f1)
+	[ "$got" = "$want" ] || { echo "consequence: FAIL ($n [$a] and [$b]: should be $want and is $got)"; fail=1; }
+done < tests/consequence/$n-cases.txt
+for b in rust zig ada; do
+	total=$((total + 1))
+	"$CLI" tests/consequence/tree-nest-tags.hbnf --backend=$b > "$d/o" 2> "$d/err" && { echo "consequence: FAIL (tree-nest-tags is not refused in $b)"; fail=1; }
+	grep -q 'rule `doc`' "$d/err" || { echo "consequence: FAIL (tree-nest-tags in $b is refused without the rule's name: $(head -c 300 "$d/err"))"; fail=1; }
+done
+
 # `->` in the other backends (the tree of nodes): each tests/consequence/tree-BACKEND.sh builds tree.hbnf for its backend,
 # runs the cases of tree-cases.txt and checks that what it does not do (a fact in the template, layout tape) is refused;
 # it counts into $total and sets $fail like the runs above.

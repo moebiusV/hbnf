@@ -1020,6 +1020,9 @@ package body HBNF_C is
          if HBNF_Grammar.Uses_Scopes then
             HBNF_Template.Put (V, "scopes", "1");
          end if;
+         if HBNF_Grammar.Nested_Rewrite_Rule /= "" then
+            HBNF_Template.Put (V, "rewritten", "1");
+         end if;
          return To_String (Head)
            & (if HBNF_Grammar.Uses_Facts then "#define HBNF_FACTS 1" & ASCII.LF else "")
            & HBNF_Template.Render_File ("c_context", V) & ASCII.LF
@@ -5537,7 +5540,9 @@ package body HBNF_C is
       function Pat_Binds (V : Element_Vectors.Vector) return Boolean is
       begin
          for E of V loop
-            if E.Kind = Block and then E.Op in B_Bind | B_Bind_Code | B_Scope | B_Import | B_Add | B_Remove | B_Fact | B_Fact_Inc | B_Exit then
+            if E.Kind = Block and then (E.Op in B_Bind | B_Bind_Code | B_Scope | B_Import | B_Add | B_Remove | B_Fact | B_Fact_Inc | B_Exit
+                                        or else (E.Op = B_Tree and then HBNF_Grammar.Nested_Rewrite_Rule /= ""))
+            then
                return True;
             elsif E.Kind = Name then
                declare
@@ -6859,7 +6864,8 @@ package body HBNF_C is
          Needs_Seg : constant Boolean := Seg_Var = "" and then
            (for some K in First .. Last =>
               Els (K).Kind = Block
-              and then Els (K).Op in B_Where | B_Bind_Code | B_Reread);
+              and then (Els (K).Op in B_Where | B_Bind_Code | B_Reread
+                        or else (Els (K).Op = B_Tree and then HBNF_Grammar.Nested_Rewrite_Rule /= "")));
 
          --  `Acc` is `r.` or `nn->`; the node as a pointer.
          function Node_Ptr return String is
@@ -6887,7 +6893,8 @@ package body HBNF_C is
          --  other, in the buffer sb_: a string as written, a tag as the text it kept, `tag.attr` as the
          --  fact the context `attr` holds for that text, `function(tag)` as what the grammar's own
          --  function makes of it.
-         function Template_Stmts (T : String) return String is
+         --  Rewritten: a tag holds what the `->`s inside its text made of it (a `->` template where rewrites nest).
+         function Template_Stmts (T : String; Rewritten : Boolean := False) return String is
             R : U;
             K : Natural := T'First;
             function Tg (Name : String) return String is
@@ -6928,6 +6935,8 @@ package body HBNF_C is
                               Arg : constant String := Ada.Strings.Fixed.Trim (T (K + 1 .. E - 1), Ada.Strings.Both);
                               Args : Unbounded_String;
                               B    : Natural := Arg'First;
+                              Made, Unmake : Unbounded_String;     --  the rewritten texts of the tags, when Rewritten
+                              N_Arg : Natural := 0;
                            begin
                               --  one tag, or several (`f(N, R)`): each is a pointer and a length
                               for Q in Arg'First .. Arg'Last + 1 loop
@@ -6935,12 +6944,25 @@ package body HBNF_C is
                                     if Length (Args) > 0 then
                                        Append (Args, ", ");
                                     end if;
-                                    Append (Args, Tg (Ada.Strings.Fixed.Trim (Arg (B .. Q - 1), Ada.Strings.Both)));
+                                    declare
+                                       Tag : constant String := Tg (Ada.Strings.Fixed.Trim (Arg (B .. Q - 1), Ada.Strings.Both));
+                                       A   : constant String := "a" & Img (N_Arg) & "_";
+                                    begin
+                                       if Rewritten then
+                                          Append (Made, "hbnf_sb " & A & " = { 0, 0, 0 }; hbnf_sb_rw (&" & A & ", p, " & Tag & "); ");
+                                          Append (Args, A & ".s ? " & A & ".s : """", " & A & ".n");
+                                          Append (Unmake, " free (" & A & ".s);");
+                                          N_Arg := N_Arg + 1;
+                                       else
+                                          Append (Args, Tag);
+                                       end if;
+                                    end;
                                     B := Q + 1;
                                  end if;
                               end loop;
-                              Append (R, Ind & "{ hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = " & T (S0 .. K - 1) & " (" & To_String (Args)
-                                & "); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } }" & LF);
+                              Append (R, Ind & "{ " & To_String (Made) & "hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = "
+                                & T (S0 .. K - 1) & " (" & To_String (Args)
+                                & "); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); }" & To_String (Unmake) & " }" & LF);
                            end;
                            K := E + 1;
                         end;
@@ -6959,7 +6981,8 @@ package body HBNF_C is
                                 & C_Ident_Lower (W (D + 1 .. W'Last)) & ", " & Tg (W (W'First .. D - 1))
                                 & ", &v_, &vn_)) hbnf_sb_add (&sb_, v_, vn_); }" & LF);
                            else
-                              Append (R, Ind & "hbnf_sb_tag (&sb_, p->text, " & Tg (W) & ");" & LF);
+                              Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&sb_, p, " else "hbnf_sb_tag (&sb_, p->text, ")
+                                & Tg (W) & ");" & LF);
                            end if;
                         end;
                      end if;
@@ -7476,6 +7499,10 @@ Plain_Scope;
                            declare
                               RN : constant String := C_Name (To_String (Rules (Owner).Name));
                               Tape : constant Boolean := HBNF_Grammar.Layout = "tape";
+                              Nested : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
+                              Keep : constant String :=
+                                (if Nested then "      hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF
+                                 else "");
                            begin
                               if (not Tape and then Acc /= "r.") or else (Tape and then Acc = "r.") then
                                  raise HBNF_Grammar.Parse_Error with
@@ -7483,9 +7510,10 @@ Plain_Scope;
                                    & "node of the tree or an entry of the tape: `->` is not built for a rule with an %emit "
                                    & "of its own, for `layout tailq` or for `layout rb`";
                               end if;
-                              Append (Buf, Ind & "{ hbnf_sb sb_ = { 0, 0, 0 };");
+                              --  where rewrites nest, the text this one stands for is kept, for a `->` around it
+                              Append (Buf, Ind & "{ " & (if Nested then Span_Of (Seg) else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
                               Append (Buf, LF);
-                              Append (Buf, Template_Stmts (To_String (E.Code)));
+                              Append (Buf, Template_Stmts (To_String (E.Code), Rewritten => Nested));
                               Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);");
                               Append (Buf, LF);
                               Append (Buf, Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
@@ -7514,6 +7542,7 @@ Plain_Scope;
                               Append (Buf, LF);
                               Append (Buf, Ind & "      if (!ok_) { fail(p, ""a tree that is as `" & RN & "`"", 0, p->text + p->pos, 0); " & Fail & " } }");
                               Append (Buf, LF);
+                              Append (Buf, Keep);
                               if Tape then
                                  --  the read of the template wrote the node, its closer too
                                  Append (Buf, Ind & "    return true;");
@@ -11890,6 +11919,10 @@ Plain_Scope;
       if HBNF_Grammar.Uses_Reread then
          Append (Res, HBNF_Template.Get ("c_reread"));
          Append (Res, LF);
+         if HBNF_Grammar.Nested_Rewrite_Rule /= "" then
+            Append (Res, HBNF_Template.Get ("c_rewritten"));
+            Append (Res, LF);
+         end if;
          if HBNF_Grammar.Uses_Continue then
             --  `=>`: the rule that began where the replaced text began, and whose parent did not, reads it again from there
             declare

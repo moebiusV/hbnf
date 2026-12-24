@@ -191,6 +191,7 @@ package body HBNF_Grammar is
   Rewind_Seen     : Boolean := False;     --  one that rewinds, `=>>`
   Continue_Seen   : Boolean := False;     --  one that goes on reading, `=>`
    Tree_Seen       : Boolean := False;     --  a tree rewrite, `-> template`
+   Nested_Tree     : Unbounded_String;     --  the first rule whose `->` tags something that another `->` rewrites, or null
    Ctx_Code        : Boolean := False;   --  a `%where { }` or a `%bind { }` is written somewhere
 
    --  Whether the code of a `%where { }` or `%bind { }` names the node (`n`, not `x.n` or `p->n`): only code that
@@ -987,6 +988,7 @@ package body HBNF_Grammar is
       Rewind_Seen := False;
       Continue_Seen := False;
       Tree_Seen := False;
+      Nested_Tree := Null_Unbounded_String;
       Ctx_Code := False;
       Ctx_Pending.Clear;
       Macros_Name := Null_Unbounded_String;
@@ -13288,6 +13290,7 @@ package body HBNF_Grammar is
    function Uses_Rewind return Boolean is (Rewind_Seen);
    function Uses_Continue return Boolean is (Continue_Seen);
    function Uses_Tree return Boolean is (Tree_Seen);
+   function Nested_Rewrite_Rule return String is (To_String (Nested_Tree));
 
    function Scope_Keys return Sorted_Names.Set is
       R : Sorted_Names.Set;
@@ -13783,6 +13786,78 @@ package body HBNF_Grammar is
          end loop;
       end;
    end Check_Switch_Targets;
+
+   --  A `->` with a tag over something that a `->` rewrites (CONTEXTS.md section 30): the tag holds the rewritten text, so the
+   --  parser keeps each rewrite of the matched text, as a fact of a context of its own that is undone with the match like any.
+   procedure Find_Nested_Rewrites (Rules : Rule_Vectors.Vector) is
+      Reaches : array (1 .. Natural (Rules.Length)) of Boolean := [others => False];
+
+      function Index_Of (Name : Unbounded_String) return Natural is
+      begin
+         for I in Reaches'Range loop
+            if Rules (I).Name = Name then
+               return I;
+            end if;
+         end loop;
+         return 0;
+      end Index_Of;
+
+      --  whether what E matches can hold a rewrite
+      function Rewrites (E : Element_Access) return Boolean is
+      begin
+         if E.Kind = Name then
+            declare
+               J : constant Natural := Index_Of (E.Name);
+            begin
+               return J > 0 and then Reaches (J);
+            end;
+         elsif E.Kind = Group then
+            return (for some X of E.Items =>
+                      (X.Kind = Block and then X.Op = B_Tree) or else Rewrites (X));
+         end if;
+         return False;
+      end Rewrites;
+
+      Changed : Boolean := True;
+   begin
+      if not Tree_Seen then
+         return;
+      end if;
+      while Changed loop
+         Changed := False;
+         for I in Reaches'Range loop
+            if not Reaches (I)
+              and then (for some E of Rules (I).Pattern => (E.Kind = Block and then E.Op = B_Tree) or else Rewrites (E))
+            then
+               Reaches (I) := True;
+               Changed := True;
+            end if;
+         end loop;
+      end loop;
+      for I in Reaches'Range loop
+         declare
+            Tags_A_Rewrite : Boolean := False;     --  in the alternative being walked
+            Before         : Element_Access;
+         begin
+            for E of Rules (I).Pattern loop
+               if E.Kind = Alt then
+                  Tags_A_Rewrite := False;
+               elsif E.Kind = Block and then E.Op = B_As and then Before /= null and then Rewrites (Before) then
+                  Tags_A_Rewrite := True;
+               elsif E.Kind = Block and then E.Op = B_Tree and then Tags_A_Rewrite
+                 and then Nested_Tree = Null_Unbounded_String
+               then
+                  Nested_Tree := Rules (I).Name;
+               end if;
+               Before := E;
+            end loop;
+         end;
+      end loop;
+      if Nested_Tree /= Null_Unbounded_String then
+         Context_Words.Append (To_Unbounded_String ("hbnf_rewritten"));
+         Facts_Seen := True;
+      end if;
+   end Find_Nested_Rewrites;
 
    function Parse (Text : String) return Rule_Vectors.Vector is
       P     : Parser := (Toks => Scoped (Lex (Text)), Pos => 1, others => <>);
@@ -14879,6 +14954,7 @@ package body HBNF_Grammar is
          Split_Mixed (Rules);
          Split_Wire (Rules);
          Finish (Rules);
+         Find_Nested_Rewrites (Rules);
       end if;
       return Rules;
    end Parse;
@@ -15383,6 +15459,7 @@ package body HBNF_Grammar is
          Split_Mixed (Result);
          Split_Wire (Result);
          Finish (Result);
+         Find_Nested_Rewrites (Result);
          Check_Switch_Targets (Result);
       end if;
       if Own_Scope /= "" then

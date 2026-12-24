@@ -1732,6 +1732,12 @@ package body HBNF_Compilable is
            "`charset """ & HBNF_Grammar.Root_Charset
            & """`: the code page of the input is read by the C backend only (the others read UTF-8)";
       end if;
+      if Backend /= "c" and then HBNF_Grammar.Nested_Rewrite_Rule /= "" then
+         raise Parse_Error with
+           "rule `" & HBNF_Grammar.Nested_Rewrite_Rule
+           & "`: its `->` tags something that another `->` rewrites; a tag holding the rewritten text is built in the "
+           & "C backend only";
+      end if;
       Check_Intersections (Rules, Backend);
       Check_Emits (Rules, Backend);
       Check_Code_Language (Rules);

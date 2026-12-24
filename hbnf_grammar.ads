@@ -240,6 +240,8 @@ package HBNF_Grammar is
    function Uses_Continue return Boolean;   --  a rewrite that goes on reading at the start of what it replaced, `=>`
    --  True once a grammar has a `->` (the tree rewrite): a tape of it may hold text in the tape itself.
    function Uses_Tree return Boolean;
+   --  The first rule whose `->` tags something that a `->` rewrites, "" when none does: the tag holds the rewritten text.
+   function Nested_Rewrite_Rule return String;
    --  The condition of `x where (col ...)` written in a backend's language (Lang: c, rust, zig or ada) on `c_`, the column.
    function Col_Condition_Text (S : String; Lang : String) return String;
    function Uses_Switch return Boolean;
