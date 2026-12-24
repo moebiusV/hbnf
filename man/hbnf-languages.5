@@ -36,7 +36,42 @@ pass writes, for each type it writes, the byte 001, the type's name, 002, the so
 What stands between these is the IR it left as it was, and is ignored.
 .SH RUST
 .BI languages/rust/
-writes the enums; the other types are still written by the Rust backend itself.
+writes the declarations of the types: aliases, structs, the entries of lists, enums and unions.
+The parser and the walk functions are still written by the Rust backend.
+.PP
+Its
+.B ir
+pass is given facts ahead of the types, for what the backend's parser must agree with:
+.RS
+.nf
+(flags [spans] [alt])      structs record _pos and _end; _alt
+(prefix "hyper_")          what goes before a field name that is a keyword
+(boxed type member)        a field that breaks a cycle: Option<Box<T>>
+(inline type "u32")        the type of a value, or of a union of one type
+(hidden type)              a type that is no member of a struct
+.fi
+.RE
+and each type as
+.BI "(type " name " " body )\fR,
+the body being that of
+.BR hbnf\-ir (5).
+Of a type other than an enum it makes
+.BI "(rs " name " " form " " Base " " \fR...\fB )
+where
+.I form
+is
+.B alias
+or
+.B list
+with the Rust type in a string, or
+.B struct
+or
+.B entry
+with a
+.BI "(f " field " """ type """)"
+for each field; or
+.B (rs\-none)
+for a type that has no declaration.
 .PP
 Its
 .B ir

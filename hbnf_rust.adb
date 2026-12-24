@@ -762,24 +762,6 @@ package body HBNF_Rust is
       for I in 1 .. N loop
          Infos.Append (Analyze (Rules, I));
       end loop;
-      --  The enums are written by the language (languages/rust), all in one run over their types, here so that a caller of the
-      --  library has them too.
-      declare
-         Enums : constant HBNF_IR.Node_Access := HBNF_IR.Make ("types");
-      begin
-         for I in 1 .. N loop
-            if Infos (I).Kind = Enum then
-               declare
-                  T : constant HBNF_IR.Node_Access := HBNF_IR.Make ("type");
-               begin
-                  HBNF_IR.Sym (T, To_String (Rules (I).Name));
-                  HBNF_IR.Add (T, HBNF_IR.Enum_Type (Rules, I));
-                  HBNF_IR.Add (Enums, T);
-               end;
-            end if;
-         end loop;
-         HBNF_Lang.Run ("rust", Rules, Enums);
-      end;
       declare
          R : HBNF_Compilable.Edge_Vectors.Vector :=
            HBNF_Compilable.Back_Edges (N, By_Value_Edges);
@@ -952,73 +934,18 @@ package body HBNF_Rust is
             Append_Comment (Buf, To_String (R.Leading_Comment));
          end if;
 
-         case Info.Kind is
-            when Scalar =>
-               --  A rule whose name already names its resolved type (e.g.
-               --  `string` -> `String`) is that type; a self-alias `type
-               --  String = String` would shadow std and is omitted.
-               if Base /= To_String (Info.Inline_Type) then
-                  declare
-                     V : HBNF_Template.Context := HBNF_Template.View;
-                  begin
-                     HBNF_Template.Put (V, "name", Base);
-                     HBNF_Template.Put (V, "type", To_String (Info.Inline_Type));
-                     Append (Buf, HBNF_Template.Render_File ("rust_scalar", V));
-                  end;
+         --  written by the language (languages/rust); empty for an alias of a type by its own name, which is left out (a
+         --  self-alias `type String = String` would shadow std)
+         if Info.Kind /= List then    --  a list: Emit_List
+            declare
+               Text : constant String := HBNF_Lang.Text (To_String (R.Name));
+            begin
+               if Text /= "" then
+                  Append (Buf, Text);
                   Append (Buf, LF);
                end if;
-            when Enum =>
-               --  written by the language (languages/rust)
-               Append (Buf, HBNF_Lang.Text (To_String (R.Name)));
-               Append (Buf, LF);
-            when Struct =>
-               declare
-                  Items : constant HBNF_Template.Value_Access := HBNF_Template.New_List;
-                  Row   : HBNF_Template.Value_Access;
-                  V     : HBNF_Template.Context := HBNF_Template.View;
-               begin
-                  for M of Info.Members loop
-                     Row := HBNF_Template.New_Map;
-                     HBNF_Template.Insert
-                       (Row, "field",
-                        HBNF_Template.New_Scalar (Rust_Field (To_String (M.Name))));
-                     --  A back edge is the one field that holds its subtree
-                     --  behind a pointer.  `Option`, because a struct
-                     --  derives Default and `Box<T>::default()` would
-                     --  recurse without end; `None` is the empty field.
-                     HBNF_Template.Insert
-                       (Row, "type",
-                        HBNF_Template.New_Scalar
-                          (if M.Is_List
-                           then "Vec<" & Rust_Type_Of (Rules, To_String (M.Name)) & ">"
-                           elsif Is_Back (Backs, Idx, To_String (M.Name))
-                           then "Option<Box<"
-                                & Rust_Type_Of (Rules, To_String (M.Name)) & ">>"
-                           else Rust_Type_Of (Rules, To_String (M.Name))));
-                     HBNF_Template.Append (Items, Row);
-                  end loop;
-                  if Struct_Alt (R, Info) then
-                     Row := HBNF_Template.New_Map;
-                     HBNF_Template.Insert (Row, "field", HBNF_Template.New_Scalar ("_alt"));
-                     HBNF_Template.Insert (Row, "type", HBNF_Template.New_Scalar ("u16"));
-                     HBNF_Template.Append (Items, Row);
-                  end if;
-                  if Has_Span (Info) then
-                     for F in 1 .. 2 loop
-                        Row := HBNF_Template.New_Map;
-                        HBNF_Template.Insert (Row, "field", HBNF_Template.New_Scalar (if F = 1 then "_pos" else "_end"));
-                        HBNF_Template.Insert (Row, "type", HBNF_Template.New_Scalar ("usize"));
-                        HBNF_Template.Append (Items, Row);
-                     end loop;
-                  end if;
-                  HBNF_Template.Put (V, "name", Base);
-                  HBNF_Template.Put (V, "items", Items);
-                  Append (Buf, HBNF_Template.Render_File ("rust_struct", V));
-               end;
-               Append (Buf, LF);
-            when List =>
-               null;  --  handled by Emit_List
-         end case;
+            end;
+         end if;
 
          if R.Trailing_Comment /= Null_Unbounded_String then
             Append (Buf, " // " & To_String (R.Trailing_Comment));
@@ -1038,59 +965,7 @@ package body HBNF_Rust is
             Append_Comment (Buf, To_String (R.Leading_Comment));
          end if;
 
-         if Info.Elem_Members.Is_Empty then
-            if Info.Elem_Name = Null_Unbounded_String then
-               declare
-                  V : HBNF_Template.Context := HBNF_Template.View;
-               begin
-                  HBNF_Template.Put (V, "name", Base);
-                  Append (Buf, HBNF_Template.Render_File ("rust_list_bytes", V));
-               end;
-            else
-               declare
-                  V : HBNF_Template.Context := HBNF_Template.View;
-               begin
-                  HBNF_Template.Put (V, "name", Base);
-                  HBNF_Template.Put
-                    (V, "type", Rust_Type_Of (Rules, To_String (Info.Elem_Name)));
-                  Append (Buf, HBNF_Template.Render_File ("rust_list_simple", V));
-               end;
-            end if;
-         else
-            declare
-               Items : constant HBNF_Template.Value_Access := HBNF_Template.New_List;
-               Row   : HBNF_Template.Value_Access;
-               V     : HBNF_Template.Context := HBNF_Template.View;
-            begin
-               for M of Info.Elem_Members loop
-                  Row := HBNF_Template.New_Map;
-                  HBNF_Template.Insert
-                    (Row, "field",
-                     HBNF_Template.New_Scalar (Rust_Field (To_String (M.Name))));
-                  HBNF_Template.Insert
-                    (Row, "type",
-                     HBNF_Template.New_Scalar (Rust_Type_Of (Rules, To_String (M.Name))));
-                  HBNF_Template.Append (Items, Row);
-               end loop;
-               if Entry_Alt (Rules (Idx), Info) then
-                  Row := HBNF_Template.New_Map;
-                  HBNF_Template.Insert (Row, "field", HBNF_Template.New_Scalar ("_alt"));
-                  HBNF_Template.Insert (Row, "type", HBNF_Template.New_Scalar ("u16"));
-                  HBNF_Template.Append (Items, Row);
-               end if;
-               if Has_Span (Info) then
-                  for F in 1 .. 2 loop
-                     Row := HBNF_Template.New_Map;
-                     HBNF_Template.Insert (Row, "field", HBNF_Template.New_Scalar (if F = 1 then "_pos" else "_end"));
-                     HBNF_Template.Insert (Row, "type", HBNF_Template.New_Scalar ("usize"));
-                     HBNF_Template.Append (Items, Row);
-                  end loop;
-               end if;
-               HBNF_Template.Put (V, "name", Base);
-               HBNF_Template.Put (V, "items", Items);
-               Append (Buf, HBNF_Template.Render_File ("rust_list_entry", V));
-            end;
-         end if;
+         Append (Buf, HBNF_Lang.Text (To_String (R.Name)));    --  languages/rust
          Append (Buf, LF);
 
          if R.Trailing_Comment /= Null_Unbounded_String then
@@ -2549,6 +2424,96 @@ package body HBNF_Rust is
       for I in 1 .. N loop
          Infos.Append (Analyze (Rules, I));
       end loop;
+      --  The declarations of the types are written by the language (languages/rust), all in one run, here so that a caller of the
+      --  library has them too.  It is given the types, and ahead of them what the parser code below must agree with and so is
+      --  decided here: the fields that break a cycle, and the type of a rule that the types do not tell (a value, a union of
+      --  one type).
+      declare
+         Program : constant HBNF_IR.Node_Access := HBNF_IR.Make ("types");
+
+         function Fact (Op : String) return HBNF_IR.Node_Access is
+            F : constant HBNF_IR.Node_Access := HBNF_IR.Make (Op);
+         begin
+            HBNF_IR.Add (Program, F);
+            return F;
+         end Fact;
+
+         --  The type of rule I as the program has it, or null.
+         function Body_Of (I : Positive) return HBNF_IR.Node_Access is
+            use type HBNF_IR.Node_Access;
+            T : HBNF_IR.Node_Access := HBNF_IR.Enum_Type (Rules, I);
+         begin
+            if T = null then
+               T := HBNF_IR.Scalar_Type (Rules, I);
+            end if;
+            if T = null then
+               T := HBNF_IR.Struct_Type (Rules, I);
+            end if;
+            if T = null then
+               T := HBNF_IR.List_Type (Rules, I);
+            end if;
+            if T = null then
+               T := HBNF_IR.Union_Type (Rules, I);
+            end if;
+            return T;
+         end Body_Of;
+      begin
+         declare
+            F : constant HBNF_IR.Node_Access := Fact ("flags");
+         begin
+            if Spans_On then
+               HBNF_IR.Sym (F, "spans");
+            end if;
+            if Writer_On or else Ast_On then
+               HBNF_IR.Sym (F, "alt");
+            end if;
+         end;
+         HBNF_IR.Str (Fact ("prefix"), HBNF_Grammar.Dialect_Prefix);
+         for E of Backs loop
+            if E.Member /= Null_Unbounded_String then
+               declare
+                  F : constant HBNF_IR.Node_Access := Fact ("boxed");
+               begin
+                  HBNF_IR.Sym (F, To_String (Rules (E.Owner).Name));
+                  HBNF_IR.Sym (F, To_String (E.Member));
+               end;
+            end if;
+         end loop;
+         for I in 1 .. N loop
+            declare
+               use type HBNF_IR.Node_Access;
+               Name : constant String := To_String (Rules (I).Name);
+            begin
+               if HBNF_Grammar.Is_Hidden (Name) then
+                  HBNF_IR.Sym (Fact ("hidden"), Name);
+               end if;
+               if Infos (I).Kind = Scalar
+                 and then (Emit_Value_Type (Rules (I)) /= "" or else HBNF_IR.Union_Type (Rules, I) /= null)
+               then
+                  declare
+                     F : constant HBNF_IR.Node_Access := Fact ("inline");
+                  begin
+                     HBNF_IR.Sym (F, Name);
+                     HBNF_IR.Str (F, To_String (Infos (I).Inline_Type));
+                  end;
+               end if;
+            end;
+         end loop;
+         for I in 1 .. N loop
+            declare
+               use type HBNF_IR.Node_Access;
+               T    : constant HBNF_IR.Node_Access := HBNF_IR.Make ("type");
+               Kind : constant HBNF_IR.Node_Access := Body_Of (I);
+            begin
+               HBNF_IR.Sym (T, To_String (Rules (I).Name));
+               if Kind /= null then
+                  HBNF_IR.Add (T, Kind);
+               end if;
+               HBNF_IR.Add (Program, T);
+            end;
+         end loop;
+         HBNF_Lang.Run ("rust", Rules, Program);
+      end;
 
       Append (Res, "// generated by hbnf -- do not edit");
       Append (Res, LF);

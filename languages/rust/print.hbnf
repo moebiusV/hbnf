@@ -88,11 +88,66 @@ static char *rs_arms(const char *s, size_t n, int from) {
 }
 static char *rs_from(const char *s, size_t n) { return rs_arms(s, n, 1); }
 static char *rs_to(const char *s, size_t n) { return rs_arms(s, n, 0); }
+/* the other types: the members of a struct, and an alias that names its own type, which is left out */
+static const char *rs_quoted(const char *q, const char *end, size_t *n) {
+    const char *a, *b;
+    while (q < end && *q != '"') q++;
+    a = ++q;
+    for (b = end; b > a && b[-1] != '"'; b--) ;
+    *n = (size_t)(b - 1 - a);
+    return a;
+}
+static char *rs_fields(const char *s, size_t n) {
+    const char *p = s, *end = s + n, *f, *ty;
+    size_t fn, tn;
+    rs_text t = { 0, 0, 0 };
+    rs_add(&t, "", 0);
+    while (p < end) {
+        if (*p++ != '(') continue;
+        p++;                                            /* `(f` */
+        while (p < end && (*p == ' ' || *p == '\n')) p++;
+        for (f = p; p < end && *p != ' ' && *p != '\n'; p++) ;
+        fn = (size_t)(p - f);
+        while (p < end && *p != '"') p++;
+        for (ty = ++p; p < end && *p != '"'; p++) ;
+        tn = (size_t)(p - ty);
+        rs_adds(&t, "    pub ");
+        rs_add(&t, f, fn);
+        rs_adds(&t, ": ");
+        rs_add(&t, ty, tn);
+        rs_adds(&t, ",\n");
+        if (p < end) p++;
+    }
+    return t.s;
+}
+static char *rs_unq(const char *s, size_t n) {
+    size_t tn;
+    const char *a = rs_quoted(s, s + n, &tn);
+    rs_text t = { 0, 0, 0 };
+    rs_add(&t, a, tn);
+    return t.s;
+}
+static char *rs_aliased(const char *b, size_t bn, const char *s, size_t n) {
+    size_t tn;
+    const char *a = rs_quoted(s, s + n, &tn);
+    rs_text t = { 0, 0, 0 };
+    rs_add(&t, "", 0);
+    if (bn != tn || memcmp(b, a, tn)) {
+        rs_adds(&t, "pub type "); rs_add(&t, b, bn); rs_adds(&t, " = "); rs_add(&t, a, tn); rs_adds(&t, ";");
+    }
+    return t.s;
+}
 }
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = plain | bits | "(" op *value *form ")"
+form    = plain | bits | alias | list | struct | entry | none | "(" op *value *form ")"
+alias   = "(" "rs" sym as N "alias" sym as B string as T ")"     -> "\001" N "\002" rs_aliased(B, T) "\003"
+list    = "(" "rs" sym as N "list" sym as B string as T ")"      -> "\001" N "\002pub type " B " = Vec<" rs_unq(T) ">;\003"
+struct  = "(" "rs" sym as N "struct" sym as B *f as F ")"        -> "\001" N "\002#[derive(Default)]\npub struct " B " {\n" rs_fields(F) "}\003"
+entry   = "(" "rs" sym as N "entry" sym as B *f as F ")"         -> "\001" N "\002#[derive(Default)]\npub struct " B "Entry {\n" rs_fields(F) "}\npub type " B " = Vec<" B "Entry>;\003"
+none    = "(" "rs-none" ")"
+f       = "(" "f" sym string ")"
 plain   = "(" "rust-enum" sym as N sym as B %where { return rs_start(text, len); } "plain" "(" "sorted" *v as D ")" "(" "arms" *arm ")" ")"
           -> "\001" N "\002#[derive(Default)]\npub enum " B " {\n" rs_decls(D) "}\003"
 bits    = "(" "rust-enum" sym as N sym as B %where { return rs_start(text, len); } "bits" "(" "sorted" *v as D ")" "(" "arms" *arm as A ")" ")"

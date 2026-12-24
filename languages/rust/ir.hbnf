@@ -3,9 +3,11 @@
 ; one reading of its input.
 ;
 ;   (names (name "rule" "spelled")...)   given by the loader: each rule's name as the grammar spells it (prefix, mangling)
-;   (type N (enum [field-target] (variant "lit" [n])...))  ->  (rust-enum N Base plain|bits (decl (v Ident n)...) (arms (v Ident n)...))
+;   facts, ahead of the types: what the backend has decided for its parser and the types must agree with (hbnf-languages(5))
+;   (type N (enum [field-target] (variant "lit" [n])...))  ->  (rust-enum N Base plain|bits (sorted (v Ident n)...) (arms (v Ident n)...))
+;   (type N anything-else)                                 ->  (rs N alias|list|struct|entry Base ...)
 ;
-; `decl` holds the variants in the order of their numbers (in the order written when they have none), `arms` in the order written.
+; `sorted` holds the variants in the order of their numbers (in the order written when they have none), `arms` in the order written.
 ; The parser made of this file is languages/rust/ir.c: sh scripts/gen-languages.sh
 prefix none
 whitespace ws
@@ -172,11 +174,239 @@ static char *rs_sort(const char *s, size_t n) {
     free(v);
     return r;
 }
+/* ---- the other types: what the generator has decided (facts, ahead of the types) and how Rust spells them ---- */
+typedef struct { char *s; size_t n, cap; } rs_text;
+static void rs_add(rs_text *t, const char *s, size_t n) {
+    if (t->n + n + 1 > t->cap) {
+        t->cap = 2 * (t->n + n) + 64;
+        t->s = (char *)realloc(t->s, t->cap);
+    }
+    memcpy(t->s + t->n, s, n);
+    t->n += n;
+    t->s[t->n] = 0;
+}
+static void rs_adds(rs_text *t, const char *s) { rs_add(t, s, strlen(s)); }
+/* the next word of the text from *p: a run of what is no blank or bracket, or a string in its quotes; 0 at a bracket or the end */
+static int rs_word(const char **p, const char *end, const char **w, size_t *n) {
+    const char *q = *p;
+    while (q < end && (*q == ' ' || *q == '\n' || *q == '\r' || *q == '\t')) q++;
+    *w = q;
+    if (q < end && *q == '"') {
+        for (q++; q < end && *q != '"'; q++) if (*q == '\\') q++;
+        if (q < end) q++;
+    } else while (q < end && !strchr(" \n\r\t()", *q)) q++;
+    *n = (size_t)(q - *w);
+    *p = q;
+    return *n != 0;
+}
+typedef struct { char *a, *b; } rs_pair;
+typedef struct { rs_pair *v; size_t n, cap; } rs_table;
+static rs_table rs_boxes, rs_inlines, rs_hidden;
+static int rs_spans, rs_alts;
+static char *rs_keyword_prefix;
+static void rs_put(rs_table *t, char *a, char *b) {
+    if (t->n == t->cap) {
+        t->cap = t->cap ? 2 * t->cap : 64;
+        t->v = (rs_pair *)realloc(t->v, t->cap * sizeof *t->v);
+    }
+    t->v[t->n].a = a; t->v[t->n].b = b; t->n++;
+}
+static const rs_pair *rs_get(const rs_table *t, const char *a, const char *b) {
+    size_t i;
+    for (i = 0; i < t->n; i++)
+        if (strcmp(t->v[i].a, a) == 0 && (!b || strcmp(t->v[i].b, b) == 0)) return &t->v[i];
+    return 0;
+}
+static void rs_empty(rs_table *t) {
+    while (t->n) { t->n--; free(t->v[t->n].a); free(t->v[t->n].b); }
+}
+/* `(flags WORD...`: the first fact of a run, so the tables of the run before are emptied */
+static int rs_flags(const char *s, size_t n) {
+    const char *p = s, *end = s + n, *w;
+    size_t wn;
+    rs_empty(&rs_boxes); rs_empty(&rs_inlines); rs_empty(&rs_hidden);
+    rs_spans = rs_alts = 0;
+    while (p < end && *p != 's') p++;                   /* to the `s` of `(flags` */
+    rs_word(&p, end, &w, &wn);
+    while (rs_word(&p, end, &w, &wn)) {
+        if (wn == 5 && !memcmp(w, "spans", 5)) rs_spans = 1;
+        if (wn == 3 && !memcmp(w, "alt", 3)) rs_alts = 1;
+    }
+    return 1;
+}
+/* a fact `(word A [B]`: its one or two words */
+static void rs_fact(const char *s, size_t n, char **a, char **b) {
+    const char *p = s, *end = s + n, *w;
+    size_t wn;
+    while (p < end && *p != '(') p++;
+    p++;
+    rs_word(&p, end, &w, &wn);
+    *a = rs_word(&p, end, &w, &wn) ? (*w == '"' ? rs_unquote(w, wn) : rs_dup(w, wn)) : rs_dup("", 0);
+    *b = rs_word(&p, end, &w, &wn) ? (*w == '"' ? rs_unquote(w, wn) : rs_dup(w, wn)) : rs_dup("", 0);
+}
+static int rs_prefix(const char *s, size_t n) {
+    char *a, *b;
+    rs_fact(s, n, &a, &b);
+    free(rs_keyword_prefix); free(b);
+    rs_keyword_prefix = a;
+    return 1;
+}
+static int rs_boxed(const char *s, size_t n) { char *a, *b; rs_fact(s, n, &a, &b); rs_put(&rs_boxes, a, b); return 1; }
+static int rs_inline(const char *s, size_t n) { char *a, *b; rs_fact(s, n, &a, &b); rs_put(&rs_inlines, a, b); return 1; }
+static int rs_hide(const char *s, size_t n) { char *a, *b; rs_fact(s, n, &a, &b); rs_put(&rs_hidden, a, b); return 1; }
+/* a core type of the grammar as Rust has it, or 0 */
+static char *rs_core(const char *name) {
+    const char *d;
+    char *r;
+    if (!strcmp(name, "str") || !strcmp(name, "atom") || !strcmp(name, "word")) return strdup("String");
+    if (!strcmp(name, "int")) return strdup("i64");
+    if (!strcmp(name, "bool") || !strcmp(name, "flag")) return strdup("bool");
+    if ((name[0] != 'u' && name[0] != 'i') || !name[1]) return 0;
+    for (d = name + 1; *d; d++) if (*d < '0' || *d > '9') return 0;
+    r = strdup(name);
+    return r;
+}
+/* the Rust type a reference to the rule `name` denotes */
+static char *rs_of(const char *name) { char *c = rs_core(name); return c ? c : rs_pascal(name); }
+/* the name of a field: snake_case, with the dialect's prefix if it is a keyword of Rust */
+static void rs_field_name(rs_text *t, const char *name) {
+    static const char *const keywords[] = { "as", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "false", "fn",
+        "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self", "static", "struct",
+        "super", "trait", "true", "type", "unsafe", "use", "where", "while", "async", "await", "box", "do", "final", "macro",
+        "override", "priv", "try", "typeof", "unsized", "virtual", "yield" };
+    const char *s = name;
+    size_t i, at = 0;
+    char *r;
+    for (i = 0; i < rs_nnames; i++)
+        if (strcmp(rs_names[i].from, name) == 0) { s = rs_names[i].to; break; }
+    r = (char *)malloc(strlen(s) + 1);
+    for (; *s; s++) r[at++] = *s == '-' ? '_' : *s >= 'A' && *s <= 'Z' ? (char)(*s + 32) : *s;
+    r[at] = 0;
+    for (i = 0; i < sizeof keywords / sizeof *keywords; i++)
+        if (strcmp(r, keywords[i]) == 0) { if (rs_keyword_prefix) rs_adds(t, rs_keyword_prefix); break; }
+    rs_adds(t, r);
+    free(r);
+}
+static void rs_head(rs_text *t, const char *name, const char *form) {
+    char *base = rs_pascal(name);
+    rs_adds(t, "(rs "); rs_adds(t, name); rs_adds(t, " "); rs_adds(t, form); rs_adds(t, " "); rs_adds(t, base);
+    free(base);
+}
+static char *rs_one(const char *name, const char *form, const char *type) {
+    rs_text t = { 0, 0, 0 };
+    rs_head(&t, name, form);
+    rs_adds(&t, " \""); rs_adds(&t, type); rs_adds(&t, "\")");
+    return t.s;
+}
+/* the alias the generator spelled itself for this type (a value's type, a union of one type), or 0 */
+static char *rs_over(const char *name) {
+    const rs_pair *p = rs_get(&rs_inlines, name, 0);
+    return p ? rs_one(name, "alias", p->b) : 0;
+}
+static char *rs_alias(const char *s, size_t n, const char *ts, size_t tn) {
+    char *name = rs_dup(s, n), *to = rs_dup(ts, tn), *r = rs_over(name), *ty;
+    if (!r) { ty = rs_of(to); r = rs_one(name, "alias", ty); free(ty); }
+    free(name); free(to);
+    return r;
+}
+static char *rs_plain(const char *s, size_t n) {
+    char *name = rs_dup(s, n), *r = rs_over(name);
+    if (!r) r = rs_one(name, "alias", "String");
+    free(name);
+    return r;
+}
+static char *rs_value_only(const char *s, size_t n) {
+    char *name = rs_dup(s, n), *r = rs_over(name);
+    free(name);
+    return r ? r : strdup("");
+}
+static char *rs_list(const char *s, size_t n, const char *es, size_t en) {
+    char *name = rs_dup(s, n), *elem = rs_dup(es, en), *r = rs_over(name), *ty;
+    if (!r) { ty = rs_of(elem); r = rs_one(name, "list", ty); free(ty); }
+    free(name); free(elem);
+    return r;
+}
+static char *rs_bytes(const char *s, size_t n) {
+    char *name = rs_dup(s, n), *r = rs_over(name);
+    if (!r) r = rs_one(name, "list", "String");
+    free(name);
+    return r;
+}
+/* a struct or the entry of a list: a member for each `(field NAME [list|partial])` or `(ref NAME [partial])` of the text, once,
+   then `_alt` where there are alternatives and the caller wants to know which was taken, and `_pos`, `_end` with spans */
+static char *rs_members(const char *form, const char *s, size_t n, const char *m, size_t mn, int choice) {
+    char *name = rs_dup(s, n), *r = rs_over(name);
+    const char *p = m, *end = m + mn, *w, *f;
+    size_t wn, fn;
+    rs_text t = { 0, 0, 0 };
+    rs_table seen = { 0, 0, 0 };
+    if (r) { free(name); return r; }
+    rs_head(&t, name, form);
+    while (p < end) {
+        char *field, *ty;
+        int is_list = 0;
+        if (*p++ != '(') continue;
+        if (!rs_word(&p, end, &w, &wn) || !rs_word(&p, end, &f, &fn)) continue;
+        field = rs_dup(f, fn);
+        while (rs_word(&p, end, &w, &wn)) if (wn == 4 && !memcmp(w, "list", 4)) is_list = 1;
+        if (rs_get(&seen, field, 0) || rs_get(&rs_hidden, field, 0)) { free(field); continue; }
+        rs_put(&seen, field, rs_dup("", 0));
+        ty = rs_of(field);
+        rs_adds(&t, " (f ");
+        rs_field_name(&t, field);
+        rs_adds(&t, " \"");
+        if (is_list) rs_adds(&t, "Vec<");
+        else if (rs_get(&rs_boxes, name, field)) rs_adds(&t, "Option<Box<");
+        rs_adds(&t, ty);
+        if (is_list) rs_adds(&t, ">");
+        else if (rs_get(&rs_boxes, name, field)) rs_adds(&t, ">>");
+        rs_adds(&t, "\")");
+        free(ty);
+    }
+    if (seen.n == 0 && strcmp(form, "entry") == 0) {   /* a group that names nothing: a list of its text */
+        free(t.s);
+        t.s = rs_one(name, "list", "String");
+        free(seen.v); free(name);
+        return t.s;
+    }
+    if (choice && rs_alts) rs_adds(&t, " (f _alt \"u16\")");
+    if (rs_spans) rs_adds(&t, " (f _pos \"usize\") (f _end \"usize\")");
+    rs_adds(&t, ")");
+    rs_empty(&seen);
+    free(seen.v);
+    free(name);
+    return t.s;
+}
+static char *rs_struct(const char *s, size_t n, const char *m, size_t mn, const char *a, size_t an) {
+    (void)a;
+    return rs_members("struct", s, n, m, mn, an != 0);
+}
+static char *rs_entry(const char *s, size_t n, const char *m, size_t mn, const char *a, size_t an) {
+    (void)a;
+    return rs_members("entry", s, n, m, mn, an != 0);
+}
 }
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = name | enum | "(" op *value *form ")"
+form    = name | fact | type | "(" op *value *form ")"
+fact    = "(" "flags" *sym %where { return rs_flags(text, len); } ")"
+        | "(" "prefix" string %where { return rs_prefix(text, len); } ")"
+        | "(" "boxed" sym sym %where { return rs_boxed(text, len); } ")"
+        | "(" "inline" sym string %where { return rs_inline(text, len); } ")"
+        | "(" "hidden" sym %where { return rs_hide(text, len); } ")"
+type    = enum | struct | union | entry | list-ref | list-other | alias | plain | bare
+struct  = "(" "type" sym as N "(" "struct" *field as F *alt as A ")" ")"                  -> rs_struct(N, F, A)
+union   = "(" "type" sym as N "(" "union" *uref as F *alt as A ")" ")"                    -> rs_struct(N, F, A)
+entry   = "(" "type" sym as N "(" "list" *sym "(" "struct" *field as F *alt as A ")" ")" ")"  -> rs_entry(N, F, A)
+list-ref   = "(" "type" sym as N "(" "list" *sym "(" "ref" sym as E *sym ")" ")" ")"      -> rs_list(N, E)
+list-other = "(" "type" sym as N "(" "list" *value *form ")" ")"                          -> rs_bytes(N)
+alias   = "(" "type" sym as N "(" "ref" sym as T *sym ")" ")"                             -> rs_alias(N, T)
+plain   = "(" "type" sym as N "(" "text" *value *form ")" ")"                             -> rs_plain(N)
+bare    = "(" "type" sym as N ")"                                                         -> rs_value_only(N)
+field   = "(" "field" sym *sym ")"
+uref    = "(" "ref" sym *sym ")"
+alt     = "(" "alt" *field ")"
 name    = "(" "name" string string %where { return rs_name(text, len); } ")"
 enum    = "(" "type" sym as N "(" "enum" %where { return rs_begin(text, len); } *bits-word as F *variant as V ")" ")"
           -> "(rust-enum " N " " rs_type(N) " " rs_bits(F) " (sorted " rs_sort(V) ") (arms " V "))"
