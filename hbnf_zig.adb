@@ -298,12 +298,12 @@ package body HBNF_Zig is
    function Spans_On return Boolean is (HBNF_IR.Option ("spans") or else Spans_Forced_By_Action);
    function Parents_On return Boolean is (HBNF_IR.Option ("parents"));
    Bref_Seq     : Natural := 0;       --  numbers the sequences that have `as` / `$K`
-   --  Where each tag a `->` template may name was declared in the alternative being written: the tag and the
+   --  Where each tag a `->>` template may name was declared in the alternative being written: the tag and the
    --  number of the sequence that holds its variables (a tag bound in a group is in the group's sequence).
    Tree_Tag_Name : String_Vectors.Vector;
    Tree_Tag_Sid  : String_Vectors.Vector;
 
-   --  Whether the `->` template T names the tag Tag (a word outside its strings).
+   --  Whether the `->>` template T names the tag Tag (a word outside its strings).
    function Template_Mentions (T, Tag : String) return Boolean is
       K : Natural := T'First;
    begin
@@ -335,7 +335,7 @@ package body HBNF_Zig is
       return False;
    end Template_Mentions;
 
-   --  Whether a `->` anywhere in the elements (groups too) names the tag.
+   --  Whether a `->>` anywhere in the elements (groups too) names the tag.
    function Tree_Mentions
      (V : HBNF_Grammar.Element_Vectors.Vector; Tag : String) return Boolean is
    begin
@@ -351,7 +351,7 @@ package body HBNF_Zig is
       return False;
    end Tree_Mentions;
 
-   --  Whether the rule's own alternatives hold a `->`.
+   --  Whether the rule's own alternatives hold a `->>`.
    function Has_Tree_Top (V : HBNF_Grammar.Element_Vectors.Vector) return Boolean is
      (for some E of V => E.Kind = HBNF_Grammar.Block and then E.Op = HBNF_Grammar.B_Tree);
    Hosted_Types : U;
@@ -3689,7 +3689,7 @@ package body HBNF_Zig is
                           & "] = v_; }");
                         Append (Buf, LF);
                      elsif E.Op = B_Tree then
-                        --  `-> template`: the tree of the rule is as if the template, read by the rule itself,
+                        --  `->> template`: the tree of the rule is as if the template, read by the rule itself,
                         --  had matched.  The input is not touched and the position stays after the pattern.  The
                         --  template's text is made in p.alloc (the strings of the tree point into it: it lives
                         --  as long as the allocator does), read by the rule from its first alternative, and must
@@ -3705,8 +3705,8 @@ package body HBNF_Zig is
                         begin
                            if Dst /= "r." then
                               raise HBNF_Grammar.Parse_Error with
-                                "rule `" & RN & "` has a `->` that is not in its own alternative: "
-                                & "this backend builds `->` for a rule that is a struct, not for an entry of a list";
+                                "rule `" & RN & "` has a `->>` that is not in its own alternative: "
+                                & "this backend builds `->>` for a rule that is a struct, not for an entry of a list";
                            end if;
                            while Q <= T'Last loop
                               if T (Q) in ' ' | ASCII.HT then
@@ -3747,7 +3747,7 @@ package body HBNF_Zig is
                                        end loop;
                                        if Found = 0 then
                                           raise HBNF_Grammar.Parse_Error with
-                                            "rule `" & RN & "`: the `->` template names `" & Tag
+                                            "rule `" & RN & "`: the `->>` template names `" & Tag
                                             & "`, which no `as " & Tag & "` binds in this alternative before it "
                                             & "(this backend: strings and tags)";
                                        end if;
@@ -4587,11 +4587,11 @@ package body HBNF_Zig is
               or else Is_Enum or else SU /= ""
             then
                raise HBNF_Grammar.Parse_Error with
-                 "rule `" & NM & "` has a `->` and is not a struct (a scanner, a list, an enum or a scalar): "
-                 & "this backend builds `->` for a rule of fields and alternatives";
+                 "rule `" & NM & "` has a `->>` and is not a struct (a scanner, a list, an enum or a scalar): "
+                 & "this backend builds `->>` for a rule of fields and alternatives";
             elsif Ctx_On or else HBNF_Grammar.Uses_Frames or else HBNF_Grammar.Uses_Switch or else Is_Hosted then
                raise HBNF_Grammar.Parse_Error with
-                 "rule `" & NM & "` has a `->` in a grammar with contexts, frames, grammar switches or bit rules: "
+                 "rule `" & NM & "` has a `->>` in a grammar with contexts, frames, grammar switches or bit rules: "
                  & "this backend reads the template with a copy of the parser's state and does not build that";
             end if;
          end if;
@@ -5479,7 +5479,7 @@ package body HBNF_Zig is
       Append (Res, "    pos: usize = 0,");
       Append (Res, LF);
       if HBNF_Grammar.Uses_Tree then
-         Append (Res, "    td: usize = 0,   // rewrites (`->`) inside one another, bounded");
+         Append (Res, "    td: usize = 0,   // rewrites (`->>`) inside one another, bounded");
          Append (Res, LF);
       end if;
       if HBNF_Grammar.Uses_Switch then

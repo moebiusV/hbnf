@@ -1,0 +1,52 @@
+; `->>` whose tags hold text that another `->>` rewrote (CONTEXTS.md section 30): the tag holds the rewritten text, read once.
+;   low   rewrites a small letter to its capital
+;   item  `(..)` becomes `{V|V}` of what V holds, so a level of nesting shows the level under it
+;   q     a rewrite that is given up: `low "!"` does not come, and `raw "?"` reads the same letter as it was
+;   the scope case: a name bound in the scope has the text of a rewrite in it, which closing the scope leaves alone
+prefix none
+whitespace none
+context names
+
+{
+#include <stdlib.h>
+#include <stddef.h>
+#include <string.h>
+static char *upper(const char *s, size_t n) {
+    char *r = (char *)malloc(n + 1);
+    size_t i;
+    for (i = 0; i < n; i++) r[i] = (s[i] >= 'a' && s[i] <= 'z') ? (char)(s[i] - 32) : s[i];
+    r[n] = 0;
+    return r;
+}
+/* what a function is given: the text if every letter of it is already a capital, else an `x`, which no rule reads */
+static char *caps(const char *s, size_t n) {
+    char *r;
+    size_t i;
+    for (i = 0; i < n; i++) if (s[i] >= 'a' && s[i] <= 'z' && !(i && (s[i - 1] == '\'' || s[i - 1] == '@'))) return strdup("x");
+    r = (char *)malloc(n + 1);
+    memcpy(r, s, n);  r[n] = 0;
+    return r;
+}
+static char *twice(const char *s, size_t n) {
+    char *r = (char *)malloc(2 * n + 2);
+    memcpy(r, s, n);  r[n] = '|';  memcpy(r + n + 1, s, n);  r[2 * n + 1] = 0;
+    return r;
+}
+}
+
+doc   = "<" *item as V ">"       ->> "[" caps(V) "]"
+      | "[" *item "]"
+item  = "(" *item as V ")"       ->> "{" twice(V) "}"
+      | "{" *item "|" *item "}"
+      | "^" %scope *inner "$"
+      | "'" q
+      | low
+      | up
+inner = "@" raw as N             => names += N
+      | item
+q     = low "!"
+      | raw "?"
+low   = 0x61..0x7a as L          ->> upper(L)
+      | 0x41..0x5a
+raw   = 0x61..0x7a
+up    = 0x41..0x5a

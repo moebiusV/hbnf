@@ -204,7 +204,8 @@ package HBNF_Grammar is
       B_Fact_Test,   --  `%where (tag.attr <op> K)`: numeric comparison Id (0:== 1:!= 2:< 3:<= 4:> 5:>=) against integer K (Code)
       B_Exit,        --  `%exit(ctx as N [where ...]) { ... } | %action { ... } | %where ...`: run at committed %scope exit per active name added to ctx (Ctx) bound as N (Path); Id=0 action, 1 where-code, 2 where-fact; Look holds header filter and/or Id=2 test
       B_Reread,      --  `=> template [with tag.attr = tag2]`: the text of the template (Code; the with clause in Path) replaces the match and is read again
-      B_Tree,        --  `-> template`: the tree of the rule is as if the template (Code) had matched; the input is not touched
+      B_Tree,        --  `->> template`: the tree of the rule is as if the template (Code) had matched; the input is not touched
+      B_Yield,       --  `-> template`: the rule yields the text of the template (Code) as its member `str`; nothing reads it
       B_Switch,      --  `=> grammar(x)`: when the alternative has matched, x is the current grammar
                      --  (Path = "tag": Ctx is a tag bound by `as`, the text it kept names the grammar)
       B_Inside,      --  `g.rule in $R`: the rule (Look, first) reads the text kept as R (Ctx; Look, second, is the `$R`) and all of it; nothing is consumed
@@ -238,8 +239,10 @@ package HBNF_Grammar is
    function Uses_Reread return Boolean;
    function Uses_Rewind return Boolean;     --  a rewrite that reads the text again from its start, `=>>`
    function Uses_Continue return Boolean;   --  a rewrite that goes on reading at the start of what it replaced, `=>`
-   --  True once a grammar has a `->` (the tree rewrite): a tape of it may hold text in the tape itself.
+   --  True once a grammar has a `->>` (the tree rewrite): a tape of it may hold text in the tape itself.
    function Uses_Tree return Boolean;
+   --  The first rule whose `->` or `->>` tags something that one of them rewrites, "" when none does: the tag holds the rewritten text.
+   function Nested_Rewrite_Rule return String;
    --  The condition of `x where (col ...)` written in a backend's language (Lang: c, rust, zig or ada) on `c_`, the column.
    function Col_Condition_Text (S : String; Lang : String) return String;
    function Uses_Switch return Boolean;

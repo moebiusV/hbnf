@@ -1,0 +1,7 @@
+<>	pub {\n}\n
+<()>	pub {\nenum { };}\n
+<(A;BC;)>	pub {\nenum { n_a, n_bc, };}\n
+<(A;)(B;)>	pub {\nenum { n_a, };enum { n_b, };}\n
+<'AB!>	pub {\n'n_ab!}\n
+<'AB?>	pub {\n'AB?}\n
+<(A)>	error

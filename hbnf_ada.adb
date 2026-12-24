@@ -267,7 +267,7 @@ package body HBNF_Ada is
    function Spans_On return Boolean is (HBNF_IR.Option ("spans") or else Spans_Forced_By_Action);
    function Parents_On return Boolean is (HBNF_IR.Option ("parents"));
    Bref_Seq     : Natural := 0;       --  numbers the sequences that have `as` / `$K`
-   --  `->` (the tree rewrite): the tags a rewriting alternative reads, as the sequence that declared them
+   --  `->>` (the tree rewrite): the tags a rewriting alternative reads, as the sequence that declared them
    --  numbers them (a tag bound inside a group is read by the template at the end of the alternative), and
    --  how many rewrites were emitted (a rule whose shape this backend does not generate is refused).
    Ovr_Tag      : array (1 .. 32) of Unbounded_String;
@@ -2229,7 +2229,7 @@ package body HBNF_Ada is
       Cur_TN : Unbounded_String;
       function Chk return String is ("if P.Failed then " & To_String (FA) & " end if;");
 
-      --  How many `->` a pattern holds (groups too).
+      --  How many `->>` a pattern holds (groups too).
       function Count_Tree (V : Element_Vectors.Vector) return Natural is
          C : Natural := 0;
       begin
@@ -2243,7 +2243,7 @@ package body HBNF_Ada is
          return C;
       end Count_Tree;
 
-      --  True when the segment First .. Last ends in `-> template`.
+      --  True when the segment First .. Last ends in `->> template`.
       function Ends_Tree
         (Els : Element_Vectors.Vector; First, Last : Natural) return Boolean is
         (First <= Last and then Last <= Natural (Els.Length)
@@ -2493,7 +2493,7 @@ package body HBNF_Ada is
                                          Els (X).Kind = Block and then Els (X).Op = B_As and then Els (X).Ctx = Tg)
                         then
                            raise Parse_Error with
-                             "rule `" & To_String (Rules (Owner).Name) & "`: `->` reads `" & T (S0 .. K - 1)
+                             "rule `" & To_String (Rules (Owner).Name) & "`: `->>` reads `" & T (S0 .. K - 1)
                              & "`, which is no `as` tag of its alternative";
                         end if;
                         Append (R, Ind & "Append (Sb, P.Text (" & Tag_Var ("Cp", Tg) & " .. "
@@ -2887,7 +2887,7 @@ package body HBNF_Ada is
                      null;
                   when Block =>
                      if E.Op = B_Tree then
-                        --  `-> template`: the tree is as if the template had matched.  The template is built as text,
+                        --  `->> template`: the tree is as if the template had matched.  The template is built as text,
                         --  read by the rule itself, and the result is the value of this alternative.
                         declare
                            RN   : constant String := Ada_Ident (To_String (Rules (Owner).Name));
@@ -2897,8 +2897,8 @@ package body HBNF_Ada is
                         begin
                            if K /= Last or else Analyze (Rules, Owner).Kind not in Struct | List then
                               raise Parse_Error with
-                                "rule `" & To_String (Rules (Owner).Name) & "` has a `->` and is not a record rule "
-                                & "or a list of entries; the Ada backend generates `->` for those";
+                                "rule `" & To_String (Rules (Owner).Name) & "` has a `->>` and is not a record rule "
+                                & "or a list of entries; the Ada backend generates `->>` for those";
                            end if;
                            Tree_Emitted := Tree_Emitted + 1;
                            Append (Buf, Ind & "declare");
@@ -6783,7 +6783,7 @@ package body HBNF_Ada is
                   Emit_Rule_Parser (I, Bdy);
                   if Tree_Emitted /= Count_Tree (Rules (I).Pattern) then
                      raise Parse_Error with
-                       "rule `" & NM & "` has a `->` in a shape the Ada backend does not generate "
+                       "rule `" & NM & "` has a `->>` in a shape the Ada backend does not generate "
                        & "(it does a record rule or a list of entries whose alternatives are read one by one)";
                   end if;
                   if HBNF_Grammar.Uses_Switch then

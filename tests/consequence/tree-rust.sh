@@ -1,4 +1,4 @@
-# tree-rust.sh: `->` in the Rust backend (sourced by tests/consequence.sh; $CLI, $W, $fail, $total are set).
+# tree-rust.sh: `->>` in the Rust backend (sourced by tests/consequence.sh; $CLI, $W, $fail, $total are set).
 # tree.hbnf is generated for Rust, compiled with tests/consequence/tree-driver.rs and every case of tree-cases.txt run;
 # then what Rust does not do is refused: layout tape, and a template with a fact.
 if command -v rustc > /dev/null 2>&1; then
@@ -19,7 +19,7 @@ if command -v rustc > /dev/null 2>&1; then
 	cat > "$d/loop.hbnf" <<'EOT'
 prefix none
 whitespace none
-r = "a" as A -> "a"
+r = "a" as A ->> "a"
   | "b"
 EOT
 	total=$((total + 1))
@@ -41,7 +41,7 @@ total=$((total + 1))
 cat > "$W/tree-fact.hbnf" <<'EOT'
 prefix none
 whitespace none
-cond = name as A " > " num as B -> A.attr " > " B
+cond = name as A " > " num as B ->> A.attr " > " B
 name = 1*0x61..0x7A
 num = 1*0x30..0x39
 EOT

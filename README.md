@@ -12,13 +12,13 @@ Parent: [All Projects](https://moebiusv.github.io/) | Git Repo: [github.com/moeb
 > `ast`, the default), a flat tape of words (`tape`, `runtime/hbnf_tape.h`), or BSD's
 > `sys/queue.h` and `sys/tree.h` containers (`tailq`, `rb`).  `%emit` blocks write the tape by hand
 > where a layout does not fit (`%emit` is for the smaller things; the main mechanism decided for
-> the generator's own layout and language stages (R711) is the rewrite rules `->`, `=>` and `=>>`).  The parsers read
+> the generator's own layout and language stages (R711) is the rewrite rules `->`, `->>`, `=>` and `=>>`).  The parsers read
 > alternatives that begin alike once, and a ladder of binary operators with one look past its first
 > operand.  The code templates are rendered by the project's own Mustache package, `HBNF_Template`,
 > so libhbnf depends on nothing outside the GNAT runtime.  That is today's state, not the design:
 > it is decided that the Mustache templates and the per-language Ada emitters are replaced by layout
 > and language rewrite grammars (`ROADMAP.md`, R708 to R712; not built, details tbd).
-> Built since then: the rewrite rules (`=>`, `=>>`, `->`), facts, the set-logic operators (`one of`,
+> Built since then: the rewrite rules (`=>`, `=>>`, `->`, `->>`), facts, the set-logic operators (`one of`,
 > `all of`, `any of` and the rest) and fixed-format COBOL, in the four backends except where
 > `REFERENCE.md` says C only; and, in C only, COBOL `COPY` and `REPLACE` as rewrites and the C
 > preprocessor as a grammar (`corpus/c/cpp.hbnf`, checked against gcc 16.2).

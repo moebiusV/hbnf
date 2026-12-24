@@ -1,0 +1,35 @@
+/* ---- the text of a tag where `->` rewrites nest ----
+   Each rewrite is kept as a fact: the span of the text it stands for, and what it made of it.  Giving up a match puts the
+   facts back, as it does any.  The text of a tag is its span with the rewrites inside it in place, the outer one of two
+   that overlap.  Rewrites are kept in the order their matches ended, so the ones inside a span are the last of the log:
+   the walk back stops at the first that ended before the span. */
+static void hbnf_sb_rw(hbnf_sb *b, const parser_t *p, const char *s, size_t n) {
+    uintptr_t lo = (uintptr_t)p->text, hi = lo + p->len, at = (uintptr_t)s, end = at + n, low = end;
+    unsigned stk[32], *in = stk, cap = 32, count = 0, i = hbnf_cx.n;
+    size_t done = 0;
+    while (i-- > 0) {
+        const hbnf_ce_t *e = &hbnf_cx.e[i];
+        uintptr_t es = (uintptr_t)e->s, ee = es + e->n;
+        if (e->c != CTX_hbnf_rewritten || e->neg != 2 || es < lo || ee > hi) continue;   /* another fact, or of another text */
+        if (ee <= at && e->n) break;
+        if (es < at || ee > low) continue;       /* outside the span, or inside a rewrite already taken */
+        if (count == cap) {
+            unsigned *more = (unsigned *)malloc(2 * cap * sizeof *more);
+            if (!more) hbnf_oom();
+            memcpy(more, in, count * sizeof *in);
+            if (in != stk) free(in);
+            in = more;  cap *= 2;
+        }
+        in[count++] = i;
+        low = es;
+    }
+    while (count-- > 0) {
+        const hbnf_ce_t *e = &hbnf_cx.e[in[count]];
+        size_t from = (size_t)((uintptr_t)e->s - at);
+        hbnf_sb_add(b, s + done, from - done);
+        hbnf_sb_add(b, e->vs, e->vn);
+        done = from + e->n;
+    }
+    hbnf_sb_add(b, s + done, n - done);
+    if (in != stk) free(in);
+}

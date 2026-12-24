@@ -1,6 +1,6 @@
 /* tree-tape-driver.c: parses the two texts on the command line with the grammar (layout tape, -DROOT_T=the root's type) and
    says whether their tapes are the same: each word as its tag and, for a text, the string it names.  A text is read with
-   tape_text_ptr: from the input, or from the tape itself where a `->` wrote the text of a template there. */
+   tape_text_ptr: from the input, or from the tape itself where a `->>` wrote the text of a template there. */
 #include <stdio.h>
 #include <string.h>
 
