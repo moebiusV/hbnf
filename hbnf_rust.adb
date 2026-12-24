@@ -940,7 +940,13 @@ package body HBNF_Rust is
                --  `string` -> `String`) is that type; a self-alias `type
                --  String = String` would shadow std and is omitted.
                if Base /= To_String (Info.Inline_Type) then
-                  Append (Buf, HBNF_Lang_Rust.Print (HBNF_Lang_Rust.Alias_Item (Base, To_String (Info.Inline_Type))));
+                  declare
+                     V : HBNF_Template.Context := HBNF_Template.View;
+                  begin
+                     HBNF_Template.Put (V, "name", Base);
+                     HBNF_Template.Put (V, "type", To_String (Info.Inline_Type));
+                     Append (Buf, HBNF_Template.Render_File ("rust_scalar", V));
+                  end;
                   Append (Buf, LF);
                end if;
             when Enum =>
@@ -980,32 +986,47 @@ package body HBNF_Rust is
                Append (Buf, LF);
             when Struct =>
                declare
-                  Fields : HBNF_Lang_Rust.Field_Vectors.Vector;
-                  procedure Put (Name, Ty : String) is
-                  begin
-                     Fields.Append (HBNF_Lang_Rust.Field'(Name => To_Unbounded_String (Name), Rust_Type => To_Unbounded_String (Ty)));
-                  end Put;
+                  Items : constant HBNF_Template.Value_Access := HBNF_Template.New_List;
+                  Row   : HBNF_Template.Value_Access;
+                  V     : HBNF_Template.Context := HBNF_Template.View;
                begin
                   for M of Info.Members loop
+                     Row := HBNF_Template.New_Map;
+                     HBNF_Template.Insert
+                       (Row, "field",
+                        HBNF_Template.New_Scalar (Rust_Field (To_String (M.Name))));
                      --  A back edge is the one field that holds its subtree
                      --  behind a pointer.  `Option`, because a struct
                      --  derives Default and `Box<T>::default()` would
                      --  recurse without end; `None` is the empty field.
-                     Put (Rust_Field (To_String (M.Name)),
+                     HBNF_Template.Insert
+                       (Row, "type",
+                        HBNF_Template.New_Scalar
                           (if M.Is_List
                            then "Vec<" & Rust_Type_Of (Rules, To_String (M.Name)) & ">"
                            elsif Is_Back (Backs, Idx, To_String (M.Name))
-                           then "Option<Box<" & Rust_Type_Of (Rules, To_String (M.Name)) & ">>"
+                           then "Option<Box<"
+                                & Rust_Type_Of (Rules, To_String (M.Name)) & ">>"
                            else Rust_Type_Of (Rules, To_String (M.Name))));
+                     HBNF_Template.Append (Items, Row);
                   end loop;
                   if Struct_Alt (R, Info) then
-                     Put ("_alt", "u16");
+                     Row := HBNF_Template.New_Map;
+                     HBNF_Template.Insert (Row, "field", HBNF_Template.New_Scalar ("_alt"));
+                     HBNF_Template.Insert (Row, "type", HBNF_Template.New_Scalar ("u16"));
+                     HBNF_Template.Append (Items, Row);
                   end if;
                   if Has_Span (Info) then
-                     Put ("_pos", "usize");
-                     Put ("_end", "usize");
+                     for F in 1 .. 2 loop
+                        Row := HBNF_Template.New_Map;
+                        HBNF_Template.Insert (Row, "field", HBNF_Template.New_Scalar (if F = 1 then "_pos" else "_end"));
+                        HBNF_Template.Insert (Row, "type", HBNF_Template.New_Scalar ("usize"));
+                        HBNF_Template.Append (Items, Row);
+                     end loop;
                   end if;
-                  Append (Buf, HBNF_Lang_Rust.Print (HBNF_Lang_Rust.Struct_Item (Base, Fields)));
+                  HBNF_Template.Put (V, "name", Base);
+                  HBNF_Template.Put (V, "items", Items);
+                  Append (Buf, HBNF_Template.Render_File ("rust_struct", V));
                end;
                Append (Buf, LF);
             when List =>

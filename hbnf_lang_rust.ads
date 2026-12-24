@@ -16,9 +16,6 @@ with HBNF_IR;
 --    (rust-enum NAME (derive WORD...) (variant IDENT [value N])...)        an enum; the first variant is `#[default]` when Default is derived
 --    (rust-enum-numbers NAME (arm N IDENT)...)                              `from_u64` and `to_u64` for an enum that a bit field is typed by
 --
---    (rust-alias NAME TYPE)                                                 `pub type NAME = TYPE;`
---    (rust-struct NAME (field NAME TYPE)...)                                a `Default` struct of public fields
---
 --  Step one of the port: the enum.  The printer is Ada here; it can become a grammar's writer later without the transforms changing.
 package HBNF_Lang_Rust is
 
@@ -31,16 +28,6 @@ package HBNF_Lang_Rust is
 
    function Enum_Item
      (Name : String; Field_Target : Boolean; Variants : Variant_Vectors.Vector) return HBNF_IR.Node_Access;
-
-   type Field is record
-      Name      : HBNF_IR.U;
-      Rust_Type : HBNF_IR.U;
-   end record;
-   package Field_Vectors is new Ada.Containers.Vectors (Positive, Field);
-
-   function Struct_Item (Name : String; Fields : Field_Vectors.Vector) return HBNF_IR.Node_Access;
-
-   function Alias_Item (Name, Target : String) return HBNF_IR.Node_Access;
 
    --  `from_u64` and `to_u64`, from the values in the order the variants were declared; Arms.Value is the number.
    function Enum_Numbers (Name : String; Arms : Variant_Vectors.Vector) return HBNF_IR.Node_Access;
