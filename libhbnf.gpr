@@ -1,20 +1,23 @@
 --  libhbnf: the ABNF schema engine (the grammar reader, the compilability
 --  checks, the lookahead analysis, and the C/Rust/Zig/Ada, wire and tree-sitter emitters)
 --  in one static library, libhbnf.a.
---  The `hbnf` command line (hbnf.gpr) is a thin wrapper over it.  Pure Ada, no
---  C dependencies.
+--  The `hbnf` command line (hbnf.gpr) is a thin wrapper over it.  Ada, and the C of
+--  the parsers hbnf makes of the layouts and the languages (layouts/, languages/),
+--  with their runners in cli/; no C library is needed beyond the C runtime.
 --  Can be built and gprinstalled as a static library.
 --
 --  The code templates (prologues, type declarations, fixed runtime text) are Mustache, rendered by HBNF_Template over the parser hbnf
 --  makes of grammars/template.hbnf (kept in the tree, hbnf_template_syntax*).  Nothing
---  is needed beyond the GNAT runtime, so there is no C dependency.
+--  is needed beyond the GNAT runtime for them.
 
 library project Libhbnf is
 
-   for Languages use ("Ada");
-   for Source_Dirs use (".");
+   for Languages use ("Ada", "C");
+   for Source_Dirs use (".", "cli");
    for Source_Files use
-     ("hbnf_grammar.ads", "hbnf_grammar.adb",
+     ("hbnf-layout.c", "hbnf-layout-ast.c", "hbnf-layout-nocompact.c", "hbnf-layout-nooverlay.c",
+      "hbnf-lang-rust-ir.c", "hbnf-lang-rust-print.c",
+      "hbnf_grammar.ads", "hbnf_grammar.adb",
       "hbnf_compilable.ads", "hbnf_compilable.adb",
       "hbnf_c.ads", "hbnf_c.adb",
       "hbnf_rust.ads", "hbnf_rust.adb",
@@ -29,6 +32,8 @@ library project Libhbnf is
       "hbnf_lookahead.ads", "hbnf_lookahead.adb",
       "hbnf_shape.ads", "hbnf_shape.adb",
       "hbnf_ir.ads", "hbnf_ir.adb",
+      "hbnf_lang.ads", "hbnf_lang.adb",
+      "hbnf_layout.ads", "hbnf_layout.adb",
       "hbnf_tree_sitter.ads", "hbnf_tree_sitter.adb",
       "hbnf_template.ads", "hbnf_template.adb",
       "hbnf_template_syntax.ads", "hbnf_template_syntax-parser.ads", "hbnf_template_syntax-parser.adb");
@@ -46,6 +51,7 @@ library project Libhbnf is
    for Library_Kind use Library_Type;
 
    package Compiler is
+      for Default_Switches ("C") use ("-O2", "-std=gnu11", "-w");
       --  -gnatwe (warnings-as-errors) is deliberately absent: it is right for
       --  development but brittle in a package rebuilt against each new GNAT.
       for Default_Switches ("Ada") use

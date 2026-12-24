@@ -1,4 +1,72 @@
 ; languages/rust/print.hbnf -- the second pass of the Rust language (ROADMAP 3.3): the Rust-shaped IR of ir.hbnf rewritten into
-; `(text NAME "...")` nodes, each the Rust source of the type NAME.  It has no rewrite yet.
+; `(text NAME (s "...")...)` nodes: the Rust source of the type NAME is the strings, joined in order.
 ; The parser made of this file is languages/rust/print.c: sh scripts/gen-languages.sh
-include "../../grammars/irops.hbnf"
+prefix none
+whitespace ws
+{
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+/* the enum being printed: its name, and for the values written out, the number of the variant before */
+static char *rs_base;
+static long rs_prev;
+static int rs_first;
+static int rs_start(const char *s, size_t n) {
+    const char *p = s + n;
+    while (p > s && p[-1] != ' ' && p[-1] != '\n') p--;
+    if (rs_base && strlen(rs_base) == (size_t)(s + n - p) && memcmp(rs_base, p, (size_t)(s + n - p)) == 0) return 1;
+    free(rs_base);
+    rs_base = (char *)malloc((size_t)(s + n - p) + 1);
+    memcpy(rs_base, p, (size_t)(s + n - p));
+    rs_base[s + n - p] = 0;
+    rs_prev = -1;
+    rs_first = 1;
+    return 1;
+}
+/* a variant of the declaration: the number is written when it is not the one before plus 1; the first variant is the default */
+static char *rs_decl(const char *i, size_t in, const char *v, size_t vn) {
+    char *r = (char *)malloc(in + vn + 80), init[40] = "";
+    if (*v != '-') {
+        long x = strtol(v, 0, 10);
+        if (x != rs_prev + 1) sprintf(init, " = %ld", x);
+        rs_prev = x;
+    }
+    sprintf(r, "(s \"%s    %.*s%s,\\n\")", rs_first ? "    #[default]\\n" : "", (int)in, i, init);
+    rs_first = 0;
+    (void)vn;
+    return r;
+}
+static char *rs_from(const char *i, size_t in, const char *v, size_t vn) {
+    size_t n = strlen(rs_base) + in + vn + 80;
+    char *r = (char *)malloc(n);
+    snprintf(r, n, "(s \"            %.*s => Some(%s::%.*s),\\n\")", *v == '-' ? 2 : (int)vn, *v == '-' ? "-1" : v, rs_base, (int)in, i);
+    return r;
+}
+static char *rs_to(const char *i, size_t in, const char *v, size_t vn) {
+    size_t n = strlen(rs_base) + in + vn + 80;
+    char *r = (char *)malloc(n);
+    snprintf(r, n, "(s \"            %s::%.*s => %.*s,\\n\")", rs_base, (int)in, i, *v == '-' ? 2 : (int)vn, *v == '-' ? "-1" : v);
+    return r;
+}
+}
+include "../../grammars/irtokens.hbnf"
+
+top     = form
+form    = plain | bits | from | to | "(" op *value *form ")"
+plain   = "(" "rust-enum" sym as N sym as B %where { return rs_start(text, len); } "plain" "(" "sorted" *decl as D ")" "(" "arms" *v ")" ")"
+          =>> "(text " N " (s \"#[derive(Default)]\\npub enum " B " {\\n\") " D " (s \"}\"))"
+bits    = "(" "rust-enum" sym as N sym as B %where { return rs_start(text, len); } "bits" "(" "sorted" *decl as D ")" "(" "arms" *v as A ")" ")"
+          =>> "(text " N " (s \"#[derive(Debug, Clone, Copy, PartialEq, Default)]\\npub enum " B " {\\n\") " D " (s \"}\\n#[allow(dead_code)]\\nimpl " B " {\\n    pub fn from_u64(v: u64) -> Option<" B "> {\\n        match v {\\n\") (from " B " " A ") (s \"            _ => None,\\n        }\\n    }\\n    pub fn to_u64(&self) -> u64 {\\n        match self {\\n\") (to " B " " A ") (s \"        }\\n    }\\n}\\n\"))"
+decl    = "(" "v" sym as I sym as V ")"                    =>> rs_decl(I, V)
+          | "(" "s" string ")"
+from    = "(" "from" sym %where { return rs_start(text, len); } *farm as V ")"   =>> "(piece " V ")"
+farm    = "(" "v" sym as I sym as V ")"                    =>> rs_from(I, V)
+          | "(" "s" string ")"
+to      = "(" "to" sym %where { return rs_start(text, len); } *tarm as V ")"     =>> "(piece " V ")"
+tarm    = "(" "v" sym as I sym as V ")"                    =>> rs_to(I, V)
+          | "(" "s" string ")"
+v       = "(" "v" sym sym ")"
+op      = sym
+value   = sym | string
+ws      = *( " " | 0x0A | 0x0D | 0x09 )

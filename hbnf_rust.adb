@@ -4,6 +4,7 @@ with Ada.Characters.Handling;
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 with HBNF_IR;
+with HBNF_Lang;
 with HBNF_Template;
 with HBNF_Shape;
 with HBNF_Compilable;
@@ -949,79 +950,8 @@ package body HBNF_Rust is
                   Append (Buf, LF);
                end if;
             when Enum =>
-               declare
-                  Ty    : constant HBNF_IR.Node_Access := HBNF_IR.Enum_Type (Rules, Idx);
-                  Lits  : constant String_Vectors.Vector := HBNF_IR.Variant_Literals (Ty);
-                  Names : constant String_Vectors.Vector := Enum_Names (Lits);
-                  Items : constant HBNF_Template.Value_Access := HBNF_Template.New_List;
-                  Row   : HBNF_Template.Value_Access;
-                  V     : HBNF_Template.Context := HBNF_Template.View;
-                  --  The values follow the numbers the author gave the
-                  --  alternatives, or their order as written, not the order
-                  --  the parser tries them in (see Enum_Value).
-                  Count : constant Natural := Natural (Lits.Length);
-                  Vals  : constant Value_Array (1 .. Count) :=
-                    [for K in 1 .. Count => HBNF_IR.Variant_Value (Ty, K)];
-                  Ord   : constant Order_Array := Enum_Order (Vals);
-               begin
-                  for J in 1 .. Count loop
-                     declare
-                        I : constant Positive := Ord (J);
-                     begin
-                     Row := HBNF_Template.New_Map;
-                     HBNF_Template.Insert
-                       (Row, "ident",
-                        HBNF_Template.New_Scalar
-                          (Base & "_" & To_String (Names (I))));
-                     HBNF_Template.Insert
-                       (Row, "init",
-                        HBNF_Template.New_Scalar (Enum_Init (Vals, Ord, J)));
-                     --  `#[default]` goes on the first variant only: the two
-                     --  item templates became one `{{#first}}` section.
-                     if J = 1 then
-                        HBNF_Template.Insert (Row, "first", HBNF_Template.New_Scalar ("1"));
-                     end if;
-                     HBNF_Template.Append (Items, Row);
-                     end;
-                  end loop;
-                  HBNF_Template.Put (V, "name", Base);
-                  HBNF_Template.Put (V, "items", Items);
-                  declare
-                     Text   : constant String := HBNF_Template.Render_File ("rust_enum", V);
-                     Derive : constant String := "#[derive(Default)]";
-                     K0     : constant Natural := Ada.Strings.Fixed.Index (Text, Derive);
-                  begin
-                     if K0 > 0 and then HBNF_IR.Has (Ty, "field-target") then
-                        --  a record of bits holds it, and that derives Debug, Clone and PartialEq
-                        Append (Buf, Text (Text'First .. K0 - 1) & "#[derive(Debug, Clone, Copy, PartialEq, Default)]"
-                                & Text (K0 + Derive'Length .. Text'Last));
-                     else
-                        Append (Buf, Text);
-                     end if;
-                  end;
-                  --  a bit field typed by this enum (`sub:4 of op-code`) reads and writes it by number
-                  if HBNF_IR.Has (Ty, "field-target") then
-                     declare
-                        From_Arms, To_Arms : Unbounded_String;
-                        function Img (X : Integer) return String is
-                          (Ada.Strings.Fixed.Trim (Integer'Image (X), Ada.Strings.Both));
-                     begin
-                        for K in 1 .. Count loop
-                           Append (From_Arms, "            " & Img (Vals (K)) & " => Some(" & Base & "::" & Base & "_"
-                                   & To_String (Names (K)) & ")," & LF);
-                           Append (To_Arms, "            " & Base & "::" & Base & "_" & To_String (Names (K)) & " => "
-                                   & Img (Vals (K)) & "," & LF);
-                        end loop;
-                        Append (Buf, LF & "#[allow(dead_code)]" & LF & "impl " & Base & " {" & LF
-                                & "    pub fn from_u64(v: u64) -> Option<" & Base & "> {" & LF
-                                & "        match v {" & LF & To_String (From_Arms)
-                                & "            _ => None," & LF & "        }" & LF & "    }" & LF
-                                & "    pub fn to_u64(&self) -> u64 {" & LF
-                                & "        match self {" & LF & To_String (To_Arms) & "        }" & LF & "    }" & LF
-                                & "}" & LF);
-                     end;
-                  end if;
-               end;
+               --  written by the language (languages/rust)
+               Append (Buf, HBNF_Lang.Text (To_String (R.Name)));
                Append (Buf, LF);
             when Struct =>
                declare

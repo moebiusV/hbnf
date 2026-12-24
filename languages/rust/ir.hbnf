@@ -1,4 +1,193 @@
-; languages/rust/ir.hbnf -- the first pass of the Rust language (ROADMAP 3.3): the program's types, neutral IR text (hbnf-ir(5)), rewritten
-; into the shape Rust wants.  It has no rewrite yet, so what it writes is what it reads.
+; languages/rust/ir.hbnf -- the first pass of the Rust language (ROADMAP 3.3): the program's types (hbnf-ir(5)), rewritten into the
+; shape Rust wants.  `=>>` reads the text again from its start, so an inner node is rewritten before the node around it matches.
+;
+;   (names (name "rule" "spelled")...)   given by the loader: each rule's name as the grammar spells it (prefix, mangling)
+;   (type N (enum [field-target] (variant "lit" [n])...))  ->  (rust-enum N Base plain|bits (decl (v Ident n)...) (arms (v Ident n)...))
+;
+; `decl` holds the variants in the order of their numbers (in the order written when they have none), `arms` in the order written.
 ; The parser made of this file is languages/rust/ir.c: sh scripts/gen-languages.sh
-include "../../grammars/irops.hbnf"
+prefix none
+whitespace ws
+{
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+/* the table of spelled names */
+static struct { char *from, *to; } *rs_names;
+static size_t rs_nnames, rs_cnames;
+/* a string token of the IR (in its quotes) as the bytes it stands for; the caller frees */
+static char *rs_unquote(const char *s, size_t n) {
+    char *r = (char *)malloc(n + 1);
+    size_t i = 1, at = 0;
+    while (i + 1 < n) {
+        if (s[i] == '\\' && i + 2 < n) {
+            char c = s[i + 1];
+            if (c == 'x' && i + 4 < n) { char h[3] = { s[i + 2], s[i + 3], 0 }; r[at++] = (char)strtol(h, 0, 16); i += 4; continue; }
+            r[at++] = c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c;
+            i += 2;
+            continue;
+        }
+        r[at++] = s[i++];
+    }
+    r[at] = 0;
+    return r;
+}
+/* the text `(name "from" "to"`: put the pair in the table */
+static int rs_name(const char *s, size_t n) {
+    const char *a = memchr(s, '"', n), *b, *c, *e = s + n;
+    if (!a) return 1;
+    for (b = a + 1; b < e && *b != '"'; b++) if (*b == '\\') b++;
+    c = memchr(b + 1, '"', (size_t)(e - b - 1));
+    if (!c) return 1;
+    {
+        char *from = rs_unquote(a, (size_t)(b - a + 1)), *to = rs_unquote(c, (size_t)(e - c));
+        size_t i;
+        for (i = 0; i < rs_nnames; i++)
+            if (strcmp(rs_names[i].from, from) == 0) { free(from); free(to); return 1; }
+        if (rs_nnames == rs_cnames) {
+            rs_cnames = rs_cnames ? 2 * rs_cnames : 64;
+            rs_names = realloc(rs_names, rs_cnames * sizeof *rs_names);
+        }
+        rs_names[rs_nnames].from = from; rs_names[rs_nnames].to = to; rs_nnames++;
+    }
+    return 1;
+}
+/* a PascalCase Rust type name of a name of the grammar, into r (which holds 2 * strlen(spelled) + 2) */
+static char *rs_pascal(const char *name) {
+    const char *s = name;
+    size_t i, at = 0;
+    int up = 1, num = 0, cur = 1;
+    char *r;
+    for (i = 0; i < rs_nnames; i++)
+        if (strcmp(rs_names[i].from, name) == 0) { s = rs_names[i].to; break; }
+    r = (char *)malloc(2 * strlen(s) + 2);
+    for (; *s; s++) {
+        char c = *s;
+        if (c == '-' || c == '_') { up = 1; num = cur && at > 0; cur = 1; }
+        else if (up) {
+            if (num && c >= '0' && c <= '9') r[at++] = '_';
+            num = 0;
+            cur = c >= '0' && c <= '9';
+            r[at++] = c >= 'a' && c <= 'z' ? (char)(c - 32) : c;
+            up = 0;
+        } else { cur = cur && c >= '0' && c <= '9'; r[at++] = c; }
+    }
+    r[at] = 0;
+    if (!strcmp(r, "Option") || !strcmp(r, "Result") || !strcmp(r, "String") || !strcmp(r, "Vec") || !strcmp(r, "Box")) strcat(r, "_");
+    return r;
+}
+static char *rs_dup(const char *s, size_t n) { char *r = (char *)malloc(n + 1); memcpy(r, s, n); r[n] = 0; return r; }
+/* the Rust name of the type `name` */
+static char *rs_type(const char *s, size_t n) {
+    char *name = rs_dup(s, n), *r = rs_pascal(name);
+    free(name);
+    return r;
+}
+static char *rs_bits(const char *s, size_t n) { (void)s; return strdup(n ? "bits" : "plain"); }
+/* the enum being read, its variants so far (for the suffixes) and their count */
+static char *rs_enum;
+static char **rs_used;
+static size_t rs_nused, rs_cused, rs_count;
+/* the text `(type N (enum`: a new enum starts a new list (the header is read again after every rewrite, the list is kept then) */
+static int rs_begin(const char *s, size_t n) {
+    const char *p = s, *e, *end = s + n;
+    char *base;
+    while (p < end && *p != 'y') p++;                          /* `(type` */
+    p += 3;
+    while (p < end && (*p == ' ' || *p == '\n')) p++;          /* the name */
+    for (e = p; e < end && *e != ' ' && *e != '\n' && *e != '('; e++) ;
+    base = rs_type(p, (size_t)(e - p));
+    if (rs_enum && strcmp(rs_enum, base) == 0) { free(base); return 1; }
+    free(rs_enum);
+    rs_enum = base;
+    while (rs_nused) free(rs_used[--rs_nused]);
+    rs_count = 0;
+    return 1;
+}
+static int rs_taken(const char *s) {
+    size_t i;
+    for (i = 0; i < rs_nused; i++) if (strcmp(rs_used[i], s) == 0) return 1;
+    return 0;
+}
+/* the variant of the literal (in its quotes): BASE_Name, with Op<place> for a name that cannot be one, and _2, _3 for a name taken */
+static char *rs_variant(const char *s, size_t n) {
+    char *lit = rs_unquote(s, n), *name = rs_pascal(lit), *r, *p;
+    size_t i, len = strlen(name);
+    int plain = 0;
+    rs_count++;
+    for (i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) name[i] = '_';
+        if (name[i] != '_') plain = 1;
+    }
+    r = (char *)malloc(len + 64);
+    if (!plain || (name[0] >= '0' && name[0] <= '9')) sprintf(r, "Op%zu", rs_count);
+    else strcpy(r, name);
+    if (rs_taken(r)) {
+        size_t base = strlen(r), k = 2;
+        do sprintf(r + base, "_%zu", k++); while (rs_taken(r));
+    }
+    if (rs_nused == rs_cused) {
+        rs_cused = rs_cused ? 2 * rs_cused : 64;
+        rs_used = realloc(rs_used, rs_cused * sizeof *rs_used);
+    }
+    rs_used[rs_nused++] = strdup(r);
+    p = (char *)malloc(strlen(rs_enum) + strlen(r) + 2);
+    sprintf(p, "%s_%s", rs_enum, r);
+    free(r); free(name); free(lit);
+    return p;
+}
+/* the variants `(v Ident n) (v Ident n) ...` in the order of their numbers; as written when they have none.  All of them at once:
+   a rewrite for each pair out of order would read the text again for every swap */
+typedef struct { const char *s; size_t n, place; long value; } rs_item;
+static int rs_by_value(const void *a, const void *b) {
+    const rs_item *x = a, *y = b;
+    if (x->value != y->value) return x->value < y->value ? -1 : 1;
+    return x->place < y->place ? -1 : 1;
+}
+static char *rs_sort(const char *s, size_t n) {
+    const char *p = s, *end = s + n, *close, *q;
+    rs_item *v = NULL;
+    size_t count = 0, cap = 0, i, at = 0;
+    int numbered = 0;
+    char *r = (char *)malloc(n + 1);
+    while (p < end && (close = memchr(p, ')', (size_t)(end - p))) != NULL) {
+        while (p < close && *p != '(') p++;
+        if (count == cap) { cap = cap ? 2 * cap : 64; v = realloc(v, cap * sizeof *v); }
+        for (q = close; q > p && q[-1] != ' '; q--) ;
+        v[count].s = p;
+        v[count].n = (size_t)(close + 1 - p);
+        v[count].place = count;
+        v[count].value = *q == '-' ? 0 : strtol(q, NULL, 10);
+        if (count == 0) numbered = *q != '-';
+        count++;
+        p = close + 1;
+    }
+    if (numbered) qsort(v, count, sizeof *v, rs_by_value);
+    for (i = 0; i < count; i++) {          /* never longer than the text it was made of */
+        if (i) r[at++] = ' ';
+        memcpy(r + at, v[i].s, v[i].n);
+        at += v[i].n;
+    }
+    r[at] = 0;
+    free(v);
+    return r;
+}
+}
+include "../../grammars/irtokens.hbnf"
+
+top     = form
+form    = name | enum | decl | "(" op *value *form ")"
+name    = "(" "name" string string %where { return rs_name(text, len); } ")"   =>> "(named)"
+enum    = "(" "type" sym as N "(" "enum" %where { return rs_begin(text, len); } *bits-word as F *item as V ")" ")"
+          =>> "(rust-enum " N " " rs_type(N) " " rs_bits(F) " (decl " V ") (arms " V "))"
+bits-word = "field-target"
+item    = variant | v
+variant = "(" "variant" string as L sym as N ")"      =>> "(v " rs_variant(L) " " N ")"
+        | "(" "variant" string as L ")"               =>> "(v " rs_variant(L) " -)"
+decl    = "(" "decl" *v as V ")"                      =>> "(sorted " rs_sort(V) ")"
+v       = "(" "v" sym sym ")"
+op      = sym
+value   = sym | string
+ws      = *( " " | 0x0A | 0x0D | 0x09 )

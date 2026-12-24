@@ -8,9 +8,7 @@ project Hbnf is
 
    for Languages use ("Ada", "C");
    for Source_Dirs use (".", "cli");
-   for Source_Files use ("hbnf.adb", "hbnf_layout.ads", "hbnf_layout.adb", "hbnf_lang.ads", "hbnf_lang.adb", "hbnf-cli.c", "hbnf-layout.c",
-                                   "hbnf-layout-ast.c", "hbnf-layout-nocompact.c", "hbnf-layout-nooverlay.c",
-                                   "hbnf-lang-rust-ir.c", "hbnf-lang-rust-print.c");
+   for Source_Files use ("hbnf.adb", "hbnf-cli.c");
    for Main use ("hbnf.adb");
    for Object_Dir use "obj-cli";
    for Create_Missing_Dirs use "True";
