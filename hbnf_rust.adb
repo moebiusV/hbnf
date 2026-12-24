@@ -1031,32 +1031,56 @@ package body HBNF_Rust is
          end if;
 
          if Info.Elem_Members.Is_Empty then
-            --  a list of text, or of one named item: an alias of a Vec
-            Append (Buf, HBNF_Lang_Rust.Print
-                      (HBNF_Lang_Rust.Alias_Item
-                         (Base, "Vec<" & (if Info.Elem_Name = Null_Unbounded_String then "String"
-                                          else Rust_Type_Of (Rules, To_String (Info.Elem_Name))) & ">")));
-         else
-            --  a list of groups: a struct for the entry, and the Vec of it
-            declare
-               Fields : HBNF_Lang_Rust.Field_Vectors.Vector;
-               procedure Put (Name, Ty : String) is
+            if Info.Elem_Name = Null_Unbounded_String then
+               declare
+                  V : HBNF_Template.Context := HBNF_Template.View;
                begin
-                  Fields.Append (HBNF_Lang_Rust.Field'(Name => To_Unbounded_String (Name), Rust_Type => To_Unbounded_String (Ty)));
-               end Put;
+                  HBNF_Template.Put (V, "name", Base);
+                  Append (Buf, HBNF_Template.Render_File ("rust_list_bytes", V));
+               end;
+            else
+               declare
+                  V : HBNF_Template.Context := HBNF_Template.View;
+               begin
+                  HBNF_Template.Put (V, "name", Base);
+                  HBNF_Template.Put
+                    (V, "type", Rust_Type_Of (Rules, To_String (Info.Elem_Name)));
+                  Append (Buf, HBNF_Template.Render_File ("rust_list_simple", V));
+               end;
+            end if;
+         else
+            declare
+               Items : constant HBNF_Template.Value_Access := HBNF_Template.New_List;
+               Row   : HBNF_Template.Value_Access;
+               V     : HBNF_Template.Context := HBNF_Template.View;
             begin
                for M of Info.Elem_Members loop
-                  Put (Rust_Field (To_String (M.Name)), Rust_Type_Of (Rules, To_String (M.Name)));
+                  Row := HBNF_Template.New_Map;
+                  HBNF_Template.Insert
+                    (Row, "field",
+                     HBNF_Template.New_Scalar (Rust_Field (To_String (M.Name))));
+                  HBNF_Template.Insert
+                    (Row, "type",
+                     HBNF_Template.New_Scalar (Rust_Type_Of (Rules, To_String (M.Name))));
+                  HBNF_Template.Append (Items, Row);
                end loop;
                if Entry_Alt (Rules (Idx), Info) then
-                  Put ("_alt", "u16");
+                  Row := HBNF_Template.New_Map;
+                  HBNF_Template.Insert (Row, "field", HBNF_Template.New_Scalar ("_alt"));
+                  HBNF_Template.Insert (Row, "type", HBNF_Template.New_Scalar ("u16"));
+                  HBNF_Template.Append (Items, Row);
                end if;
                if Has_Span (Info) then
-                  Put ("_pos", "usize");
-                  Put ("_end", "usize");
+                  for F in 1 .. 2 loop
+                     Row := HBNF_Template.New_Map;
+                     HBNF_Template.Insert (Row, "field", HBNF_Template.New_Scalar (if F = 1 then "_pos" else "_end"));
+                     HBNF_Template.Insert (Row, "type", HBNF_Template.New_Scalar ("usize"));
+                     HBNF_Template.Append (Items, Row);
+                  end loop;
                end if;
-               Append (Buf, HBNF_Lang_Rust.Print (HBNF_Lang_Rust.Struct_Item (Base & "Entry", Fields)) & LF
-                       & HBNF_Lang_Rust.Print (HBNF_Lang_Rust.Alias_Item (Base, "Vec<" & Base & "Entry>")));
+               HBNF_Template.Put (V, "name", Base);
+               HBNF_Template.Put (V, "items", Items);
+               Append (Buf, HBNF_Template.Render_File ("rust_list_entry", V));
             end;
          end if;
          Append (Buf, LF);
