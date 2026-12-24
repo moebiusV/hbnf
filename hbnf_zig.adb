@@ -3969,7 +3969,8 @@ package body HBNF_Zig is
                            Append (Buf, Ind & "  var sb_: std.ArrayList(u8) = .empty;");
                            Append (Buf, LF);
                            Append (Buf, Tmpl_Zig (To_String (E.Code)));
-                           Append (Buf, Ind & "  var rt_: []const u8 = sb_.items;");
+                           --  only a `with` clause changes the text after it is made; Zig refuses a `var` nothing changes
+                           Append (Buf, Ind & "  " & (if W = "" then "const" else "var") & " rt_: []const u8 = sb_.items;");
                            Append (Buf, LF);
                            if W /= "" then
                               for I in W'Range loop
