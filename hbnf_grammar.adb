@@ -191,6 +191,7 @@ package body HBNF_Grammar is
   Rewind_Seen     : Boolean := False;     --  one that rewinds, `=>>`
   Continue_Seen   : Boolean := False;     --  one that goes on reading, `=>`
    Tree_Seen       : Boolean := False;     --  a tree rewrite, `-> template`
+   Yield_Seen      : Boolean := False;     --  a text rewrite, `-> template`
    Nested_Tree     : Unbounded_String;     --  the first rule whose `->` tags something that another `->` rewrites, or null
    Ctx_Code        : Boolean := False;   --  a `%where { }` or a `%bind { }` is written somewhere
 
@@ -988,6 +989,7 @@ package body HBNF_Grammar is
       Rewind_Seen := False;
       Continue_Seen := False;
       Tree_Seen := False;
+      Yield_Seen := False;
       Nested_Tree := Null_Unbounded_String;
       Ctx_Code := False;
       Ctx_Pending.Clear;
@@ -1053,7 +1055,7 @@ package body HBNF_Grammar is
                      T_Slash, T_LParen, T_RParen, T_LBrack, T_RBrack, T_Star,
                      T_Code, T_Comment, T_Newline, T_Pct, T_Char, T_Dash,
                      T_Prose, T_Tilde, T_At, T_Colon, T_Octets, T_Count, T_Bits,
-                     T_Guard, T_Hash, T_Meta, T_Arrow, T_Tree, T_Plus, T_Prefix, T_DotDot, T_Raw, T_EOF);
+                     T_Guard, T_Hash, T_Meta, T_Arrow, T_Tree, T_Yield, T_Plus, T_Prefix, T_DotDot, T_Raw, T_EOF);
    --  T_Prefix: the flags of a prefixed string, `i`, `s`, `r`, `ir` or `sr`,
    --  which the string token after it (T_String) belongs to.  T_DotDot: `..`,
    --  the range of two code points.
@@ -2259,9 +2261,13 @@ package body HBNF_Grammar is
                   Emit (T_Star);   I := I + 1;  Col := Col + 1;
                end if;
             when '-' =>
-               if I < Text'Last and then Text (I + 1) = '>' then
-                  --  `->`: the tree is as if what follows had matched (CONTEXTS.md section 30)
-                  Emit (T_Tree);  I := I + 2;  Col := Col + 2;
+               if I + 1 < Text'Last and then Text (I + 1) = '>' and then Text (I + 2) = '>' then
+                  --  `->>`: the tree is as if what follows had matched
+                  Emit (T_Tree);  I := I + 3;  Col := Col + 3;
+                  Raw_Consequence (I, Col);
+               elsif I < Text'Last and then Text (I + 1) = '>' then
+                  --  `->`: the rule yields the text of what follows
+                  Emit (T_Yield);  I := I + 2;  Col := Col + 2;
                   Raw_Consequence (I, Col);
                else
                   Emit (T_Dash);   I := I + 1;  Col := Col + 1;
@@ -5846,7 +5852,7 @@ package body HBNF_Grammar is
       function Ends_Pattern (K : Positive) return Boolean is
         (P.Toks (K).Kind in
            T_Newline | T_RParen | T_RBrack | T_Bar | T_Slash | T_Comment
-           | T_Code | T_Arrow | T_Tree | T_EOF
+           | T_Code | T_Arrow | T_Tree | T_Yield | T_EOF
          or else (P.Toks (K).Kind = T_Pct
                   and then To_String (P.Toks (K).Text)
                            in "scan" | "action" | "emit" | "label"));
@@ -6152,7 +6158,7 @@ package body HBNF_Grammar is
    --    tag.attr = tag2 the text kept as tag2 is the attribute `attr` of the name kept as `tag` (a fact);
    --    template [with tag.attr = tag2]   the match is replaced by the template and read again.
    --  The tree rewrite `-> template` is not read here but by Tree_Consequence below.
-   procedure Append_Switch (P : in out Parser; B : in out Element_Vectors.Vector; Tree : Boolean := False) is
+   procedure Append_Switch (P : in out Parser; B : in out Element_Vectors.Vector; Tree, Yield : Boolean := False) is
       T : constant Token := Cur (P);
       Where : constant String := Integer'Image (T.Line) & ":" & Integer'Image (T.Col) & ": ";
 
@@ -6500,18 +6506,24 @@ package body HBNF_Grammar is
                          Code => To_Unbounded_String (Template)));
       end Reread_Consequence;
 
-      --  `-> template`: the tree of the rule is as if the template, parsed by the rule itself, had matched
+      --  `->> template`: the tree of the rule is as if the template, parsed by the rule itself, had matched.
+      --  `-> template` (Yield): the rule yields the text of the template, and nothing reads it.
       procedure Tree_Consequence (Item : String) is
+         Arrow : constant String := (if Yield then "->" else "->>");
       begin
          if Group_Depth > 0 then
-            Fail (Where & "`-> " & Item & "`: `->` stands at the end of a rule's own alternative, "
+            Fail (Where & "`" & Arrow & " " & Item & "`: `" & Arrow & "` stands at the end of a rule's own alternative, "
                   & "not inside a group or an option");
          end if;
          Check_Template (Item, Item);
          Reread_Seen := True;     --  the buffer of a template is the runtime of a rewrite (templates/c_reread.tmpl)
-         Tree_Seen := True;
+         if Yield then
+            Yield_Seen := True;
+         else
+            Tree_Seen := True;
+         end if;
          B.Append
-           (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Tree,
+           (new Element'(Kind => Block, Min => 1, Max => 1, Op => (if Yield then B_Yield else B_Tree),
                          Ctx => Null_Unbounded_String, Path => Null_Unbounded_String,
                          Id => 0, Look => <>, Code => To_Unbounded_String (Item)));
       end Tree_Consequence;
@@ -6555,7 +6567,8 @@ package body HBNF_Grammar is
    begin
       Next (P);
       if Cur (P).Kind /= T_Raw and then Tree then
-         Fail (Where & "`->` takes a template: the tree is as if it had matched, as `a = b -> c`");
+         Fail (Where & (if Yield then "`->` takes a template, the text the rule yields, as `a = b -> c`"
+                        else "`->>` takes a template: the tree is as if it had matched, as `a = b ->> c`"));
       elsif Cur (P).Kind /= T_Raw then
          Fail (Where & "`=>` takes the consequences of a match: `grammar(name)`, `set += tag`, "
                & "`set -= tag`, separated by commas");
@@ -6613,6 +6626,8 @@ package body HBNF_Grammar is
             Append_Switch (P, B);
          elsif Cur (P).Kind = T_Tree then
             Append_Switch (P, B, Tree => True);
+         elsif Cur (P).Kind = T_Yield then
+            Append_Switch (P, B, Tree => True, Yield => True);
          end if;
          if Cur (P).Kind = T_Pct and then To_String (Cur (P).Text) = "label"
          then
@@ -13787,7 +13802,7 @@ package body HBNF_Grammar is
       end;
    end Check_Switch_Targets;
 
-   --  A `->` with a tag over something that a `->` rewrites (CONTEXTS.md section 30): the tag holds the rewritten text, so the
+   --  A `->` or `->>` with a tag over something that a `->` or `->>` rewrites: the tag holds the rewritten text, so the
    --  parser keeps each rewrite of the matched text, as a fact of a context of its own that is undone with the match like any.
    procedure Find_Nested_Rewrites (Rules : Rule_Vectors.Vector) is
       Reaches : array (1 .. Natural (Rules.Length)) of Boolean := [others => False];
@@ -13813,21 +13828,21 @@ package body HBNF_Grammar is
             end;
          elsif E.Kind = Group then
             return (for some X of E.Items =>
-                      (X.Kind = Block and then X.Op = B_Tree) or else Rewrites (X));
+                      (X.Kind = Block and then X.Op in B_Tree | B_Yield) or else Rewrites (X));
          end if;
          return False;
       end Rewrites;
 
       Changed : Boolean := True;
    begin
-      if not Tree_Seen then
+      if not (Tree_Seen or Yield_Seen) then
          return;
       end if;
       while Changed loop
          Changed := False;
          for I in Reaches'Range loop
             if not Reaches (I)
-              and then (for some E of Rules (I).Pattern => (E.Kind = Block and then E.Op = B_Tree) or else Rewrites (E))
+              and then (for some E of Rules (I).Pattern => (E.Kind = Block and then E.Op in B_Tree | B_Yield) or else Rewrites (E))
             then
                Reaches (I) := True;
                Changed := True;
@@ -13844,7 +13859,7 @@ package body HBNF_Grammar is
                   Tags_A_Rewrite := False;
                elsif E.Kind = Block and then E.Op = B_As and then Before /= null and then Rewrites (Before) then
                   Tags_A_Rewrite := True;
-               elsif E.Kind = Block and then E.Op = B_Tree and then Tags_A_Rewrite
+               elsif E.Kind = Block and then E.Op in B_Tree | B_Yield and then Tags_A_Rewrite
                  and then Nested_Tree = Null_Unbounded_String
                then
                   Nested_Tree := Rules (I).Name;

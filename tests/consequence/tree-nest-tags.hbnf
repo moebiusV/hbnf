@@ -1,7 +1,7 @@
-; `->` over `->` with tags only: the backends without the rewritten text of a tag refuse it, by rule name
+; `->>` over `->>` with tags only: the backends without the rewritten text of a tag refuse it, by rule name
 prefix none
 whitespace none
-doc  = "(" *item as V ")"  -> "[" V "]"
+doc  = "(" *item as V ")"  ->> "[" V "]"
      | "[" *item "]"
-item = "a"               -> "b"
+item = "a"               ->> "b"
      | "b"

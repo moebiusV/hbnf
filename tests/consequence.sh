@@ -166,7 +166,7 @@ EOM
 	fi
 fi
 
-# tree.hbnf: `->`, the tree is as if the template had matched.  Each case is two texts (TAB-separated) and whether their
+# tree.hbnf: `->>`, the tree is as if the template had matched.  Each case is two texts (TAB-separated) and whether their
 # trees, as --ast-tools dumps them, are the same, or different, or neither is a sentence (error).
 t=tests/consequence/tree.hbnf; d=$W/tree; mkdir -p "$d"
 "$CLI" "$t" --backend=c --ast-tools > "$d/p.c" 2> "$d/err" \
@@ -183,7 +183,7 @@ if [ -s "$d/p.c" ]; then
 		done < tests/consequence/tree-cases.txt
 	fi
 fi
-# tree-nested.hbnf: a tag over text that a `->` rewrote holds the rewritten text; C only, the others refuse it by rule name
+# tree-nested.hbnf: a tag over text that a `->>` rewrote holds the rewritten text; C only, the others refuse it by rule name
 n=tree-nested; d=$W/$n; mkdir -p "$d"
 "$CLI" tests/consequence/$n.hbnf --backend=c --ast-tools > "$d/p.c" 2> "$d/err" \
 	|| { echo "consequence: FAIL ($n does not generate: $(head -c 300 "$d/err"))"; fail=1; }
@@ -201,7 +201,30 @@ for b in rust zig ada; do
 	grep -q 'rule `doc`' "$d/err" || { echo "consequence: FAIL (tree-nest-tags in $b is refused without the rule's name: $(head -c 300 "$d/err"))"; fail=1; }
 done
 
-# `->` in the other backends (the tree of nodes): each tests/consequence/tree-BACKEND.sh builds tree.hbnf for its backend,
+# yield.hbnf: `->`, the rule yields a text.  Each case is a text and what its root yields (TAB-separated, `\n` for a line end).
+n=yield; d=$W/$n; mkdir -p "$d"
+# with strings as views (the default) and as pointers (--no-views)
+for o in --views --no-views; do
+def=; [ $o = --views ] && def=-DHBNF_VIEWS_DRIVER
+"$CLI" tests/consequence/$n.hbnf --backend=c $o > "$d/p.c" 2> "$d/err" \
+	|| { echo "consequence: FAIL ($n $o does not generate: $(head -c 300 "$d/err"))"; fail=1; }
+cat "$d/p.c" tests/consequence/yield-driver.c > "$d/m.c"
+cc $def -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+	|| { echo "consequence: FAIL ($n $o: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; }
+while IFS="$(printf '\t')" read -r input want; do
+	total=$((total + 1))
+	printf '%b' "$want" > "$d/want"
+	"$d/m" "$input" > "$d/got"
+	cmp -s "$d/want" "$d/got" || { echo "consequence: FAIL ($n $o [$input]: yields [$(cat "$d/got")])"; fail=1; }
+done < tests/consequence/$n-cases.txt
+done
+for o in --backend=rust --backend=zig --backend=ada "--backend=c --layout=tape"; do
+	total=$((total + 1))
+	"$CLI" tests/consequence/$n-refused.hbnf $o > "$d/o" 2> "$d/err" && { echo "consequence: FAIL (-> is not refused with $o)"; fail=1; }
+	grep -q 'rule `doc`' "$d/err" || { echo "consequence: FAIL (-> with $o is refused without the rule's name: $(head -c 300 "$d/err"))"; fail=1; }
+done
+
+# `->>` in the other backends (the tree of nodes): each tests/consequence/tree-BACKEND.sh builds tree.hbnf for its backend,
 # runs the cases of tree-cases.txt and checks that what it does not do (a fact in the template, layout tape) is refused;
 # it counts into $total and sets $fail like the runs above.
 for b in rust zig ada; do
@@ -209,7 +232,7 @@ for b in rust zig ada; do
 done
 
 # what is not read is refused with what is
-# `->` in the tape layout (runtime/hbnf_tape.h, HBNF_TAPE_INLINE): the tapes of the two texts are the same, where the
+# `->>` in the tape layout (runtime/hbnf_tape.h, HBNF_TAPE_INLINE): the tapes of the two texts are the same, where the
 # text a rewrite made is in the tape itself.  Three shapes of rule: one text entry (tree.hbnf), a node with children
 # (tree-open.hbnf), a rule that writes no entry of its own (tree-pass.hbnf).
 run_tape() {   # run_tape NAME
@@ -230,9 +253,9 @@ run_tape() {   # run_tape NAME
 run_tape tree
 run_tape tree-open
 run_tape tree-pass
-# nothing of it in a tape grammar that has no `->`: a text is an offset, as it was
+# nothing of it in a tape grammar that has no `->>`: a text is an offset, as it was
 "$CLI" corpus/json/json-tape.hbnf --backend=c > "$W/jt.c" 2>/dev/null
-grep -q 'HBNF_TAPE_INLINE' "$W/jt.c" && { echo "consequence: FAIL (a tape grammar without -> defines HBNF_TAPE_INLINE)"; fail=1; }
+grep -q 'HBNF_TAPE_INLINE' "$W/jt.c" && { echo "consequence: FAIL (a tape grammar without ->> defines HBNF_TAPE_INLINE)"; fail=1; }
 refused() {   # refused TEXT PATTERN
 	printf 'prefix none\ncontext names\nwhitespace none\n%s\n' "$1" > "$W/v.hbnf"
 	"$CLI" "$W/v.hbnf" --backend=c 2>&1 > /dev/null | grep -q "$2" \
@@ -243,7 +266,7 @@ refused 'doc = "a" => "x" N' 'no `as N` stands earlier'
 refused 'doc = "a" => 0' 'no `as 0` stands earlier'
 refused 'doc = "a" as T => T.attr = Q' 'no `as Q` stands earlier'
 refused 'doc = "a" as T => T = T' 'is not `tag.attribute`'
-refused 'doc = ( "a" as T -> T )' 'stands at the end of a rule'
-refused 'doc = "a" -> X' 'no `as X` stands earlier'
+refused 'doc = ( "a" as T ->> T )' 'stands at the end of a rule'
+refused 'doc = "a" ->> X' 'no `as X` stands earlier'
 [ $fail = 0 ] && echo "consequence: ok ($total cases, and the refusals)"
 exit $fail

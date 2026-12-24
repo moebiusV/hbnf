@@ -308,7 +308,7 @@ package body HBNF_Rust is
    function Rule_Fn (Snake : String) return String is
      (if Snake = "text" then "parse_rule_text" else "parse_" & Snake);
 
-   --  True when some rule has a `-> template` (the tree rewrite): the parser then keeps a depth counter, `td`,
+   --  True when some rule has a `->> template` (the tree rewrite): the parser then keeps a depth counter, `td`,
    --  so that a template that re-matches its own rewriting alternative ends with an error.
    function Any_Tree (Rules : Rule_Vectors.Vector) return Boolean is
       function Holds (V : Element_Vectors.Vector) return Boolean is
@@ -3772,7 +3772,7 @@ package body HBNF_Rust is
                         end if;
                         Append (Buf, LF);
                      elsif E.Op = B_Tree then
-                        --  `-> template`: the tree of the rule is as if the template, parsed by the rule itself
+                        --  `->> template`: the tree of the rule is as if the template, parsed by the rule itself
                         --  (from its first alternative), had matched.  The template is built as text; the parser
                         --  reads it in place of the input (the strings of the tree are owned, so they outlive
                         --  the text), and the whole of it has to be read.  The input is not touched and the
@@ -3790,8 +3790,8 @@ package body HBNF_Rust is
                              or else Length (HBNF_Grammar.Frame_Of (RN).Slots) > 0
                            then
                               raise HBNF_Grammar.Parse_Error with
-                                "rule `" & RN & "` has a `->` and its node is not a struct the Rust backend can "
-                                & "rewrite: `->` is not built here for a list entry, a hosted parser or a rule "
+                                "rule `" & RN & "` has a `->>` and its node is not a struct the Rust backend can "
+                                & "rewrite: `->>` is not built here for a list entry, a hosted parser or a rule "
                                 & "with numeric parameters";
                            end if;
                            Append (Buf, Ind & "{ let mut sb_ = String::new();");
@@ -3997,7 +3997,7 @@ package body HBNF_Rust is
                      Append (Buf, LF);
                   end;
                end if;
-               --  a branch that ends in `->` does not number itself: the sub-parse's number stands
+               --  a branch that ends in `->>` does not number itself: the sub-parse's number stands
                if not (Nd.First <= Nd.Last and then Els (Nd.Last).Kind = Block and then Els (Nd.Last).Op = B_Tree) then
                   Tag_Alt (Nd.Br, Ind2 & "    ");
                end if;
@@ -4561,7 +4561,7 @@ package body HBNF_Rust is
                if E.Kind = Name and then not Is_Hidden (To_String (E.Name)) then
                   return True;
                elsif E.Kind = Block and then E.Op = B_Tree then
-                  return True;     --  `-> template` replaces the whole of `r`
+                  return True;     --  `->> template` replaces the whole of `r`
                elsif E.Kind = Group and then Assigns (E.Items) then
                   return True;
                end if;

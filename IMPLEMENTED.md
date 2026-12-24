@@ -99,7 +99,8 @@
 | Contexts (`in`/`not in`, `%bind`, `%scope`, `+=`/`-=`), Counting Facts & `%exit` | Yes | Yes | Yes | Yes | Dropped | All 4 backends (`tests/scope-facts.sh`); `scope_end` preserves outer facts/counts |
 | Set-logic (`one`/`all`/`some`/`any of`, `choose`, `permute`, `intersect`) | Yes | Yes | Yes | Yes | Refused | `choose ... with replacement` C-only; Ada refuses `i"..."` in written set |
 | Rewrites `=>` (continue) & `=>>` (rewind) | Yes | Restart | Restart | Restart | Refused | Rust/Zig/Ada restart from byte 0 (`O(n^2)`); `hidden`/`hiding`, template funcs, error chains C-only |
-| Tree rewrite `->` | AST+tape | AST | AST* | AST | Refused | *Zig refuses `->` with contexts/frames/switches/bits |
+| Tree rewrite `->>` | AST+tape | AST | AST* | AST | Refused | *Zig refuses `->>` with contexts/frames/switches/bits |
+| Text rewrite `->` | AST | Refused | Refused | Refused | Refused | The rule yields the template as text (member `str`); a tag over another rewrite holds the rewritten text, C only |
 | Jets (`%scan`, `%where`, `%bind`, `%action`, `%emit`) | Yes | Yes | Yes | Yes | Dropped | All 4 backends (`R699`–`R702`) |
 | Layouts (`ast`, `tape`, `tailq`, `rb`) | All 4 | `ast` | `ast` | `ast` | N/A | `--layouts=DIR` flag dead (`hbnf.adb:283`) |
 | `--forks`, `statements`, `macros`, `--views`, `--idref`, arena, SSE2 | **Yes** | No | No | No | No | C-only |

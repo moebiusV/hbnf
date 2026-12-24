@@ -1,4 +1,4 @@
-# tree-zig.sh: `->` in the Zig backend, sourced by tests/consequence.sh (CLI, W, fail and total are set; the cwd is the
+# tree-zig.sh: `->>` in the Zig backend, sourced by tests/consequence.sh (CLI, W, fail and total are set; the cwd is the
 # repo root).  tree.hbnf is generated for Zig, compiled with tree-driver.zig and every case of tree-cases.txt is run;
 # then what Zig does not build (layout tape, a fact in the template) is checked to be refused, naming the rule.
 # Zig is the host's, or the docker image ada-toolchain:edge-full's; with neither the whole fragment is skipped.
@@ -39,7 +39,7 @@ if [ -n "$zig_run" ]; then
 	cat > "$d/fact.hbnf" <<'EOG'
 prefix none
 whitespace none
-pair = name as A "=" name as B -> A.kind "=" B
+pair = name as A "=" name as B ->> A.kind "=" B
 name = 1*0x61..0x7A
 EOG
 	total=$((total + 1))

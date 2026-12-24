@@ -840,7 +840,7 @@ package body HBNF_C is
       return Null_Unbounded_String;
    end Whitespace_Rule_Name;
 
-   --  True when the segment First .. Last ends in `-> template`: the tree is the one the template's sub-parse
+   --  True when the segment First .. Last ends in `->> template`: the tree is the one the template's sub-parse
    --  made, alternative number and all, so the branch does not set its own.
    function Ends_With_Tree
      (Els : Element_Vectors.Vector; First, Last : Natural) return Boolean is
@@ -1456,6 +1456,22 @@ package body HBNF_C is
       R : constant Rule := Rules (Idx);
       P : constant Element_Vectors.Vector := R.Pattern;
    begin
+      --  a rule with a `->` yields text: always a struct, never an alias, a list or an enum, so that it has the member
+      if (for some E of P => E.Kind = Block and then E.Op = B_Yield) then
+         if Emit_Value_Type (R) /= "" then
+            raise Parse_Error with
+              "rule `" & To_String (R.Name) & "` has a `->`, which is not built for a rule with a value of its own "
+              & "(`::`, %emit)";
+         end if;
+         declare
+            Members : Member_Vectors.Vector;
+            Lits    : String_Vectors.Vector;
+            Has_Alt : Boolean := False;
+         begin
+            HBNF_IR.Collect_Fields (Rules, Idx, P, Members, Lits, Has_Alt);
+            return (Kind => Struct, Members => Members, Tags => Leading_Tags (P));
+         end;
+      end if;
       if Emit_Value_Type (R) /= "" then
          return (Kind        => Scalar,
                  Inline_Type => To_Unbounded_String (Emit_Value_Type (R)),
@@ -5541,7 +5557,7 @@ package body HBNF_C is
       begin
          for E of V loop
             if E.Kind = Block and then (E.Op in B_Bind | B_Bind_Code | B_Scope | B_Import | B_Add | B_Remove | B_Fact | B_Fact_Inc | B_Exit
-                                        or else (E.Op = B_Tree and then HBNF_Grammar.Nested_Rewrite_Rule /= ""))
+                                        or else (E.Op in B_Tree | B_Yield and then HBNF_Grammar.Nested_Rewrite_Rule /= ""))
             then
                return True;
             elsif E.Kind = Name then
@@ -6061,7 +6077,7 @@ package body HBNF_C is
 
       --  A block after a forked rule that a retry can take back: it changes the context log, which the fork's mark puts back, or a
       --  capture, which the retry sets again (`%bind`, `=> set += tag`, a fact, `%scope`, `%import`, `as`, a test of a name or a
-      --  value or a column, `$K`).  A block with code or a rewrite in it (`%action`, `%emit`, `%where { }`, `->`, `=>` a rewrite, a
+      --  value or a column, `$K`).  A block with code or a rewrite in it (`%action`, `%emit`, `%where { }`, `->>`, `=>` a rewrite, a
       --  switch of grammar, `%exit`) does things a mark does not undo: no fork where one follows.
       function Fork_Safe_Block (E : Element_Access) return Boolean is
         (E.Kind = Block
@@ -6802,7 +6818,7 @@ package body HBNF_C is
          Ws   : Boolean := False; Lead_Ws : Boolean := True; Seg_Var : String := ""; Alt_Tape : String := "";
          Active_Scope : String := "") is
          --  Alt_Tape names where the tape stood when the alternation this sequence is in began (the valued path saves it
-         --  for every alternation, to put it back when a part is given up): a `->` rolls back to it.
+         --  for every alternation, to put it back when a part is given up): a `->>` rolls back to it.
          --  Seg_Var names where the sequence the caller is writing began, for a `%where { }` or `%bind { }`
          --  that stands alone in the range (the layouts with emits write an element at a time).
          --  Lead_Ws is False when the caller has already skipped whitespace
@@ -6865,7 +6881,7 @@ package body HBNF_C is
            (for some K in First .. Last =>
               Els (K).Kind = Block
               and then (Els (K).Op in B_Where | B_Bind_Code | B_Reread
-                        or else (Els (K).Op = B_Tree and then HBNF_Grammar.Nested_Rewrite_Rule /= "")));
+                        or else (Els (K).Op in B_Tree | B_Yield and then HBNF_Grammar.Nested_Rewrite_Rule /= "")));
 
          --  `Acc` is `r.` or `nn->`; the node as a pointer.
          function Node_Ptr return String is
@@ -6893,7 +6909,7 @@ package body HBNF_C is
          --  other, in the buffer sb_: a string as written, a tag as the text it kept, `tag.attr` as the
          --  fact the context `attr` holds for that text, `function(tag)` as what the grammar's own
          --  function makes of it.
-         --  Rewritten: a tag holds what the `->`s inside its text made of it (a `->` template where rewrites nest).
+         --  Rewritten: a tag holds what the `->>`s inside its text made of it (a `->>` template where rewrites nest).
          function Template_Stmts (T : String; Rewritten : Boolean := False) return String is
             R : U;
             K : Natural := T'First;
@@ -7489,7 +7505,7 @@ Plain_Scope;
                               Append (Buf, LF);
                            end;
                         when B_Tree =>
-                           --  `-> template`: the tree of the rule is as if the template, parsed by the rule itself,
+                           --  `->> template`: the tree of the rule is as if the template, parsed by the rule itself,
                            --  had matched.  The input is not touched and the position stays after the pattern.  The
                            --  template is built as text (in the arena, so that the strings of a tree live as long as
                            --  the tree) and the node is cleared: a tree, the struct; a tape, back to where the rule
@@ -7506,11 +7522,11 @@ Plain_Scope;
                            begin
                               if (not Tape and then Acc /= "r.") or else (Tape and then Acc = "r.") then
                                  raise HBNF_Grammar.Parse_Error with
-                                   "rule `" & To_String (Rules (Owner).Name) & "` has a `->` and its node is not a "
-                                   & "node of the tree or an entry of the tape: `->` is not built for a rule with an %emit "
+                                   "rule `" & To_String (Rules (Owner).Name) & "` has a `->>` and its node is not a "
+                                   & "node of the tree or an entry of the tape: `->>` is not built for a rule with an %emit "
                                    & "of its own, for `layout tailq` or for `layout rb`";
                               end if;
-                              --  where rewrites nest, the text this one stands for is kept, for a `->` around it
+                              --  where rewrites nest, the text this one stands for is kept, for a `->>` around it
                               Append (Buf, Ind & "{ " & (if Nested then Span_Of (Seg) else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
                               Append (Buf, LF);
                               Append (Buf, Template_Stmts (To_String (E.Code), Rewritten => Nested));
@@ -7552,6 +7568,37 @@ Plain_Scope;
                               Append (Buf, LF);
                               Append (Buf, Ind & "}");
                               Append (Buf, LF);
+                           end;
+                        when B_Yield =>
+                           --  `-> template`: the rule yields the text of the template.  Nothing reads it: it is the member
+                           --  `str` of the node, the other members cleared, and, where a tag stands over it, the text kept
+                           --  over the span the rule matched.
+                           declare
+                              RN : constant String := C_Name (To_String (Rules (Owner).Name));
+                              Nested : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
+                              Info : constant Rule_Info := Analyze (Rules, Owner);
+                           begin
+                              if HBNF_Grammar.Layout = "tape" or else Acc /= "r." then
+                                 raise HBNF_Grammar.Parse_Error with
+                                  "rule `" & To_String (Rules (Owner).Name) & "` has a `->` and its node is not a node of "
+                                   & "the tree: `->` is not built for `layout tape`, `layout tailq` or `layout rb`";
+                              end if;
+                              Append (Buf, Ind & "{ " & (if Nested then Span_Of (Seg) else "") & "hbnf_sb sb_ = { 0, 0, 0 };" & LF);
+                              Append (Buf, Template_Stmts (To_String (E.Code), Rewritten => Nested));
+                              Append (Buf, Ind & "  { char *t_ = (char *)hbnf_alloc (sb_.n + 1);" & LF
+                                & Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
+                                & Ind & "    t_[sb_.n] = 0;  free (sb_.s);" & LF);
+                              for M of Info.Members loop
+                                 if To_String (M.Name) /= "str" then
+                                    Append (Buf, Ind & "    memset (&r." & C_Field (To_String (M.Name)) & ", 0, sizeof r."
+                                      & C_Field (To_String (M.Name)) & ");" & LF);
+                                 end if;
+                              end loop;
+                              Append (Buf, Ind & "    r.str = " & (if Views_On then "hbnf_mkstr (t_, sb_.n)" else "t_") & ";" & LF);
+                              if Nested then
+                                 Append (Buf, Ind & "    hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF);
+                              end if;
+                              Append (Buf, Ind & "  }" & LF & Ind & "}" & LF);
                            end;
                         when B_Switch =>
                            if E.Path = Null_Unbounded_String then

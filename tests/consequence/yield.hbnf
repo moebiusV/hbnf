@@ -1,0 +1,30 @@
+; `->`: the rule yields the text of the template, as the member `str` of its node, and nothing reads that text, so it
+; need not be a sentence of the grammar.  A tag over such a rule holds what it yielded, the text between kept as it was.
+;   doc      a list of enums, each rewritten, inside one rewrite of the whole
+;   variant  a C function in the template
+;   q        a rewrite that is given up: `name "!"` does not come, and `raw "?"` reads the same text as it was
+prefix none
+whitespace none
+
+{
+#include <stdlib.h>
+#include <string.h>
+static char *lower(const char *s, size_t n) {
+    char *r = (char *)malloc(n + 1);
+    size_t i;
+    for (i = 0; i < n; i++) r[i] = (s[i] >= 'A' && s[i] <= 'Z') ? (char)(s[i] + 32) : s[i];
+    r[n] = 0;
+    return r;
+}
+}
+
+doc     = "<" *item as V ">"            -> "pub {\n" V "}\n"
+item    = "(" *variant as V ")"         -> "enum { " V "};"
+        | "'" q
+        | "[" *item "]"
+variant = name as N ";"                 -> lower(N) ", "
+q       = name "!"
+        | raw "?"
+name    = 1*0x41..0x5A as N             -> "n_" lower(N)
+        | "n_" 1*0x61..0x7A
+raw     = 1*0x41..0x5A

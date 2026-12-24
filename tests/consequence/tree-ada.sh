@@ -1,4 +1,4 @@
-# `->` in the Ada backend: sourced by tests/consequence.sh (it sets $CLI, $W, $fail, $total; cwd is the repo root).
+# `->>` in the Ada backend: sourced by tests/consequence.sh (it sets $CLI, $W, $fail, $total; cwd is the repo root).
 # tests/consequence/tree.hbnf is generated as Ada, built with tests/consequence/tree-driver.adb and every case of
 # tree-cases.txt is run; then what the backend does not do (layout tape, a fact or a function in the template) is
 # refused with the rule named.  The compile needs gnatmake: the host's, else the container ada-toolchain:edge
@@ -38,15 +38,15 @@ EOS
 			echo "consequence: FAIL (tree: the Ada does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1
 		fi
 	fi
-	"$CLI" tests/consequence/tree.hbnf --backend=ada --layout=tape 2>&1 > /dev/null | grep -q 'has a `->` and `layout tape`' \
-		|| { echo "consequence: FAIL (Ada does not refuse -> with layout tape)"; fail=1; }
-	printf 'prefix none\nwhitespace none\ndoc = "a" as T -> f(T)\n' > "$W/tree-ada-fn.hbnf"
+	"$CLI" tests/consequence/tree.hbnf --backend=ada --layout=tape 2>&1 > /dev/null | grep -q 'has a `->>` and `layout tape`' \
+		|| { echo "consequence: FAIL (Ada does not refuse ->> with layout tape)"; fail=1; }
+	printf 'prefix none\nwhitespace none\ndoc = "a" as T ->> f(T)\n' > "$W/tree-ada-fn.hbnf"
 	"$CLI" "$W/tree-ada-fn.hbnf" --backend=ada 2>&1 > /dev/null | grep -q 'rule `doc` has a consequence' \
-		|| { echo "consequence: FAIL (Ada does not refuse a function in a -> template, naming the rule)"; fail=1; }
-	printf 'prefix none\nwhitespace none\ndoc = "a" as T -> T.attr\n' > "$W/tree-ada-fact.hbnf"
+		|| { echo "consequence: FAIL (Ada does not refuse a function in a ->> template, naming the rule)"; fail=1; }
+	printf 'prefix none\nwhitespace none\ndoc = "a" as T ->> T.attr\n' > "$W/tree-ada-fact.hbnf"
 	# a fact makes it a grammar with a context, which the Ada backend refuses before it reaches the rule (hbnf_compilable.adb)
 	"$CLI" "$W/tree-ada-fact.hbnf" --backend=ada > /dev/null 2> "$W/tree-ada-fact.err" \
-		&& { echo "consequence: FAIL (Ada does not refuse a fact in a -> template)"; fail=1; }
+		&& { echo "consequence: FAIL (Ada does not refuse a fact in a ->> template)"; fail=1; }
 	grep -q 'context' "$W/tree-ada-fact.err" \
-		|| { echo "consequence: FAIL (a fact in a -> template for Ada is refused without saying why)"; fail=1; }
+		|| { echo "consequence: FAIL (a fact in a ->> template for Ada is refused without saying why)"; fail=1; }
 fi

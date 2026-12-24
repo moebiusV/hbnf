@@ -515,6 +515,19 @@ package body HBNF_IR is
             end loop;
          end;
       end if;
+      --  `-> template`: the text the rule yields is a member of its node, of the built-in type `str`
+      if (for some E of Els => E.Kind = Block and then E.Op = B_Yield) then
+         declare
+            Str : constant Unbounded_String := To_Unbounded_String ("str");
+         begin
+            if HBNF_Shape.Contains (Members, Str) then
+               raise Parse_Error with
+                 "rule `" & To_String (Rules (Idx).Name) & "` has a `->` and names `str`, which is the member that holds "
+                 & "the text it yields: call that part of the pattern by another rule's name";
+            end if;
+            Members.Append (HBNF_Shape.Member'(Name => Str, Is_List => False, Partial => False));
+         end;
+      end if;
    end Collect_Fields;
 
    function Branch_Members (Rules : Rule_Vectors.Vector; Idx : Positive) return HBNF_Shape.Branch_Vectors.Vector is

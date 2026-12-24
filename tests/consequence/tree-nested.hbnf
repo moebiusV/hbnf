@@ -1,4 +1,4 @@
-; `->` whose tags hold text that another `->` rewrote (CONTEXTS.md section 30): the tag holds the rewritten text, read once.
+; `->>` whose tags hold text that another `->>` rewrote (CONTEXTS.md section 30): the tag holds the rewritten text, read once.
 ;   low   rewrites a small letter to its capital
 ;   item  `(..)` becomes `{V|V}` of what V holds, so a level of nesting shows the level under it
 ;   q     a rewrite that is given up: `low "!"` does not come, and `raw "?"` reads the same letter as it was
@@ -34,9 +34,9 @@ static char *twice(const char *s, size_t n) {
 }
 }
 
-doc   = "<" *item as V ">"       -> "[" caps(V) "]"
+doc   = "<" *item as V ">"       ->> "[" caps(V) "]"
       | "[" *item "]"
-item  = "(" *item as V ")"       -> "{" twice(V) "}"
+item  = "(" *item as V ")"       ->> "{" twice(V) "}"
       | "{" *item "|" *item "}"
       | "^" %scope *inner "$"
       | "'" q
@@ -46,7 +46,7 @@ inner = "@" raw as N             => names += N
       | item
 q     = low "!"
       | raw "?"
-low   = 0x61..0x7a as L          -> upper(L)
+low   = 0x61..0x7a as L          ->> upper(L)
       | 0x41..0x5a
 raw   = 0x61..0x7a
 up    = 0x41..0x5a

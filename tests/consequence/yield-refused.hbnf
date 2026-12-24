@@ -1,0 +1,4 @@
+; `->` in a grammar of the other backends: refused, by rule name
+prefix none
+whitespace none
+doc = "a" as A -> A
