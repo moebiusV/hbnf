@@ -353,7 +353,8 @@ cond    = name as A " > " num as B " AND " num as C ->> A " > " B " AND " A " > 
 
 **Rewrites inside rewrites.**  A tag holds the text it was kept from, with what every `->` or `->>` inside it made of that text in
 place of what that rule matched; the text between them is kept as it was.  So in `enum`, `V` holds the variants as `variant`
-yielded them, and a function in the template is given the same.  A rewrite in an alternative that is given up is forgotten.  A
+yielded them, and a function in the template is given the same.  What a `->>` made is its template as built: a rewrite that
+happens while that template is read is not put back into it.  A rewrite in an alternative that is given up is forgotten.  A
 grammar where a tag stands over another rewrite is read by the C backend only.  Each rewrite copies the text of its tags, so the
 text of a deeply nested one is copied once for each level above it.
 

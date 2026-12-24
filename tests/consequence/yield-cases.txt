@@ -5,3 +5,4 @@
 <'AB!>	pub {\n'n_ab!}\n
 <'AB?>	pub {\n'AB?}\n
 <(A)>	error
+{(kA)(kB;)}	[Bn_aAn_b]
