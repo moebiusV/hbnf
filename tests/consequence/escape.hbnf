@@ -1,0 +1,6 @@
+; A `\"` in the string of a template does not close it: the `[ ] | % ;` after it are still part of the string (they end a
+; consequence outside one).
+prefix none
+whitespace none
+doc = "q" => "\"a[x]|%;\""
+    | 0x22 "a[x]|%;" 0x22

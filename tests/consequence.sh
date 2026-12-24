@@ -3,6 +3,7 @@
 #   names.hbnf   `set += tag` and `set -= tag` on a context
 #   macros.hbnf  facts (`tag.attr = tag`) and a rewrite (`=> template [with tag.attr = tag]`): the match is replaced
 #                and the parse (in C) goes on reading at the start of the new text
+#   escape.hbnf  `\"` in the string of a template
 # Each grammar is built with the checker of corpus/c/check.c and run on each case of its file (ok or bad); `run`
 # below says which other backends are also run, and which must refuse a form, by rule name.
 #   HBNF=/path/to/hbnf sh tests/consequence.sh      (default ./hbnf)
@@ -109,6 +110,7 @@ run macros define rza
 run macros-rewind define rza
 run macros-hide macro-use
 run fn ''
+run escape doc rza
 
 # a rewrite that never ends runs as long as it runs (the standards set no limit: HBNF_MAX_REREAD and HBNF_MAX_REWORK are 0 unless a user sets them
 # with -D); with them set it stops, with `=>` and with `=>>`, on a short text and on a long one, in a few seconds

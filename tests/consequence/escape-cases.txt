@@ -1,0 +1,3 @@
+ok	q
+ok	"a[x]|%;"
+bad	"a"

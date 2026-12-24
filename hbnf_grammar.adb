@@ -1374,7 +1374,9 @@ package body HBNF_Grammar is
             begin
                if Quoted then
                   exit when C in ASCII.LF | ASCII.CR;
-                  if C = '"' then
+                  if C = '\' and then J < Text'Last and then Text (J + 1) not in ASCII.LF | ASCII.CR then
+                     J := J + 1;          --  `\"` does not close the string
+                  elsif C = '"' then
                      Quoted := False;
                   end if;
                elsif C = '"' then
@@ -6274,13 +6276,18 @@ package body HBNF_Grammar is
 
       --  where Pat first stands in S outside quotes, 0 if it does not
       function Find_Outside (S : String; Pat : String) return Natural is
-         Quoted : Boolean := False;
+         Quoted  : Boolean := False;
+         Escaped : Boolean := False;     --  the character after a `\` in a string
       begin
          if S'Length < Pat'Length then
             return 0;
          end if;
          for K in S'First .. S'Last - Pat'Length + 1 loop
-            if S (K) = '"' then
+            if Escaped then
+               Escaped := False;
+            elsif Quoted and then S (K) = '\' then
+               Escaped := True;
+            elsif S (K) = '"' then
                Quoted := not Quoted;
             elsif not Quoted and then S (K .. K + Pat'Length - 1) = Pat then
                return K;
@@ -6556,6 +6563,7 @@ package body HBNF_Grammar is
          Start : Natural := Raw'First;
          Depth : Natural := 0;
          Quoted : Boolean := False;
+         Escaped : Boolean := False;
       begin
          Next (P);
          if Tree then
@@ -6566,7 +6574,11 @@ package body HBNF_Grammar is
             declare
                C : constant Character := Raw (K);
             begin
-               if Quoted then
+               if Escaped then
+                  Escaped := False;
+               elsif Quoted and then C = '\' then
+                  Escaped := True;
+               elsif Quoted then
                   Quoted := C /= '"';
                elsif C = '"' then
                   Quoted := True;
