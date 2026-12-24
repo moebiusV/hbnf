@@ -1,0 +1,10 @@
+; `%where { }` is given the text from where its alternative began, also when the alternatives of a rule begin alike
+prefix none
+whitespace none
+{
+#include <string.h>
+}
+doc  = *item
+item = "(" "a" name %where { return len == 3 && !memcmp(text, "(ax", 3); } ")"
+     | "(" "b" name %where { return len == 3 && !memcmp(text, "(by", 3); } ")"
+name = 0x78..0x7a

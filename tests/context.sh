@@ -50,4 +50,20 @@ END
 cc -Wall -Werror=implicit-function-declaration -o "$W/n" "$W/n_main.c" 2> "$W/cc.txt" \
     || { echo "context: FAIL (wherenoctx compile)"; head -8 "$W/cc.txt"; exit 1; }
 "$W/n" || { echo "context: FAIL (wherenoctx: the %where did not decide, status $?)"; exit 1; }
+"$CLI" tests/context/wherealt.hbnf --backend=c > "$W/a.c" 2> "$W/err" \
+    || { echo "context: FAIL (wherealt generate: $(head -c 300 "$W/err"))"; exit 1; }
+cat > "$W/a_main.c" <<'END'
+#include <string.h>
+#include "a.c"
+int main(void) {
+    static struct doc_list t;
+    char err[256];
+    size_t l, c;
+    if (!parse_text("(ax)(by)", &t, err, sizeof err, &l, &c)) return 1;
+    return parse_text("(ay)", &t, err, sizeof err, &l, &c) ? 2 : 0;
+}
+END
+cc -std=gnu11 -w -D_GNU_SOURCE -I runtime -o "$W/a" "$W/a_main.c" 2> "$W/cc.txt" \
+    || { echo "context: FAIL (wherealt compile)"; head -8 "$W/cc.txt"; exit 1; }
+"$W/a" || { echo "context: FAIL (wherealt: a %where of alternatives that begin alike was not given the whole alternative, status $?)"; exit 1; }
 echo "context: OK (cast or product by what A is)"

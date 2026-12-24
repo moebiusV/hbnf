@@ -84,7 +84,7 @@ val    = datum %bind { ix_val(text, len); }
 formals = "(" bg *( formal bg ) ")" | binder
 dname  = "'" part | "#'" part | part
 
-; definitions: the kind says what the form defines.  One rule for each shape (hbnf takes what the alternatives of a rule begin with out of its %bind text).
+; definitions: the kind says what the form defines.  One rule for each shape.
 kw-fun    = ( "defun" | "defsubst" | "define-minor-mode" | "define-derived-mode" | "define-generic-mode" | "cl-defun" | "cl-defsubst" | "defgeneric" | "cl-defgeneric" ) !symch
 kw-macro  = ( "defmacro" | "cl-defmacro" ) !symch
 kw-method = ( "defmethod" | "cl-defmethod" ) !symch
@@ -154,7 +154,8 @@ dolistform = "(" bg ( "dolist" | "dotimes" ) !symch bg1 %scope "(" bg binder *( 
 mvbform  = "(" bg "multiple-value-bind" !symch bg1 %scope "(" bg *( binder bg ) ")" body ")"
 
 ; data: 'x and `x are data (an unquote is code again), and 'name says where the name of a class is written
-quoted = "'" sym %bind { ix_quoted(text, len); } | "'" sdata
+quoted = "'" qname | "'" sdata
+qname  = sym %bind { ix_quoted(text, len); }
 quasi  = "`" qdata
 qdata  = unq | qlist | qblist | chr | strlit | bar | qpre | sym
 unq    = ( "#,@" | "#," | ",@" | "," ) datum
