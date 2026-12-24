@@ -1,0 +1,5 @@
+; A `%where { }` (which sees the text of the sequence so far) in a grammar that declares no context: its functions have to be written all the same, each its own.
+prefix none
+doc  = long %where { return len > 2; } tail %where { return len < 6; }
+tail = 1*0x62
+long = 1*0x61

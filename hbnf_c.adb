@@ -1009,6 +1009,10 @@ package body HBNF_C is
       for I in 1 .. Natural (Rules.Length) loop
          Walk (I, Rules (I).Pattern);
       end loop;
+      --  A `%where { }` with no context declared: its function is wanted, the set of names is not.
+      if not Ctx_On then
+         return To_String (R);
+      end if;
       declare
          V : HBNF_Template.Context := HBNF_Template.View;
       begin
@@ -11881,9 +11885,8 @@ Plain_Scope;
       end loop;
       Append (Res, LF);
       Append (Res, Hosted_Code);       --  the readers of the bit rules
-      if Ctx_On then
-         Append (Res, Context_Runtime (Rules));
-      end if;
+      --  Every grammar: without a context this is only the functions of its `%where { }` blocks, if it has any.
+      Append (Res, Context_Runtime (Rules));
       if HBNF_Grammar.Uses_Reread then
          Append (Res, HBNF_Template.Get ("c_reread"));
          Append (Res, LF);

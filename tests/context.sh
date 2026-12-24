@@ -31,4 +31,23 @@ cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT
 printf 'xyz' > "$W/in.txt"
 "$W/hash" "$W/in.txt" > "$W/hash.out" 2>&1 \
     || { echo "context: FAIL (a name added from a buffer that was overwritten is not found: $(head -c 200 "$W/hash.out"))"; exit 1; }
+
+# a `%where { }` with no context declared (tests/context/wherenoctx.hbnf): it compiles, and the test decides
+"$CLI" tests/context/wherenoctx.hbnf --backend=c > "$W/n.c" 2> "$W/err" \
+    || { echo "context: FAIL (wherenoctx generate: $(head -c 300 "$W/err"))"; exit 1; }
+cat > "$W/n_main.c" <<'END'
+#include <string.h>
+#include "n.c"
+int main(void) {
+    doc_t t;
+    char err[256];
+    size_t l, c;
+    if (!parse_text("aaab", &t, err, sizeof err, &l, &c)) return 1;
+    if (parse_text("aab", &t, err, sizeof err, &l, &c)) return 2;
+    return parse_text("aaabbb", &t, err, sizeof err, &l, &c) ? 3 : 0;
+}
+END
+cc -Wall -Werror=implicit-function-declaration -o "$W/n" "$W/n_main.c" 2> "$W/cc.txt" \
+    || { echo "context: FAIL (wherenoctx compile)"; head -8 "$W/cc.txt"; exit 1; }
+"$W/n" || { echo "context: FAIL (wherenoctx: the %where did not decide, status $?)"; exit 1; }
 echo "context: OK (cast or product by what A is)"
