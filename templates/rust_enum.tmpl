@@ -1,0 +1,5 @@
+#[derive(Default)]
+pub enum {{&name}} {
+{{#items}}{{#first}}    #[default]
+{{/first}}    {{&ident}}{{&init}},
+{{/items}}}
