@@ -63,7 +63,7 @@ int main(void) {
     return parse_text("(ay)", &t, err, sizeof err, &l, &c) ? 2 : 0;
 }
 END
-cc -std=gnu11 -w -D_GNU_SOURCE -I runtime -o "$W/a" "$W/a_main.c" 2> "$W/cc.txt" \
+cc -std=gnu11 -Wall -Werror=implicit-function-declaration -D_GNU_SOURCE -I runtime -o "$W/a" "$W/a_main.c" 2> "$W/cc.txt" \
     || { echo "context: FAIL (wherealt compile)"; head -8 "$W/cc.txt"; exit 1; }
 "$W/a" || { echo "context: FAIL (wherealt: a %where of alternatives that begin alike was not given the whole alternative, status $?)"; exit 1; }
 echo "context: OK (cast or product by what A is)"
