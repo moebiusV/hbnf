@@ -20,7 +20,6 @@ with HBNF_Compilable;
 with HBNF_Tree_Sitter;
 with HBNF_C;
 with HBNF_IR;
-with HBNF_Lang;
 with HBNF_Layout;
 with HBNF_Rust;
 with HBNF_Zig;
@@ -714,7 +713,6 @@ begin
                Types := HBNF_Layout.Apply ("ast", Types);
             end if;
             HBNF_IR.Install_Program (Rules, Types);
-            HBNF_Lang.Run (B, Rules, Types);
          end;
          HBNF_Compilable.Check (Rules, B);
          if B = "c" then

@@ -45,7 +45,7 @@ static int rs_name(const char *s, size_t n) {
         char *from = rs_unquote(a, (size_t)(b - a + 1)), *to = rs_unquote(c, (size_t)(e - c));
         size_t i;
         for (i = 0; i < rs_nnames; i++)
-            if (strcmp(rs_names[i].from, from) == 0) { free(from); free(to); return 1; }
+            if (strcmp(rs_names[i].from, from) == 0) { free(rs_names[i].to); rs_names[i].to = to; free(from); return 1; }
         if (rs_nnames == rs_cnames) {
             rs_cnames = rs_cnames ? 2 * rs_cnames : 64;
             rs_names = realloc(rs_names, rs_cnames * sizeof *rs_names);

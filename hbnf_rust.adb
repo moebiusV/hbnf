@@ -762,6 +762,24 @@ package body HBNF_Rust is
       for I in 1 .. N loop
          Infos.Append (Analyze (Rules, I));
       end loop;
+      --  The enums are written by the language (languages/rust), all in one run over their types, here so that a caller of the
+      --  library has them too.
+      declare
+         Enums : constant HBNF_IR.Node_Access := HBNF_IR.Make ("types");
+      begin
+         for I in 1 .. N loop
+            if Infos (I).Kind = Enum then
+               declare
+                  T : constant HBNF_IR.Node_Access := HBNF_IR.Make ("type");
+               begin
+                  HBNF_IR.Sym (T, To_String (Rules (I).Name));
+                  HBNF_IR.Add (T, HBNF_IR.Enum_Type (Rules, I));
+                  HBNF_IR.Add (Enums, T);
+               end;
+            end if;
+         end loop;
+         HBNF_Lang.Run ("rust", Rules, Enums);
+      end;
       declare
          R : HBNF_Compilable.Edge_Vectors.Vector :=
            HBNF_Compilable.Back_Edges (N, By_Value_Edges);
