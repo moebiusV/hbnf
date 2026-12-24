@@ -4,47 +4,86 @@
 #include <string.h>
 #include <stdio.h>
 
-/* the enum being printed: its name, and for the values written out, the number of the variant before */
+/* the enum being printed */
 static char *rs_base;
-static long rs_prev;
-static int rs_first;
 static int rs_start(const char *s, size_t n) {
     const char *p = s + n;
     while (p > s && p[-1] != ' ' && p[-1] != '\n') p--;
-    if (rs_base && strlen(rs_base) == (size_t)(s + n - p) && memcmp(rs_base, p, (size_t)(s + n - p)) == 0) return 1;
     free(rs_base);
     rs_base = (char *)malloc((size_t)(s + n - p) + 1);
     memcpy(rs_base, p, (size_t)(s + n - p));
     rs_base[s + n - p] = 0;
-    rs_prev = -1;
-    rs_first = 1;
     return 1;
 }
-/* a variant of the declaration: the number is written when it is not the one before plus 1; the first variant is the default */
-static char *rs_decl(const char *i, size_t in, const char *v, size_t vn) {
-    char *r = (char *)malloc(in + vn + 80), init[40] = "";
-    if (*v != '-') {
-        long x = strtol(v, 0, 10);
-        if (x != rs_prev + 1) sprintf(init, " = %ld", x);
-        rs_prev = x;
+typedef struct { char *s; size_t n, cap; } rs_text;
+static void rs_add(rs_text *t, const char *s, size_t n) {
+    if (t->n + n + 1 > t->cap) {
+        t->cap = 2 * (t->n + n) + 64;
+        t->s = (char *)realloc(t->s, t->cap);
     }
-    sprintf(r, "(s \"%s    %.*s%s,\\n\")", rs_first ? "    #[default]\\n" : "", (int)in, i, init);
-    rs_first = 0;
-    (void)vn;
-    return r;
+    memcpy(t->s + t->n, s, n);
+    t->n += n;
+    t->s[t->n] = 0;
 }
-static char *rs_from(const char *i, size_t in, const char *v, size_t vn) {
-    size_t n = strlen(rs_base) + in + vn + 80;
-    char *r = (char *)malloc(n);
-    snprintf(r, n, "(s \"            %.*s => Some(%s::%.*s),\\n\")", *v == '-' ? 2 : (int)vn, *v == '-' ? "-1" : v, rs_base, (int)in, i);
-    return r;
+static void rs_adds(rs_text *t, const char *s) { rs_add(t, s, strlen(s)); }
+/* the next `(v Ident n)` of the text from *p: the identifier, and the number or `-` */
+static int rs_next(const char **p, const char *end, const char **i, size_t *in, const char **v, size_t *vn) {
+    const char *q = *p;
+    while (q < end && *q != '(') q++;
+    if (q >= end) return 0;
+    q += 2;                                             /* `(v` */
+    while (q < end && (*q == ' ' || *q == '\n')) q++;
+    for (*i = q; q < end && *q != ' ' && *q != '\n'; q++) ;
+    *in = (size_t)(q - *i);
+    while (q < end && (*q == ' ' || *q == '\n')) q++;
+    for (*v = q; q < end && *q != ' ' && *q != '\n' && *q != ')'; q++) ;
+    *vn = (size_t)(q - *v);
+    while (q < end && *q != ')') q++;
+    *p = q < end ? q + 1 : q;
+    return 1;
 }
-static char *rs_to(const char *i, size_t in, const char *v, size_t vn) {
-    size_t n = strlen(rs_base) + in + vn + 80;
-    char *r = (char *)malloc(n);
-    snprintf(r, n, "(s \"            %s::%.*s => %.*s,\\n\")", rs_base, (int)in, i, *v == '-' ? 2 : (int)vn, *v == '-' ? "-1" : v);
-    return r;
+/* the variants of the declaration: a number is written when it is not the one before plus 1; the first one is the default */
+static char *rs_decls(const char *s, size_t n) {
+    const char *p = s, *end = s + n, *i, *v;
+    size_t in, vn;
+    long prev = -1;
+    int first = 1;
+    rs_text t = { 0, 0, 0 };
+    rs_add(&t, "", 0);
+    while (rs_next(&p, end, &i, &in, &v, &vn)) {
+        if (first) rs_adds(&t, "    #[default]\n");
+        first = 0;
+        rs_adds(&t, "    ");
+        rs_add(&t, i, in);
+        if (*v != '-') {
+            long x = strtol(v, 0, 10);
+            if (x != prev + 1) { char init[40]; sprintf(init, " = %ld", x); rs_adds(&t, init); }
+            prev = x;
+        }
+        rs_adds(&t, ",\n");
+    }
+    return t.s;
 }
+/* the arms of from_u64 (from true) or of to_u64 */
+static char *rs_arms(const char *s, size_t n, int from) {
+    const char *p = s, *end = s + n, *i, *v;
+    size_t in, vn;
+    rs_text t = { 0, 0, 0 };
+    rs_add(&t, "", 0);
+    while (rs_next(&p, end, &i, &in, &v, &vn)) {
+        if (*v == '-') { v = "-1"; vn = 2; }
+        rs_adds(&t, "            ");
+        if (from) { rs_add(&t, v, vn); rs_adds(&t, " => Some("); }
+        rs_adds(&t, rs_base);
+        rs_adds(&t, "::");
+        rs_add(&t, i, in);
+        if (from) rs_adds(&t, "),\n");
+        else { rs_adds(&t, " => "); rs_add(&t, v, vn); rs_adds(&t, ",\n"); }
+    }
+    return t.s;
+}
+static char *rs_from(const char *s, size_t n) { return rs_arms(s, n, 1); }
+static char *rs_to(const char *s, size_t n) { return rs_arms(s, n, 0); }
 
 
 #include <stdint.h>
@@ -53,11 +92,6 @@ static char *rs_to(const char *i, size_t in, const char *v, size_t vn) {
 #include <stdlib.h>
 #include <string.h>
 
-/* A string in the tree: a pointer and a length into the input, packed in 8 bytes so a
-   field costs what a pointer does.  The tree borrows the text, which must outlive it.
-   hbnf_sp(v) is the text and hbnf_sn(v) its length; a string of 65535 bytes or more is
-   copied, NUL-terminated, and has the length 0xFFFF in the word. */
-typedef uint64_t hbnf_str;   /* the address in the low 48 bits, the length in the high 16 */
 /* Out of memory in a small allocation (an arena chunk, the string
    scratch, a node): stop, as parse.y's lexer does with err(1, ...).  The
    token array, the one large allocation, fails the parse instead. */
@@ -205,33 +239,6 @@ static void hbnf_str_put(char c) {
     }
     hbnf_scratch[hbnf_scratch_len++] = c;
 }
-static inline const char *hbnf_sp(hbnf_str v) { return (const char *)(uintptr_t)(v & 0xFFFFFFFFFFFFull); }
-static inline size_t hbnf_sn(hbnf_str v) { size_t n = (size_t)(v >> 48); return n == 0xFFFF ? strlen(hbnf_sp(v)) : n; }
-static inline hbnf_str hbnf_mkstr(const char *s, size_t n) {
-    if (n >= 0xFFFF) { s = hbnf_str_append(s, n); n = 0xFFFF; }
-    return (hbnf_str)(uintptr_t)s | ((hbnf_str)n << 48);
-}
-/* A quoted string s[0..n) as a view of its content: the text itself unless a
-   backslash has to be undone, the one case that is copied. */
-__attribute__((unused))
-static hbnf_str hbnf_str_value_v(const char *s, size_t n) {
-    size_t i, m;
-    const char *r;
-    for (i = 1; i + 1 < n; i++) if (s[i] == '\\') break;
-    if (i + 1 >= n) return hbnf_mkstr(s + 1, n >= 2 ? n - 2 : 0);
-    hbnf_scratch_len = 0;
-    for (i = 1; i + 1 < n; i++) {
-        if (s[i] == '\\') {
-            i++;
-            if (s[i] == '\n') continue;   /* backslash-newline: dropped */
-        }
-        hbnf_str_put(s[i]);
-    }
-    m = hbnf_scratch_len;
-    r = hbnf_str_append(hbnf_scratch, m);
-    hbnf_scratch_len = 0;
-    return hbnf_mkstr(r, m);
-}
 static void free_arena(void) {
     while (hbnf_arena) {
         hbnf_chunk *n = hbnf_arena->next;
@@ -249,15 +256,12 @@ static void free_arena(void) {
     hbnf_scratch_len = hbnf_scratch_cap = 0;
 }
 
+typedef struct top_s top_t;
 typedef struct form_s form_t;
 typedef struct plain_s plain_t;
 typedef struct bits_s bits_t;
-typedef struct decl_s decl_t;
-typedef struct from_s from_t;
-typedef struct farm_s farm_t;
-typedef struct to_s to_t;
-typedef struct tarm_s tarm_t;
 typedef struct v_s v_t;
+typedef struct arm_s arm_t;
 typedef struct form_1_s form_1_t;
 struct form_1_list { struct form_1_s *head; };
 typedef struct form_2_s form_2_t;
@@ -270,66 +274,54 @@ typedef struct bits_1_s bits_1_t;
 struct bits_1_list { struct bits_1_s *head; };
 typedef struct bits_2_s bits_2_t;
 struct bits_2_list { struct bits_2_s *head; };
-typedef struct from_1_s from_1_t;
-struct from_1_list { struct from_1_s *head; };
-typedef struct to_1_s to_1_t;
-struct to_1_list { struct to_1_s *head; };
 
-typedef form_t top_t;
+typedef const char * value_t;
 
-typedef hbnf_str value_t;
+typedef const char * ws_t;
 
-typedef hbnf_str ws_t;
+typedef const char * symchar_t;
 
-typedef hbnf_str symchar_t;
+typedef const char * string_t;
 
-typedef hbnf_str string_t;
+typedef const char * strchar_t;
 
-typedef hbnf_str strchar_t;
+typedef const char * HEX_t;
 
-typedef hbnf_str HEX_t;
+typedef const char * not_x0_21_23_5B_5D_10FFFF_t;
 
-typedef hbnf_str not_x0_21_23_5B_5D_10FFFF_t;
+typedef const char * word_t;
 
-typedef hbnf_str word_t;
+typedef const char * int_t;
 
-typedef hbnf_str int_t;
+typedef const char * str_t;
 
-typedef hbnf_str str_t;
+typedef const char * symchar_x23_27_t;
 
-typedef hbnf_str symchar_x23_27_t;
+typedef const char * symchar_x2A_3A_t;
 
-typedef hbnf_str symchar_x2A_3A_t;
+typedef const char * symchar_x3C_5B_t;
 
-typedef hbnf_str symchar_x3C_5B_t;
+typedef const char * symchar_x5D_7E_t;
 
-typedef hbnf_str symchar_x5D_7E_t;
+typedef const char * symchar_x80_10FFFF_t;
 
-typedef hbnf_str symchar_x80_10FFFF_t;
+typedef const char * sym_t;
 
-typedef hbnf_str sym_t;
+typedef const char * sym_2_t;
 
-typedef hbnf_str sym_2_t;
+typedef const char * sym_3_t;
 
-typedef hbnf_str sym_3_t;
+typedef const char * sym_4_t;
 
-typedef hbnf_str sym_4_t;
+typedef const char * sym_5_t;
 
-typedef hbnf_str sym_5_t;
-
-typedef hbnf_str sym_6_t;
-
-typedef hbnf_str sym_7_t;
-
-typedef hbnf_str op_t;
+typedef const char * op_t;
 
 struct form_s {
     unsigned short _alt;   /* the alternative taken, from 1: only its fields are set, and fields of different alternatives share space */
     union {
     plain_t *plain;
     bits_t *bits;
-    from_t *from;
-    to_t *to;
     op_t op;
     };
     struct form_1_list form_1;
@@ -341,6 +333,7 @@ struct plain_s {
     sym_2_t sym_2;
     struct plain_1_list plain_1;
     struct plain_2_list plain_2;
+    const char * str;
 };
 
 struct bits_s {
@@ -348,51 +341,17 @@ struct bits_s {
     sym_3_t sym_3;
     struct bits_1_list bits_1;
     struct bits_2_list bits_2;
-};
-
-typedef enum {
-    DECL_OP1   /* ( */
-} decl_kind_t;
-struct decl_s {
-    decl_kind_t kind;
-    sym_t sym;
-    sym_4_t sym_4;
-    string_t string;
-};
-
-struct from_s {
-    sym_t sym;
-    struct from_1_list from_1;
-};
-
-typedef enum {
-    FARM_OP1   /* ( */
-} farm_kind_t;
-struct farm_s {
-    farm_kind_t kind;
-    sym_t sym;
-    sym_5_t sym_5;
-    string_t string;
-};
-
-struct to_s {
-    sym_t sym;
-    struct to_1_list to_1;
-};
-
-typedef enum {
-    TARM_OP1   /* ( */
-} tarm_kind_t;
-struct tarm_s {
-    tarm_kind_t kind;
-    sym_t sym;
-    sym_6_t sym_6;
-    string_t string;
+    const char * str;
 };
 
 struct v_s {
     sym_t sym;
-    sym_7_t sym_7;
+    sym_4_t sym_4;
+};
+
+struct arm_s {
+    sym_t sym;
+    sym_5_t sym_5;
 };
 
 struct form_1_s {
@@ -407,76 +366,60 @@ struct form_2_s {
 
 struct plain_1_s {
     struct plain_1_s *_link;
-    decl_t decl;
+    v_t v;
 };
 
 struct plain_2_s {
     struct plain_2_s *_link;
-    v_t v;
+    arm_t arm;
 };
 
 struct bits_1_s {
     struct bits_1_s *_link;
-    decl_t decl;
+    v_t v;
 };
 
 struct bits_2_s {
     struct bits_2_s *_link;
-    v_t v;
+    arm_t arm;
 };
 
-struct from_1_s {
-    struct from_1_s *_link;
-    farm_t farm;
-};
-
-struct to_1_s {
-    struct to_1_s *_link;
-    tarm_t tarm;
+struct top_s {
+    form_t form;
+    const char * str;
 };
 
 /* ---- AST traversal (visit) and transform (map) ---- */
 typedef enum {
+    NODE_TOP,
     NODE_FORM,
     NODE_PLAIN,
     NODE_BITS,
-    NODE_DECL,
-    NODE_FROM,
-    NODE_FARM,
-    NODE_TO,
-    NODE_TARM,
     NODE_V,
+    NODE_ARM,
     NODE_FORM_1,
     NODE_FORM_2,
     NODE_PLAIN_1,
     NODE_PLAIN_2,
     NODE_BITS_1,
-    NODE_BITS_2,
-    NODE_FROM_1,
-    NODE_TO_1
+    NODE_BITS_2
 } node_kind_t;
 
 typedef void (*visit_fn)(const void *node, node_kind_t kind, void *ctx);
 typedef void (*map_fn)(void *node, node_kind_t kind, void *ctx);
 
+static void __attribute__((unused)) visit_top(const top_t *, visit_fn f, void *ctx);
+static void __attribute__((unused)) map_top(top_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_form(const form_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_form(form_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_plain(const plain_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_plain(plain_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_bits(const bits_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_bits(bits_t *, map_fn f, void *ctx);
-static void __attribute__((unused)) visit_decl(const decl_t *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_decl(decl_t *, map_fn f, void *ctx);
-static void __attribute__((unused)) visit_from(const from_t *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_from(from_t *, map_fn f, void *ctx);
-static void __attribute__((unused)) visit_farm(const farm_t *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_farm(farm_t *, map_fn f, void *ctx);
-static void __attribute__((unused)) visit_to(const to_t *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_to(to_t *, map_fn f, void *ctx);
-static void __attribute__((unused)) visit_tarm(const tarm_t *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_tarm(tarm_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_v(const v_t *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_v(v_t *, map_fn f, void *ctx);
+static void __attribute__((unused)) visit_arm(const arm_t *, visit_fn f, void *ctx);
+static void __attribute__((unused)) map_arm(arm_t *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_form_1(const struct form_1_list *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_form_1(struct form_1_list *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_form_2(const struct form_2_list *, visit_fn f, void *ctx);
@@ -489,10 +432,18 @@ static void __attribute__((unused)) visit_bits_1(const struct bits_1_list *, vis
 static void __attribute__((unused)) map_bits_1(struct bits_1_list *, map_fn f, void *ctx);
 static void __attribute__((unused)) visit_bits_2(const struct bits_2_list *, visit_fn f, void *ctx);
 static void __attribute__((unused)) map_bits_2(struct bits_2_list *, map_fn f, void *ctx);
-static void __attribute__((unused)) visit_from_1(const struct from_1_list *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_from_1(struct from_1_list *, map_fn f, void *ctx);
-static void __attribute__((unused)) visit_to_1(const struct to_1_list *, visit_fn f, void *ctx);
-static void __attribute__((unused)) map_to_1(struct to_1_list *, map_fn f, void *ctx);
+
+static void visit_top(const top_t *n, visit_fn f, void *ctx) {
+    if (!n) return;
+    f(n, NODE_TOP, ctx);
+    visit_form(&n->form, f, ctx);
+}
+
+static void map_top(top_t *n, map_fn f, void *ctx) {
+    if (!n) return;
+    map_form(&n->form, f, ctx);
+    f(n, NODE_TOP, ctx);
+}
 
 static void visit_form(const form_t *n, visit_fn f, void *ctx) {
     if (!n) return;
@@ -505,12 +456,6 @@ static void visit_form(const form_t *n, visit_fn f, void *ctx) {
         visit_bits(n->bits, f, ctx);
         break;
     case 3:
-        visit_from(n->from, f, ctx);
-        break;
-    case 4:
-        visit_to(n->to, f, ctx);
-        break;
-    case 5:
         visit_form_1(&n->form_1, f, ctx);
         visit_form_2(&n->form_2, f, ctx);
         break;
@@ -528,12 +473,6 @@ static void map_form(form_t *n, map_fn f, void *ctx) {
         map_bits(n->bits, f, ctx);
         break;
     case 3:
-        map_from(n->from, f, ctx);
-        break;
-    case 4:
-        map_to(n->to, f, ctx);
-        break;
-    case 5:
         map_form_1(&n->form_1, f, ctx);
         map_form_2(&n->form_2, f, ctx);
         break;
@@ -570,60 +509,6 @@ static void map_bits(bits_t *n, map_fn f, void *ctx) {
     f(n, NODE_BITS, ctx);
 }
 
-static void visit_decl(const decl_t *n, visit_fn f, void *ctx) {
-    if (!n) return;
-    f(n, NODE_DECL, ctx);
-}
-
-static void map_decl(decl_t *n, map_fn f, void *ctx) {
-    if (!n) return;
-    f(n, NODE_DECL, ctx);
-}
-
-static void visit_from(const from_t *n, visit_fn f, void *ctx) {
-    if (!n) return;
-    f(n, NODE_FROM, ctx);
-    visit_from_1(&n->from_1, f, ctx);
-}
-
-static void map_from(from_t *n, map_fn f, void *ctx) {
-    if (!n) return;
-    map_from_1(&n->from_1, f, ctx);
-    f(n, NODE_FROM, ctx);
-}
-
-static void visit_farm(const farm_t *n, visit_fn f, void *ctx) {
-    if (!n) return;
-    f(n, NODE_FARM, ctx);
-}
-
-static void map_farm(farm_t *n, map_fn f, void *ctx) {
-    if (!n) return;
-    f(n, NODE_FARM, ctx);
-}
-
-static void visit_to(const to_t *n, visit_fn f, void *ctx) {
-    if (!n) return;
-    f(n, NODE_TO, ctx);
-    visit_to_1(&n->to_1, f, ctx);
-}
-
-static void map_to(to_t *n, map_fn f, void *ctx) {
-    if (!n) return;
-    map_to_1(&n->to_1, f, ctx);
-    f(n, NODE_TO, ctx);
-}
-
-static void visit_tarm(const tarm_t *n, visit_fn f, void *ctx) {
-    if (!n) return;
-    f(n, NODE_TARM, ctx);
-}
-
-static void map_tarm(tarm_t *n, map_fn f, void *ctx) {
-    if (!n) return;
-    f(n, NODE_TARM, ctx);
-}
-
 static void visit_v(const v_t *n, visit_fn f, void *ctx) {
     if (!n) return;
     f(n, NODE_V, ctx);
@@ -632,6 +517,16 @@ static void visit_v(const v_t *n, visit_fn f, void *ctx) {
 static void map_v(v_t *n, map_fn f, void *ctx) {
     if (!n) return;
     f(n, NODE_V, ctx);
+}
+
+static void visit_arm(const arm_t *n, visit_fn f, void *ctx) {
+    if (!n) return;
+    f(n, NODE_ARM, ctx);
+}
+
+static void map_arm(arm_t *n, map_fn f, void *ctx) {
+    if (!n) return;
+    f(n, NODE_ARM, ctx);
 }
 
 static void visit_form_1(const struct form_1_list *head, visit_fn f, void *ctx) {
@@ -668,14 +563,14 @@ static void visit_plain_1(const struct plain_1_list *head, visit_fn f, void *ctx
     const plain_1_t *n;
     for (n = (head)->head; n; n = n->_link) {
         f(n, NODE_PLAIN_1, ctx);
-        visit_decl(&n->decl, f, ctx);
+        visit_v(&n->v, f, ctx);
     }
 }
 
 static void map_plain_1(struct plain_1_list *head, map_fn f, void *ctx) {
     plain_1_t *n;
     for (n = (head)->head; n; n = n->_link) {
-        map_decl(&n->decl, f, ctx);
+        map_v(&n->v, f, ctx);
         f(n, NODE_PLAIN_1, ctx);
     }
 }
@@ -684,14 +579,14 @@ static void visit_plain_2(const struct plain_2_list *head, visit_fn f, void *ctx
     const plain_2_t *n;
     for (n = (head)->head; n; n = n->_link) {
         f(n, NODE_PLAIN_2, ctx);
-        visit_v(&n->v, f, ctx);
+        visit_arm(&n->arm, f, ctx);
     }
 }
 
 static void map_plain_2(struct plain_2_list *head, map_fn f, void *ctx) {
     plain_2_t *n;
     for (n = (head)->head; n; n = n->_link) {
-        map_v(&n->v, f, ctx);
+        map_arm(&n->arm, f, ctx);
         f(n, NODE_PLAIN_2, ctx);
     }
 }
@@ -700,14 +595,14 @@ static void visit_bits_1(const struct bits_1_list *head, visit_fn f, void *ctx) 
     const bits_1_t *n;
     for (n = (head)->head; n; n = n->_link) {
         f(n, NODE_BITS_1, ctx);
-        visit_decl(&n->decl, f, ctx);
+        visit_v(&n->v, f, ctx);
     }
 }
 
 static void map_bits_1(struct bits_1_list *head, map_fn f, void *ctx) {
     bits_1_t *n;
     for (n = (head)->head; n; n = n->_link) {
-        map_decl(&n->decl, f, ctx);
+        map_v(&n->v, f, ctx);
         f(n, NODE_BITS_1, ctx);
     }
 }
@@ -716,70 +611,32 @@ static void visit_bits_2(const struct bits_2_list *head, visit_fn f, void *ctx) 
     const bits_2_t *n;
     for (n = (head)->head; n; n = n->_link) {
         f(n, NODE_BITS_2, ctx);
-        visit_v(&n->v, f, ctx);
+        visit_arm(&n->arm, f, ctx);
     }
 }
 
 static void map_bits_2(struct bits_2_list *head, map_fn f, void *ctx) {
     bits_2_t *n;
     for (n = (head)->head; n; n = n->_link) {
-        map_v(&n->v, f, ctx);
+        map_arm(&n->arm, f, ctx);
         f(n, NODE_BITS_2, ctx);
-    }
-}
-
-static void visit_from_1(const struct from_1_list *head, visit_fn f, void *ctx) {
-    const from_1_t *n;
-    for (n = (head)->head; n; n = n->_link) {
-        f(n, NODE_FROM_1, ctx);
-        visit_farm(&n->farm, f, ctx);
-    }
-}
-
-static void map_from_1(struct from_1_list *head, map_fn f, void *ctx) {
-    from_1_t *n;
-    for (n = (head)->head; n; n = n->_link) {
-        map_farm(&n->farm, f, ctx);
-        f(n, NODE_FROM_1, ctx);
-    }
-}
-
-static void visit_to_1(const struct to_1_list *head, visit_fn f, void *ctx) {
-    const to_1_t *n;
-    for (n = (head)->head; n; n = n->_link) {
-        f(n, NODE_TO_1, ctx);
-        visit_tarm(&n->tarm, f, ctx);
-    }
-}
-
-static void map_to_1(struct to_1_list *head, map_fn f, void *ctx) {
-    to_1_t *n;
-    for (n = (head)->head; n; n = n->_link) {
-        map_tarm(&n->tarm, f, ctx);
-        f(n, NODE_TO_1, ctx);
     }
 }
 
 
 /* ---- free (drop a parsed tree) ---- */
+static void free_top_fields(top_t *n);
+static void free_top(top_t *n);
 static void free_form_fields(form_t *n);
 static void free_form(form_t *n);
 static void free_plain_fields(plain_t *n);
 static void free_plain(plain_t *n);
 static void free_bits_fields(bits_t *n);
 static void free_bits(bits_t *n);
-static void free_decl_fields(decl_t *n);
-static void free_decl(decl_t *n);
-static void free_from_fields(from_t *n);
-static void free_from(from_t *n);
-static void free_farm_fields(farm_t *n);
-static void free_farm(farm_t *n);
-static void free_to_fields(to_t *n);
-static void free_to(to_t *n);
-static void free_tarm_fields(tarm_t *n);
-static void free_tarm(tarm_t *n);
 static void free_v_fields(v_t *n);
 static void free_v(v_t *n);
+static void free_arm_fields(arm_t *n);
+static void free_arm(arm_t *n);
 static void free_form_1_fields(form_1_t *n);
 static void free_form_1(struct form_1_list *head);
 static void free_form_2_fields(form_2_t *n);
@@ -792,10 +649,17 @@ static void free_bits_1_fields(bits_1_t *n);
 static void free_bits_1(struct bits_1_list *head);
 static void free_bits_2_fields(bits_2_t *n);
 static void free_bits_2(struct bits_2_list *head);
-static void free_from_1_fields(from_1_t *n);
-static void free_from_1(struct from_1_list *head);
-static void free_to_1_fields(to_1_t *n);
-static void free_to_1(struct to_1_list *head);
+
+static void free_top_fields(top_t *n) {
+    if (!n) return;
+    free_form(&n->form);
+}
+
+static void free_top(top_t *n) {
+    if (!n) return;
+    free_top_fields(n);
+    free_arena();
+}
 
 static void free_form_fields(form_t *n) {
     if (!n) return;
@@ -809,14 +673,6 @@ static void free_form_fields(form_t *n) {
         n->bits = NULL;
         break;
     case 3:
-        free_from_fields(n->from);
-        n->from = NULL;
-        break;
-    case 4:
-        free_to_fields(n->to);
-        n->to = NULL;
-        break;
-    case 5:
         free_form_1(&n->form_1);
         free_form_2(&n->form_2);
         break;
@@ -851,53 +707,6 @@ static void free_bits(bits_t *n) {
     free_bits_fields(n);
 }
 
-static void free_decl_fields(decl_t *n) {
-    if (!n) return;
-}
-
-static void free_decl(decl_t *n) {
-    if (!n) return;
-    free_decl_fields(n);
-}
-
-static void free_from_fields(from_t *n) {
-    if (!n) return;
-    free_from_1(&n->from_1);
-}
-
-static void free_from(from_t *n) {
-    if (!n) return;
-    free_from_fields(n);
-}
-
-static void free_farm_fields(farm_t *n) {
-    if (!n) return;
-}
-
-static void free_farm(farm_t *n) {
-    if (!n) return;
-    free_farm_fields(n);
-}
-
-static void free_to_fields(to_t *n) {
-    if (!n) return;
-    free_to_1(&n->to_1);
-}
-
-static void free_to(to_t *n) {
-    if (!n) return;
-    free_to_fields(n);
-}
-
-static void free_tarm_fields(tarm_t *n) {
-    if (!n) return;
-}
-
-static void free_tarm(tarm_t *n) {
-    if (!n) return;
-    free_tarm_fields(n);
-}
-
 static void free_v_fields(v_t *n) {
     if (!n) return;
 }
@@ -905,6 +714,15 @@ static void free_v_fields(v_t *n) {
 static void free_v(v_t *n) {
     if (!n) return;
     free_v_fields(n);
+}
+
+static void free_arm_fields(arm_t *n) {
+    if (!n) return;
+}
+
+static void free_arm(arm_t *n) {
+    if (!n) return;
+    free_arm_fields(n);
 }
 
 static void free_form_1_fields(form_1_t *n) {
@@ -938,7 +756,7 @@ static void free_form_2(struct form_2_list *head) {
 
 static void free_plain_1_fields(plain_1_t *n) {
     if (!n) return;
-    free_decl(&n->decl);
+    free_v(&n->v);
 }
 
 static void free_plain_1(struct plain_1_list *head) {
@@ -953,7 +771,7 @@ static void free_plain_1(struct plain_1_list *head) {
 
 static void free_plain_2_fields(plain_2_t *n) {
     if (!n) return;
-    free_v(&n->v);
+    free_arm(&n->arm);
 }
 
 static void free_plain_2(struct plain_2_list *head) {
@@ -968,7 +786,7 @@ static void free_plain_2(struct plain_2_list *head) {
 
 static void free_bits_1_fields(bits_1_t *n) {
     if (!n) return;
-    free_decl(&n->decl);
+    free_v(&n->v);
 }
 
 static void free_bits_1(struct bits_1_list *head) {
@@ -983,7 +801,7 @@ static void free_bits_1(struct bits_1_list *head) {
 
 static void free_bits_2_fields(bits_2_t *n) {
     if (!n) return;
-    free_v(&n->v);
+    free_arm(&n->arm);
 }
 
 static void free_bits_2(struct bits_2_list *head) {
@@ -991,36 +809,6 @@ static void free_bits_2(struct bits_2_list *head) {
     while (n) {
         next = (n)->_link;
         free_bits_2_fields(n);
-        n = next;
-    }
-    (head)->head = NULL;
-}
-
-static void free_from_1_fields(from_1_t *n) {
-    if (!n) return;
-    free_farm(&n->farm);
-}
-
-static void free_from_1(struct from_1_list *head) {
-    from_1_t *n = (head)->head, *next;
-    while (n) {
-        next = (n)->_link;
-        free_from_1_fields(n);
-        n = next;
-    }
-    (head)->head = NULL;
-}
-
-static void free_to_1_fields(to_1_t *n) {
-    if (!n) return;
-    free_tarm(&n->tarm);
-}
-
-static void free_to_1(struct to_1_list *head) {
-    to_1_t *n = (head)->head, *next;
-    while (n) {
-        next = (n)->_link;
-        free_to_1_fields(n);
         n = next;
     }
     (head)->head = NULL;
@@ -1056,8 +844,6 @@ static size_t scan_sym_2(const char *s, size_t pos, size_t len);
 static size_t scan_sym_3(const char *s, size_t pos, size_t len);
 static size_t scan_sym_4(const char *s, size_t pos, size_t len);
 static size_t scan_sym_5(const char *s, size_t pos, size_t len);
-static size_t scan_sym_6(const char *s, size_t pos, size_t len);
-static size_t scan_sym_7(const char *s, size_t pos, size_t len);
 
 
 /* Rules entered at once.  Deeper input is refused with an error rather than
@@ -1259,34 +1045,22 @@ static bool expect_lit_nocase_b(parser_t *p, const char *lit, size_t lit_len) {
 
 static bool parse_rule_top(parser_t *p, top_t *out);
 static bool parse_body_top(parser_t *p, top_t *out);
-#define parse_rule_top(p_, o_) ((p_)->quiet ? parse_body_top((p_), (o_)) : (parse_rule_top)((p_), (o_)))
+#define parse_rule_top(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_top((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_top)((p_), (o_)))
 static bool parse_rule_form(parser_t *p, form_t *out);
 static bool parse_body_form(parser_t *p, form_t *out);
-#define parse_rule_form(p_, o_) ((p_)->quiet ? parse_body_form((p_), (o_)) : (parse_rule_form)((p_), (o_)))
+#define parse_rule_form(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_form((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_form)((p_), (o_)))
 static bool parse_rule_plain(parser_t *p, plain_t *out);
 static bool parse_body_plain(parser_t *p, plain_t *out);
-#define parse_rule_plain(p_, o_) ((p_)->quiet ? parse_body_plain((p_), (o_)) : (parse_rule_plain)((p_), (o_)))
+#define parse_rule_plain(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_plain((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_plain)((p_), (o_)))
 static bool parse_rule_bits(parser_t *p, bits_t *out);
 static bool parse_body_bits(parser_t *p, bits_t *out);
-#define parse_rule_bits(p_, o_) ((p_)->quiet ? parse_body_bits((p_), (o_)) : (parse_rule_bits)((p_), (o_)))
-static bool parse_rule_decl(parser_t *p, decl_t *out);
-static bool parse_body_decl(parser_t *p, decl_t *out);
-#define parse_rule_decl(p_, o_) ((p_)->quiet ? parse_body_decl((p_), (o_)) : (parse_rule_decl)((p_), (o_)))
-static bool parse_rule_from(parser_t *p, from_t *out);
-static bool parse_body_from(parser_t *p, from_t *out);
-#define parse_rule_from(p_, o_) ((p_)->quiet ? parse_body_from((p_), (o_)) : (parse_rule_from)((p_), (o_)))
-static bool parse_rule_farm(parser_t *p, farm_t *out);
-static bool parse_body_farm(parser_t *p, farm_t *out);
-#define parse_rule_farm(p_, o_) ((p_)->quiet ? parse_body_farm((p_), (o_)) : (parse_rule_farm)((p_), (o_)))
-static bool parse_rule_to(parser_t *p, to_t *out);
-static bool parse_body_to(parser_t *p, to_t *out);
-#define parse_rule_to(p_, o_) ((p_)->quiet ? parse_body_to((p_), (o_)) : (parse_rule_to)((p_), (o_)))
-static bool parse_rule_tarm(parser_t *p, tarm_t *out);
-static bool parse_body_tarm(parser_t *p, tarm_t *out);
-#define parse_rule_tarm(p_, o_) ((p_)->quiet ? parse_body_tarm((p_), (o_)) : (parse_rule_tarm)((p_), (o_)))
+#define parse_rule_bits(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_bits((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_bits)((p_), (o_)))
 static bool parse_rule_v(parser_t *p, v_t *out);
 static bool parse_body_v(parser_t *p, v_t *out);
 #define parse_rule_v(p_, o_) ((p_)->quiet ? parse_body_v((p_), (o_)) : (parse_rule_v)((p_), (o_)))
+static bool parse_rule_arm(parser_t *p, arm_t *out);
+static bool parse_body_arm(parser_t *p, arm_t *out);
+#define parse_rule_arm(p_, o_) ((p_)->quiet ? parse_body_arm((p_), (o_)) : (parse_rule_arm)((p_), (o_)))
 static bool parse_rule_op(parser_t *p, op_t *out);
 static bool parse_body_op(parser_t *p, op_t *out);
 #define parse_rule_op(p_, o_) ((p_)->quiet ? parse_body_op((p_), (o_)) : (parse_rule_op)((p_), (o_)))
@@ -1304,7 +1078,7 @@ static bool parse_body_form_1(parser_t *p, struct form_1_list *out);
 #define parse_rule_form_1(p_, o_) ((p_)->quiet ? parse_body_form_1((p_), (o_)) : (parse_rule_form_1)((p_), (o_)))
 static bool parse_rule_form_2(parser_t *p, struct form_2_list *out);
 static bool parse_body_form_2(parser_t *p, struct form_2_list *out);
-#define parse_rule_form_2(p_, o_) ((p_)->quiet ? parse_body_form_2((p_), (o_)) : (parse_rule_form_2)((p_), (o_)))
+#define parse_rule_form_2(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); bool cxok_ = parse_body_form_2((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_form_2)((p_), (o_)))
 static bool parse_rule_plain_1(parser_t *p, struct plain_1_list *out);
 static bool parse_body_plain_1(parser_t *p, struct plain_1_list *out);
 #define parse_rule_plain_1(p_, o_) ((p_)->quiet ? parse_body_plain_1((p_), (o_)) : (parse_rule_plain_1)((p_), (o_)))
@@ -1317,12 +1091,6 @@ static bool parse_body_bits_1(parser_t *p, struct bits_1_list *out);
 static bool parse_rule_bits_2(parser_t *p, struct bits_2_list *out);
 static bool parse_body_bits_2(parser_t *p, struct bits_2_list *out);
 #define parse_rule_bits_2(p_, o_) ((p_)->quiet ? parse_body_bits_2((p_), (o_)) : (parse_rule_bits_2)((p_), (o_)))
-static bool parse_rule_from_1(parser_t *p, struct from_1_list *out);
-static bool parse_body_from_1(parser_t *p, struct from_1_list *out);
-#define parse_rule_from_1(p_, o_) ((p_)->quiet ? parse_body_from_1((p_), (o_)) : (parse_rule_from_1)((p_), (o_)))
-static bool parse_rule_to_1(parser_t *p, struct to_1_list *out);
-static bool parse_body_to_1(parser_t *p, struct to_1_list *out);
-#define parse_rule_to_1(p_, o_) ((p_)->quiet ? parse_body_to_1((p_), (o_)) : (parse_rule_to_1)((p_), (o_)))
 static bool parse_rule_sym_2(parser_t *p, sym_2_t *out);
 static bool parse_body_sym_2(parser_t *p, sym_2_t *out);
 #define parse_rule_sym_2(p_, o_) ((p_)->quiet ? parse_body_sym_2((p_), (o_)) : (parse_rule_sym_2)((p_), (o_)))
@@ -1335,26 +1103,240 @@ static bool parse_body_sym_4(parser_t *p, sym_4_t *out);
 static bool parse_rule_sym_5(parser_t *p, sym_5_t *out);
 static bool parse_body_sym_5(parser_t *p, sym_5_t *out);
 #define parse_rule_sym_5(p_, o_) ((p_)->quiet ? parse_body_sym_5((p_), (o_)) : (parse_rule_sym_5)((p_), (o_)))
-static bool parse_rule_sym_6(parser_t *p, sym_6_t *out);
-static bool parse_body_sym_6(parser_t *p, sym_6_t *out);
-#define parse_rule_sym_6(p_, o_) ((p_)->quiet ? parse_body_sym_6((p_), (o_)) : (parse_rule_sym_6)((p_), (o_)))
-static bool parse_rule_sym_7(parser_t *p, sym_7_t *out);
-static bool parse_body_sym_7(parser_t *p, sym_7_t *out);
-#define parse_rule_sym_7(p_, o_) ((p_)->quiet ? parse_body_sym_7((p_), (o_)) : (parse_rule_sym_7)((p_), (o_)))
 
+enum { CTX_hbnf_rewritten, HBNF_NCTX };
+#define HBNF_FACTS 1
+/* ---- contexts: named sets of names the parser keeps while it reads ----
+   ? ctx asks, %bind adds, %scope ends what was added with its region, and a
+   branch or rule that gives up puts every context back (hbnf_mark, hbnf_reset),
+   so what a guess bound is gone when the guess is. */
+/* One log for every context: an add pushes, so a mark is the log's length and giving up is popping back
+   to it.  The usual give-up has nothing to pop, so hbnf_reset is one comparison, inlined; the popping
+   is out of line. */
+typedef struct {
+    const char *s; size_t n; unsigned hash; int prev; unsigned c;
+    unsigned char neg;                /* 0: add, 1: del (`-=`), 2: fact_str, 3: fact_inc */
+#ifdef HBNF_FACTS
+    const char *vs; size_t vn;        /* a fact (`=> tag.attr = tag2`): the value kept under the name, in the context `attr` */
+    long long cnt; long long delta;   /* counting fact (`=> tag.attr += K`): running count and signed step */
+    unsigned char shadow;             /* 1 if `add` shadowed an active name in the same context */
+#endif
+} hbnf_ce_t;
+static struct {
+    hbnf_ce_t *e;
+    unsigned n, cap;
+    int bucket[HBNF_NCTX][256];
+} hbnf_cx;
+typedef struct { unsigned n; } hbnf_mark_t;
+
+/* The hash of a name: eight bytes at a time, and the last one to seven bytes as overlapping loads of
+   the name's own bytes (no read past the name), so a short name is one multiply and not one for each byte. */
+static inline __attribute__((unused)) unsigned hbnf_chash(const char *s, size_t n) {
+    uint64_t h = 0x9E3779B97F4A7C15ull ^ (uint64_t)n, w;
+    while (n >= 8) {
+        memcpy(&w, s, 8);
+        h = (h ^ w) * 0xFF51AFD7ED558CCDull;  h ^= h >> 32;
+        s += 8;  n -= 8;
+    }
+    if (n >= 4) {
+        uint32_t a, b;
+        memcpy(&a, s, 4);  memcpy(&b, s + n - 4, 4);
+        w = ((uint64_t)a << 32) | b;
+    } else if (n) {
+        w = ((uint64_t)(unsigned char)s[0] << 16) | ((uint64_t)(unsigned char)s[n >> 1] << 8) | (unsigned char)s[n - 1];
+    } else w = 0;
+    h = (h ^ w) * 0xFF51AFD7ED558CCDull;  h ^= h >> 32;
+    h *= 0xC4CEB9FE1A85EC53ull;  h ^= h >> 29;
+    return (unsigned)h;
+}
+static void hbnf_ctx_clear(void) {
+    unsigned c;
+    int b;
+    hbnf_cx.n = 0;
+    for (c = 0; c < HBNF_NCTX; c++)
+        for (b = 0; b < 256; b++) hbnf_cx.bucket[c][b] = -1;
+}
+static void hbnf_ctx_put(unsigned c, const char *s, size_t n, unsigned char neg) {
+    unsigned h = hbnf_chash(s, n);   /* not remembered from the last ask: the bytes at s may have changed */
+    if (hbnf_cx.n == hbnf_cx.cap) {
+        hbnf_cx.cap = hbnf_cx.cap ? hbnf_cx.cap * 2 : 64;
+        hbnf_cx.e = (hbnf_ce_t *)realloc(hbnf_cx.e, hbnf_cx.cap * sizeof *hbnf_cx.e);
+        if (!hbnf_cx.e) hbnf_oom();
+    }
+    hbnf_cx.e[hbnf_cx.n].s = s;
+    hbnf_cx.e[hbnf_cx.n].n = n;
+    hbnf_cx.e[hbnf_cx.n].hash = h;
+    hbnf_cx.e[hbnf_cx.n].c = c;
+    hbnf_cx.e[hbnf_cx.n].neg = neg;
+    hbnf_cx.e[hbnf_cx.n].prev = hbnf_cx.bucket[c][h & 255];
+    hbnf_cx.bucket[c][h & 255] = (int)hbnf_cx.n++;
+}
+static int hbnf_ctx_has(unsigned c, const char *s, size_t n);
+static void hbnf_reset_slow(unsigned to);
+static inline __attribute__((unused)) void hbnf_ctx_add(unsigned c, const char *s, size_t n);
+/* Taking a name out is an entry that says so, newest first, so a mark still undoes it, and adding the name again puts it back. */
+static inline __attribute__((unused)) void hbnf_ctx_del(unsigned c, const char *s, size_t n) { hbnf_ctx_put(c, s, n, 1); }
+#ifdef HBNF_FACTS
+/* A fact is an entry of its own context with a value: undone with the match, like an add; the newest entry of a name wins. */
+static inline __attribute__((unused)) void hbnf_fact_put(unsigned c, const char *s, size_t n, const char *v, size_t vn) {
+    hbnf_ctx_put(c, s, n, 2);
+    hbnf_cx.e[hbnf_cx.n - 1].vs = v;  hbnf_cx.e[hbnf_cx.n - 1].vn = vn;
+}
+static int hbnf_fact_get(unsigned c, const char *s, size_t n, const char **v, size_t *vn) {
+    unsigned h = hbnf_chash(s, n);
+    int i;
+    for (i = hbnf_cx.bucket[c][h & 255]; i >= 0; i = hbnf_cx.e[i].prev)
+        if (hbnf_cx.e[i].hash == h && hbnf_cx.e[i].n == n && memcmp(hbnf_cx.e[i].s, s, n) == 0) {
+            if (hbnf_cx.e[i].neg == 1) return 0;
+            if (hbnf_cx.e[i].neg == 2) {
+                *v = hbnf_cx.e[i].vs;  *vn = hbnf_cx.e[i].vn;
+                return 1;
+            }
+        }
+    return 0;
+}
+static long long hbnf_fact_count(unsigned c, const char *s, size_t n) {
+    unsigned h = hbnf_chash(s, n);
+    int i;
+    for (i = hbnf_cx.bucket[c][h & 255]; i >= 0; i = hbnf_cx.e[i].prev)
+        if (hbnf_cx.e[i].hash == h && hbnf_cx.e[i].n == n && memcmp(hbnf_cx.e[i].s, s, n) == 0) {
+            if (hbnf_cx.e[i].neg == 3) return hbnf_cx.e[i].cnt;
+            if (hbnf_cx.e[i].neg == 1) return 0;
+        }
+    return 0;
+}
+static inline __attribute__((unused)) void hbnf_fact_inc(unsigned c, const char *s, size_t n, long long d) {
+    long long cur = hbnf_fact_count(c, s, n);
+    hbnf_ctx_put(c, s, n, 3);
+    hbnf_cx.e[hbnf_cx.n - 1].cnt = cur + d;
+    hbnf_cx.e[hbnf_cx.n - 1].delta = d;
+}
+#endif
+static int hbnf_ctx_has(unsigned c, const char *s, size_t n) {
+    unsigned h = hbnf_chash(s, n);
+    int i;
+    for (i = hbnf_cx.bucket[c][h & 255]; i >= 0; i = hbnf_cx.e[i].prev)
+        if (hbnf_cx.e[i].hash == h && hbnf_cx.e[i].n == n
+            && memcmp(hbnf_cx.e[i].s, s, n) == 0) {
+            if (hbnf_cx.e[i].neg == 3) continue;
+            return hbnf_cx.e[i].neg != 1;
+        }
+    return 0;
+}
+static inline __attribute__((unused)) void hbnf_ctx_add(unsigned c, const char *s, size_t n) {
+#ifdef HBNF_FACTS
+    int was = hbnf_ctx_has(c, s, n);
+    hbnf_ctx_put(c, s, n, 0);
+    hbnf_cx.e[hbnf_cx.n - 1].shadow = (unsigned char)(was ? 1 : 0);
+    if (was) {
+        unsigned fc;
+        for (fc = 0; fc < HBNF_NCTX; fc++) {
+            const char *ov; size_t ovn; long long cur;
+            if (fc == c) continue;
+            if (hbnf_fact_get(fc, s, n, &ov, &ovn)) hbnf_ctx_put(fc, s, n, 1);
+            cur = hbnf_fact_count(fc, s, n);
+            if (cur != 0) hbnf_fact_inc(fc, s, n, -cur);
+        }
+    }
+#else
+    hbnf_ctx_put(c, s, n, 0);
+#endif
+}
+static inline __attribute__((unused)) hbnf_mark_t hbnf_mark(void) {
+    hbnf_mark_t m;
+    m.n = hbnf_cx.n;
+    return m;
+}
+static void hbnf_reset_slow(unsigned to) {
+    while (hbnf_cx.n > to) {
+        hbnf_cx.n--;
+        hbnf_cx.bucket[hbnf_cx.e[hbnf_cx.n].c][hbnf_cx.e[hbnf_cx.n].hash & 255]
+            = hbnf_cx.e[hbnf_cx.n].prev;
+    }
+}
+static inline __attribute__((unused)) void hbnf_reset(const hbnf_mark_t *m) {
+    if (hbnf_cx.n > m->n) hbnf_reset_slow(m->n);
+}
+#ifdef HBNF_FACTS
+static int hbnf_ctx_has_any(const char *s, size_t n) {
+    unsigned fc;
+    for (fc = 0; fc < HBNF_NCTX; fc++)
+        if (fc != CTX_hbnf_rewritten)                /* its names are spans of the text, not names of the program */
+        if (hbnf_ctx_has(fc, s, n)) return 1;
+    return 0;
+}
+/* Committed %scope close: unwind local bindings added since m while keeping facts/counts on outer names. */
+static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) {
+    unsigned cnt, k, j;
+    hbnf_ce_t stk[64], *tmp;
+    if (hbnf_cx.n <= m->n) return;
+    cnt = hbnf_cx.n - m->n;
+    tmp = cnt <= 64 ? stk : (hbnf_ce_t *)malloc(cnt * sizeof *tmp);
+    if (!tmp) hbnf_oom();
+    memcpy(tmp, hbnf_cx.e + m->n, cnt * sizeof *tmp);
+    hbnf_reset_slow(m->n);
+    for (k = 0; k < cnt; k++) {
+        int local = 0;
+        if (tmp[k].neg != 2 && tmp[k].neg != 3) continue;
+        for (j = 0; j < k; j++) {
+            if (tmp[k].c == CTX_hbnf_rewritten) break;  /* a rewrite is kept: no local name takes it */
+            if (tmp[j].neg == 0 && tmp[j].hash == tmp[k].hash && tmp[j].n == tmp[k].n
+                && memcmp(tmp[j].s, tmp[k].s, tmp[k].n) == 0
+                && (tmp[j].shadow || !hbnf_ctx_has_any(tmp[k].s, tmp[k].n))) {
+                local = 1;
+                break;
+            }
+        }
+        if (!local) {
+            if (tmp[k].neg == 2) hbnf_fact_put(tmp[k].c, tmp[k].s, tmp[k].n, tmp[k].vs, tmp[k].vn);
+            else hbnf_fact_inc(tmp[k].c, tmp[k].s, tmp[k].n, tmp[k].delta);
+        }
+    }
+    if (tmp != stk) free(tmp);
+}
+typedef struct { const char *s; size_t n; } hbnf_name_t;
+static size_t hbnf_scope_names(unsigned c, const hbnf_mark_t *m, hbnf_name_t **out) {
+    size_t n = 0, cap = 0;
+    hbnf_name_t *res = 0;
+    unsigned i, j;
+    for (i = m->n; i < hbnf_cx.n; i++) {
+        int dup = 0;
+        if (hbnf_cx.e[i].c != c || hbnf_cx.e[i].neg != 0) continue;
+        if (!hbnf_ctx_has(c, hbnf_cx.e[i].s, hbnf_cx.e[i].n)) continue;
+        for (j = m->n; j < i; j++) {
+            if (hbnf_cx.e[j].c == c && hbnf_cx.e[j].neg == 0
+                && hbnf_cx.e[j].hash == hbnf_cx.e[i].hash && hbnf_cx.e[j].n == hbnf_cx.e[i].n
+                && memcmp(hbnf_cx.e[j].s, hbnf_cx.e[i].s, hbnf_cx.e[i].n) == 0) {
+                dup = 1;
+                break;
+            }
+        }
+        if (dup) continue;
+        if (n == cap) {
+            cap = cap ? cap * 2 : 8;
+            res = (hbnf_name_t *)realloc(res, cap * sizeof *res);
+            if (!res) hbnf_oom();
+        }
+        res[n].s = hbnf_cx.e[i].s;
+        res[n].n = hbnf_cx.e[i].n;
+        n++;
+    }
+    *out = res;
+    return n;
+}
+#define HBNF_COUNT(c, s, n) hbnf_fact_count(CTX_##c, (s), (n))
+#define HBNF_INC(c, s, n, d) hbnf_fact_inc(CTX_##c, (s), (n), (d))
+#else
+static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) { hbnf_reset(m); }
+#endif
+/* For %where { } and %bind { }: HBNF_IN (types, text, len) asks, HBNF_ADD adds. */
+#define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
+#define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
 static bool where_1 (parser_t *p, const char *text, size_t len, plain_t *n) {
     (void)p; (void)text; (void)len; (void)n;
  return rs_start(text, len); 
 }
 static bool where_2 (parser_t *p, const char *text, size_t len, bits_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
- return rs_start(text, len); 
-}
-static bool where_3 (parser_t *p, const char *text, size_t len, from_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
- return rs_start(text, len); 
-}
-static bool where_4 (parser_t *p, const char *text, size_t len, to_t *n) {
     (void)p; (void)text; (void)len; (void)n;
  return rs_start(text, len); 
 }
@@ -2120,29 +2102,86 @@ static void hbnf_subst(hbnf_sb *b, const char *ps, size_t pn, const char *as, si
     free(b->s);  *b = out;
     if (!b->s) { b->s = (char *)malloc(1);  if (!b->s) hbnf_oom();  b->s[0] = 0; }
 }
+/* ---- the text of a tag where `->` rewrites nest ----
+   Each rewrite is kept as a fact: the span of the text it stands for, and what it made of it.  Giving up a match puts the
+   facts back, as it does any.  The text of a tag is its span with the rewrites inside it in place, the outer one of two
+   that overlap.  Rewrites are kept in the order their matches ended, so the ones inside a span are the last of the log:
+   the walk back stops at the first that ended before the span. */
+static void hbnf_sb_rw(hbnf_sb *b, const parser_t *p, const char *s, size_t n) {
+    uintptr_t lo = (uintptr_t)p->text, hi = lo + p->len, at = (uintptr_t)s, end = at + n, low = end;
+    unsigned stk[32], *in = stk, cap = 32, count = 0, i = hbnf_cx.n;
+    size_t done = 0;
+    while (i-- > 0) {
+        const hbnf_ce_t *e = &hbnf_cx.e[i];
+        uintptr_t es = (uintptr_t)e->s, ee = es + e->n;
+        if (e->c != CTX_hbnf_rewritten || e->neg != 2 || es < lo || ee > hi) continue;   /* another fact, or of another text */
+        if (ee <= at && e->n) break;
+        if (es < at || ee > low) continue;       /* outside the span, or inside a rewrite already taken */
+        if (count == cap) {
+            unsigned *more = (unsigned *)malloc(2 * cap * sizeof *more);
+            if (!more) hbnf_oom();
+            memcpy(more, in, count * sizeof *in);
+            if (in != stk) free(in);
+            in = more;  cap *= 2;
+        }
+        in[count++] = i;
+        low = es;
+    }
+    while (count-- > 0) {
+        const hbnf_ce_t *e = &hbnf_cx.e[in[count]];
+        size_t from = (size_t)((uintptr_t)e->s - at);
+        hbnf_sb_add(b, s + done, from - done);
+        hbnf_sb_add(b, e->vs, e->vn);
+        done = from + e->n;
+    }
+    hbnf_sb_add(b, s + done, n - done);
+    if (in != stk) free(in);
+}
 static bool parse_body_top(parser_t *p, top_t *out);
 static bool (parse_rule_top)(parser_t *p, top_t *out) {
     bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  1; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_top(p, out);
     p->depth--;
+    if (!ok_) hbnf_reset (&m_);
     return ok_;
 }
 static inline bool parse_body_top(parser_t *p, top_t *out) {
-    return parse_rule_form(p, out);
+    size_t save = p->pos;
+
+#define r (*out)
+    size_t __attribute__((unused)) cp_F_1, cl_F_1;  cp_F_1 = 0;  cl_F_1 = 0;
+    size_t __attribute__((unused)) es1_1;  es1_1 = p->pos;
+    skip_ws(p);
+    if (!parse_rule_form(p, &r.form)) { free_top_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    { size_t k_ = p->pos, st_ = es1_1; p->pos = es1_1; skip_ws(p); st_ = p->pos; p->pos = k_; cp_F_1 = st_;  cl_F_1 = k_ - st_; }
+    { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
+    hbnf_sb_rw (&sb_, p, p->text + cp_F_1, cl_F_1);
+      { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
+        if (sb_.s) memcpy (t_, sb_.s, sb_.n);
+        t_[sb_.n] = 0;  free (sb_.s);
+        memset (&r.form, 0, sizeof r.form);
+        r.str = t_;
+        hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);
+      }
+    }
+    return true;
 }
 #undef r
 
 static bool parse_body_form(parser_t *p, form_t *out);
 static bool (parse_rule_form)(parser_t *p, form_t *out) {
     bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  2; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_form(p, out);
     p->depth--;
+    if (!ok_) hbnf_reset (&m_);
     return ok_;
 }
 static inline bool parse_body_form(parser_t *p, form_t *out) {
@@ -2150,46 +2189,39 @@ static inline bool parse_body_form(parser_t *p, form_t *out) {
     hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();
 
 #define r (*out)
+    hbnf_mark_t __attribute__((unused)) hm2_;  hm2_ = hbnf_mark();
     skip_ws(p);
     save = p->pos;
     { __typeof__(*r.plain) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_plain(p, &t_)) { goto alt_fail_1; } r.plain = (__typeof__(r.plain))hbnf_alloc(sizeof t_); *r.plain = t_; }
     r._alt = 1;
     goto ok;
 alt_fail_1: __attribute__((unused));
+    hbnf_reset (&hm2_);
     p->pos = save; free_form_fields(&r); memset(&r.plain, 0, sizeof r.plain); hbnf_arena_back(am_);
     { __typeof__(*r.bits) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_bits(p, &t_)) { goto alt_fail_2; } r.bits = (__typeof__(r.bits))hbnf_alloc(sizeof t_); *r.bits = t_; }
     r._alt = 2;
     goto ok;
 alt_fail_2: __attribute__((unused));
+    hbnf_reset (&hm2_);
     p->pos = save; free_form_fields(&r); memset(&r.bits, 0, sizeof r.bits); hbnf_arena_back(am_);
-    { __typeof__(*r.from) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_from(p, &t_)) { goto alt_fail_3; } r.from = (__typeof__(r.from))hbnf_alloc(sizeof t_); *r.from = t_; }
+    if (!expect_lit(p, "(", 1)) { goto alt_fail_3; }
+    skip_ws(p);
+    if (!parse_rule_op(p, &r.op)) { goto alt_fail_3; }
+    size_t sb5_7, sa5_7;  sb5_7 = p->pos;
+    skip_ws(p);
+    sa5_7 = p->pos;
+    if (!parse_rule_form_1(p, &r.form_1)) { goto alt_fail_3; }
+    if (p->pos == sa5_7) p->pos = sb5_7;
+    size_t sb5_8, sa5_8;  sb5_8 = p->pos;
+    skip_ws(p);
+    sa5_8 = p->pos;
+    if (!parse_rule_form_2(p, &r.form_2)) { goto alt_fail_3; }
+    if (p->pos == sa5_8) p->pos = sb5_8;
+    skip_ws(p);
+    if (!expect_lit(p, ")", 1)) { goto alt_fail_3; }
     r._alt = 3;
     goto ok;
 alt_fail_3: __attribute__((unused));
-    p->pos = save; free_form_fields(&r); memset(&r.from, 0, sizeof r.from); hbnf_arena_back(am_);
-    { __typeof__(*r.to) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_to(p, &t_)) { goto alt_fail_4; } r.to = (__typeof__(r.to))hbnf_alloc(sizeof t_); *r.to = t_; }
-    r._alt = 4;
-    goto ok;
-alt_fail_4: __attribute__((unused));
-    p->pos = save; free_form_fields(&r); memset(&r.to, 0, sizeof r.to); hbnf_arena_back(am_);
-    if (!expect_lit(p, "(", 1)) { goto alt_fail_5; }
-    skip_ws(p);
-    if (!parse_rule_op(p, &r.op)) { goto alt_fail_5; }
-    size_t sb5_11, sa5_11;  sb5_11 = p->pos;
-    skip_ws(p);
-    sa5_11 = p->pos;
-    if (!parse_rule_form_1(p, &r.form_1)) { goto alt_fail_5; }
-    if (p->pos == sa5_11) p->pos = sb5_11;
-    size_t sb5_12, sa5_12;  sb5_12 = p->pos;
-    skip_ws(p);
-    sa5_12 = p->pos;
-    if (!parse_rule_form_2(p, &r.form_2)) { goto alt_fail_5; }
-    if (p->pos == sa5_12) p->pos = sb5_12;
-    skip_ws(p);
-    if (!expect_lit(p, ")", 1)) { goto alt_fail_5; }
-    r._alt = 5;
-    goto ok;
-alt_fail_5: __attribute__((unused));
     p->pos = save; free_form_fields(&r); memset(&r, 0, sizeof r); hbnf_arena_back(am_); return false;
 ok:
     return true;
@@ -2199,11 +2231,13 @@ ok:
 static bool parse_body_plain(parser_t *p, plain_t *out);
 static bool (parse_rule_plain)(parser_t *p, plain_t *out) {
     bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  3; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_plain(p, out);
     p->depth--;
+    if (!ok_) hbnf_reset (&m_);
     return ok_;
 }
 static inline bool parse_body_plain(parser_t *p, plain_t *out) {
@@ -2254,18 +2288,25 @@ static inline bool parse_body_plain(parser_t *p, plain_t *out) {
     if (!expect_lit(p, ")", 1)) { free_plain_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { free_plain_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg6_; p->pos = sg6_; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_plain_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(text ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_N_6, cl_N_6);
-    hbnf_sb_adds (&sb_, " (s \"#[derive(Default)]\\npub enum ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_B_6, cl_B_6);
-    hbnf_sb_adds (&sb_, " {\\n\") ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_D_6, cl_D_6);
-    hbnf_sb_adds (&sb_, " (s \"}\"))");
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "plain", 0);  p->len = p->pos;   /* nothing more can match: the parse is read again from its start */
-      free_plain_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
+    hbnf_sb_adds (&sb_, "\001");
+    hbnf_sb_rw (&sb_, p, p->text + cp_N_6, cl_N_6);
+    hbnf_sb_adds (&sb_, "\002#[derive(Default)]\npub enum ");
+    hbnf_sb_rw (&sb_, p, p->text + cp_B_6, cl_B_6);
+    hbnf_sb_adds (&sb_, " {\n");
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_D_6, cl_D_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_decls (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
+    hbnf_sb_adds (&sb_, "}\003");
+      { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
+        if (sb_.s) memcpy (t_, sb_.s, sb_.n);
+        t_[sb_.n] = 0;  free (sb_.s);
+        memset (&r.sym, 0, sizeof r.sym);
+        memset (&r.sym_2, 0, sizeof r.sym_2);
+        memset (&r.plain_1, 0, sizeof r.plain_1);
+        memset (&r.plain_2, 0, sizeof r.plain_2);
+        r.str = t_;
+        hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);
+      }
+    }
     return true;
 }
 #undef r
@@ -2273,11 +2314,13 @@ static inline bool parse_body_plain(parser_t *p, plain_t *out) {
 static bool parse_body_bits(parser_t *p, bits_t *out);
 static bool (parse_rule_bits)(parser_t *p, bits_t *out) {
     bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  4; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bits(p, out);
     p->depth--;
+    if (!ok_) hbnf_reset (&m_);
     return ok_;
 }
 static inline bool parse_body_bits(parser_t *p, bits_t *out) {
@@ -2328,290 +2371,33 @@ static inline bool parse_body_bits(parser_t *p, bits_t *out) {
     if (!expect_lit(p, ")", 1)) { free_bits_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { free_bits_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg7_; p->pos = sg7_; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_bits_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(text ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_N_7, cl_N_7);
-    hbnf_sb_adds (&sb_, " (s \"#[derive(Debug, Clone, Copy, PartialEq, Default)]\\npub enum ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_B_7, cl_B_7);
-    hbnf_sb_adds (&sb_, " {\\n\") ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_D_7, cl_D_7);
-    hbnf_sb_adds (&sb_, " (s \"}\\n#[allow(dead_code)]\\nimpl ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_B_7, cl_B_7);
-    hbnf_sb_adds (&sb_, " {\\n    pub fn from_u64(v: u64) -> Option<");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_B_7, cl_B_7);
-    hbnf_sb_adds (&sb_, "> {\\n        match v {\\n\") (from ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_B_7, cl_B_7);
-    hbnf_sb_adds (&sb_, " ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_A_7, cl_A_7);
-    hbnf_sb_adds (&sb_, ") (s \"            _ => None,\\n        }\\n    }\\n    pub fn to_u64(&self) -> u64 {\\n        match self {\\n\") (to ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_B_7, cl_B_7);
-    hbnf_sb_adds (&sb_, " ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_A_7, cl_A_7);
-    hbnf_sb_adds (&sb_, ") (s \"        }\\n    }\\n}\\n\"))");
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "bits", 0);  p->len = p->pos;   /* nothing more can match: the parse is read again from its start */
-      free_bits_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    return true;
-}
-#undef r
-
-static bool parse_body_decl(parser_t *p, decl_t *out);
-static bool (parse_rule_decl)(parser_t *p, decl_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  5; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_decl(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_decl(parser_t *p, decl_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    skip_ws(p);
-    save = p->pos;
-    size_t __attribute__((unused)) cp_I_8, cl_I_8;  cp_I_8 = 0;  cl_I_8 = 0;
-    size_t __attribute__((unused)) cp_V_8, cl_V_8;  cp_V_8 = 0;  cl_V_8 = 0;
-    size_t sg8_;  sg8_ = p->pos;
-    if (!expect_lit(p, "(", 1)) { goto alt_fail_1; }
-    skip_ws(p);
-    if (!expect_lit(p, "v", 1)) { goto alt_fail_1; }
-    size_t __attribute__((unused)) es8_3;  es8_3 = p->pos;
-    skip_ws(p);
-    if (!parse_rule_sym(p, &r.sym)) { goto alt_fail_1; }
-    { size_t k_ = p->pos, st_ = es8_3; p->pos = es8_3; skip_ws(p); st_ = p->pos; p->pos = k_; cp_I_8 = st_;  cl_I_8 = k_ - st_; }
-    size_t __attribute__((unused)) es8_5;  es8_5 = p->pos;
-    skip_ws(p);
-    if (!parse_rule_sym_4(p, &r.sym_4)) { goto alt_fail_1; }
-    { size_t k_ = p->pos, st_ = es8_5; p->pos = es8_5; skip_ws(p); st_ = p->pos; p->pos = k_; cp_V_8 = st_;  cl_V_8 = k_ - st_; }
-    skip_ws(p);
-    if (!expect_lit(p, ")", 1)) { goto alt_fail_1; }
-    { size_t k_ = p->pos, st_ = sg8_; p->pos = sg8_; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); goto alt_fail_1; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_decl (p->text + cp_I_8, cl_I_8, p->text + cp_V_8, cl_V_8); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } }
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "decl", 0);  p->len = p->pos;   /* nothing more can match: the parse is read again from its start */
-      goto alt_fail_1; }
-    r.kind = DECL_OP1;
-    goto ok;
-alt_fail_1: __attribute__((unused));
-    p->pos = save; free_decl_fields(&r); memset(&r.sym, 0, sizeof r.sym); memset(&r.sym_4, 0, sizeof r.sym_4); memset(&r.kind, 0, sizeof r.kind);
-    if (!expect_lit(p, "(", 1)) { goto alt_fail_2; }
-    skip_ws(p);
-    if (!expect_lit(p, "s", 1)) { goto alt_fail_2; }
-    skip_ws(p);
-    if (!parse_rule_string(p, &r.string)) { goto alt_fail_2; }
-    skip_ws(p);
-    if (!expect_lit(p, ")", 1)) { goto alt_fail_2; }
-    r.kind = DECL_OP1;
-    goto ok;
-alt_fail_2: __attribute__((unused));
-    p->pos = save; free_decl_fields(&r); memset(&r, 0, sizeof r); return false;
-ok:
-    return true;
-}
-#undef r
-
-static bool parse_body_from(parser_t *p, from_t *out);
-static bool (parse_rule_from)(parser_t *p, from_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  6; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_from(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_from(parser_t *p, from_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    size_t __attribute__((unused)) cp_V_10, cl_V_10;  cp_V_10 = 0;  cl_V_10 = 0;
-    size_t sg10_;  sg10_ = p->pos;
-    skip_ws(p);
-    if (!expect_lit(p, "(", 1)) { free_from_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    skip_ws(p);
-    if (!expect_lit_b(p, "from", 4)) { free_from_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    skip_ws(p);
-    if (!parse_rule_sym(p, &r.sym)) { free_from_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg10_; p->pos = sg10_; skip_ws(p); st_ = p->pos; p->pos = k_; 
-      if (!where_3 (p, p->text + st_, k_ - st_, &r)) {
-          p->pos = st_; fail(p, "a valid from", 0, p->text + st_, 0); p->pos = k_; free_from_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
-    size_t __attribute__((unused)) es10_5;  es10_5 = p->pos;
-    skip_ws(p);
-    if (!parse_rule_from_1(p, &r.from_1)) { free_from_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = es10_5; p->pos = es10_5; skip_ws(p); st_ = p->pos; p->pos = k_; cp_V_10 = st_;  cl_V_10 = k_ - st_; }
-    skip_ws(p);
-    if (!expect_lit(p, ")", 1)) { free_from_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg10_; p->pos = sg10_; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_from_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(piece ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_V_10, cl_V_10);
-    hbnf_sb_adds (&sb_, ")");
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "from", 0);  p->len = p->pos;   /* nothing more can match: the parse is read again from its start */
-      free_from_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    return true;
-}
-#undef r
-
-static bool parse_body_farm(parser_t *p, farm_t *out);
-static bool (parse_rule_farm)(parser_t *p, farm_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  7; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_farm(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_farm(parser_t *p, farm_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    skip_ws(p);
-    save = p->pos;
-    size_t __attribute__((unused)) cp_I_11, cl_I_11;  cp_I_11 = 0;  cl_I_11 = 0;
-    size_t __attribute__((unused)) cp_V_11, cl_V_11;  cp_V_11 = 0;  cl_V_11 = 0;
-    size_t sg11_;  sg11_ = p->pos;
-    if (!expect_lit(p, "(", 1)) { goto alt_fail_1; }
-    skip_ws(p);
-    if (!expect_lit(p, "v", 1)) { goto alt_fail_1; }
-    size_t __attribute__((unused)) es11_3;  es11_3 = p->pos;
-    skip_ws(p);
-    if (!parse_rule_sym(p, &r.sym)) { goto alt_fail_1; }
-    { size_t k_ = p->pos, st_ = es11_3; p->pos = es11_3; skip_ws(p); st_ = p->pos; p->pos = k_; cp_I_11 = st_;  cl_I_11 = k_ - st_; }
-    size_t __attribute__((unused)) es11_5;  es11_5 = p->pos;
-    skip_ws(p);
-    if (!parse_rule_sym_5(p, &r.sym_5)) { goto alt_fail_1; }
-    { size_t k_ = p->pos, st_ = es11_5; p->pos = es11_5; skip_ws(p); st_ = p->pos; p->pos = k_; cp_V_11 = st_;  cl_V_11 = k_ - st_; }
-    skip_ws(p);
-    if (!expect_lit(p, ")", 1)) { goto alt_fail_1; }
-    { size_t k_ = p->pos, st_ = sg11_; p->pos = sg11_; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); goto alt_fail_1; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_from (p->text + cp_I_11, cl_I_11, p->text + cp_V_11, cl_V_11); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } }
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "farm", 0);  p->len = p->pos;   /* nothing more can match: the parse is read again from its start */
-      goto alt_fail_1; }
-    r.kind = FARM_OP1;
-    goto ok;
-alt_fail_1: __attribute__((unused));
-    p->pos = save; free_farm_fields(&r); memset(&r.sym, 0, sizeof r.sym); memset(&r.sym_5, 0, sizeof r.sym_5); memset(&r.kind, 0, sizeof r.kind);
-    if (!expect_lit(p, "(", 1)) { goto alt_fail_2; }
-    skip_ws(p);
-    if (!expect_lit(p, "s", 1)) { goto alt_fail_2; }
-    skip_ws(p);
-    if (!parse_rule_string(p, &r.string)) { goto alt_fail_2; }
-    skip_ws(p);
-    if (!expect_lit(p, ")", 1)) { goto alt_fail_2; }
-    r.kind = FARM_OP1;
-    goto ok;
-alt_fail_2: __attribute__((unused));
-    p->pos = save; free_farm_fields(&r); memset(&r, 0, sizeof r); return false;
-ok:
-    return true;
-}
-#undef r
-
-static bool parse_body_to(parser_t *p, to_t *out);
-static bool (parse_rule_to)(parser_t *p, to_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  8; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_to(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_to(parser_t *p, to_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    size_t __attribute__((unused)) cp_V_13, cl_V_13;  cp_V_13 = 0;  cl_V_13 = 0;
-    size_t sg13_;  sg13_ = p->pos;
-    skip_ws(p);
-    if (!expect_lit(p, "(", 1)) { free_to_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    skip_ws(p);
-    if (!expect_lit_b(p, "to", 2)) { free_to_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    skip_ws(p);
-    if (!parse_rule_sym(p, &r.sym)) { free_to_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg13_; p->pos = sg13_; skip_ws(p); st_ = p->pos; p->pos = k_; 
-      if (!where_4 (p, p->text + st_, k_ - st_, &r)) {
-          p->pos = st_; fail(p, "a valid to", 0, p->text + st_, 0); p->pos = k_; free_to_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
-    size_t __attribute__((unused)) es13_5;  es13_5 = p->pos;
-    skip_ws(p);
-    if (!parse_rule_to_1(p, &r.to_1)) { free_to_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = es13_5; p->pos = es13_5; skip_ws(p); st_ = p->pos; p->pos = k_; cp_V_13 = st_;  cl_V_13 = k_ - st_; }
-    skip_ws(p);
-    if (!expect_lit(p, ")", 1)) { free_to_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { size_t k_ = p->pos, st_ = sg13_; p->pos = sg13_; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_to_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(piece ");
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_V_13, cl_V_13);
-    hbnf_sb_adds (&sb_, ")");
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "to", 0);  p->len = p->pos;   /* nothing more can match: the parse is read again from its start */
-      free_to_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    return true;
-}
-#undef r
-
-static bool parse_body_tarm(parser_t *p, tarm_t *out);
-static bool (parse_rule_tarm)(parser_t *p, tarm_t *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  9; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_tarm(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_tarm(parser_t *p, tarm_t *out) {
-    size_t save = p->pos;
-
-#define r (*out)
-    skip_ws(p);
-    save = p->pos;
-    size_t __attribute__((unused)) cp_I_14, cl_I_14;  cp_I_14 = 0;  cl_I_14 = 0;
-    size_t __attribute__((unused)) cp_V_14, cl_V_14;  cp_V_14 = 0;  cl_V_14 = 0;
-    size_t sg14_;  sg14_ = p->pos;
-    if (!expect_lit(p, "(", 1)) { goto alt_fail_1; }
-    skip_ws(p);
-    if (!expect_lit(p, "v", 1)) { goto alt_fail_1; }
-    size_t __attribute__((unused)) es14_3;  es14_3 = p->pos;
-    skip_ws(p);
-    if (!parse_rule_sym(p, &r.sym)) { goto alt_fail_1; }
-    { size_t k_ = p->pos, st_ = es14_3; p->pos = es14_3; skip_ws(p); st_ = p->pos; p->pos = k_; cp_I_14 = st_;  cl_I_14 = k_ - st_; }
-    size_t __attribute__((unused)) es14_5;  es14_5 = p->pos;
-    skip_ws(p);
-    if (!parse_rule_sym_6(p, &r.sym_6)) { goto alt_fail_1; }
-    { size_t k_ = p->pos, st_ = es14_5; p->pos = es14_5; skip_ws(p); st_ = p->pos; p->pos = k_; cp_V_14 = st_;  cl_V_14 = k_ - st_; }
-    skip_ws(p);
-    if (!expect_lit(p, ")", 1)) { goto alt_fail_1; }
-    { size_t k_ = p->pos, st_ = sg14_; p->pos = sg14_; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); goto alt_fail_1; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_to (p->text + cp_I_14, cl_I_14, p->text + cp_V_14, cl_V_14); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } }
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "tarm", 0);  p->len = p->pos;   /* nothing more can match: the parse is read again from its start */
-      goto alt_fail_1; }
-    r.kind = TARM_OP1;
-    goto ok;
-alt_fail_1: __attribute__((unused));
-    p->pos = save; free_tarm_fields(&r); memset(&r.sym, 0, sizeof r.sym); memset(&r.sym_6, 0, sizeof r.sym_6); memset(&r.kind, 0, sizeof r.kind);
-    if (!expect_lit(p, "(", 1)) { goto alt_fail_2; }
-    skip_ws(p);
-    if (!expect_lit(p, "s", 1)) { goto alt_fail_2; }
-    skip_ws(p);
-    if (!parse_rule_string(p, &r.string)) { goto alt_fail_2; }
-    skip_ws(p);
-    if (!expect_lit(p, ")", 1)) { goto alt_fail_2; }
-    r.kind = TARM_OP1;
-    goto ok;
-alt_fail_2: __attribute__((unused));
-    p->pos = save; free_tarm_fields(&r); memset(&r, 0, sizeof r); return false;
-ok:
+    { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
+    hbnf_sb_adds (&sb_, "\001");
+    hbnf_sb_rw (&sb_, p, p->text + cp_N_7, cl_N_7);
+    hbnf_sb_adds (&sb_, "\002#[derive(Debug, Clone, Copy, PartialEq, Default)]\npub enum ");
+    hbnf_sb_rw (&sb_, p, p->text + cp_B_7, cl_B_7);
+    hbnf_sb_adds (&sb_, " {\n");
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_D_7, cl_D_7); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_decls (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
+    hbnf_sb_adds (&sb_, "}\n#[allow(dead_code)]\nimpl ");
+    hbnf_sb_rw (&sb_, p, p->text + cp_B_7, cl_B_7);
+    hbnf_sb_adds (&sb_, " {\n    pub fn from_u64(v: u64) -> Option<");
+    hbnf_sb_rw (&sb_, p, p->text + cp_B_7, cl_B_7);
+    hbnf_sb_adds (&sb_, "> {\n        match v {\n");
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_A_7, cl_A_7); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_from (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
+    hbnf_sb_adds (&sb_, "            _ => None,\n        }\n    }\n    pub fn to_u64(&self) -> u64 {\n        match self {\n");
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_A_7, cl_A_7); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_to (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
+    hbnf_sb_adds (&sb_, "        }\n    }\n}\n\003");
+      { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
+        if (sb_.s) memcpy (t_, sb_.s, sb_.n);
+        t_[sb_.n] = 0;  free (sb_.s);
+        memset (&r.sym, 0, sizeof r.sym);
+        memset (&r.sym_3, 0, sizeof r.sym_3);
+        memset (&r.bits_1, 0, sizeof r.bits_1);
+        memset (&r.bits_2, 0, sizeof r.bits_2);
+        r.str = t_;
+        hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);
+      }
+    }
     return true;
 }
 #undef r
@@ -2620,7 +2406,7 @@ static bool parse_body_v(parser_t *p, v_t *out);
 static bool (parse_rule_v)(parser_t *p, v_t *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  10; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  5; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_v(p, out);
     p->depth--;
@@ -2637,9 +2423,37 @@ static inline bool parse_body_v(parser_t *p, v_t *out) {
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { free_v_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     skip_ws(p);
-    if (!parse_rule_sym_7(p, &r.sym_7)) { free_v_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!parse_rule_sym_4(p, &r.sym_4)) { free_v_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { free_v_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    return true;
+}
+#undef r
+
+static bool parse_body_arm(parser_t *p, arm_t *out);
+static bool (parse_rule_arm)(parser_t *p, arm_t *out) {
+    bool ok_;
+    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  6; p->stkpos[p->depth] = p->pos; }
+    p->depth++;
+    ok_ = parse_body_arm(p, out);
+    p->depth--;
+    return ok_;
+}
+static inline bool parse_body_arm(parser_t *p, arm_t *out) {
+    size_t save = p->pos;
+
+#define r (*out)
+    skip_ws(p);
+    if (!expect_lit(p, "(", 1)) { free_arm_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    skip_ws(p);
+    if (!expect_lit(p, "v", 1)) { free_arm_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    skip_ws(p);
+    if (!parse_rule_sym(p, &r.sym)) { free_arm_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    skip_ws(p);
+    if (!parse_rule_sym_5(p, &r.sym_5)) { free_arm_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    skip_ws(p);
+    if (!expect_lit(p, ")", 1)) { free_arm_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
@@ -2649,7 +2463,7 @@ static bool (parse_rule_op)(parser_t *p, op_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_op(p, out);
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  11; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  7; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_op(p, out);
     p->depth--;
@@ -2658,7 +2472,7 @@ static bool (parse_rule_op)(parser_t *p, op_t *out) {
 static inline bool parse_body_op(parser_t *p, op_t *out) {
     { size_t n = scan_op(p->text, p->pos, p->len);
       if (!n) { fail(p, "op", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      *out = hbnf_str_append(p->text + p->pos, n); p->pos += n; }
     return true;
 }
 #undef r
@@ -2667,7 +2481,7 @@ static bool parse_body_value(parser_t *p, value_t *out);
 static bool (parse_rule_value)(parser_t *p, value_t *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  12; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  8; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_value(p, out);
     p->depth--;
@@ -2686,7 +2500,7 @@ static bool (parse_rule_sym)(parser_t *p, sym_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_sym(p, out);
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  14; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  10; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_sym(p, out);
     p->depth--;
@@ -2695,7 +2509,7 @@ static bool (parse_rule_sym)(parser_t *p, sym_t *out) {
 static inline bool parse_body_sym(parser_t *p, sym_t *out) {
     { size_t n = scan_sym(p->text, p->pos, p->len);
       if (!n) { fail(p, "sym", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      *out = hbnf_str_append(p->text + p->pos, n); p->pos += n; }
     return true;
 }
 #undef r
@@ -2705,7 +2519,7 @@ static bool (parse_rule_string)(parser_t *p, string_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_string(p, out);
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  16; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  12; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_string(p, out);
     p->depth--;
@@ -2714,7 +2528,7 @@ static bool (parse_rule_string)(parser_t *p, string_t *out) {
 static inline bool parse_body_string(parser_t *p, string_t *out) {
     { size_t n = scan_string(p->text, p->pos, p->len);
       if (!n) { fail(p, "string", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      *out = hbnf_str_append(p->text + p->pos, n); p->pos += n; }
     return true;
 }
 #undef r
@@ -2723,7 +2537,7 @@ static bool parse_body_form_1(parser_t *p, struct form_1_list *out);
 static bool (parse_rule_form_1)(parser_t *p, struct form_1_list *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  28; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  24; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_form_1(p, out);
     p->depth--;
@@ -2753,11 +2567,13 @@ have:
 static bool parse_body_form_2(parser_t *p, struct form_2_list *out);
 static bool (parse_rule_form_2)(parser_t *p, struct form_2_list *out) {
     bool ok_;
+    hbnf_mark_t m_;  m_ = hbnf_mark();
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  29; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  25; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_form_2(p, out);
     p->depth--;
+    if (!ok_) hbnf_reset (&m_);
     return ok_;
 }
 static bool parse_body_form_2(parser_t *p, struct form_2_list *out) {
@@ -2770,9 +2586,10 @@ static bool parse_body_form_2(parser_t *p, struct form_2_list *out) {
         form_2_t *nn = (form_2_t *)hbnf_alloc(sizeof(*nn));
         if (!nn) hbnf_oom();
         size_t save = p->pos;
+        hbnf_mark_t lm_;  lm_ = hbnf_mark();
         skip_ws(p);
         if (parse_rule_form(p, &nn->form)) goto have;
-        p->pos = save; break;
+        hbnf_reset (&lm_); p->pos = save; break;
 have:
         *bt_ = nn; bt_ = &(nn)->_link;
         open_ = 0;
@@ -2786,7 +2603,7 @@ static bool parse_body_plain_1(parser_t *p, struct plain_1_list *out);
 static bool (parse_rule_plain_1)(parser_t *p, struct plain_1_list *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  30; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  26; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_plain_1(p, out);
     p->depth--;
@@ -2802,7 +2619,7 @@ static inline bool parse_body_plain_1(parser_t *p, struct plain_1_list *out) {
         if (!nn) hbnf_oom();
         size_t save = p->pos;
         skip_ws(p);
-        if (parse_rule_decl(p, &nn->decl)) goto have;
+        if (parse_rule_v(p, &nn->v)) goto have;
         p->pos = save; break;
 have:
         *bt_ = nn; bt_ = &(nn)->_link;
@@ -2817,7 +2634,7 @@ static bool parse_body_plain_2(parser_t *p, struct plain_2_list *out);
 static bool (parse_rule_plain_2)(parser_t *p, struct plain_2_list *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  31; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  27; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_plain_2(p, out);
     p->depth--;
@@ -2833,7 +2650,7 @@ static inline bool parse_body_plain_2(parser_t *p, struct plain_2_list *out) {
         if (!nn) hbnf_oom();
         size_t save = p->pos;
         skip_ws(p);
-        if (parse_rule_v(p, &nn->v)) goto have;
+        if (parse_rule_arm(p, &nn->arm)) goto have;
         p->pos = save; break;
 have:
         *bt_ = nn; bt_ = &(nn)->_link;
@@ -2848,7 +2665,7 @@ static bool parse_body_bits_1(parser_t *p, struct bits_1_list *out);
 static bool (parse_rule_bits_1)(parser_t *p, struct bits_1_list *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  32; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  28; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bits_1(p, out);
     p->depth--;
@@ -2864,7 +2681,7 @@ static inline bool parse_body_bits_1(parser_t *p, struct bits_1_list *out) {
         if (!nn) hbnf_oom();
         size_t save = p->pos;
         skip_ws(p);
-        if (parse_rule_decl(p, &nn->decl)) goto have;
+        if (parse_rule_v(p, &nn->v)) goto have;
         p->pos = save; break;
 have:
         *bt_ = nn; bt_ = &(nn)->_link;
@@ -2879,7 +2696,7 @@ static bool parse_body_bits_2(parser_t *p, struct bits_2_list *out);
 static bool (parse_rule_bits_2)(parser_t *p, struct bits_2_list *out) {
     bool ok_;
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  33; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  29; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bits_2(p, out);
     p->depth--;
@@ -2895,69 +2712,7 @@ static inline bool parse_body_bits_2(parser_t *p, struct bits_2_list *out) {
         if (!nn) hbnf_oom();
         size_t save = p->pos;
         skip_ws(p);
-        if (parse_rule_v(p, &nn->v)) goto have;
-        p->pos = save; break;
-have:
-        *bt_ = nn; bt_ = &(nn)->_link;
-        open_ = 0;
-    }
-    if (open_ && ac_ && hbnf_arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }
-    head.head = bh_; *out = head; return true;
-}
-#undef r
-
-static bool parse_body_from_1(parser_t *p, struct from_1_list *out);
-static bool (parse_rule_from_1)(parser_t *p, struct from_1_list *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  34; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_from_1(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_from_1(parser_t *p, struct from_1_list *out) {
-    struct from_1_list head;
-    struct from_1_s *bh_ = NULL, **bt_ = &bh_;
-    hbnf_chunk *ac_ = NULL; size_t au_ = 0; int open_ = 0;
-    while (p->pos < p->len) {
-        ac_ = hbnf_arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
-        from_1_t *nn = (from_1_t *)hbnf_alloc(sizeof(*nn));
-        if (!nn) hbnf_oom();
-        size_t save = p->pos;
-        skip_ws(p);
-        if (parse_rule_farm(p, &nn->farm)) goto have;
-        p->pos = save; break;
-have:
-        *bt_ = nn; bt_ = &(nn)->_link;
-        open_ = 0;
-    }
-    if (open_ && ac_ && hbnf_arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }
-    head.head = bh_; *out = head; return true;
-}
-#undef r
-
-static bool parse_body_to_1(parser_t *p, struct to_1_list *out);
-static bool (parse_rule_to_1)(parser_t *p, struct to_1_list *out) {
-    bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  35; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_to_1(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_to_1(parser_t *p, struct to_1_list *out) {
-    struct to_1_list head;
-    struct to_1_s *bh_ = NULL, **bt_ = &bh_;
-    hbnf_chunk *ac_ = NULL; size_t au_ = 0; int open_ = 0;
-    while (p->pos < p->len) {
-        ac_ = hbnf_arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
-        to_1_t *nn = (to_1_t *)hbnf_alloc(sizeof(*nn));
-        if (!nn) hbnf_oom();
-        size_t save = p->pos;
-        skip_ws(p);
-        if (parse_rule_tarm(p, &nn->tarm)) goto have;
+        if (parse_rule_arm(p, &nn->arm)) goto have;
         p->pos = save; break;
 have:
         *bt_ = nn; bt_ = &(nn)->_link;
@@ -2973,7 +2728,7 @@ static bool (parse_rule_sym_2)(parser_t *p, sym_2_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_sym_2(p, out);
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  36; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  30; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_sym_2(p, out);
     p->depth--;
@@ -2982,7 +2737,7 @@ static bool (parse_rule_sym_2)(parser_t *p, sym_2_t *out) {
 static inline bool parse_body_sym_2(parser_t *p, sym_2_t *out) {
     { size_t n = scan_sym_2(p->text, p->pos, p->len);
       if (!n) { fail(p, "sym_2", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      *out = hbnf_str_append(p->text + p->pos, n); p->pos += n; }
     return true;
 }
 #undef r
@@ -2992,7 +2747,7 @@ static bool (parse_rule_sym_3)(parser_t *p, sym_3_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_sym_3(p, out);
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  37; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  31; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_sym_3(p, out);
     p->depth--;
@@ -3001,7 +2756,7 @@ static bool (parse_rule_sym_3)(parser_t *p, sym_3_t *out) {
 static inline bool parse_body_sym_3(parser_t *p, sym_3_t *out) {
     { size_t n = scan_sym_3(p->text, p->pos, p->len);
       if (!n) { fail(p, "sym_3", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      *out = hbnf_str_append(p->text + p->pos, n); p->pos += n; }
     return true;
 }
 #undef r
@@ -3011,7 +2766,7 @@ static bool (parse_rule_sym_4)(parser_t *p, sym_4_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_sym_4(p, out);
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  38; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  32; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_sym_4(p, out);
     p->depth--;
@@ -3020,7 +2775,7 @@ static bool (parse_rule_sym_4)(parser_t *p, sym_4_t *out) {
 static inline bool parse_body_sym_4(parser_t *p, sym_4_t *out) {
     { size_t n = scan_sym_4(p->text, p->pos, p->len);
       if (!n) { fail(p, "sym_4", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      *out = hbnf_str_append(p->text + p->pos, n); p->pos += n; }
     return true;
 }
 #undef r
@@ -3030,7 +2785,7 @@ static bool (parse_rule_sym_5)(parser_t *p, sym_5_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_sym_5(p, out);
     if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  39; p->stkpos[p->depth] = p->pos; }
+    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  33; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_sym_5(p, out);
     p->depth--;
@@ -3039,45 +2794,7 @@ static bool (parse_rule_sym_5)(parser_t *p, sym_5_t *out) {
 static inline bool parse_body_sym_5(parser_t *p, sym_5_t *out) {
     { size_t n = scan_sym_5(p->text, p->pos, p->len);
       if (!n) { fail(p, "sym_5", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
-    return true;
-}
-#undef r
-
-static bool parse_body_sym_6(parser_t *p, sym_6_t *out);
-static bool (parse_rule_sym_6)(parser_t *p, sym_6_t *out) {
-    bool ok_;
-    if (p->quiet) return parse_body_sym_6(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  40; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_sym_6(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_sym_6(parser_t *p, sym_6_t *out) {
-    { size_t n = scan_sym_6(p->text, p->pos, p->len);
-      if (!n) { fail(p, "sym_6", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
-    return true;
-}
-#undef r
-
-static bool parse_body_sym_7(parser_t *p, sym_7_t *out);
-static bool (parse_rule_sym_7)(parser_t *p, sym_7_t *out) {
-    bool ok_;
-    if (p->quiet) return parse_body_sym_7(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
-    if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  41; p->stkpos[p->depth] = p->pos; }
-    p->depth++;
-    ok_ = parse_body_sym_7(p, out);
-    p->depth--;
-    return ok_;
-}
-static inline bool parse_body_sym_7(parser_t *p, sym_7_t *out) {
-    { size_t n = scan_sym_7(p->text, p->pos, p->len);
-      if (!n) { fail(p, "sym_7", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      *out = hbnf_str_append(p->text + p->pos, n); p->pos += n; }
     return true;
 }
 #undef r
@@ -3088,22 +2805,14 @@ static const char *const hbnf_rn[] = { NULL,
 "form",
 "plain",
 "bits",
-"decl",
-"from",
-"farm",
-"to",
-"tarm",
 "v",
+"arm",
 "op",
 "value",
 NULL,
 "sym",
 NULL,
 "string",
-NULL,
-NULL,
-NULL,
-NULL,
 NULL,
 NULL,
 NULL,
@@ -3287,6 +2996,7 @@ bool parse_text_n(const char *text, size_t len, top_t *out, char *err, size_t er
 static bool parse_text_n_u(const char *text, size_t len, top_t *out,
                   char *err, size_t errlen, size_t *err_line, size_t *err_col) {
     hbnf_reread_clear();  hbnf_text0 = text;
+    hbnf_ctx_clear();
     parser_t p = { .text = text, .len = len, .err_pos = (size_t)-1 };
     hbnf_arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */
     memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */
@@ -3303,6 +3013,7 @@ fail_:
         int q_ = p.quiet;
         hbnf_rr_work += hbnf_rr_len0;   /* what a rewind reads again */
         text = hbnf_splice(p.text, hbnf_rr_len0);  len = hbnf_rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */
+        hbnf_ctx_clear();
         memset(out, 0, sizeof *out);
         p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1 };
         p.quiet = q_;
@@ -3311,6 +3022,7 @@ fail_:
     }
     if (p.quiet) {
         hbnf_reread_clear();   /* the rewrites of the first pass are made again by the second */
+        hbnf_ctx_clear();
         memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */
         p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1 };
         hbnf_text0 = text;   /* what a parse that starts over reads is the text it was given */
@@ -3858,146 +3570,6 @@ S4:
 }
 
 static size_t scan_sym_5(const char *s, size_t pos, size_t len) {
-    size_t i = pos, best = 0;
-    uint32_t c; size_t n;
-    static const unsigned char run1[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1,1,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,};
-    if (i >= len) return best;
-    c = (unsigned char)s[i];
-    if (c < 128) {
-        if (c == 33) { i++; goto S1; }
-        if (c >= 35 && c <= 39) { i++; goto S1; }
-        if (c >= 42 && c <= 58) { i++; goto S1; }
-        if (c >= 60 && c <= 91) { i++; goto S1; }
-        if (c == 92) { i++; goto S2; }
-        if (c >= 93 && c <= 126) { i++; goto S1; }
-        return best;
-    }
-    n = hbnf_decode_utf8(s, i, len, &c);
-    if (!n) return best;
-    if (c >= 128u && c <= 1114111u) { i += n; goto S1; }
-    return best;
-S1:
-    while (run1[(unsigned char)s[i]]) i++;
-    if (i > len) i = len;
-    best = i - pos;
-    if (i >= len) return best;
-    c = (unsigned char)s[i];
-    if (c < 128) {
-        if (c == 92) { i++; goto S2; }
-        return best;
-    }
-    n = hbnf_decode_utf8(s, i, len, &c);
-    if (!n) return best;
-    if (c >= 128u && c <= 1114111u) { i += n; goto S1; }
-    return best;
-S2:
-    if (i >= len) return best;
-    c = (unsigned char)s[i];
-    if (c < 128) {
-        if (c == 101) { i++; goto S1; }
-        if (c == 120) { i++; goto S3; }
-        return best;
-    }
-    n = hbnf_decode_utf8(s, i, len, &c);
-    if (!n) return best;
-    return best;
-S3:
-    if (i >= len) return best;
-    c = (unsigned char)s[i];
-    if (c < 128) {
-        if (c >= 48 && c <= 57) { i++; goto S4; }
-        if (c >= 65 && c <= 70) { i++; goto S4; }
-        if (c >= 97 && c <= 102) { i++; goto S4; }
-        return best;
-    }
-    n = hbnf_decode_utf8(s, i, len, &c);
-    if (!n) return best;
-    return best;
-S4:
-    if (i >= len) return best;
-    c = (unsigned char)s[i];
-    if (c < 128) {
-        if (c >= 48 && c <= 57) { i++; goto S1; }
-        if (c >= 65 && c <= 70) { i++; goto S1; }
-        if (c >= 97 && c <= 102) { i++; goto S1; }
-        return best;
-    }
-    n = hbnf_decode_utf8(s, i, len, &c);
-    if (!n) return best;
-    return best;
-}
-
-static size_t scan_sym_6(const char *s, size_t pos, size_t len) {
-    size_t i = pos, best = 0;
-    uint32_t c; size_t n;
-    static const unsigned char run1[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1,1,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,};
-    if (i >= len) return best;
-    c = (unsigned char)s[i];
-    if (c < 128) {
-        if (c == 33) { i++; goto S1; }
-        if (c >= 35 && c <= 39) { i++; goto S1; }
-        if (c >= 42 && c <= 58) { i++; goto S1; }
-        if (c >= 60 && c <= 91) { i++; goto S1; }
-        if (c == 92) { i++; goto S2; }
-        if (c >= 93 && c <= 126) { i++; goto S1; }
-        return best;
-    }
-    n = hbnf_decode_utf8(s, i, len, &c);
-    if (!n) return best;
-    if (c >= 128u && c <= 1114111u) { i += n; goto S1; }
-    return best;
-S1:
-    while (run1[(unsigned char)s[i]]) i++;
-    if (i > len) i = len;
-    best = i - pos;
-    if (i >= len) return best;
-    c = (unsigned char)s[i];
-    if (c < 128) {
-        if (c == 92) { i++; goto S2; }
-        return best;
-    }
-    n = hbnf_decode_utf8(s, i, len, &c);
-    if (!n) return best;
-    if (c >= 128u && c <= 1114111u) { i += n; goto S1; }
-    return best;
-S2:
-    if (i >= len) return best;
-    c = (unsigned char)s[i];
-    if (c < 128) {
-        if (c == 101) { i++; goto S1; }
-        if (c == 120) { i++; goto S3; }
-        return best;
-    }
-    n = hbnf_decode_utf8(s, i, len, &c);
-    if (!n) return best;
-    return best;
-S3:
-    if (i >= len) return best;
-    c = (unsigned char)s[i];
-    if (c < 128) {
-        if (c >= 48 && c <= 57) { i++; goto S4; }
-        if (c >= 65 && c <= 70) { i++; goto S4; }
-        if (c >= 97 && c <= 102) { i++; goto S4; }
-        return best;
-    }
-    n = hbnf_decode_utf8(s, i, len, &c);
-    if (!n) return best;
-    return best;
-S4:
-    if (i >= len) return best;
-    c = (unsigned char)s[i];
-    if (c < 128) {
-        if (c >= 48 && c <= 57) { i++; goto S1; }
-        if (c >= 65 && c <= 70) { i++; goto S1; }
-        if (c >= 97 && c <= 102) { i++; goto S1; }
-        return best;
-    }
-    n = hbnf_decode_utf8(s, i, len, &c);
-    if (!n) return best;
-    return best;
-}
-
-static size_t scan_sym_7(const char *s, size_t pos, size_t len) {
     size_t i = pos, best = 0;
     uint32_t c; size_t n;
     static const unsigned char run1[256] = {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1,1,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,};

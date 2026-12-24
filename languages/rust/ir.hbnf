@@ -1,5 +1,6 @@
 ; languages/rust/ir.hbnf -- the first pass of the Rust language (ROADMAP 3.3): the program's types (hbnf-ir(5)), rewritten into the
-; shape Rust wants.  `=>>` reads the text again from its start, so an inner node is rewritten before the node around it matches.
+; shape Rust wants.  `->` yields the template as text, read by nothing; a tag over an inner `->` holds what it yielded, so the pass is
+; one reading of its input.
 ;
 ;   (names (name "rule" "spelled")...)   given by the loader: each rule's name as the grammar spells it (prefix, mangling)
 ;   (type N (enum [field-target] (variant "lit" [n])...))  ->  (rust-enum N Base plain|bits (decl (v Ident n)...) (arms (v Ident n)...))
@@ -89,18 +90,15 @@ static char *rs_bits(const char *s, size_t n) { (void)s; return strdup(n ? "bits
 static char *rs_enum;
 static char **rs_used;
 static size_t rs_nused, rs_cused, rs_count;
-/* the text `(type N (enum`: a new enum starts a new list (the header is read again after every rewrite, the list is kept then) */
+/* the text `(type N (enum`: a new enum starts a new list of variants */
 static int rs_begin(const char *s, size_t n) {
     const char *p = s, *e, *end = s + n;
-    char *base;
     while (p < end && *p != 'y') p++;                          /* `(type` */
     p += 3;
     while (p < end && (*p == ' ' || *p == '\n')) p++;          /* the name */
     for (e = p; e < end && *e != ' ' && *e != '\n' && *e != '('; e++) ;
-    base = rs_type(p, (size_t)(e - p));
-    if (rs_enum && strcmp(rs_enum, base) == 0) { free(base); return 1; }
     free(rs_enum);
-    rs_enum = base;
+    rs_enum = rs_type(p, (size_t)(e - p));
     while (rs_nused) free(rs_used[--rs_nused]);
     rs_count = 0;
     return 1;
@@ -177,17 +175,14 @@ static char *rs_sort(const char *s, size_t n) {
 }
 include "../../grammars/irtokens.hbnf"
 
-top     = form
-form    = name | enum | decl | "(" op *value *form ")"
-name    = "(" "name" string string %where { return rs_name(text, len); } ")"   =>> "(named)"
-enum    = "(" "type" sym as N "(" "enum" %where { return rs_begin(text, len); } *bits-word as F *item as V ")" ")"
-          =>> "(rust-enum " N " " rs_type(N) " " rs_bits(F) " (decl " V ") (arms " V "))"
+top     = form as F                                    -> F
+form    = name | enum | "(" op *value *form ")"
+name    = "(" "name" string string %where { return rs_name(text, len); } ")"
+enum    = "(" "type" sym as N "(" "enum" %where { return rs_begin(text, len); } *bits-word as F *variant as V ")" ")"
+          -> "(rust-enum " N " " rs_type(N) " " rs_bits(F) " (sorted " rs_sort(V) ") (arms " V "))"
 bits-word = "field-target"
-item    = variant | v
-variant = "(" "variant" string as L sym as N ")"      =>> "(v " rs_variant(L) " " N ")"
-        | "(" "variant" string as L ")"               =>> "(v " rs_variant(L) " -)"
-decl    = "(" "decl" *v as V ")"                      =>> "(sorted " rs_sort(V) ")"
-v       = "(" "v" sym sym ")"
+variant = "(" "variant" string as L sym as N ")"      -> "(v " rs_variant(L) " " N ")"
+        | "(" "variant" string as L ")"               -> "(v " rs_variant(L) " -)"
 op      = sym
 value   = sym | string
 ws      = *( " " | 0x0A | 0x0D | 0x09 )

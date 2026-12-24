@@ -15,7 +15,4 @@ package HBNF_Layout is
    --  Program through the layout Name (`ast`), as a new tree.  Raises Program_Error with the layout's message when it refuses the text.
    function Apply (Name : String; Program : HBNF_IR.Node_Access) return HBNF_IR.Node_Access;
 
-   --  Whether there is a layout, or a pass of a language, of this name.
-   function Exists (Name : String) return Boolean;
-
 end HBNF_Layout;

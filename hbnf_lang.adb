@@ -3,11 +3,15 @@ pragma Ada_2022;
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
-with HBNF_Layout;
+with Ada.Unchecked_Deallocation;
+with Interfaces.C;         use Interfaces.C;
+with Interfaces.C.Strings; use Interfaces.C.Strings;
+with System;
 
 package body HBNF_Lang is
 
    use HBNF_IR;
+   use Ada.Strings.Unbounded;
 
    package Text_Maps is new Ada.Containers.Indefinite_Hashed_Maps (String, String, Ada.Strings.Hash, "=");
 
@@ -35,34 +39,58 @@ package body HBNF_Lang is
       return Result;
    end With_Names;
 
-   --  The strings of a text node and of the nodes in it, in order.
-   function Joined (N : Node_Access; First : Positive) return String is
-      use Ada.Strings.Unbounded;
-      Out_Text : Unbounded_String;
+   function C_Has (Name : char_array) return int with Import, Convention => C, External_Name => "hbnf_lang_has";
+   function C_Run
+     (Name : char_array; Text : System.Address; Len : size_t; Out_Text : access chars_ptr; Err : System.Address; Errlen : size_t)
+      return int with Import, Convention => C, External_Name => "hbnf_lang_run";
+
+   --  What the pass Name yields for Text.  The text is not copied to the stack: it is as long as the program's types.
+   function Pass (Name : String; Text : Unbounded_String) return Unbounded_String is
+      type Buffer_Access is access String;
+      procedure Free is new Ada.Unchecked_Deallocation (String, Buffer_Access);
+      Buffer : Buffer_Access := new String (1 .. Length (Text));
+      Result : aliased chars_ptr := Null_Ptr;
+      Err    : aliased char_array (1 .. 512) := [others => nul];
+      Failed : int;
    begin
-      for I in First .. Natural (N.Atoms.Length) loop
-         Append (Out_Text, N.Atoms (I).Text);
+      for I in Buffer'Range loop
+         Buffer (I) := Element (Text, I);
       end loop;
-      for K of N.Kids loop
-         Append (Out_Text, Joined (K, 1));
-      end loop;
-      return To_String (Out_Text);
-   end Joined;
+      Failed := C_Run (To_C (Name), Buffer.all'Address, size_t (Buffer'Length), Result'Access, Err'Address, Err'Length);
+      Free (Buffer);
+      if Failed /= 0 then
+         raise Program_Error with "language pass " & Name & ": " & To_Ada (Err);
+      end if;
+      return Output : constant Unbounded_String := To_Unbounded_String (Value (Result)) do
+         Free (Result);
+      end return;
+   end Pass;
 
    procedure Run (Name : String; Rules : HBNF_Grammar.Rule_Vectors.Vector; Program : Node_Access) is
    begin
       Texts.Clear;
-      if not HBNF_Layout.Exists (Name & "/ir") then
+      if C_Has (To_C (Name & "/ir")) = 0 then
          return;
       end if;
       declare
-         Shaped  : constant Node_Access := HBNF_Layout.Apply (Name & "/ir", With_Names (Rules, Program));
-         Printed : constant Node_Access := HBNF_Layout.Apply (Name & "/print", Shaped);
+         Printed : constant Unbounded_String :=
+           Pass (Name & "/print", Pass (Name & "/ir", To_Unbounded_String (Image (With_Names (Rules, Program)))));
+         From    : Positive := 1;
       begin
-         for N of Printed.Kids loop
-            if Op (N) = "text" then
-               Texts.Insert (HBNF_IR.Text (N, 1), Joined (N, 2));
-            end if;
+         --  001, the type's name, 002, its source, 003; what stands between is the IR the passes left as it was
+         loop
+            declare
+               Start : constant Natural := Index (Printed, [1 => ASCII.SOH], From);
+            begin
+               exit when Start = 0;
+               declare
+                  Mid  : constant Natural := Index (Printed, [1 => ASCII.STX], Start);
+                  Stop : constant Natural := Index (Printed, [1 => ASCII.ETX], Mid);
+               begin
+                  Texts.Insert (Slice (Printed, Start + 1, Mid - 1), Slice (Printed, Mid + 1, Stop - 1));
+                  From := Stop;
+               end;
+            end;
          end loop;
       end;
    end Run;

@@ -7,9 +7,10 @@ A language is a directory
 .BI languages/ name
 of passes over the text of the Parser IR
 .RB ( hbnf\-ir (5)).
-Each pass is a grammar of HyperBNF that rewrites the text with
-.BR =>> ,
-which reads the text again from its start, so that an inner node is rewritten before the node around it matches.
+Each pass is a grammar of HyperBNF whose rewrites are
+.BR \-> :
+a rule yields its template as text, a tag over an inner rewrite holds what that yielded, and the pass is one reading of its input.
+A pass takes a text and yields a text.
 The C that hbnf makes of each grammar is kept beside it and linked into hbnf.
 The passes run in this order:
 .TP
@@ -17,7 +18,7 @@ The passes run in this order:
 rewrites the neutral IR into the shape the language wants.
 .TP
 .B print.hbnf
-rewrites that into nodes that hold the source text.
+rewrites that into source text.
 .PP
 The
 .B ir
@@ -31,16 +32,8 @@ which holds each rule's name as the grammar spells it in what it generates (the 
 .PP
 The
 .B print
-pass leaves one node for each type it writes:
-.RS
-.nf
-(text type (s "...")...)
-.fi
-.RE
-The source of the type is the strings of the node and of the nodes in it, joined in order.
-A string stands in a node of its own
-.RB ( "(s ...)" )
-because a node's atoms come before its children.
+pass writes, for each type it writes, the byte 001, the type's name, 002, the source of the type, and 003.
+What stands between these is the IR it left as it was, and is ignored.
 .SH RUST
 .BI languages/rust/
 writes the enums; the other types are still written by the Rust backend itself.
