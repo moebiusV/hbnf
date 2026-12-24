@@ -19,7 +19,7 @@ for g in layouts/*/ir.hbnf; do
 	cmp -s "$W/gen/$n/ir.c" "layouts/$n/ir.c" || { echo "layout-ir: FAIL (layouts/$n/ir.c is not what $g makes: sh scripts/gen-layouts.sh)"; fail=1; }
 done
 
-cc -std=gnu11 -w -D_GNU_SOURCE -Itests/bsdinc tests/layout/print.c cli/hbnf-layout.c cli/hbnf-layout-*.c -o "$W/print" 2> "$W/cc" || { echo "layout-ir: FAIL (cc)"; head -5 "$W/cc"; exit 1; }
+cc -std=gnu11 -D_GNU_SOURCE -Itests/bsdinc tests/layout/print.c cli/hbnf-layout.c cli/hbnf-layout-*.c -o "$W/print" 2> "$W/cc" || { echo "layout-ir: FAIL (cc)"; head -5 "$W/cc"; exit 1; }
 total=0
 same=0
 names=
