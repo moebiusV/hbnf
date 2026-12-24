@@ -301,7 +301,12 @@ cksum < "$H" > "$W/hook.ck"
 printf '#!/bin/sh\necho mine\n' > "$H"; cksum < "$H" > "$W/hook.ck"
 (cd "$R" && "$W/lispfmt" install-hooks > /dev/null 2>&1; [ $? -eq 2 ]) && [ "$(cksum < "$H")" = "$(cat "$W/hook.ck")" ] || { echo "lisp-fmt: FAIL (install-hooks replaced a hook of the user)"; fail=1; }
 (cd "$R" && "$W/lispfmt" install-hooks --force > /dev/null 2>&1) && grep -q lispfmt "$H" || { echo "lisp-fmt: FAIL (install-hooks --force)"; fail=1; }
-(cd "$W/norepo" && "$W/lispfmt" install-hooks > /dev/null 2>&1; [ $? -eq 2 ]) || { echo "lisp-fmt: FAIL (install-hooks outside a repository)"; fail=1; }
+# lispfmt looks for `.git' all the way up: with TMPDIR inside a repository this case would install the hook there
+if git -C "$W/norepo" rev-parse --git-dir > /dev/null 2>&1; then
+	echo "lisp-fmt: SKIP install-hooks outside a repository (TMPDIR is inside one)"; n=$((n - 1))
+else
+	(cd "$W/norepo" && "$W/lispfmt" install-hooks > /dev/null 2>&1; [ $? -eq 2 ]) || { echo "lisp-fmt: FAIL (install-hooks outside a repository)"; fail=1; }
+fi
 printf '(define (area width height)\n  (* width height))\n' > "$R/ok.scm"
 (cd "$R" && LISPFMT="$W/lispfmt" sh "$H" > /dev/null 2>&1) || { echo "lisp-fmt: FAIL (the hook fails on a clean tree)"; fail=1; }
 printf '(define (f x)\n(g x))\n' > "$R/bad.scm"
