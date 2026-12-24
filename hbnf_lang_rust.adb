@@ -39,6 +39,30 @@ package body HBNF_Lang_Rust is
       return N;
    end Enum_Item;
 
+   function Struct_Item (Name : String; Fields : Field_Vectors.Vector) return Node_Access is
+      N : constant Node_Access := Make ("rust-struct");
+   begin
+      Sym (N, Name);
+      for F of Fields loop
+         declare
+            X : constant Node_Access := Make ("field");
+         begin
+            Sym (X, To_String (F.Name));
+            Sym (X, To_String (F.Rust_Type));
+            Add (N, X);
+         end;
+      end loop;
+      return N;
+   end Struct_Item;
+
+   function Alias_Item (Name, Target : String) return Node_Access is
+      N : constant Node_Access := Make ("rust-alias");
+   begin
+      Sym (N, Name);
+      Sym (N, Target);
+      return N;
+   end Alias_Item;
+
    function Enum_Numbers (Name : String; Arms : Variant_Vectors.Vector) return Node_Access is
       N : constant Node_Access := Make ("rust-enum-numbers");
    begin
@@ -118,6 +142,18 @@ package body HBNF_Lang_Rust is
    begin
       if Op (N) = "rust-enum" then
          return Print_Enum (N);
+      elsif Op (N) = "rust-struct" then
+         declare
+            Buf : Unbounded_String := To_Unbounded_String ("#[derive(Default)]" & LF & "pub struct " & Text (N, 1) & " {" & LF);
+         begin
+            for F of N.Kids loop
+               Append (Buf, "    pub " & Text (F, 1) & ": " & Text (F, 2) & "," & LF);
+            end loop;
+            Append (Buf, "}");
+            return To_String (Buf);
+         end;
+      elsif Op (N) = "rust-alias" then
+         return "pub type " & Text (N, 1) & " = " & Text (N, 2) & ";";
       elsif Op (N) = "rust-enum-numbers" then
          return Print_Numbers (N);
       end if;
