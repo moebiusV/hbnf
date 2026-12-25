@@ -144,6 +144,15 @@ and comes out as
 .BR seq: \fIname\fR,
 with a mark (byte 004) where the backend puts the number of the run.
 A sequence with any other step is still written by the backend.
+A choice whose sequences are all of that kind is
+.BI "(qalt\-body " "name type " "(qcm " yes|no ") item ...)"
+for a struct alternation, coming out as
+.BR alt: \fIname\fR,
+or
+.BI "(qin\-body " name " (qcm " yes|no ") item ...)"
+for the choice inside a repeated group, coming out as
+.BR inner: \fIname\fR.
+A byte 005 opens each run of steps: the backend counts it, and writes the number at each mark 004 after it.
 .PP
 Where there are actions to run, facts name the bit rules that have a walk,
 .BR "(walked " name ")" ,
