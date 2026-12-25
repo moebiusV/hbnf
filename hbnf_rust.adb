@@ -914,6 +914,27 @@ package body HBNF_Rust is
       return Spans_On;
    end Force_Spans;
 
+   --  Whether there are %actions to walk the tree for after the read.
+   function Walks_Actions (Rules : Rule_Vectors.Vector) return Boolean is
+     ((Is_Hosted and then Hosted_Acts) or else (not Is_Hosted and then Any_Text_Action (Rules)));
+
+   --  The type the root's parse gives.
+   function Root_Type (Rules : Rule_Vectors.Vector) return String is
+      R : constant Rule := Rules (1);
+      P : constant Element_Vectors.Vector := R.Pattern;
+   begin
+      if Is_Char_Rule (Rules, To_String (R.Name)) then
+         return Rust_Type (To_String (R.Name));
+      elsif Natural (P.Length) = 1 and then (P (1).Min /= 1 or else P (1).Max /= 1) then
+         if P (1).Kind /= Name then
+            return "Vec<" & Rust_Type (To_String (R.Name)) & "Entry>";
+         end if;
+         return "Vec<" & (if Scalar_Rust_Type (To_String (P (1).Name)) /= "" then Scalar_Rust_Type (To_String (P (1).Name))
+                          else Rust_Type (To_String (P (1).Name))) & ">";
+      end if;
+      return Rust_Type (To_String (R.Name));
+   end Root_Type;
+
    function Emit (Rules : Rule_Vectors.Vector) return String is
       Spans_Forced : constant Boolean := Force_Spans (Rules);
       pragma Unreferenced (Spans_Forced);
@@ -1034,121 +1055,9 @@ package body HBNF_Rust is
       begin
          Append (Buf, HBNF_Lang.Text ("*walk"));    --  the visit and fold functions: languages/rust
 
-         --  The %actions of the bit rules a text rule holds, run after the whole
-         --  text has been read: bnf_act_<rule> walks a node, children first, and
-         --  calls the walk_<bit rule> of each bit rule it holds.
-         if (Is_Hosted and then Hosted_Acts) or else (not Is_Hosted and then Any_Text_Action (Rules)) then
-            declare
-               function Walked (Name : String) return Boolean is
-                 (Find (Rules, Name) = 0
-                  and then Index (Hosted_Walks, " " & Name & " ") > 0);
-
-               --  The struct or list a reference ends at, chasing scalar aliases.
-               function Leaf (Ref : String) return Natural is
-                  J    : Natural := Find (Rules, Ref);
-                  Hops : Natural := 0;
-               begin
-                  while J > 0 and then Hops < 20 and then Infos (J).Kind = Scalar
-                  loop
-                     Hops := Hops + 1;
-                     declare
-                        P : constant Element_Vectors.Vector := Rules (J).Pattern;
-                     begin
-                        if Natural (P.Length) = 1 and then P (1).Kind = Name
-                          and then P (1).Min = 1 and then P (1).Max = 1
-                        then
-                           J := Find (Rules, To_String (P (1).Name));
-                        else
-                           J := 0;
-                        end if;
-                     end;
-                  end loop;
-                  if J > 0 and then Hops < 20
-                    and then (Infos (J).Kind = Struct or else Infos (J).Kind = List)
-                  then
-                     return J;
-                  end if;
-                  return 0;
-               end Leaf;
-
-               procedure Act_Stmt
-                 (Name : String; Is_List : Boolean; Back : Natural;
-                  Expr : String; Buf : in out U; Ind : String)
-               is
-                  L : constant Natural := Leaf (Name);
-
-                  procedure Elems (E : String; Idx : Natural) is
-                     Info : constant Rule_Info := Infos (Idx);
-                  begin
-                     if not Info.Elem_Members.Is_Empty then
-                        Append (Buf, Ind & "for e in &" & E & " { bnf_act_"
-                          & Rust_Snake (To_String (Rules (Idx).Name))
-                          & "_entry(e, h)?; }" & LF);
-                     elsif Info.Elem_Name /= Null_Unbounded_String then
-                        declare
-                           EN : constant String := To_String (Info.Elem_Name);
-                           EL : constant Natural := Leaf (EN);
-                        begin
-                           if Walked (EN) then
-                              Append (Buf, Ind & "for e in &" & E & " { walk_"
-                                & EN & "(e, h)?; }" & LF);
-                           elsif EL > 0 and then Infos (EL).Kind = Struct then
-                              Append (Buf, Ind & "for e in &" & E & " { bnf_act_"
-                                & Rust_Snake (To_String (Rules (EL).Name))
-                                & "(e, h)?; }" & LF);
-                           end if;
-                        end;
-                     end if;
-                  end Elems;
-               begin
-                  if Back > 0 then
-                     Append (Buf, Ind & "if let Some(c) = &" & Expr & " { bnf_act_"
-                       & Rust_Snake (To_String (Rules (Back).Name)) & "(c, h)?; }" & LF);
-                  elsif Walked (Name) then
-                     if Is_List then
-                        Append (Buf, Ind & "for e in &" & Expr & " { walk_"
-                          & Name & "(e, h)?; }" & LF);
-                     else
-                        Append (Buf, Ind & "walk_" & Name & "(&" & Expr
-                          & ", h)?;" & LF);
-                     end if;
-                  elsif L > 0 and then Infos (L).Kind = Struct then
-                     if Is_List then
-                        Append (Buf, Ind & "for e in &" & Expr & " { bnf_act_"
-                          & Rust_Snake (To_String (Rules (L).Name)) & "(e, h)?; }" & LF);
-                     else
-                        Append (Buf, Ind & "bnf_act_"
-                          & Rust_Snake (To_String (Rules (L).Name)) & "(&" & Expr
-                          & ", h)?;" & LF);
-                     end if;
-                  elsif L > 0 and then Infos (L).Kind = List then
-                     Elems (Expr, L);
-                  end if;
-               end Act_Stmt;
-
-               procedure Act_Node
-                 (Owner : Natural; Type_Name, Fn : String; Rep : Boolean;
-                  Members : Member_Vectors.Vector; Buf : in out U) is
-               begin
-                  Append (Buf, "fn bnf_act_" & Fn & "(n: &" & Type_Name
-                    & ", h: &mut Hooks) -> Result<(), String> {" & LF);
-                  for M of Members loop
-                     Act_Stmt (To_String (M.Name), Rep and then M.Is_List,
-                               Back_Target (Backs, Owner, To_String (M.Name)),
-                               "n." & Rust_Field (To_String (M.Name)), Buf, "    ");
-                  end loop;
-                  if Rules (Owner).Action_Code /= Null_Unbounded_String and then not Is_Hosted then
-                     --  the author's Rust, over the node `n` once its children are done (as C's is): `h.line` is the line the node began
-                     --  on and `h.bind_error(format!(...))` reports a mistake without stopping the walk; the read fails when it ends
-                     if Has_Span (Infos (Owner)) then
-                        Append (Buf, "    h.line = bnf_line(h.text, n._pos);" & LF);
-                     end if;
-                     Append (Buf, "    {" & To_String (Rules (Owner).Action_Code) & "}" & LF);
-                  end if;
-                  Append (Buf, "    Ok(())" & LF & "}" & LF & LF);
-               end Act_Node;
-            begin
-               if not Is_Hosted then
+         --  The %actions, run after the whole text has been read: bnf_act_<rule> walks a node, children first, and calls the
+         --  walk_<bit rule> of each bit rule it holds.  Written by languages/rust.
+         if Walks_Actions (Rules) and then not Is_Hosted then
                   for I in 1 .. N loop
                      if Rules (I).Action_Code /= Null_Unbounded_String
                        and then Infos (I).Kind not in Struct | List
@@ -1159,50 +1068,9 @@ package body HBNF_Rust is
                           & (if Infos (I).Kind = Enum then "an enum" else "a scalar") & ", so put the action on the rule that uses it";
                      end if;
                   end loop;
-                  Append (Buf, "// ---- the %actions of the rules, after the read: children first, then the rule's own ----" & LF
-                    & "pub struct Hooks<'a> { pub text: &'a str, pub line: usize, pub errors: Vec<(usize, String)> }" & LF
-                    & "impl<'a> Hooks<'a> {" & LF
-                    & "    pub fn bind_error(&mut self, msg: String) { self.errors.push((self.line, msg)); }" & LF
-                    & "}" & LF
-                    & "fn bnf_line(text: &str, pos: usize) -> usize { text.as_bytes()[..pos.min(text.len())].iter().filter(|&&c| c == b'\n').count() + 1 }" & LF & LF);
-               end if;
-               Append (Buf, "// ---- the %actions of the bit rules, after the read ----" & LF);
-               for I in 1 .. N loop
-                  case Infos (I).Kind is
-                     when Struct =>
-                        Act_Node (I, Node_Type (I), Node_Fn (I), True,
-                                  Node_Members (I), Buf);
-                     when List =>
-                        if not Infos (I).Elem_Members.Is_Empty then
-                           Act_Node (I, Node_Type (I), Node_Fn (I), False,
-                                     Node_Members (I), Buf);
-                        end if;
-                     when others =>
-                        null;
-                  end case;
-               end loop;
-               declare
-                  R : constant HBNF_Grammar.Rule := Rules (1);
-                  P : constant HBNF_Grammar.Element_Vectors.Vector := R.Pattern;
-                  Root_T : constant String :=
-                    (if Is_Char_Rule (Rules, To_String (R.Name))
-                     then Rust_Type (To_String (R.Name))
-                     elsif Natural (P.Length) = 1
-                       and then (P (1).Min /= 1 or else P (1).Max /= 1)
-                     then
-                        (if P (1).Kind = HBNF_Grammar.Name then
-                           "Vec<" & (if Scalar_Rust_Type (To_String (P (1).Name)) /= "" then
-                                       Scalar_Rust_Type (To_String (P (1).Name))
-                                     else Rust_Type (To_String (P (1).Name))) & ">"
-                         else "Vec<" & Rust_Type (To_String (R.Name)) & "Entry>")
-                     else Rust_Type (To_String (R.Name)));
-               begin
-                  Append (Buf, "fn bnf_act_root(n: &" & Root_T
-                    & ", h: &mut Hooks) -> Result<(), String> {" & LF);
-                  Act_Stmt (To_String (R.Name), False, 0, "(*n)", Buf, "    ");
-                  Append (Buf, "    Ok(())" & LF & "}" & LF & LF);
-               end;
-            end;
+         end if;
+         if Walks_Actions (Rules) then
+            Append (Buf, HBNF_Lang.Text ("*acts"));
          end if;
       end Emit_Walk;
 
@@ -2280,6 +2148,46 @@ package body HBNF_Rust is
                end if;
             end;
          end loop;
+         --  for the walk of the actions: the bit rules that have a walk_<rule>, the scalar rules that are one name, and the code
+         if Walks_Actions (Rules) then
+            declare
+               W     : constant String := To_String (Hosted_Walks);
+               First : Natural := W'First;
+            begin
+               for I in W'Range loop
+                  if W (I) = ' ' then
+                     if I > First and then Find (Rules, W (First .. I - 1)) = 0 then
+                        HBNF_IR.Sym (Fact ("walked"), W (First .. I - 1));
+                     end if;
+                     First := I + 1;
+                  end if;
+               end loop;
+            end;
+            for I in 1 .. N loop
+               declare
+                  P : constant Element_Vectors.Vector := Rules (I).Pattern;
+               begin
+                  if Infos (I).Kind = Scalar and then Natural (P.Length) = 1 and then P (1).Kind = Name
+                    and then P (1).Min = 1 and then P (1).Max = 1
+                  then
+                     declare
+                        F : constant HBNF_IR.Node_Access := Fact ("chain");
+                     begin
+                        HBNF_IR.Sym (F, To_String (Rules (I).Name));
+                        HBNF_IR.Sym (F, To_String (P (1).Name));
+                     end;
+                  end if;
+               end;
+               if Rules (I).Action_Code /= Null_Unbounded_String and then not Is_Hosted then
+                  declare
+                     F : constant HBNF_IR.Node_Access := Fact ("action");
+                  begin
+                     HBNF_IR.Sym (F, To_String (Rules (I).Name));
+                     HBNF_IR.Str (F, To_String (Rules (I).Action_Code));
+                  end;
+               end if;
+            end loop;
+         end if;
          for I in 1 .. N loop
             declare
                use type HBNF_IR.Node_Access;
@@ -2294,6 +2202,15 @@ package body HBNF_Rust is
             end;
          end loop;
          HBNF_IR.Sym (Fact ("walk"), "all");    --  after the types: the visit and fold functions
+         if Walks_Actions (Rules) then
+            declare
+               F : constant HBNF_IR.Node_Access := Fact ("walk-acts");
+            begin
+               HBNF_IR.Sym (F, (if Is_Hosted then "hosted" else "own"));
+               HBNF_IR.Str (F, Root_Type (Rules));
+               HBNF_IR.Sym (F, To_String (Rules (1).Name));
+            end;
+         end if;
          HBNF_Lang.Run ("rust", Rules, Program);
       end;
 

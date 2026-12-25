@@ -37,8 +37,8 @@ What stands between these is the IR it left as it was, and is ignored.
 .SH RUST
 .BI languages/rust/
 writes the declarations of the types (aliases, structs, the entries of lists, enums and unions)
-and the visit and fold functions over them.
-The parser, the walk of the actions, and what \fB\-\-writer\fR and \fB\-\-ast\fR add are still written by the Rust backend.
+and the visit and fold functions over them, and the walk that runs the %actions after the read.
+The parser and what \fB\-\-writer\fR and \fB\-\-ast\fR add are still written by the Rust backend.
 .PP
 Its
 .B ir
@@ -91,6 +91,20 @@ when no field of it leads to another), whose fields that do are
 to visit, and
 .BR fs ", " fb " and " fl
 to fold: a struct, a box, a list.
+.PP
+Where there are actions to run, facts name the bit rules that have a walk,
+.BR "(walked " name ")" ,
+the scalar rules that are one other name,
+.BR "(chain " name " " other ")" ,
+and each rule's code,
+.BR "(action " name " """ code """)" ;
+and
+.BI "(walk\-acts " own|hosted " """ type """ " " root )
+comes last, of which the pass makes
+.B (rs\-acts
+with one
+.B act
+for each struct and list entry: the calls its fields lead to, then the rule's own code.
 .PP
 Its
 .B ir

@@ -88,6 +88,23 @@ static char *rs_arms(const char *s, size_t n, int from) {
 }
 static char *rs_from(const char *s, size_t n) { return rs_arms(s, n, 1); }
 static char *rs_to(const char *s, size_t n) { return rs_arms(s, n, 0); }
+/* a string token of the IR as the bytes it stands for (the %action code) */
+static char *rs_str(const char *s, size_t n) {
+    char *r = (char *)malloc(n + 1);
+    size_t i = 1, at = 0;
+    while (i + 1 < n) {
+        if (s[i] == '\\' && i + 2 < n) {
+            char c = s[i + 1];
+            if (c == 'x' && i + 4 < n) { char h[3] = { s[i + 2], s[i + 3], 0 }; r[at++] = (char)strtol(h, 0, 16); i += 4; continue; }
+            r[at++] = c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c;
+            i += 2;
+            continue;
+        }
+        r[at++] = s[i++];
+    }
+    r[at] = 0;
+    return r;
+}
 /* the other types: the members of a struct, and an alias that names its own type, which is left out */
 static const char *rs_quoted(const char *q, const char *end, size_t *n) {
     const char *a, *b;
@@ -141,7 +158,7 @@ static char *rs_aliased(const char *b, size_t bn, const char *s, size_t n) {
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = plain | bits | alias | list | struct | entry | none | walk | "(" op *value *form ")"
+form    = plain | bits | alias | list | struct | entry | none | walk | acts | "(" op *value *form ")"
 alias   = "(" "rs" sym as N "alias" sym as B string as T ")"     -> "\001" N "\002" rs_aliased(B, T) "\003"
 list    = "(" "rs" sym as N "list" sym as B string as T ")"      -> "\001" N "\002pub type " B " = Vec<" rs_unq(T) ">;\003"
 struct  = "(" "rs" sym as N "struct" sym as B *f as F ")"        -> "\001" N "\002#[derive(Default)]\npub struct " B " {\n" rs_fields(F) "}\003"
@@ -150,6 +167,21 @@ none    = "(" "rs-none" ")"
 ; the walk: visit_ is pre-order and read-only, fold_ rebuilds bottom-up; a leaf field is not gone into
 walk    = "(" "rs-walk" "(" "visitors" *vtrait as V ")" "(" "folders" *ftrait as W ")" *wnode as B ")"
           -> "\001*walk\002// ---- AST traversal (visit) and transform (fold) ----\npub trait Visitor {\n" V "}\n\npub trait Folder {\n" W "}\n\n" B "\003"
+; the walk of the %actions: bnf_act_<node> calls what its fields lead to, children first, then the rule's own code
+acts    = "(" "rs-acts" head as H *anode as B "(" "root" string as T "(" "calls" *call as C ")" ")" ")"
+          -> "\001*acts\002" H "// ---- the %actions of the bit rules, after the read ----\n" B "fn bnf_act_root(n: &" rs_str(T) ", h: &mut Hooks) -> Result<(), String> {\n" C "    Ok(())\n}\n\n\003"
+head    = "(" "head" "own" ")"
+          -> "// ---- the %actions of the rules, after the read: children first, then the rule's own ----\npub struct Hooks<'a> { pub text: &'a str, pub line: usize, pub errors: Vec<(usize, String)> }\nimpl<'a> Hooks<'a> {\n    pub fn bind_error(&mut self, msg: String) { self.errors.push((self.line, msg)); }\n}\nfn bnf_line(text: &str, pos: usize) -> usize { text.as_bytes()[..pos.min(text.len())].iter().filter(|&&c| c == b'\\n').count() + 1 }\n\n"
+        | "(" "head" "hosted" ")"  -> ""
+anode   = "(" "act" sym as F sym as T "(" "calls" *call as C ")" *own as U ")"
+          -> "fn bnf_act_" F "(n: &" T ", h: &mut Hooks) -> Result<(), String> {\n" C U "    Ok(())\n}\n\n"
+own     = "(" "line" ")"                  -> "    h.line = bnf_line(h.text, n._pos);\n"
+        | "(" "user" string as S ")"      -> "    {" rs_str(S) "}\n"
+call    = "(" "ab" string as X sym as T ")"    -> "    if let Some(c) = &" rs_unq(X) " { bnf_act_" T "(c, h)?; }\n"
+        | "(" "awl" string as X sym as T ")"   -> "    for e in &" rs_unq(X) " { walk_" T "(e, h)?; }\n"
+        | "(" "aw" string as X sym as T ")"    -> "    walk_" T "(&" rs_unq(X) ", h)?;\n"
+        | "(" "asl" string as X sym as T ")"   -> "    for e in &" rs_unq(X) " { bnf_act_" T "(e, h)?; }\n"
+        | "(" "as" string as X sym as T ")"    -> "    bnf_act_" T "(&" rs_unq(X) ", h)?;\n"
 vtrait  = "(" "t" sym as F sym as T ")"   -> "    fn visit_" F "(&mut self, _n: &" T ") {}\n"
 ftrait  = "(" "u" sym as F sym as T ")"   -> "    fn fold_" F "(&mut self, n: " T ") -> " T " { n }\n"
 wnode   = "(" "leaf" sym as F sym as T ")"
