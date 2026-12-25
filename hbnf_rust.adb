@@ -3428,6 +3428,137 @@ package body HBNF_Rust is
          end if;
       end List_Body;
 
+      --  True when the sequence assigns any field of `r`.  Only a rule
+      --  reference does: a literal, a character range and an empty rule
+      --  assign nothing (a group is assigned through, as Emit_Seq does).
+      --  `r` must not be `mut` when nothing is assigned: rustc rejects it
+      --  under `-D unused-mut`, which tests/portable.sh passes.
+      function Assigns (Els : Element_Vectors.Vector) return Boolean is
+      begin
+         for E of Els loop
+            if E.Kind = Name and then not Is_Hidden (To_String (E.Name)) then
+               return True;
+            elsif E.Kind = Block and then E.Op = B_Tree then
+               return True;     --  `->> template` replaces the whole of `r`
+            elsif E.Kind = Group and then Assigns (E.Items) then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Assigns;
+
+      --  A struct sequence of simple steps, for languages/rust: each step with what stands before it and the names the
+      --  backend made for it.  A sequence with any other step stays with Lower_Sequence.
+      procedure Sequence_Body (Idx : Positive; Program : HBNF_IR.Node_Access) is
+         use type HBNF_IR.Node_Access;
+         R    : constant Rule := Rules (Idx);
+         NM   : constant String := To_String (R.Name);
+         Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Sequence (Rules, Idx);
+         Body_Node : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qseq");
+         Skip : Boolean := False;
+         K    : Natural := 0;
+
+         --  The node of one rule reference, as Put_Name writes it.
+         function Name_Step (Step : HBNF_IR.Node_Access) return HBNF_IR.Node_Access is
+            Name  : constant String := HBNF_IR.Text (Step, 1);
+            Check : constant String := (if Can_Be_Empty (Name) then " "
+                                        else " if n == 0 { return Err(p.fail(""" & Name & """)); } ");
+
+            function Call return String is
+              (Rule_Call_Named (NM, Name, HBNF_IR.Quoted_Text (Step), "parse_" & Rust_Snake (Name) & "(p)"));
+
+            function Node_Of (Op, A : String; B : String := ""; C : String := "") return HBNF_IR.Node_Access is
+               F : constant HBNF_IR.Node_Access := HBNF_IR.Make (Op);
+            begin
+               HBNF_IR.Str (F, A);
+               if B /= "" then
+                  HBNF_IR.Str (F, B);
+               end if;
+               if C /= "" then
+                  HBNF_IR.Str (F, C);
+               end if;
+               return F;
+            end Node_Of;
+         begin
+            if Is_Core (Name) then
+               declare
+                  F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qcore");
+               begin
+                  HBNF_IR.Str (F, Scan_Call (Name));
+                  HBNF_IR.Str (F, Scalar_Reject (Name));
+                  HBNF_IR.Str (F, Core_Desc (Name));
+                  HBNF_IR.Str (F, Rust_Field (Name));
+                  HBNF_IR.Str (F, Scalar_Value (Name));
+                  return F;
+               end;
+            elsif Is_Hidden (Name) then
+               return (if Is_Char_Rule (Rules, Name) then Node_Of ("qhide", Scan_Sel (Rules, Name), Check)
+                       else Node_Of ("qdrop", Call));
+            elsif Is_Char_Rule (Rules, Name) then
+               return Node_Of ("qtext", Scan_Sel (Rules, Name), Check, Rust_Field (Name));
+            else
+               return Node_Of ((if Is_Back (Backs, Idx, Name) then "qbox" else "qset"), Rust_Field (Name), Call);
+            end if;
+         end Name_Step;
+      begin
+         if Node = null
+           or else not (for all S of Node.Kids => HBNF_IR.Op (S) in "skip" | "lit" | "call" | "scan" | "bol" | "eol")
+         then
+            return;
+         end if;
+         HBNF_IR.Sym (Body_Node, NM);
+         HBNF_IR.Str (Body_Node, (if Assigns (R.Pattern) then "let mut" else "let"));
+         HBNF_IR.Str (Body_Node, Rust_Type (NM));
+         for Step of Node.Kids loop
+            if HBNF_IR.Op (Step) = "skip" then
+               Skip := True;
+            else
+               declare
+                  F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qstep");
+                  --  what stands before the step: nothing, a skip of white space, or one taken back if the step is empty
+                  G : constant HBNF_IR.Node_Access :=
+                    HBNF_IR.Make (if HBNF_IR.Has (Step, "skip-back-if-empty") then "qback"
+                                  elsif Skip then "qskip" else "qnone");
+                  Op : constant String := HBNF_IR.Op (Step);
+                  V : HBNF_IR.Node_Access;
+               begin
+                  K := K + 1;
+                  Skip := False;
+                  HBNF_IR.Sym (G, Img (K));
+                  HBNF_IR.Add (F, G);
+                  if Op in "bol" | "eol" then
+                     V := HBNF_IR.Make ("q" & Op);
+                  elsif Op = "lit" then
+                     V := HBNF_IR.Make ("qlit");
+                     HBNF_IR.Str (V, (if HBNF_IR.Has (Step, "word") then "p.expect_word" else "p.expect_lit")
+                                     & (if HBNF_IR.Has (Step, "nocase") then "_nocase" else "")
+                                     & (if not HBNF_IR.Has (Step, "word") and then HBNF_IR.Has (Step, "boundary") then "_b" else ""));
+                     HBNF_IR.Str (V, Rust_Escape (HBNF_IR.Text (Step, 1)));
+                  else
+                     V := Name_Step (Step);
+                  end if;
+                  HBNF_IR.Add (F, V);
+                  HBNF_IR.Add (Body_Node, F);
+               end;
+            end if;
+         end loop;
+         HBNF_IR.Add (Program, Body_Node);
+      end Sequence_Body;
+
+      --  The number of a run of steps, where the language left a mark for it.
+      function Numbered (Text, Number : String) return String is
+         Res : U;
+      begin
+         for C of Text loop
+            if C = ASCII.EOT then
+               Append (Res, Number);
+            else
+               Append (Res, C);
+            end if;
+         end loop;
+         return To_String (Res);
+      end Numbered;
+
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
          R  : constant Rule := Rules (Idx);
          P  : constant Element_Vectors.Vector := R.Pattern;
@@ -3439,24 +3570,6 @@ package body HBNF_Rust is
          SU : constant String :=
            (if not Is_List then Scalar_Union_Type (Rules, P) else "");
 
-         --  True when the sequence assigns any field of `r`.  Only a rule
-         --  reference does: a literal, a character range and an empty rule
-         --  assign nothing (a group is assigned through, as Emit_Seq does).
-         --  `r` must not be `mut` when nothing is assigned: rustc rejects it
-         --  under `-D unused-mut`, which tests/portable.sh passes.
-         function Assigns (Els : Element_Vectors.Vector) return Boolean is
-         begin
-            for E of Els loop
-               if E.Kind = Name and then not Is_Hidden (To_String (E.Name)) then
-                  return True;
-               elsif E.Kind = Block and then E.Op = B_Tree then
-                  return True;     --  `->> template` replaces the whole of `r`
-               elsif E.Kind = Group and then Assigns (E.Items) then
-                  return True;
-               end if;
-            end loop;
-            return False;
-         end Assigns;
       begin
          --  the bodies languages/rust writes: a scanner's, and a choice of literals
          if HBNF_Lang.Has ("body:" & NM) then
@@ -3654,6 +3767,9 @@ package body HBNF_Rust is
             Append (Buf, LF);
             Append (Buf, "    Ok(r)");
             Append (Buf, LF);
+         elsif HBNF_Lang.Has ("seq:" & NM) then
+            Bref_Seq := Bref_Seq + 1;
+            Append (Buf, Numbered (HBNF_Lang.Text ("seq:" & NM), Img (Bref_Seq)));
          else
             --  A struct sequence: match literals and references in order.
             --  `mut` only when a reference assigns a field (see Assigns).
@@ -4290,6 +4406,10 @@ package body HBNF_Rust is
                      HBNF_IR.Add (F, HBNF_IR.Literal_Choice (Rules, I));
                      HBNF_IR.Add (Program, F);
                   end;
+               elsif not (Natural (P.Length) = 1 and then P (1).Kind = Name)
+                 and then Scalar_Union_Type (Rules, P) = "" and then not Has_Alt (P)
+               then
+                  Sequence_Body (I, Program);
                end if;
             end;
          end loop;

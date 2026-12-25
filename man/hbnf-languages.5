@@ -138,6 +138,12 @@ from
 .B list\-head
 and
 .BR list\-tail .
+A sequence of literals, calls, scans, line starts and ends is
+.BI "(qseq " "name let type " "(qstep (" qnone|qskip|qback " k) " step ") ...)"
+and comes out as
+.BR seq: \fIname\fR,
+with a mark (byte 004) where the backend puts the number of the run.
+A sequence with any other step is still written by the backend.
 .PP
 Where there are actions to run, facts name the bit rules that have a walk,
 .BR "(walked " name ")" ,
