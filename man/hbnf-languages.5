@@ -92,6 +92,26 @@ and
 .B Folder
 traits and functions.
 .PP
+With
+.BR \-\-writer ,
+facts give each referenced name the type of its value,
+.BI "(vtype " name " """ type """)" ,
+and name the character rules, the wire rules and the rules with a scanner of their own,
+.BR "(charrule " "name yes)" ", " "(wire " "name yes)" " and " "(jet " name ")" ;
+.B (statements yes)
+is there when the text is a list of statements.
+Then comes
+.BR (rules ,
+with each rule's pattern as it is written (see
+.BR hbnf\-ir (5)).
+The first pass makes of it
+.BR (rs\-writer :
+a function for each node and enum, holding what is written at each place (a literal, a token and the scanner that reads it again,
+another node, a repetition, the alternatives by
+.BR _alt ),
+and the root.
+The second pass writes it as Rust.
+.PP
 Where there are actions to run, facts name the bit rules that have a walk,
 .BR "(walked " name ")" ,
 the scalar rules that are one other name,

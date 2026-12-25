@@ -1428,6 +1428,35 @@ package body HBNF_IR is
       end;
    end Plain_List;
 
+   function Patterns (Rules : Rule_Vectors.Vector) return Node_Access is
+      All_Rules : constant Node_Access := Make ("rules");
+   begin
+      for R of Rules loop
+         declare
+            N      : constant Node_Access := Make ("rule");
+            Phrase : constant Boolean := R.Whitespace /= Null_Unbounded_String;
+         begin
+            Sym (N, To_String (R.Name));
+            if Phrase then
+               Sym (N, "phrase");
+            end if;
+            if R.Left_Bases > 0 then
+               declare
+                  Left : constant Node_Access := Make ("left");
+               begin
+                  Add (Left, Elements (Base_Branches (R), Phrase));
+                  Add (Left, Elements (Tail_Branches (R), Phrase));
+                  Add (N, Left);
+               end;
+            else
+               Add (N, Elements (R.Pattern, Phrase));
+            end if;
+            Add (All_Rules, N);
+         end;
+      end loop;
+      return All_Rules;
+   end Patterns;
+
    function Dump (Rules : Rule_Vectors.Vector) return Node_Access is
       Prog : constant Node_Access := Make ("program");
       Nullable : constant HBNF_Lookahead.Flags := HBNF_Lookahead.Nullable_Set (Rules);

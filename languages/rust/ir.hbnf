@@ -97,6 +97,7 @@ static size_t rs_nused, rs_cused, rs_count;
 /* for --ast: the variants of each enum (defined with the tables) */
 static void rs_note_enum(const char *name, size_t n);
 static void rs_note_variant(const char *variant);
+static void rs_keep_arm(const char *lit, const char *variant);
 static int rs_begin(const char *s, size_t n) {
     const char *p = s, *e, *end = s + n;
     while (p < end && *p != 'y') p++;                          /* `(type` */
@@ -141,6 +142,7 @@ static char *rs_variant(const char *s, size_t n) {
     p = (char *)malloc(strlen(rs_enum) + strlen(r) + 2);
     sprintf(p, "%s_%s", rs_enum, r);
     rs_note_variant(p);
+    rs_keep_arm(lit, p);
     free(r); free(name); free(lit);
     return p;
 }
@@ -249,6 +251,7 @@ static int rs_spans, rs_alts;
    members.  Which member leads to another node is for print.hbnf to say. */
 static rs_text rs_wnodes, rs_wseqs, rs_wbodies;
 static void rs_walk_list(const char *name, const char *elem);
+static void rs_writer_empty(void);
 static void rs_walk_node(const rs_shape *h, int choice);
 static rs_table rs_walks, rs_chains, rs_actions;   /* see the walk of the actions */
 /* for --ast, from the backend: a member's name in a dump, its value's type, whether it is text, the literals of an enum and the
@@ -279,6 +282,7 @@ static int rs_flags(const char *s, size_t n) {
     size_t wn;
     rs_empty(&rs_boxes); rs_empty(&rs_targets); rs_empty(&rs_inlines); rs_empty(&rs_hidden); rs_empty(&rs_choices); rs_empty(&rs_walks); rs_empty(&rs_chains); rs_empty(&rs_actions);
     rs_shapes_empty();
+    rs_writer_empty();
     rs_wnodes.n = rs_wseqs.n = rs_wbodies.n = 0;
     rs_add(&rs_wnodes, "", 0); rs_add(&rs_wseqs, "", 0); rs_add(&rs_wbodies, "", 0);
     rs_spans = rs_alts = rs_parents = 0;
@@ -842,11 +846,447 @@ static char *rs_ast(const char *root, size_t rn) {
     free(name);
     return t.s;
 }
+/* ---- --writer: write_<root>, the tree as text ----
+   The patterns of the rules (`(rules ...)`) are rewritten into what the writer does at each place; how a value is written depends
+   on every rule, so a `(val NAME "expr" gap)` stands until all have been read. */
+typedef struct {
+    char *name, *lits, *alias, **calls;
+    size_t ncalls, cap;
+} rs_wrule_t;
+static rs_wrule_t *rs_wr;
+static size_t rs_nwr, rs_cwr;
+static rs_table rs_jets, rs_vtypes, rs_chars, rs_wires, rs_enumarms, rs_tags;
+static int rs_statements;
+static struct { char *name, *gap, kind; int branch; char *last, *lastx; } rs_cur;
+static void rs_writer_empty(void) {
+    while (rs_nwr) {
+        rs_wrule_t *r = &rs_wr[--rs_nwr];
+        while (r->ncalls) free(r->calls[--r->ncalls]);
+        free(r->calls); free(r->name); free(r->lits); free(r->alias);
+    }
+    rs_empty(&rs_jets); rs_empty(&rs_vtypes); rs_empty(&rs_chars); rs_empty(&rs_wires); rs_empty(&rs_enumarms); rs_empty(&rs_tags);
+    rs_statements = 0;
+}
+static int rs_jet(const char *s, size_t n) { char *a, *b; rs_fact(s, n, &a, &b); rs_put(&rs_jets, a, b); return 1; }
+static int rs_vtype(const char *s, size_t n) { char *a, *b; rs_fact(s, n, &a, &b); rs_put(&rs_vtypes, a, b); return 1; }
+static int rs_charrule(const char *s, size_t n) { char *a, *b; rs_fact(s, n, &a, &b); rs_put(&rs_chars, a, b); return 1; }
+static int rs_wire(const char *s, size_t n) { char *a, *b; rs_fact(s, n, &a, &b); rs_put(&rs_wires, a, b); return 1; }
+static int rs_stmts(void) { rs_statements = 1; return 1; }
+static const rs_wrule_t *rs_wfind(const char *name) {
+    size_t i;
+    for (i = 0; i < rs_nwr; i++)
+        if (strcmp(rs_wr[i].name, name) == 0) return &rs_wr[i];
+    return 0;
+}
+/* the bytes as they stand in a Rust string or byte string */
+static void rs_rust_escape(rs_text *t, const char *s) {
+    static const char hex[] = "0123456789abcdef";
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '\\') rs_adds(t, "\\\\");
+        else if (c == '"') rs_adds(t, "\\\"");
+        else if (c == 9) rs_adds(t, "\\t");
+        else if (c == 10) rs_adds(t, "\\n");
+        else if (c == 13) rs_adds(t, "\\r");
+        else if (c >= 32 && c <= 126) rs_add(t, s, 1);
+        else { char x[4] = { '\\', 'x', hex[c >> 4], hex[c & 15] }; rs_add(t, x, 4); }
+    }
+}
+/* ` "s"`: a string of the IR */
+static void rs_quote(rs_text *t, const char *s) {
+    rs_adds(t, " \"");
+    for (; *s; s++) {
+        if (*s == '"' || *s == '\\') rs_adds(t, "\\");
+        if (*s == '\n') rs_adds(t, "\\n"); else rs_add(t, s, 1);
+    }
+    rs_adds(t, "\"");
+}
+static void rs_quote_rust(rs_text *t, const char *raw) {
+    rs_text e = { 0, 0, 0 };
+    rs_add(&e, "", 0);
+    rs_rust_escape(&e, raw);
+    rs_quote(t, e.s);
+    free(e.s);
+}
+static int rs_shape_kind(const char *name) {
+    const rs_shape *h = rs_shape_of(name);
+    if (rs_get(&rs_enumarms, name, 0)) return 'E';
+    if (!h) return 0;
+    return h->kind;
+}
+/* the rule being read: the %where of its name */
+static int rs_wname(const char *s, size_t n) {
+    free(rs_cur.name); free(rs_cur.gap); free(rs_cur.last); free(rs_cur.lastx);
+    rs_cur.name = rs_dup(s, n); rs_cur.gap = strdup("false"); rs_cur.last = rs_cur.lastx = 0;
+    rs_cur.kind = (char)rs_shape_kind(rs_cur.name);
+    rs_cur.branch = 0;
+    rs_empty(&rs_tags);
+    return 1;
+}
+static int rs_wphrase(void) { free(rs_cur.gap); rs_cur.gap = strdup("true"); return 1; }
+static void rs_val(rs_text *t, const char *name, const char *expr, const char *gap) {
+    rs_adds(t, "(val "); rs_adds(t, name); rs_quote(t, expr); rs_adds(t, " "); rs_adds(t, gap); rs_adds(t, ")");
+}
+static void rs_accessor(rs_text *t, const char *member) {
+    rs_adds(t, rs_cur.kind == 'e' ? "e_." : "n.");
+    if (member) rs_field_name(t, member);
+}
+/* a name once: its value, or the value in the box */
+static char *rs_wcall(const char *s, size_t n) {
+    char *name = rs_dup(s, n);
+    rs_text t = { 0, 0, 0 }, expr = { 0, 0, 0 }, key = { 0, 0, 0 };
+    rs_accessor(&expr, name);
+    rs_adds(&key, rs_cur.name); rs_adds(&key, " "); rs_adds(&key, name);
+    if (rs_get(&rs_targets, key.s, 0)) {
+        rs_adds(&t, "(some"); rs_quote(&t, expr.s); rs_adds(&t, " ");
+        rs_val(&t, name, "(*c_)", rs_cur.gap); rs_adds(&t, ")");
+        free(expr.s);
+    } else {
+        rs_val(&t, name, expr.s, rs_cur.gap);
+        free(rs_cur.last); free(rs_cur.lastx);
+        rs_cur.last = strdup(name); rs_cur.lastx = expr.s;
+    }
+    free(key.s); free(name);
+    return t.s;
+}
+/* a name repeated or optional */
+static char *rs_wfor(const char *s, size_t n) {
+    char *name = rs_dup(s, n);
+    rs_text t = { 0, 0, 0 }, expr = { 0, 0, 0 };
+    rs_accessor(&expr, name);
+    rs_adds(&t, "(for"); rs_quote(&t, expr.s); rs_adds(&t, " ");
+    rs_val(&t, name, "(*e_)", rs_cur.gap); rs_adds(&t, ")");
+    free(expr.s); free(name);
+    return t.s;
+}
+static char *rs_wlit(const char *op, const char *s, size_t n) {
+    char *raw = rs_unquote(s, n);
+    rs_text t = { 0, 0, 0 };
+    rs_adds(&t, op); rs_adds(&t, rs_cur.gap); rs_quote_rust(&t, raw); rs_adds(&t, ")");
+    free(raw);
+    return t.s;
+}
+static char *rs_lit1(const char *s, size_t n) { return rs_wlit("(lit ", s, n); }
+static char *rs_lit0(const char *s, size_t n) { return rs_wlit("(olit ", s, n); }
+/* `x as K`: how x is written, for the `$K` that writes it again */
+static char *rs_was(const char *s, size_t n) {
+    char *tag = rs_unquote(s, n);
+    if (rs_cur.last) {
+        rs_put(&rs_tags, tag, strdup(rs_cur.last));
+        rs_put(&rs_tags, strdup(tag), strdup(rs_cur.lastx));
+    } else free(tag);
+    return strdup("");
+}
+/* `$K`, or with the separator `sep` (null: none) */
+static char *rs_wsame(const char *s, size_t n, const char *sep, size_t sn) {
+    char *tag = rs_unquote(s, n), *raw = sep ? rs_unquote(sep, sn) : 0;
+    rs_text t = { 0, 0, 0 };
+    size_t i;
+    rs_add(&t, "", 0);
+    for (i = 0; i + 1 < rs_tags.n; i += 2)
+        if (strcmp(rs_tags.v[i].a, tag) == 0) {
+            if (raw) { rs_adds(&t, "(lit "); rs_adds(&t, rs_cur.gap); rs_quote_rust(&t, raw); rs_adds(&t, ")"); }
+            rs_val(&t, rs_tags.v[i].b, rs_tags.v[i + 1].b, raw ? "false" : rs_cur.gap);
+        }
+    free(tag); free(raw);
+    return t.s;
+}
+static char *rs_wsame1(const char *s, size_t n) { return rs_wsame(s, n, 0, 0); }
+/* one alternative of the rule, numbered from 1 */
+static char *rs_warm(const char *s, size_t n) {
+    rs_text t = { 0, 0, 0 };
+    char num[24];
+    snprintf(num, sizeof num, "(arm %d ", ++rs_cur.branch);
+    rs_adds(&t, num); rs_add(&t, s, n); rs_adds(&t, ")");
+    return t.s;
+}
+static char *rs_wmatch(const char *s, size_t n) {
+    rs_text t = { 0, 0, 0 }, expr = { 0, 0, 0 };
+    rs_accessor(&expr, 0);
+    rs_adds(&expr, "_alt");
+    rs_adds(&t, "(match"); rs_quote(&t, expr.s); rs_adds(&t, " "); rs_add(&t, s, n); rs_adds(&t, ")");
+    free(expr.s);
+    return t.s;
+}
+/* a left-recursive rule's alternatives without an `|` count as one */
+static char *rs_wone(const char *s, size_t n) { rs_cur.branch++; return rs_dup(s, n); }
+/* the next item of the text, from *p: 0 at the end */
+static int rs_next(const char **p, const char *end, const char **at, size_t *n) {
+    const char *q = *p;
+    int depth = 0;
+    while (q < end && *q != '(') q++;
+    if (q >= end) return 0;
+    *at = q;
+    for (; q < end; q++) {
+        if (*q == '"') { for (q++; q < end && *q != '"'; q++) if (*q == '\\') q++; }
+        else if (*q == '(') depth++;
+        else if (*q == ')' && --depth == 0) { q++; break; }
+    }
+    *n = (size_t)(q - *at);
+    *p = q;
+    return 1;
+}
+static int rs_is(const char *item, const char *head) { return strncmp(item, head, strlen(head)) == 0; }
+/* what a rule's body tells of it: the names it holds itself (not in a group), and whether it is one name or only literals */
+static void rs_wnote(rs_wrule_t *r, const char *body, size_t n, int top) {
+    const char *p = body, *end = body + n, *at;
+    size_t an, items = 0, lits = 0;
+    rs_text text = { 0, 0, 0 };
+    char *only = 0;
+    while (rs_next(&p, end, &at, &an)) {
+        const char *val = 0;
+        items++;
+        if (rs_is(at, "(val ")) val = at + 5;
+        else if (rs_is(at, "(for ") || rs_is(at, "(some ")) { const char *v = strstr(at, "(val "); if (v) val = v + 5; }
+        else if (rs_is(at, "(match ")) {
+            const char *q = at + 7, *arm;
+            size_t m;
+            while (*q != '"') q++;
+            for (q++; *q != '"'; q++) if (*q == '\\') q++;
+            q++;
+            while (rs_next(&q, at + an - 1, &arm, &m)) {
+                const char *x = arm + 5;
+                while (*x && *x != ' ') x++;
+                rs_wnote(r, x, (size_t)(arm + m - 1 - x), 0);
+            }
+        } else if (rs_is(at, "(lit ")) {
+            const char *q = memchr(at, '"', an);
+            lits++;
+            if (q) rs_add(&text, q + 1, (size_t)(at + an - 2 - (q + 1)));
+        }
+        if (val) {
+            const char *e = strchr(val, ' ');
+            if (r->ncalls == r->cap) {
+                r->cap = r->cap ? 2 * r->cap : 4;
+                r->calls = (char **)realloc(r->calls, r->cap * sizeof *r->calls);
+            }
+            r->calls[r->ncalls++] = rs_dup(val, (size_t)(e - val));
+            if (rs_is(at, "(val ") || rs_is(at, "(some ")) { free(only); only = rs_dup(val, (size_t)(e - val)); }
+        }
+    }
+    if (!top) { free(only); free(text.s); return; }
+    if (items == 1 && only) { free(r->alias); r->alias = only; } else free(only);
+    if (items && lits == items) { free(r->lits); r->lits = text.s ? text.s : strdup(""); } else free(text.s);
+}
+static const char *rs_vtype_of(const char *name) {
+    const rs_pair *p;
+    static char core[32];
+    char *c = rs_core(name);
+    if (c) { snprintf(core, sizeof core, "%s", c); free(c); return core; }
+    p = rs_get(&rs_vtypes, name, 0);
+    return p ? p->b : "";
+}
+/* the struct or list a name ends at, through rules that are one other name; 0 for none */
+static const char *rs_alias_leaf(const char *name) {
+    int hops;
+    for (hops = 0; hops < 20; hops++) {
+        const rs_wrule_t *r = rs_wfind(name);
+        int k;
+        if (!r) return 0;
+        k = rs_shape_kind(name);
+        if (k && k != 'E') return name;
+        if (k || !r->alias) return 0;
+        name = r->alias;
+    }
+    return 0;
+}
+static int rs_core_ok(const char *core) {
+    return rs_get(&rs_jets, core, 0) || (!strcmp(core, "word") && !rs_wfind("word"));
+}
+/* the scanner that reads a token of this name, "None" if none is known */
+static void rs_scan(rs_text *t, const char *name, int depth) {
+    char *c = rs_core(name);
+    const rs_wrule_t *r;
+    if (c) {
+        const char *core = !strcmp(name, "str") ? "str" : !strcmp(c, "String") || !strcmp(c, "bool") ? "word" : "int";
+        free(c);
+        if (rs_core_ok(core)) { rs_adds(t, "Some(scan_"); rs_adds(t, core); rs_adds(t, ")"); } else rs_adds(t, "None");
+        return;
+    }
+    r = rs_wfind(name);
+    if (!r || depth > 8) { rs_adds(t, "None"); return; }
+    if (rs_get(&rs_chars, name, 0)) { rs_adds(t, "Some(scan_"); rs_snake(t, name); rs_adds(t, ")"); return; }
+    if (rs_get(&rs_jets, name, 0)) { rs_adds(t, "Some(jet_"); rs_snake(t, name); rs_adds(t, ")"); return; }
+    if (r->alias) { rs_scan(t, r->alias, depth + 1); return; }
+    rs_adds(t, "None");
+}
+/* whether the value came from the core `str`, and so is quoted again */
+static int rs_has_str(const char *name, int depth) {
+    const rs_wrule_t *r;
+    size_t i;
+    if (!strcmp(name, "str")) return 1;
+    r = rs_wfind(name);
+    if (!r || depth > 8) return 0;
+    for (i = 0; i < r->ncalls; i++)
+        if (rs_has_str(r->calls[i], depth + 1)) return 1;
+    return 0;
+}
+/* how the value `expr` (still in its quotes) of `name` is written */
+static void rs_how(rs_text *t, const char *name, const char *expr, const char *gap) {
+    char *c = rs_core(name);
+    const rs_wrule_t *r = rs_wfind(name);
+    const char *type, *leaf;
+    int k = r ? rs_shape_kind(name) : 0, core = c != 0;
+    free(c);
+    if (!r && !core && rs_get(&rs_wires, name, 0)) { rs_adds(t, "(wire "); rs_adds(t, name); rs_adds(t, " "); rs_adds(t, expr); rs_adds(t, ")"); return; }
+    if (r && !k && r->lits) { rs_adds(t, "(lit "); rs_adds(t, gap); rs_adds(t, " \""); rs_adds(t, r->lits); rs_adds(t, "\")"); return; }
+    leaf = !core ? (k ? name : rs_alias_leaf(name)) : 0;
+    if (leaf) { rs_adds(t, "(wr "); rs_snake(t, leaf); rs_adds(t, " "); rs_adds(t, expr); rs_adds(t, ")"); return; }
+    type = rs_vtype_of(name);
+    if (!strcmp(type, "String")) rs_adds(t, rs_has_str(name, 0) ? "(str " : "(tok ");
+    else if (!strcmp(type, "bool")) rs_adds(t, "(bool ");
+    else if ((type[0] == 'i' || type[0] == 'u') && type[1]) rs_adds(t, "(num ");
+    else {
+        rs_text why = { 0, 0, 0 };
+        rs_adds(&why, "`"); rs_adds(&why, name); rs_adds(&why, "` is not a value the writer knows how to write");
+        rs_adds(t, "(bad"); rs_quote_rust(t, why.s); rs_adds(t, ")");
+        free(why.s);
+        return;
+    }
+    rs_adds(t, gap); rs_adds(t, " "); rs_adds(t, expr); rs_adds(t, " \"");
+    rs_scan(t, !strcmp(type, "String") ? name : !strcmp(type, "bool") ? "word" : "int", 0);
+    rs_adds(t, "\")");
+}
+/* the text with each `(val NAME "expr" gap)` replaced by how it is written */
+static void rs_resolve(rs_text *t, const char *s, size_t n) {
+    const char *p = s, *end = s + n, *q;
+    for (q = s; q < end; q++) {
+        if (*q == '"') { for (q++; q < end && *q != '"'; q++) if (*q == '\\') q++; continue; }
+        if (*q == '(' && end - q > 5 && !memcmp(q, "(val ", 5)) {
+            const char *name = q + 5, *e = strchr(name, ' '), *x = e + 1, *y, *g, *ge;
+            char *nm = rs_dup(name, (size_t)(e - name)), *expr, *gap;
+            for (y = x + 1; *y != '"'; y++) if (*y == '\\') y++;
+            y++;
+            g = y + 1; ge = strchr(g, ')');
+            expr = rs_dup(x, (size_t)(y - x)); gap = rs_dup(g, (size_t)(ge - g));
+            rs_add(t, p, (size_t)(q - p));
+            rs_how(t, nm, expr, gap);
+            free(nm); free(expr); free(gap);
+            p = ge + 1; q = ge;
+        }
+    }
+    rs_add(t, p, (size_t)(end - p));
+}
+/* one rule read: what it tells of itself, and its write function, if its kind has one */
+static char *rs_wfn(const char *body, size_t n) {
+    rs_wrule_t *r;
+    const rs_shape *h = rs_shape_of(rs_cur.name);
+    rs_text t = { 0, 0, 0 };
+    char *type;
+    if (rs_nwr == rs_cwr) {
+        rs_cwr = rs_cwr ? 2 * rs_cwr : 64;
+        rs_wr = (rs_wrule_t *)realloc(rs_wr, rs_cwr * sizeof *rs_wr);
+    }
+    r = &rs_wr[rs_nwr++];
+    memset(r, 0, sizeof *r);
+    r->name = strdup(rs_cur.name);
+    rs_wnote(r, body, n, 1);
+    rs_add(&t, "", 0);
+    if (!rs_cur.kind) return t.s;
+    type = rs_pascal(rs_cur.name);
+    if (rs_cur.kind == 'E') {
+        size_t i;
+        rs_adds(&t, "(fn-enum "); rs_snake(&t, rs_cur.name); rs_adds(&t, " "); rs_adds(&t, type);
+        for (i = 0; i < rs_enumarms.n; i++) {
+            const char *lit = rs_enumarms.v[i].b, *sp = strchr(lit, ' ');
+            if (strcmp(rs_enumarms.v[i].a, rs_cur.name) || !sp) continue;
+            rs_adds(&t, "(varm "); rs_adds(&t, type); rs_adds(&t, " "); rs_add(&t, lit, (size_t)(sp - lit)); rs_adds(&t, " "); rs_adds(&t, rs_cur.gap);
+            rs_adds(&t, sp); rs_adds(&t, ")");
+        }
+        rs_adds(&t, ")");
+    } else {
+        int nl = rs_statements && rs_nwr == 1 && rs_cur.kind != 's';
+        rs_text name = { 0, 0, 0 };
+        rs_quote_rust(&name, rs_cur.name);
+        rs_adds(&t, "(fn "); rs_snake(&t, rs_cur.name); rs_adds(&t, name.s);
+        rs_adds(&t, " \"");
+        if (rs_cur.kind == 's') rs_adds(&t, type);
+        else {
+            rs_adds(&t, "Vec<");
+            if (rs_cur.kind == 'e') { rs_adds(&t, type); rs_adds(&t, "Entry"); }
+            else if (rs_cur.kind == 'r') { char *el = rs_of(h->elem); rs_adds(&t, el); free(el); }
+            else rs_adds(&t, "String");
+            rs_adds(&t, ">");
+        }
+        rs_adds(&t, "\" ");
+        if (rs_cur.kind == 's') {
+            rs_adds(&t, "(in "); rs_add(&t, body, n); rs_adds(&t, ")");
+        } else if (rs_cur.kind == 'l') {
+            rs_adds(&t, "(each-raw "); rs_adds(&t, rs_cur.gap); rs_adds(&t, nl ? " nl)" : ")");
+        } else if (rs_cur.kind == 'r') {
+            rs_adds(&t, "(each ");
+            rs_val(&t, h->elem, "(*e_)", rs_cur.gap);
+            rs_adds(&t, nl ? "(newline))" : ")");
+        } else if (rs_is(body, "(left ")) {
+            rs_adds(&t, "(each-left "); rs_add(&t, body + 6, n - 7); rs_adds(&t, nl ? "(newline))" : ")");
+        } else {
+            /* the body of the group the rule repeats */
+            const char *p = body, *end = body + n, *at;
+            size_t an;
+            rs_adds(&t, "(each ");
+            if (rs_next(&p, end, &at, &an) && rs_is(at, "(grp ")) rs_add(&t, at + 5, an - 6);
+            else rs_add(&t, body, n);
+            rs_adds(&t, nl ? "(newline))" : ")");
+        }
+        rs_adds(&t, ")");
+        free(name.s);
+    }
+    free(type);
+    return t.s;
+}
+/* the root's write_<root>, and every `(val` resolved now that every rule is known */
+/* the blanks between nodes out: a tag over a run of them would keep the blanks, and they would be written */
+static void rs_squeeze(char *s) {
+    char *to = s;
+    const char *p = s, *q;
+    while (*p) {
+        if (*p == '"') {
+            *to++ = *p++;
+            while (*p && *p != '"') { if (*p == '\\' && p[1]) *to++ = *p++; *to++ = *p++; }
+            if (*p) *to++ = *p++;
+            continue;
+        }
+        if (strchr(" \n\r\t", *p)) {
+            for (q = p; *q && strchr(" \n\r\t", *q); q++) ;
+            if (*q == '(' || *q == ')') { p = q; continue; }
+        }
+        *to++ = *p++;
+    }
+    *to = 0;
+}
+static char *rs_winfo(const char *s, size_t n) {
+    rs_text t = { 0, 0, 0 };
+    rs_adds(&t, "(rs-writer ");
+    rs_resolve(&t, s, n);
+    if (rs_nwr) {
+        const char *root = rs_wr[0].name, *wr = root;
+        int k = rs_shape_kind(root);
+        rs_text type = { 0, 0, 0 };
+        char *base = rs_pascal(root);
+        if (k == 's') rs_adds(&type, base);
+        else if (k == 'r') { const rs_shape *h = rs_shape_of(root); char *el = rs_of(h->elem); rs_adds(&type, "Vec<"); rs_adds(&type, el); rs_adds(&type, ">"); free(el); }
+        else if (k == 'e' || k == 'l') { rs_adds(&type, "Vec<"); rs_adds(&type, base); rs_adds(&type, "Entry>"); }
+        else if (!k && (wr = rs_alias_leaf(root)) != 0) rs_adds(&type, base);
+        if (type.s) {
+            rs_adds(&t, "(root "); rs_snake(&t, root); rs_adds(&t, " \""); rs_adds(&t, type.s); rs_adds(&t, "\" "); rs_snake(&t, wr); rs_adds(&t, ")");
+        }
+        free(type.s); free(base);
+    }
+    rs_adds(&t, ")");
+    rs_squeeze(t.s);
+    return t.s;
+}
+/* a variant of the enum being read, kept for the writer: its name and its literal in Rust */
+static void rs_keep_arm(const char *lit, const char *variant) {
+    rs_text t = { 0, 0, 0 };
+    rs_adds(&t, variant); rs_quote_rust(&t, lit);
+    rs_put(&rs_enumarms, strdup(rs_enum_name), t.s);
+}
 }
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = name | fact | type | walk | acts | ast | "(" op *value *form ")"
+form    = name | fact | type | walk | writer-fact | writer | acts | ast | "(" op *value *form ")"
 fact    = "(" "flags" *sym %where { return rs_flags(text, len); } ")"
         | "(" "prefix" string %where { return rs_prefix(text, len); } ")"
         | "(" "boxed" sym sym sym %where { return rs_boxed(text, len); } ")"
@@ -860,6 +1300,48 @@ fact    = "(" "flags" *sym %where { return rs_flags(text, len); } ")"
         | "(" "walked" sym %where { return rs_walked(text, len); } ")"
         | "(" "chain" sym sym %where { return rs_chain(text, len); } ")"
         | "(" "action" sym string %where { return rs_action(text, len); } ")"
+; --writer: the facts, then every rule's pattern, rewritten into what the writer does there
+writer-fact = "(" "jet" sym *value %where { return rs_jet(text, len); } ")"
+        | "(" "vtype" sym string %where { return rs_vtype(text, len); } ")"
+        | "(" "charrule" sym sym %where { return rs_charrule(text, len); } ")"
+        | "(" "wire" sym sym %where { return rs_wire(text, len); } ")"
+        | "(" "statements" sym %where { return rs_stmts(); } ")"
+writer  = "(" "rules" *wrule as R ")"                                                      -> rs_winfo(R)
+wrule   = "(" "rule" wname *wphrase wbody as B ")"                                          -> rs_wfn(B)
+wname   = sym %where { return rs_wname(text, len); }
+wphrase = "phrase" %where { return rs_wphrase(); }
+wbody   = "(" "left" wbase as B wbase as T ")"                                              -> "(left (base " B ")(tail " T "))"
+        | wtop
+wbase   = wchoice
+        | "(" "seq" *witem as I ")"                                                          -> rs_wone(I)
+; the alternatives of the rule itself are chosen by the one the parser took
+wtop    = wchoice
+        | "(" "seq" *witem as I ")"                                                          -> I
+wchoice = "(" wor 1*warm as A ")"                                                            -> rs_wmatch(A)
+wor     = "choice" | "union"
+warm    = wguard wseq as S                                                                   -> rs_warm(S)
+wguard  = *gnode
+gnode   = "(" "guard" sym ")"
+wseq    = "(" "seq" *witem as I ")"                                                          -> I
+witem   = "(" "lit" string as L *value ")"                                                   -> rs_lit1(L)
+        | "(" "call" sym as N *value ")"                                                     -> rs_wcall(N)
+        | "(" wrep "(" "lit" string as L *value ")" ")"                                       -> rs_lit0(L)
+        | "(" wrep "(" "call" sym as N *value ")" ")"                                         -> rs_wfor(N)
+        | "(" wrep wgroup as G ")"                                                            -> "(grp " G ")"
+        | "(" "seq" *witem as I ")"                                                          -> "(in " I ")"
+        | "(" wor *node ")"                                                                  -> "(bad \"an alternation inside a group is not recorded in a Rust tree, so it is not written yet\")"
+        | "(" "block" "as" "ctx" string as K *value *node ")"                                 -> rs_was(K)
+        | "(" "block" "same" "ctx" string as K "path" string as P *value *node ")"            -> rs_wsame(K, P)
+        | "(" "block" "same" "ctx" string as K *value *node ")"                               -> rs_wsame1(K)
+        | "(" "block" *value *node ")"                                                       -> ""
+        | "(" "guard" sym ")"                                                                -> ""
+        | node                                                                              -> "(bad \"an element the writer does not know\")"
+wrep    = "opt" | "repeat" sym sym
+; a repeated or optional group: its items are kept for the rule that is that group, and are otherwise not written
+wgroup  = wchoice
+        | wseq
+node    = "(" sym *item ")"
+item    = sym | string | node
 walk    = "(" "walk" sym as W ")"                                                          -> rs_walk(W)
 acts    = "(" "walk-acts" sym as M string as T sym as R ")"                                  -> rs_acts(M, T, R)
 ast     = "(" "walk-ast" sym as R ")"                                                      -> rs_ast(R)
