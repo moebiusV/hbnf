@@ -15,6 +15,7 @@ whitespace ws
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdarg.h>
 
 /* the table of spelled names */
 static struct { char *from, *to; } *rs_names;
@@ -93,6 +94,9 @@ static char *rs_enum;
 static char **rs_used;
 static size_t rs_nused, rs_cused, rs_count;
 /* the text `(type N (enum`: a new enum starts a new list of variants */
+/* for --ast: the variants of each enum (defined with the tables) */
+static void rs_note_enum(const char *name, size_t n);
+static void rs_note_variant(const char *variant);
 static int rs_begin(const char *s, size_t n) {
     const char *p = s, *e, *end = s + n;
     while (p < end && *p != 'y') p++;                          /* `(type` */
@@ -101,6 +105,7 @@ static int rs_begin(const char *s, size_t n) {
     for (e = p; e < end && *e != ' ' && *e != '\n' && *e != '('; e++) ;
     free(rs_enum);
     rs_enum = rs_type(p, (size_t)(e - p));
+    rs_note_enum(p, (size_t)(e - p));
     while (rs_nused) free(rs_used[--rs_nused]);
     rs_count = 0;
     return 1;
@@ -135,6 +140,7 @@ static char *rs_variant(const char *s, size_t n) {
     rs_used[rs_nused++] = strdup(r);
     p = (char *)malloc(strlen(rs_enum) + strlen(r) + 2);
     sprintf(p, "%s_%s", rs_enum, r);
+    rs_note_variant(p);
     free(r); free(name); free(lit);
     return p;
 }
@@ -203,7 +209,7 @@ typedef struct { char *a, *b; } rs_pair;
 typedef struct { rs_pair *v; size_t n, cap; } rs_table;
 static rs_table rs_boxes, rs_inlines, rs_hidden, rs_targets, rs_choices;
 /* the types the walk goes over: a struct, the entry of a list, or a list of one rule (`elem`); any other is a leaf */
-typedef struct { char *name; char kind; char *elem; char **fields; char *lists; size_t nfields, cap; } rs_shape;
+typedef struct { char *name; char kind; char *elem; char **fields; char *lists; char *alts; size_t nfields, cap; } rs_shape;
 static rs_shape *rs_shapes;
 static size_t rs_nshapes, rs_cshapes;
 static rs_shape *rs_shape_new(const char *name, char kind, const char *elem) {
@@ -213,7 +219,7 @@ static rs_shape *rs_shape_new(const char *name, char kind, const char *elem) {
         rs_shapes = (rs_shape *)realloc(rs_shapes, rs_cshapes * sizeof *rs_shapes);
     }
     h = &rs_shapes[rs_nshapes++];
-    h->name = strdup(name); h->kind = kind; h->elem = elem ? strdup(elem) : 0; h->fields = 0; h->lists = 0; h->nfields = h->cap = 0;
+    h->name = strdup(name); h->kind = kind; h->elem = elem ? strdup(elem) : 0; h->fields = 0; h->lists = 0; h->alts = 0; h->nfields = h->cap = 0;
     return h;
 }
 static void rs_shape_field(rs_shape *h, const char *field, int is_list) {
@@ -235,11 +241,16 @@ static void rs_shapes_empty(void) {
     while (rs_nshapes) {
         rs_shape *h = &rs_shapes[--rs_nshapes];
         while (h->nfields) free(h->fields[--h->nfields]);
-        free(h->fields); free(h->lists); free(h->name); free(h->elem);
+        free(h->fields); free(h->lists); free(h->alts); free(h->name); free(h->elem);
     }
 }
 static int rs_spans, rs_alts;
 static rs_table rs_walks, rs_chains, rs_actions;   /* see the walk of the actions */
+/* for --ast, from the backend: a member's name in a dump, its value's type, whether it is text, the literals of an enum and the
+   names of the alternatives of a rule (all as Rust string literals); and, from the enums, the variants of each */
+static rs_table rs_labels, rs_prims, rs_texts, rs_lits, rs_altnames, rs_variants;
+static char *rs_enum_name;
+static int rs_parents;
 static char *rs_keyword_prefix;
 static void rs_put(rs_table *t, char *a, char *b) {
     if (t->n == t->cap) {
@@ -263,12 +274,14 @@ static int rs_flags(const char *s, size_t n) {
     size_t wn;
     rs_empty(&rs_boxes); rs_empty(&rs_targets); rs_empty(&rs_inlines); rs_empty(&rs_hidden); rs_empty(&rs_choices); rs_empty(&rs_walks); rs_empty(&rs_chains); rs_empty(&rs_actions);
     rs_shapes_empty();
-    rs_spans = rs_alts = 0;
+    rs_spans = rs_alts = rs_parents = 0;
+    rs_empty(&rs_labels); rs_empty(&rs_prims); rs_empty(&rs_texts); rs_empty(&rs_lits); rs_empty(&rs_altnames); rs_empty(&rs_variants);
     while (p < end && *p != 's') p++;                   /* to the `s` of `(flags` */
     rs_word(&p, end, &w, &wn);
     while (rs_word(&p, end, &w, &wn)) {
         if (wn == 5 && !memcmp(w, "spans", 5)) rs_spans = 1;
         if (wn == 3 && !memcmp(w, "alt", 3)) rs_alts = 1;
+        if (wn == 7 && !memcmp(w, "parents", 7)) rs_parents = 1;
     }
     return 1;
 }
@@ -382,13 +395,13 @@ static char *rs_list(const char *s, size_t n, const char *es, size_t en) {
 }
 static char *rs_bytes(const char *s, size_t n) {
     char *name = rs_dup(s, n), *r = rs_over(name);
-    if (!r) r = rs_one(name, "list", "String");
+    if (!r) { r = rs_one(name, "list", "String"); rs_shape_new(name, 'l', 0); }
     free(name);
     return r;
 }
 /* a struct or the entry of a list: a member for each `(field NAME [list|partial])` or `(ref NAME [partial])` of the text, once,
    then `_alt` where there are alternatives and the caller wants to know which was taken, and `_pos`, `_end` with spans */
-static char *rs_members(const char *form, const char *s, size_t n, const char *m, size_t mn, int choice) {
+static char *rs_members(const char *form, const char *s, size_t n, const char *m, size_t mn, int choice, const char *alts, size_t an) {
     char *name = rs_dup(s, n), *r = rs_over(name);
     const char *p = m, *end = m + mn, *w, *f;
     size_t wn, fn;
@@ -398,6 +411,7 @@ static char *rs_members(const char *form, const char *s, size_t n, const char *m
     if (r) { free(name); return r; }
     rs_head(&t, name, form);
     shape = rs_shape_new(name, strcmp(form, "entry") == 0 ? 'e' : 's', 0);
+    shape->alts = rs_dup(alts, an);
     while (p < end) {
         char *field, *ty;
         int is_list = 0;
@@ -437,12 +451,10 @@ static char *rs_members(const char *form, const char *s, size_t n, const char *m
     return t.s;
 }
 static char *rs_struct(const char *s, size_t n, const char *m, size_t mn, const char *a, size_t an) {
-    (void)a;
-    return rs_members("struct", s, n, m, mn, an != 0);
+    return rs_members("struct", s, n, m, mn, an != 0, a, an);
 }
 static char *rs_entry(const char *s, size_t n, const char *m, size_t mn, const char *a, size_t an) {
-    (void)a;
-    return rs_members("entry", s, n, m, mn, an != 0);
+    return rs_members("entry", s, n, m, mn, an != 0, a, an);
 }
 /* snake_case of a rule's name as the grammar spells it, for the name of a function */
 static void rs_snake(rs_text *t, const char *name) {
@@ -622,21 +634,256 @@ static char *rs_acts(const char *m, size_t mn, const char *ty, size_t tn, const 
     free(name);
     return t.s;
 }
+/* ---- --ast: the tree as nodes ---- */
+/* `(WORD NAME "a" "b"...)`: the name, and each string as it is written */
+static int rs_keep(rs_table *t, const char *s, size_t n) {
+    const char *p = s, *end = s + n, *w;
+    char *name;
+    size_t wn;
+    while (p < end && *p != '(') p++;
+    p++;
+    rs_word(&p, end, &w, &wn);
+    rs_word(&p, end, &w, &wn); name = rs_dup(w, wn);
+    while (rs_word(&p, end, &w, &wn)) rs_put(t, strdup(name), rs_dup(w, wn));
+    free(name);
+    return 1;
+}
+static int rs_label(const char *s, size_t n) { return rs_keep(&rs_labels, s, n); }
+static int rs_prim(const char *s, size_t n) { return rs_keep(&rs_prims, s, n); }
+static int rs_text_name(const char *s, size_t n) { char *a, *b; rs_fact(s, n, &a, &b); rs_put(&rs_texts, a, b); return 1; }
+static int rs_litsof(const char *s, size_t n) { return rs_keep(&rs_lits, s, n); }
+static int rs_altsof(const char *s, size_t n) { return rs_keep(&rs_altnames, s, n); }
+static const char *rs_labelled(const char *name) {
+    const rs_pair *p = rs_get(&rs_labels, name, 0);
+    return p ? p->b : "\"\"";
+}
+static void rs_words(rs_text *t, int n, ...) {
+    va_list ap;
+    va_start(ap, n);
+    while (n--) { rs_adds(t, " "); rs_adds(t, va_arg(ap, const char *)); }
+    va_end(ap);
+}
+#define RS_IND3 "\"            \""
+#define RS_IND5 "\"                    \""
+/* a kid: `(OP indent label "expr" more...)` */
+static void rs_kid(rs_text *t, const char *op, const char *ind, const char *name, const char *expr) {
+    rs_adds(t, "("); rs_adds(t, op);
+    rs_words(t, 2, ind, rs_labelled(name));
+    rs_adds(t, " \""); rs_adds(t, expr); rs_adds(t, "\"");
+}
+static void rs_member(rs_text *t, const rs_shape *h, const char *name, int is_list, const char *ind) {
+    rs_text key = { 0, 0, 0 }, expr = { 0, 0, 0 };
+    const rs_pair *box, *prim;
+    const rs_shape *l;
+    char *core = rs_core(name), *v = 0;
+    size_t i;
+    rs_adds(&key, h->name); rs_adds(&key, " "); rs_adds(&key, name);
+    box = rs_get(&rs_targets, key.s, 0);
+    rs_adds(&expr, "x."); rs_field_name(&expr, name);
+    l = rs_end(name);
+    if (box) {
+        v = rs_pascal(box->b);
+        rs_kid(t, "kb", ind, name, expr.s); rs_words(t, 1, v); rs_adds(t, ")");
+    } else if (l && !core) {
+        v = rs_pascal(l->name);
+        rs_kid(t, l->kind == 's' && !is_list ? "ks" : "ksl", ind, name, expr.s); rs_words(t, 1, v); rs_adds(t, ")");
+    } else if (!core && rs_get(&rs_variants, name, 0)) {
+        v = rs_pascal(name);
+        rs_kid(t, "ke", ind, name, expr.s); rs_words(t, 1, v);
+        {
+            const char *lit[1];
+            size_t k = 0;
+            for (i = 0; i < rs_variants.n; i++) {
+                size_t j, seen = 0;
+                if (strcmp(rs_variants.v[i].a, name) != 0) continue;
+                lit[0] = "\"\"";
+                for (j = 0; j < rs_lits.n; j++)
+                    if (strcmp(rs_lits.v[j].a, name) == 0 && seen++ == k) { lit[0] = rs_lits.v[j].b; break; }
+                rs_adds(t, "(arm"); rs_words(t, 4, ind, v, rs_variants.v[i].b, lit[0]); rs_adds(t, ")");
+                k++;
+            }
+        }
+        rs_adds(t, ")");
+    } else if ((prim = rs_get(&rs_prims, name, 0)) != 0) {
+        const char *ty = prim->b + 1;                       /* in its quotes */
+        const char *op = !strcmp(ty, "String\"") ? (is_list ? "ktl" : "kt") : !strcmp(ty, "bool\"") ? "kbl"
+            : *ty == 'i' ? "ki" : *ty == 'u' ? "ku" : 0;
+        if (op) { rs_kid(t, op, ind, name, expr.s); rs_adds(t, ")"); }
+    }
+    free(v); free(core); free(key.s); free(expr.s);
+}
+/* the members of a struct or entry: all, or those of the alternative it took */
+static void rs_kids_of(rs_text *t, const rs_shape *h) {
+    const char *p = h->alts, *end;
+    size_t j, br = 0;
+    if (!rs_get(&rs_altnames, h->name, 0)) {
+        for (j = 0; j < h->nfields; j++) rs_member(t, h, h->fields[j], h->kind == 's' && h->lists[j], RS_IND3);
+        return;
+    }
+    rs_adds(t, "(alt ");
+    end = p + strlen(p);
+    while (p < end) {
+        const char *w, *f, *q;
+        size_t wn, fn;
+        int depth = 0;
+        rs_table seen = { 0, 0, 0 };
+        char num[32];
+        while (p < end && *p != '(') p++;
+        if (p >= end) break;
+        for (q = p; q < end; q++) {                         /* the end of this `(alt ...)` */
+            if (*q == '(') depth++;
+            else if (*q == ')' && --depth == 0) break;
+        }
+        p++;
+        rs_word(&p, q, &w, &wn);
+        snprintf(num, sizeof num, "%zu", ++br);
+        rs_adds(t, "(br "); rs_adds(t, num);
+        while (p < q) {
+            char *field;
+            int is_list = 0;
+            if (*p++ != '(') continue;
+            if (!rs_word(&p, q, &w, &wn) || !rs_word(&p, q, &f, &fn)) continue;
+            field = rs_dup(f, fn);
+            while (rs_word(&p, q, &w, &wn)) if (wn == 4 && !memcmp(w, "list", 4)) is_list = 1;
+            if (rs_get(&seen, field, 0) || rs_get(&rs_hidden, field, 0)) { free(field); continue; }
+            rs_put(&seen, field, strdup(""));
+            rs_member(t, h, field, h->kind == 's' && is_list, RS_IND5);
+        }
+        rs_adds(t, ")");
+        rs_empty(&seen); free(seen.v);
+        p = q + 1;
+    }
+    rs_adds(t, ")");
+}
+static void rs_elem_type(rs_text *t, const rs_shape *h) {
+    char *ty = h->kind == 'r' ? rs_of(h->elem) : h->kind == 'l' ? strdup("String") : rs_pascal(h->name);
+    rs_adds(t, ty);
+    if (h->kind == 'e') rs_adds(t, "Entry");
+    free(ty);
+}
+static void rs_each(rs_text *t, const char *op, const rs_shape *h) {
+    char *v = rs_pascal(h->name);
+    rs_adds(t, "("); rs_adds(t, op); rs_words(t, 1, v);
+    free(v);
+}
+static void rs_note_enum(const char *name, size_t n) { free(rs_enum_name); rs_enum_name = rs_dup(name, n); }
+static void rs_note_variant(const char *variant) { rs_put(&rs_variants, strdup(rs_enum_name), strdup(variant)); }
+/* `(walk-ast ROOT`: the node kinds are the structs and lists, in the order of the rules */
+static char *rs_ast(const char *root, size_t rn) {
+    rs_text t = { 0, 0, 0 };
+    char *name = rs_dup(root, rn);
+    const rs_shape *first, *leaf;
+    size_t i, j, k;
+    rs_adds(&t, "(rs-ast (variants ");
+    for (i = 0; i < rs_nshapes; i++) {
+        rs_each(&t, "av", &rs_shapes[i]);
+        rs_adds(&t, " \""); rs_elem_type(&t, &rs_shapes[i]); rs_adds(&t, "\")");
+    }
+    rs_adds(&t, ") (kinds ");
+    for (i = 0; i < rs_nshapes; i++) {
+        rs_each(&t, "ak", &rs_shapes[i]);
+        rs_adds(&t, " \"\\\""); rs_adds(&t, rs_shapes[i].name); rs_adds(&t, "\\\"\")");
+    }
+    rs_adds(&t, ") (hasalt ");
+    for (i = 0; i < rs_nshapes; i++)
+        if (rs_get(&rs_altnames, rs_shapes[i].name, 0)) { rs_each(&t, "aa", &rs_shapes[i]); rs_adds(&t, ")"); }
+    rs_adds(&t, ") (altnames ");
+    for (i = 0; i < rs_nshapes; i++) {
+        if (!rs_get(&rs_altnames, rs_shapes[i].name, 0)) continue;
+        rs_each(&t, "an", &rs_shapes[i]);
+        for (j = 0, k = 0; j < rs_altnames.n; j++) {
+            char num[32];
+            if (strcmp(rs_altnames.v[j].a, rs_shapes[i].name) != 0) continue;
+            snprintf(num, sizeof num, "%zu", ++k);
+            rs_adds(&t, "(al"); rs_words(&t, 2, num, rs_altnames.v[j].b); rs_adds(&t, ")");
+        }
+        rs_adds(&t, ")");
+    }
+    rs_adds(&t, ") (kids ");
+    for (i = 0; i < rs_nshapes; i++) {
+        const rs_shape *h = &rs_shapes[i], *e;
+        rs_each(&t, "akids", h);
+        if (h->kind == 's' || h->kind == 'e') rs_kids_of(&t, h);
+        else if (h->kind == 'r') {
+            e = rs_end(h->elem);
+            if (e && e->kind == 's') {
+                char *v = rs_pascal(e->name);
+                rs_adds(&t, "(kx"); rs_words(&t, 3, RS_IND3, rs_labelled(h->elem), v); rs_adds(&t, ")");
+                free(v);
+            } else if (rs_get(&rs_texts, h->elem, 0)) {
+                rs_adds(&t, "(kxs"); rs_words(&t, 2, RS_IND3, rs_labelled(h->elem)); rs_adds(&t, ")");
+            } else {
+                rs_adds(&t, "(kx0"); rs_words(&t, 1, RS_IND3); rs_adds(&t, ")");
+            }
+        } else {
+            rs_adds(&t, "(kxs"); rs_words(&t, 2, RS_IND3, "\"\\\"value\\\"\""); rs_adds(&t, ")");
+        }
+        rs_adds(&t, ")");
+    }
+    rs_adds(&t, ")");
+    if (rs_spans) {
+        rs_adds(&t, "(spans ");
+        for (i = 0; i < rs_nshapes; i++) {
+            const rs_shape *h = &rs_shapes[i], *e = h->kind == 'r' ? rs_end(h->elem) : 0;
+            if (h->kind == 's' || h->kind == 'e' || (e && (e->kind == 's' || e->kind == 'e'))) { rs_each(&t, "sp", h); rs_adds(&t, ")"); }
+        }
+        rs_adds(&t, ")");
+    }
+    if (rs_parents) {
+        rs_adds(&t, "(parents ");
+        for (i = 0; i < rs_nshapes; i++) { rs_each(&t, "pa", &rs_shapes[i]); rs_adds(&t, ")"); }
+        rs_adds(&t, ")");
+    }
+    first = rs_shape_of(name);
+    leaf = rs_end(name);
+    {
+        rs_text rule = { 0, 0, 0 };
+        char *ty = rs_pascal(name), *v;
+        rs_snake(&rule, name);
+        if (first && first->kind == 's') {
+            rs_adds(&t, "(root-struct"); rs_words(&t, 3, rule.s, ty, ty);
+            if (rs_parents) rs_adds(&t, "(linked)");
+            rs_adds(&t, ")");
+        } else if (leaf && leaf->kind == 's') {
+            v = rs_pascal(leaf->name);
+            rs_adds(&t, "(root-struct"); rs_words(&t, 3, rule.s, ty, v); rs_adds(&t, ")");
+            free(v);
+        } else if (first) {
+            rs_text el = { 0, 0, 0 };
+            rs_elem_type(&el, first);
+            rs_adds(&t, "(root-list"); rs_words(&t, 2, rule.s, ty);
+            rs_adds(&t, " \""); rs_adds(&t, el.s); rs_adds(&t, "\" \""); rs_adds(&t, name); rs_adds(&t, "\"");
+            if (rs_parents) rs_adds(&t, "(linked)");
+            rs_adds(&t, ")");
+            free(el.s);
+        }
+        free(ty); free(rule.s);
+    }
+    rs_adds(&t, ")");
+    free(name);
+    return t.s;
+}
 }
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = name | fact | type | walk | acts | "(" op *value *form ")"
+form    = name | fact | type | walk | acts | ast | "(" op *value *form ")"
 fact    = "(" "flags" *sym %where { return rs_flags(text, len); } ")"
         | "(" "prefix" string %where { return rs_prefix(text, len); } ")"
         | "(" "boxed" sym sym sym %where { return rs_boxed(text, len); } ")"
         | "(" "inline" sym string %where { return rs_inline(text, len); } ")"
         | "(" "hidden" sym %where { return rs_hide(text, len); } ")"
+        | "(" "label" sym string %where { return rs_label(text, len); } ")"
+        | "(" "prim" sym string %where { return rs_prim(text, len); } ")"
+        | "(" "text-name" sym %where { return rs_text_name(text, len); } ")"
+        | "(" "lits" sym *string %where { return rs_litsof(text, len); } ")"
+        | "(" "altnames" sym *string %where { return rs_altsof(text, len); } ")"
         | "(" "walked" sym %where { return rs_walked(text, len); } ")"
         | "(" "chain" sym sym %where { return rs_chain(text, len); } ")"
         | "(" "action" sym string %where { return rs_action(text, len); } ")"
 walk    = "(" "walk" sym as W ")"                                                          -> rs_walk(W)
 acts    = "(" "walk-acts" sym as M string as T sym as R ")"                                  -> rs_acts(M, T, R)
+ast     = "(" "walk-ast" sym as R ")"                                                      -> rs_ast(R)
 type    = enum | struct | union | entry | list-ref | list-other | alias | plain | bare
 struct  = "(" "type" sym as N "(" "struct" *field as F *alt as A ")" ")"                  -> rs_struct(N, F, A)
 union   = "(" "type" sym as N "(" "union" *uref as F *alt as A ")" ")"                    -> rs_struct(N, F, A)

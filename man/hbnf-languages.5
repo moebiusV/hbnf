@@ -37,8 +37,8 @@ What stands between these is the IR it left as it was, and is ignored.
 .SH RUST
 .BI languages/rust/
 writes the declarations of the types (aliases, structs, the entries of lists, enums and unions)
-and the visit and fold functions over them, and the walk that runs the %actions after the read.
-The parser and what \fB\-\-writer\fR and \fB\-\-ast\fR add are still written by the Rust backend.
+and the visit and fold functions over them, and the walk that runs the %actions after the read, and what \fB\-\-ast\fR adds.
+The parser and what \fB\-\-writer\fR adds are still written by the Rust backend.
 .PP
 Its
 .B ir
@@ -105,6 +105,24 @@ comes last, of which the pass makes
 with one
 .B act
 for each struct and list entry: the calls its fields lead to, then the rule's own code.
+.PP
+With
+.BR \-\-ast ,
+facts give what the types do not tell, each string as a Rust literal:
+.BR "(label " name " \fIstr\fB)" ,
+a member's name in a dump;
+.BR "(prim " name " \fItype\fB)" ,
+the type of its value;
+.BR "(text\-name " name ")" ,
+a rule whose value is text;
+.BR "(lits " name " \fIstr\fB...)" ,
+the literals of an enum; and
+.BR "(altnames " name " \fIstr\fB...)" ,
+the names of a rule's alternatives.
+.BI "(walk\-ast " root )
+comes last, of which the pass makes
+.B (rs\-ast
+with the node kinds, their names and alternatives, the members of each, and the functions over the root.
 .PP
 Its
 .B ir
