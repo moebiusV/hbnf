@@ -3335,6 +3335,99 @@ package body HBNF_Rust is
          end loop;
       end Lower_Choice;
 
+      La : constant HBNF_Lookahead.Analysis := HBNF_Lookahead.Analyze (Rules);
+
+      --  A repetition, for languages/rust: the bounds, and either the whole loop over a referenced rule or what stands
+      --  before and after the choice of a repeated group.
+      procedure List_Body (Idx : Positive; Program : HBNF_IR.Node_Access) is
+         use type HBNF_IR.Node_Access;
+         R    : constant Rule := Rules (Idx);
+         NM   : constant String := To_String (R.Name);
+         RT   : constant String := Rust_Type (NM);
+         E    : constant Element_Access := R.Pattern (1);
+         List : constant HBNF_IR.Node_Access := HBNF_IR.Plain_List (Rules, La, Idx);
+         Item : constant HBNF_IR.Node_Access := (if List = null then null else List.Kids (1));
+         One  : constant HBNF_IR.Node_Access :=
+           (if Item /= null and then HBNF_IR.Op (Item) = "seq" then Item.Kids.Last_Element else null);
+         Empty_Ok : constant Boolean :=
+           (if List = null then Repeated_Body_Nullable (Rules, E) else HBNF_IR.Has (List, "empty-ok"));
+         Min : constant Natural := (if List = null then E.Min else Natural'Value (HBNF_IR.Text (List, 1)));
+         Max : constant Integer :=
+           (if List = null then E.Max
+            elsif HBNF_IR.Text (List, 2) = "inf" then -1
+            else Integer'Value (HBNF_IR.Text (List, 2)));
+
+         function Node (Op : String) return HBNF_IR.Node_Access is
+            F : constant HBNF_IR.Node_Access := HBNF_IR.Make (Op);
+         begin
+            HBNF_IR.Sym (F, NM);
+            HBNF_IR.Sym (F, Img (Min));
+            return F;
+         end Node;
+
+         procedure Flag (F : HBNF_IR.Node_Access; Op : String; On : Boolean) is
+            K : constant HBNF_IR.Node_Access := HBNF_IR.Make (Op);
+         begin
+            HBNF_IR.Sym (K, (if On then "yes" else "no"));
+            HBNF_IR.Add (F, K);
+         end Flag;
+
+         procedure Bound (F : HBNF_IR.Node_Access) is
+         begin
+            HBNF_IR.Sym (F, (if Max < 0 then "inf" else Img (Natural (Max))));
+         end Bound;
+      begin
+         if E.Kind = Name then
+            declare
+               F        : constant HBNF_IR.Node_Access := Node ("list-body");
+               One_Name : constant String := (if One /= null then HBNF_IR.Text (One, 1) else To_String (E.Name));
+               Step     : constant HBNF_IR.Node_Access := HBNF_IR.Make ((if Is_Core (One_Name) then "scan" else "call"));
+            begin
+               Bound (F);
+               Flag (F, "skip", (if One /= null then HBNF_IR.Op (Item.Kids (1)) = "skip"
+                                 else R.Whitespace /= Null_Unbounded_String));
+               Flag (F, "eof", not Empty_Ok);
+               if Is_Core (One_Name) then
+                  HBNF_IR.Str (Step, Scan_Call (One_Name));
+                  HBNF_IR.Str (Step, Scalar_Reject (One_Name));
+                  HBNF_IR.Str (Step, Scalar_Value (One_Name));
+               else
+                  HBNF_IR.Str (Step,
+                    (if One = null then Rule_Call (NM, E, Rule_Fn (Rust_Snake (One_Name)) & "(p)")
+                     else Rule_Call_Named (NM, One_Name, HBNF_IR.Quoted_Text (One),
+                                           Rule_Fn (Rust_Snake (One_Name)) & "(p)")));
+               end if;
+               HBNF_IR.Add (F, Step);
+               Flag (F, "progress", Empty_Ok);
+               HBNF_IR.Add (Program, F);
+            end;
+         elsif E.Kind = Group then
+            declare
+               Head  : constant HBNF_IR.Node_Access := Node ("list-head");
+               Tail  : constant HBNF_IR.Node_Access := Node ("list-tail");
+               Entry_Is : constant HBNF_IR.Node_Access := HBNF_IR.Make ("entry");
+               Span  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("span");
+            begin
+               Bound (Head);
+               if Lit_Only (E.Items) then
+                  HBNF_IR.Sym (Entry_Is, "lit");
+               else
+                  HBNF_IR.Str (Entry_Is, RT);
+               end if;
+               HBNF_IR.Add (Head, Entry_Is);
+               Flag (Tail, "ctx", Ctx_On);
+               HBNF_IR.Sym (Span, (if not Has_Span (Analyze (Rules, Idx)) or else Lit_Only (E.Items) then "none"
+                                   elsif R.Whitespace /= Null_Unbounded_String then "ws" else "exact"));
+               HBNF_IR.Add (Tail, Span);
+               Flag (Tail, "progress", Empty_Ok);
+               HBNF_IR.Add (Program, Head);
+               HBNF_IR.Add (Program, Tail);
+            end;
+         else
+            HBNF_IR.Add (Program, Node ("list-none"));
+         end if;
+      end List_Body;
+
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
          R  : constant Rule := Rules (Idx);
          P  : constant Element_Vectors.Vector := R.Pattern;
@@ -3371,174 +3464,57 @@ package body HBNF_Rust is
             return;
          end if;
          if Is_List then
-            --  The IR's `list`, lowered; a repetition it does not yet hold is read from the element.
+            --  Only a repeated group is left here: languages/rust writes the loop, this the choice inside it.
             declare
                use type HBNF_IR.Node_Access;
                E : constant Element_Access := P (1);
                List : constant HBNF_IR.Node_Access := HBNF_IR.Plain_List (Rules, HBNF_Lookahead.Analyze (Rules), Idx);
                Item : constant HBNF_IR.Node_Access := (if List = null then null else List.Kids (1));
-               One : constant HBNF_IR.Node_Access :=
-                 (if Item /= null and then HBNF_IR.Op (Item) = "seq" then Item.Kids.Last_Element else null);
-               One_Name : constant String :=
-                 (if One /= null then HBNF_IR.Text (One, 1) elsif E.Kind = Name then To_String (E.Name) else "");
-               Empty_Ok : constant Boolean :=
-                 (if List = null then Repeated_Body_Nullable (Rules, E) else HBNF_IR.Has (List, "empty-ok"));
-               Min : constant Natural := (if List = null then E.Min else Natural'Value (HBNF_IR.Text (List, 1)));
-               Max : constant Integer :=
-                 (if List = null then E.Max
-                  elsif HBNF_IR.Text (List, 2) = "inf" then -1
-                  else Integer'Value (HBNF_IR.Text (List, 2)));
-               --  Repetition bounds, as the C backend enforces them.
-               Max_Stop : constant String :=
-                 (if Max >= 0
-                  then (if Max = 0
-                        --  `0x`: none at all.  `r.len() >= 0` is always true,
-                        --  and rustc's -D warnings refuses the comparison.
-                        then "if true { break"
-                        else "if r.len() >= " & Img (Natural (Max))
-                             & " { break")
-                  else "");
             begin
-               Append (Buf, "    let mut r = Vec::new();");
+               Append (Buf, HBNF_Lang.Text ("head:" & NM));
+            if R.Left_Bases > 0 and then Item /= null then
+               declare
+                  Reset : constant String := (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()");
+               begin
+                  Append (Buf, "            if r.is_empty() {");
+                  Append (Buf, LF);
+                  Lower_Choice (Idx, Item.Kids (1), Reset, Buf, "                ", Acc => "e.");
+                  Append (Buf, "                p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "")
+                    & " break 'list;");
+                  Append (Buf, LF);
+                  Append (Buf, "            }");
+                  Append (Buf, LF);
+                  Lower_Choice (Idx, Item.Kids (2), Reset, Buf, "            ", Acc => "e.");
+               end;
+            elsif R.Left_Bases > 0 then
+               --  Left recursion, as a loop: the first entry is a
+               --  base, each later one a tail.
+               Append (Buf, "            if r.is_empty() {");
                Append (Buf, LF);
-               if Min > 0 then
-                  Append (Buf, "    let start = p.pos;");
-                  Append (Buf, LF);
-               end if;
-               if E.Kind = Name then
-                  --  PEG's `*`: stop at the end of input and at the first
-                  --  element that fails, with the position restored, as C
-                  --  does; the caller decides.
-                  Append (Buf, "    loop {");
-                  Append (Buf, LF);
-                  if Max_Stop /= "" then
-                     Append (Buf, "        " & Max_Stop & "; }");
-                     Append (Buf, LF);
-                  end if;
-                  Append (Buf, "        let save = p.pos;");
-                  Append (Buf, LF);
-                  if (if One /= null then HBNF_IR.Op (Item.Kids (1)) = "skip" else R.Whitespace /= Null_Unbounded_String) then
-                     Append (Buf, "        p.skip_ws();");
-                     Append (Buf, LF);
-                  end if;
-                  if not Empty_Ok then
-                     Append (Buf, "        if p.pos >= p.text.len() { p.pos = save; break; }");
-                     Append (Buf, LF);
-                  end if;
-                  if Is_Core (One_Name) then
-                     --  A list of a core type (`*word`): read the text in
-                     --  place; there is no parse_ function for a core type.
-                     Append (Buf, "        let n = " & Scan_Call (One_Name) & ";");
-                     Append (Buf, LF);
-                     Append (Buf, "        if n == 0" & Scalar_Reject (One_Name)
-                       & " { p.pos = save; break; }");
-                     Append (Buf, LF);
-                     Append (Buf, "        r.push(" & Scalar_Value (One_Name)
-                       & "); p.pos += n;");
-                     Append (Buf, LF);
-                  else
-                     Append (Buf, "        match "
-                       & (if One = null then Rule_Call (To_String (R.Name), E, Rule_Fn (Rust_Snake (One_Name)) & "(p)")
-                           else Rule_Call_Named (To_String (R.Name), One_Name, HBNF_IR.Quoted_Text (One),
-                                                 Rule_Fn (Rust_Snake (One_Name)) & "(p)"))
-                       & " { Ok(v) => r.push(v), Err(_) => { p.pos = save; break; } }");
-                     Append (Buf, LF);
-                  end if;
-                  --  What is repeated can match nothing: an iteration that
-                  --  did not advance would match the same nothing again.
-                  if Empty_Ok then
-                     Append (Buf, "        if p.pos == save { break; }");
-                     Append (Buf, LF);
-                  end if;
-                  Append (Buf, "    }");
-                  Append (Buf, LF);
-               elsif E.Kind = Group then
-                  Append (Buf, "    'list: loop {");
-                  Append (Buf, LF);
-                  if Max_Stop /= "" then
-                     Append (Buf, "        " & Max_Stop & " 'list; }");
-                     Append (Buf, LF);
-                  end if;
-                  Append (Buf, "        let save = p.pos;");
-                  Append (Buf, LF);
-                  Append (Buf, (if Lit_Only (E.Items)
-                                then "        let e = String::new();"
-                                else "        let mut e = " & RT & "Entry::default();"));
-                  Append (Buf, LF);
-                  Append (Buf, "        'alt: {");
-                  Append (Buf, LF);
-                  if R.Left_Bases > 0 and then Item /= null then
-                     declare
-                        Reset : constant String := (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()");
-                     begin
-                        Append (Buf, "            if r.is_empty() {");
-                        Append (Buf, LF);
-                        Lower_Choice (Idx, Item.Kids (1), Reset, Buf, "                ", Acc => "e.");
-                        Append (Buf, "                p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "")
-                          & " break 'list;");
-                        Append (Buf, LF);
-                        Append (Buf, "            }");
-                        Append (Buf, LF);
-                        Lower_Choice (Idx, Item.Kids (2), Reset, Buf, "            ", Acc => "e.");
-                     end;
-                  elsif R.Left_Bases > 0 then
-                     --  Left recursion, as a loop: the first entry is a
-                     --  base, each later one a tail.
-                     Append (Buf, "            if r.is_empty() {");
-                     Append (Buf, LF);
-                     Emit_Alternation (Idx, Base_Branches (R), "e.",
-                                       (if Lit_Only (E.Items) then ""
-                                        else "e = " & RT & "Entry::default()"), Buf,
-                                       "                ");
-                     Append (Buf, "                p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "") & " break 'list;");
-                     Append (Buf, LF);
-                     Append (Buf, "            }");
-                     Append (Buf, LF);
-                     Emit_Alternation (Idx, Tail_Branches (R), "e.",
-                                       (if Lit_Only (E.Items) then ""
-                                        else "e = " & RT & "Entry::default()"), Buf,
-                                       "            ",
-                                       Natural (Alt_Labels_Count (Base_Branches (R))));
-                  elsif Item /= null then
-                     Lower_Choice (Idx, Item,
-                                   (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()"), Buf,
-                                   "            ", Acc => "e.");
-                  else
-                     Emit_Alternation (Idx, E.Items, "e.",
-                                       (if Lit_Only (E.Items) then ""
-                                        else "e = " & RT & "Entry::default()"), Buf,
-                                       "            ");
-                  end if;
-                  Append (Buf, "            p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "") & " break 'list;");
-                  Append (Buf, LF);
-                  Append (Buf, "        }");
-                  Append (Buf, LF);
-                  if Has_Span (Analyze (Rules, Idx)) and then not Lit_Only (E.Items) then
-                     if R.Whitespace /= Null_Unbounded_String then
-                        Append (Buf, "        { let k = p.pos; p.pos = save; p.skip_ws(); e._pos = p.pos; p.pos = k; }");
-                     else
-                        Append (Buf, "        e._pos = save;");
-                     end if;
-                     Append (Buf, LF);
-                     Append (Buf, "        e._end = p.pos;");
-                     Append (Buf, LF);
-                  end if;
-                  Append (Buf, "        r.push(e);");
-                  Append (Buf, LF);
-                  if Empty_Ok then
-                     Append (Buf, "        if p.pos == save { break; }");
-                     Append (Buf, LF);
-                  end if;
-                  Append (Buf, "    }");
-                  Append (Buf, LF);
-               end if;
-               if Min > 0 then
-                  Append (Buf, "    if r.len() < " & Img (Min)
-                    & " { p.pos = start; return Err(p.fail(""a " & NM & """)); }");
-                  Append (Buf, LF);
-               end if;
-               Append (Buf, "    Ok(r)");
+               Emit_Alternation (Idx, Base_Branches (R), "e.",
+                                 (if Lit_Only (E.Items) then ""
+                                  else "e = " & RT & "Entry::default()"), Buf,
+                                 "                ");
+               Append (Buf, "                p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "") & " break 'list;");
                Append (Buf, LF);
+               Append (Buf, "            }");
+               Append (Buf, LF);
+               Emit_Alternation (Idx, Tail_Branches (R), "e.",
+                                 (if Lit_Only (E.Items) then ""
+                                  else "e = " & RT & "Entry::default()"), Buf,
+                                 "            ",
+                                 Natural (Alt_Labels_Count (Base_Branches (R))));
+            elsif Item /= null then
+               Lower_Choice (Idx, Item,
+                             (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()"), Buf,
+                             "            ", Acc => "e.");
+            else
+               Emit_Alternation (Idx, E.Items, "e.",
+                                 (if Lit_Only (E.Items) then ""
+                                  else "e = " & RT & "Entry::default()"), Buf,
+                                 "            ");
+            end if;
+               Append (Buf, HBNF_Lang.Text ("tail:" & NM));
             end;
          elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
             --  The IR's `alias`, lowered.
@@ -4304,9 +4280,9 @@ package body HBNF_Rust is
                      end if;
                      HBNF_IR.Add (Program, F);
                   end;
-               elsif not (Natural (P.Length) = 1 and then (P (1).Min /= 1 or else P (1).Max /= 1))
-                 and then Is_Pure_Literal_Alt (P)
-               then
+               elsif Natural (P.Length) = 1 and then (P (1).Min /= 1 or else P (1).Max /= 1) then
+                  List_Body (I, Program);
+               elsif Is_Pure_Literal_Alt (P) then
                   declare
                      F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("literal-body");
                   begin

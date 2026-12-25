@@ -171,6 +171,33 @@ static char *rs_indent(const char *s, size_t n, size_t by) {
     }
     return t.s;
 }
+/* the bounds of a list: no lower bound writes nothing, and no upper one */
+static char *rs_lbound(const char *a, const char *s, size_t n, const char *z, const char *name, size_t nn) {
+    char *r = (char *)malloc(strlen(a) + n + strlen(z) + nn + 1);
+    sprintf(r, "%s%.*s%s%.*s", a, (int)n, s, z, (int)nn, name);
+    return r;
+}
+static char *rs_lempty(void) { return (char *)calloc(1, 1); }
+static char *rs_lstart(const char *s, size_t n) {
+    if (n == 1 && *s == '0') return rs_lempty();
+    return rs_lbound("    let start = p.pos;\n", "", 0, "", "", 0);
+}
+static char *rs_lstop_at(const char *s, size_t n, const char *label) {
+    char tail[32];
+    if (n == 3 && !memcmp(s, "inf", 3)) return rs_lempty();
+    snprintf(tail, sizeof tail, " { break%s; }\n", label);
+    if (n == 1 && *s == '0') return rs_lbound("        if true", "", 0, tail, "", 0);
+    return rs_lbound("        if r.len() >= ", s, n, tail, "", 0);
+}
+static char *rs_lstop(const char *s, size_t n) { return rs_lstop_at(s, n, ""); }
+static char *rs_lstop_list(const char *s, size_t n) { return rs_lstop_at(s, n, " 'list"); }
+static char *rs_lfloor(const char *s, size_t n, const char *name, size_t nn) {
+    char *r;
+    if (n == 1 && *s == '0') return rs_lempty();
+    r = (char *)malloc(n + nn + 96);
+    sprintf(r, "    if r.len() < %.*s { p.pos = start; return Err(p.fail(\"a %.*s\")); }\n", (int)n, s, (int)nn, name);
+    return r;
+}
 static char *rs_ind(const char *s, size_t n) { return rs_indent(s, n, 4); }
 static char *rs_ind2(const char *s, size_t n) { return rs_indent(s, n, 8); }
 static char *rs_unq(const char *s, size_t n) {
@@ -194,7 +221,7 @@ static char *rs_aliased(const char *b, size_t bn, const char *s, size_t n) {
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = plain | bits | alias | list | struct | entry | none | walk | writer | scan-body | lit-body | acts | ast | "(" op *value *form ")"
+form    = plain | bits | alias | list | struct | entry | none | walk | writer | scan-body | lit-body | lbody | lhead | ltail | lnone | acts | ast | "(" op *value *form ")"
 alias   = "(" "rs" sym as N "alias" sym as B string as T ")"     -> "\001" N "\002" rs_aliased(B, T) "\003"
 list    = "(" "rs" sym as N "list" sym as B string as T ")"      -> "\001" N "\002pub type " B " = Vec<" rs_unq(T) ">;\003"
 struct  = "(" "rs" sym as N "struct" sym as B *f as F ")"        -> "\001" N "\002#[derive(Default)]\npub struct " B " {\n" rs_fields(F) "}\003"
@@ -219,6 +246,31 @@ pone      = "(" "else" "word" sym as L sym as V string as S nocase ")"      -> "
         | "(" "else" "bytes" sym as L sym as V string as S nocase ")"       -> "p.pos + " L " <= p.text.len() && p.text.as_bytes()[p.pos..p.pos + " L "].eq_ignore_ascii_case(\"" rs_str(S) "\".as_bytes()) { p.pos += " L "; " V " }"
         | "(" "else" "bytes" sym as L sym as V string as S ")"              -> "p.pos + " L " <= p.text.len() && p.text.as_bytes()[p.pos..p.pos + " L "] == *\"" rs_str(S) "\".as_bytes() { p.pos += " L "; " V " }"
 nocase    = "nocase"
+; a list: the loop over one rule, or what stands before and after the choice inside a repeated group
+lbody     = "(" "list-body" sym as N sym as M sym as X lskip as S leof as E lcall as C lprog as P ")"
+          -> "\001body:" N "\002    let mut r = Vec::new();\n" rs_lstart(M) "    loop {\n" rs_lstop(X) "        let save = p.pos;\n" S E C P "    }\n" rs_lfloor(M, N) "    Ok(r)\n\003"
+lnone     = "(" "list-none" sym as N sym as M ")"
+          -> "\001body:" N "\002    let mut r = Vec::new();\n" rs_lstart(M) rs_lfloor(M, N) "    Ok(r)\n\003"
+lhead     = "(" "list-head" sym as N sym as M sym as X lent as E ")"
+          -> "\001head:" N "\002    let mut r = Vec::new();\n" rs_lstart(M) "    'list: loop {\n" rs_lstop_list(X) "        let save = p.pos;\n" E "        'alt: {\n\003"
+ltail     = "(" "list-tail" sym as N sym as M lctx as C lspan as S lprog as P ")"
+          -> "\001tail:" N "\002            p.pos = save;" C " break 'list;\n        }\n" S "        r.push(e);\n" P "    }\n" rs_lfloor(M, N) "    Ok(r)\n\003"
+lskip     = "(" "skip" "yes" ")"            -> "        p.skip_ws();\n"
+          | "(" "skip" "no" ")"             -> ""
+leof      = "(" "eof" "yes" ")"             -> "        if p.pos >= p.text.len() { p.pos = save; break; }\n"
+          | "(" "eof" "no" ")"              -> ""
+lcall     = "(" "call" string as C ")"      -> "        match " rs_str(C) " { Ok(v) => r.push(v), Err(_) => { p.pos = save; break; } }\n"
+          | "(" "scan" string as C string as J string as V ")"
+                                            -> "        let n = " rs_str(C) ";\n        if n == 0" rs_str(J) " { p.pos = save; break; }\n        r.push(" rs_str(V) "); p.pos += n;\n"
+lprog     = "(" "progress" "yes" ")"        -> "        if p.pos == save { break; }\n"
+          | "(" "progress" "no" ")"         -> ""
+lent      = "(" "entry" "lit" ")"           -> "        let e = String::new();\n"
+          | "(" "entry" string as T ")"     -> "        let mut e = " rs_str(T) "Entry::default();\n"
+lctx      = "(" "ctx" "yes" ")"             -> " p.cx_reset(&cm_);"
+          | "(" "ctx" "no" ")"              -> ""
+lspan     = "(" "span" "none" ")"           -> ""
+          | "(" "span" "ws" ")"             -> "        { let k = p.pos; p.pos = save; p.skip_ws(); e._pos = p.pos; p.pos = k; }\n        e._end = p.pos;\n"
+          | "(" "span" "exact" ")"          -> "        e._pos = save;\n        e._end = p.pos;\n"
 ; --writer: what the write_ functions stand on, the same for every grammar
 writer  = "(" "rs-writer" *wfn as F *wroot as R ")"
           -> "\001*writer\002// ---- write (the tree as text, canonical) ----\ntype BnfScan = fn(&[u8], usize, usize) -> usize;\n/// A pretty-printer's say in how the tree is written.  `before` is asked before each\n/// token or literal and returns what goes before it (None: the writer's own spacing);\n/// `replace` may give other text for it; `enter` and `leave` are called on entering and\n/// leaving each node, with its rule's name.\npub trait Layout {\n    fn before(&mut self, _s: &str) -> Option<String> { None }\n    fn replace(&mut self, _s: &str) -> Option<String> { None }\n    fn enter(&mut self, _rule: &str) {}\n    fn leave(&mut self, _rule: &str) {}\n}\n\nstruct BnfW<'a> {\n    buf: Vec<u8>,\n    last: u8,\n    bad: Option<String>,\n    pscan: Option<BnfScan>,\n    ptxt: Vec<u8>,\n    lay: Option<&'a mut dyn Layout>,\n}\n\nimpl<'a> BnfW<'a> {\n    fn enter(&mut self, rule: &str) {\n        if let Some(l) = self.lay.as_mut() { l.enter(rule); }\n    }\n\n    fn leave(&mut self, rule: &str) {\n        if let Some(l) = self.lay.as_mut() { l.leave(rule); }\n    }\n\n    fn badw(&mut self, why: &str) {\n        if self.bad.is_none() { self.bad = Some(why.to_string()); }\n    }\n\n    fn put(&mut self, s: &[u8]) {\n        self.buf.extend_from_slice(s);\n        if let Some(c) = s.last() { self.last = *c; }\n    }\n\n    fn delim(c: u8) -> bool {\n        c != 0 && b\"()[],;\".contains(&c)\n    }\n\n    // Would the item just written, with mid and s after it, still end where it\n    // did when the grammar's own scanner reads it?\n    fn fits(&self, mid: &[u8], s: &[u8]) -> bool {\n        let mut t = self.ptxt.clone();\n        t.extend_from_slice(mid);\n        t.extend_from_slice(s);\n        (self.pscan.unwrap())(&t, 0, t.len()) == self.ptxt.len()\n    }\n\n    // What goes between the last item and s: nothing, a blank or a newline, the\n    // first that keeps the last item from reading on into s.\n    fn between(&mut self, gap: bool, s: &[u8]) {\n        if self.buf.is_empty() || s.is_empty() { return; }\n        let a = self.last;\n        let b = s[0];\n        let pref: &[u8] = if gap && a > b' ' && b > b' ' && !Self::delim(a) && !Self::delim(b) { b\" \" } else { b\"\" };\n        if self.pscan.is_some() && a > b' ' {\n            let c: [&[u8]; 3] = [pref, b\" \", b\"\\n\"];\n            let n = if gap { 3 } else { 1 };\n            for x in &c[..n] {\n                if self.fits(x, s) {\n                    self.put(x);\n                    return;\n                }\n            }\n            self.badw(\"two items cannot be written apart: the first would read on into the second\");\n            return;\n        }\n        self.put(pref);\n    }\n\n    fn text(&mut self, gap: bool, s: &[u8], scan: Option<BnfScan>) {\n        let st = String::from_utf8_lossy(s).into_owned();\n        let sep = if s.is_empty() { None } else { self.lay.as_mut().and_then(|l| l.before(&st)) };\n        match sep {\n            Some(x) => self.put(x.as_bytes()),\n            None => self.between(gap, s),\n        }\n        let mut out: Vec<u8> = s.to_vec();\n        if !s.is_empty() {\n            if let Some(r) = self.lay.as_mut().and_then(|l| l.replace(&st)) { out = r.into_bytes(); }\n        }\n        self.put(&out);\n        self.pscan = scan;\n        if scan.is_some() {\n            self.ptxt.clear();\n            self.ptxt.extend_from_slice(&out);\n        }\n    }\n\n    fn lit(&mut self, gap: bool, s: &[u8]) {\n        self.text(gap, s, None);\n    }\n\n    fn tok(&mut self, gap: bool, s: &[u8], scan: Option<BnfScan>) {\n        self.text(gap, s, scan);\n    }\n\n    fn str(&mut self, gap: bool, s: &[u8], scan: Option<BnfScan>) {\n        let mut t: Vec<u8> = vec![b'\"'];\n        for &c in s {\n            if c == b'\"' || c == b'\\\\' { t.push(b'\\\\'); }\n            t.push(c);\n        }\n        t.push(b'\"');\n        self.text(gap, &t, scan);\n    }\n}\n\n" F R "\003"
