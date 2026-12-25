@@ -1,0 +1,12 @@
+; Rule names that begin like the words the passes' own nodes are made of (ROADMAP 3.3): each kind of body they write,
+; under a name starting `list` or `alias`.
+whitespace ws
+
+top          = *entry
+entry        = list-word list-kind alias-num *list-item list-gap alias-gap ";"
+list-word    = 1*( "a" | "b" )
+alias-num    = 1*( "0" | "1" )
+list-kind    = "one" | "two"
+list-item    = "+" | "-"
+list-gap     = *0x7E                       ; may match nothing: the node has as many words as a type rule's
+alias-gap    = *0x5E

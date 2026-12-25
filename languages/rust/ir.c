@@ -7559,7 +7559,7 @@ static inline bool parse_body_scanner_body(parser_t *p, scanner_body_t *out) {
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { goto sfail_r1_1; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_adds (&sb_, "(rs-scan ");
+    hbnf_sb_adds (&sb_, "(body-scan ");
     hbnf_sb_rw (&sb_, p, p->text + cp_N_29, cl_N_29);
     hbnf_sb_adds (&sb_, " ");
     hbnf_sb_rw (&sb_, p, p->text + cp_F_29, cl_F_29);
@@ -7593,7 +7593,7 @@ sfail_r1_1:
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { goto alt_fail_2; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_adds (&sb_, "(rs-scan ");
+    hbnf_sb_adds (&sb_, "(body-scan ");
     hbnf_sb_rw (&sb_, p, p->text + cp_N_30, cl_N_30);
     hbnf_sb_adds (&sb_, " ");
     hbnf_sb_rw (&sb_, p, p->text + cp_F_30, cl_F_30);
@@ -7662,7 +7662,7 @@ static inline bool parse_body_literal_body(parser_t *p, literal_body_t *out) {
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { free_literal_body_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_adds (&sb_, "(rs-literals ");
+    hbnf_sb_adds (&sb_, "(body-literals ");
     hbnf_sb_rw (&sb_, p, p->text + cp_N_31, cl_N_31);
     hbnf_sb_adds (&sb_, " ");
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_N_31, cl_N_31); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_expected (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }

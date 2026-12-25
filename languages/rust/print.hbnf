@@ -204,11 +204,11 @@ none    = "(" "rs-none" ")"
 walk    = "(" "rs-walk" "(" "visitors" *vtrait as V ")" "(" "seqs" *wseq ")" "(" "folders" *ftrait as W ")" *wnode as B ")"
           -> "\001*walk\002// ---- AST traversal (visit) and transform (fold) ----\npub trait Visitor {\n" V "}\n\npub trait Folder {\n" W "}\n\n" B "\003"
 ; the parser's bodies
-scan-body = "(" "rs-scan" sym as N string as F string as W ")"
+scan-body = "(" "body-scan" sym as N string as F string as W ")"
           -> "\001body:" N "\002    let n = " rs_str(F) "(p.text.as_bytes(), p.pos, p.text.len());\n    if n == 0 { return Err(p.fail(\"" rs_str(W) "\")); }\n    let r = p.text[p.pos..p.pos + n].to_string(); p.pos += n;\n    Ok(r)\n\003"
-        | "(" "rs-scan" sym as N string as F ")"
+        | "(" "body-scan" sym as N string as F ")"
           -> "\001body:" N "\002    let n = " rs_str(F) "(p.text.as_bytes(), p.pos, p.text.len());\n    let r = p.text[p.pos..p.pos + n].to_string(); p.pos += n;\n    Ok(r)\n\003"
-lit-body  = "(" "rs-literals" sym as N sym as T string as X pfirst as F *pelse as R ")"
+lit-body  = "(" "body-literals" sym as N sym as T string as X pfirst as F *pelse as R ")"
           -> "\001body:" N "\002    if p.pos >= p.text.len() { return Err(p.fail(\"a " T "\")); }\n    let r = " F R " else { return Err(p.fail(\"" rs_str(X) "\")); };\n    Ok(r)\n\003"
 pfirst    = pone as O                                              -> "if " O
 pelse     = pone as O                                              -> " else if " O

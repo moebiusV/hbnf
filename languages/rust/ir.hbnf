@@ -1351,9 +1351,9 @@ fact    = "(" "flags" *sym %where { return rs_flags(text, len); } ")"
         | "(" "chain" sym sym %where { return rs_chain(text, len); } ")"
         | "(" "action" sym string %where { return rs_action(text, len); } ")"
 ; the parser: the body of a rule that is a scanner, or a choice of literals (`lit-kind`: how a literal is matched)
-scanner-body = "(" "scanner-body" sym as N string as F string as W ")"       -> "(rs-scan " N " " F " " W ")"
-        | "(" "scanner-body" sym as N string as F ")"                          -> "(rs-scan " N " " F ")"
-literal-body = "(" "literal-body" lname as N "(" "literals" plit as F *pmore as R ")" ")"  -> "(rs-literals " N " " rs_expected(N) " " F rs_tight(R) ")"
+scanner-body = "(" "scanner-body" sym as N string as F string as W ")"       -> "(body-scan " N " " F " " W ")"
+        | "(" "scanner-body" sym as N string as F ")"                          -> "(body-scan " N " " F ")"
+literal-body = "(" "literal-body" lname as N "(" "literals" plit as F *pmore as R ")" ")"  -> "(body-literals " N " " rs_expected(N) " " F rs_tight(R) ")"
 lname   = sym %where { return rs_lbegin(text, len); }
 pmore   = plit as L                                                            -> L
 plit    = "(" "lit" string as L "nocase" lkind as K ")"                        -> "(else " rs_lcond(L, K) " nocase)"

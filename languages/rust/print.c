@@ -7311,7 +7311,7 @@ static inline bool parse_body_scan_body(parser_t *p, scan_body_t *out) {
     hbnf_mark_t cm_r1_;
     if (!expect_lit(p, "(", 1)) { goto alt_fail_2; }
     skip_ws(p);
-    if (!expect_lit_b(p, "rs-scan", 7)) { goto alt_fail_2; }
+    if (!expect_lit_b(p, "body-scan", 9)) { goto alt_fail_2; }
     pf_r1_ = p->pos; pa_r1_ = hbnf_amark();
     cm_r1_ = hbnf_mark();
     size_t __attribute__((unused)) cp_N_25, cl_N_25;  cp_N_25 = 0;  cl_N_25 = 0;
@@ -7415,7 +7415,7 @@ static inline bool parse_body_lit_body(parser_t *p, lit_body_t *out) {
     skip_ws(p);
     if (!expect_lit(p, "(", 1)) { free_lit_body_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     skip_ws(p);
-    if (!expect_lit_b(p, "rs-literals", 11)) { free_lit_body_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    if (!expect_lit_b(p, "body-literals", 13)) { free_lit_body_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     size_t __attribute__((unused)) es27_3;  es27_3 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { free_lit_body_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
