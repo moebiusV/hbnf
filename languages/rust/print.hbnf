@@ -3,6 +3,10 @@
 ; The parser made of this file is languages/rust/print.c: sh scripts/gen-languages.sh
 prefix none
 whitespace ws
+; the nodes of the walk by the names of their rules: structs, entries of lists, and lists of structs (with `.elem`)
+context structs
+context entries
+context seqs
 {
 #include <stdlib.h>
 #include <string.h>
@@ -184,7 +188,7 @@ struct  = "(" "rs" sym as N "struct" sym as B *f as F ")"        -> "\001" N "\0
 entry   = "(" "rs" sym as N "entry" sym as B *f as F ")"         -> "\001" N "\002#[derive(Default)]\npub struct " B "Entry {\n" rs_fields(F) "}\npub type " B " = Vec<" B "Entry>;\003"
 none    = "(" "rs-none" ")"
 ; the walk: visit_ is pre-order and read-only, fold_ rebuilds bottom-up; a leaf field is not gone into
-walk    = "(" "rs-walk" "(" "visitors" *vtrait as V ")" "(" "folders" *ftrait as W ")" *wnode as B ")"
+walk    = "(" "rs-walk" "(" "visitors" *vtrait as V ")" "(" "seqs" *wseq ")" "(" "folders" *ftrait as W ")" *wnode as B ")"
           -> "\001*walk\002// ---- AST traversal (visit) and transform (fold) ----\npub trait Visitor {\n" V "}\n\npub trait Folder {\n" W "}\n\n" B "\003"
 ; the walk of the %actions: bnf_act_<node> calls what its fields lead to, children first, then the rule's own code
 acts    = "(" "rs-acts" head as H *anode as B "(" "root" string as T "(" "calls" *call as C ")" ")" ")"
@@ -247,18 +251,30 @@ atail   = "(" "spans" *sp as S ")"               -> "/// Where a node is in the 
 linked  = "(" "linked" ")"
 sp      = "(" "sp" sym as V ")"                  -> "        Node::" V "(x) => Some((x._pos, x._end)),\n"
 pa      = "(" "pa" sym as V ")"                  -> "        Node::" V "(x) => x as *const _ as usize,\n"
-vtrait  = "(" "t" sym as F sym as T ")"   -> "    fn visit_" F "(&mut self, _n: &" T ") {}\n"
-ftrait  = "(" "u" sym as F sym as T ")"   -> "    fn fold_" F "(&mut self, n: " T ") -> " T " { n }\n"
-wnode   = "(" "leaf" sym as F sym as T ")"
+vtrait  = "(" "t" "s" sname sym as F sym as T ")" %bind structs += sname   -> "    fn visit_" F "(&mut self, _n: &" T ") {}\n"
+        | "(" "t" "e" ename sym as F sym as T ")" %bind entries += ename   -> "    fn visit_" F "(&mut self, _n: &" T ") {}\n"
+sname   = sym
+ename   = sym
+; a list of one rule leads somewhere when that rule is a struct
+wseq    = "(" "q" sym as N sym in structs sym as E ")" => seqs += N, N.elem = E
+        | "(" "q" sym sym sym ")"
+ftrait  = "(" "t" sym sym sym as F sym as T ")"   -> "    fn fold_" F "(&mut self, n: " T ") -> " T " { n }\n"
+; a node none of whose members leads to another, or else the walk into those that do
+wnode   = "(" "w" sym as F sym as T string "(" "visit" *lm ")" "(" "fold" *lm ")" ")"
           -> "pub fn visit_" F "(n: &" T ", v: &mut impl Visitor) {\n    v.visit_" F "(n);\n}\n\npub fn fold_" F "(n: " T ", f: &mut impl Folder) -> " T " {\n    f.fold_" F "(n)\n}\n\n"
-        | "(" "node" sym as F sym as T string as L "(" "visit" *vitem as V ")" "(" "fold" *fitem as G ")" ")"
+        | "(" "w" sym as F sym as T string as L "(" "visit" *vm as V ")" "(" "fold" *fm as G ")" ")"
           -> "pub fn visit_" F "(n: &" T ", v: &mut impl Visitor) {\n    v.visit_" F "(n);\n" V "}\n\npub fn fold_" F "(n: " T ", f: &mut impl Folder) -> " T " {\n    let " T " { " rs_unq(L) " } = n;\n" G "    let n = " T " { " rs_unq(L) " };\n    f.fold_" F "(n)\n}\n\n"
-vitem   = "(" "vs" sym as F sym as T ")"  -> "    visit_" T "(&n." F ", v);\n"
-        | "(" "vb" sym as F sym as T ")"  -> "    if let Some(" F ") = &n." F " { visit_" T "(" F ", v); }\n"
-        | "(" "vl" sym as F sym as E ")"  -> "    for e in &n." F " { visit_" E "(e, v); }\n"
-fitem   = "(" "fs" sym as F sym as T ")"  -> "    let " F " = fold_" T "(" F ", f);\n"
-        | "(" "fb" sym as F sym as T ")"  -> "    let " F " = " F ".map(|b| Box::new(fold_" T "(*b, f)));\n"
-        | "(" "fl" sym as F sym as E ")"  -> "    let " F " = " F ".into_iter().map(|e| fold_" E "(e, f)).collect::<Vec<_>>();\n"
+lm      = "(" "m" sym sym not in structs not in entries not in seqs sym ")"
+vm      = "(" "m" sym as F sym sym "box" sym as B ")"     -> "    if let Some(" F ") = &n." F " { visit_" B "(" F ", v); }\n"
+        | "(" "m" sym as F sym in structs sym as S ")"     -> "    visit_" S "(&n." F ", v);\n"
+        | "(" "m" sym as F sym in entries sym as S ")"     -> "    for e in &n." F " { visit_" S "_entry(e, v); }\n"
+        | "(" "m" sym as F sym in seqs as R sym ")"        -> "    for e in &n." F " { visit_" R.elem "(e, v); }\n"
+        | "(" "m" sym sym sym ")"                          -> ""
+fm      = "(" "m" sym as F sym sym "box" sym as B ")"     -> "    let " F " = " F ".map(|b| Box::new(fold_" B "(*b, f)));\n"
+        | "(" "m" sym as F sym in structs sym as S ")"     -> "    let " F " = fold_" S "(" F ", f);\n"
+        | "(" "m" sym as F sym in entries sym as S ")"     -> "    let " F " = " F ".into_iter().map(|e| fold_" S "_entry(e, f)).collect::<Vec<_>>();\n"
+        | "(" "m" sym as F sym in seqs as R sym ")"        -> "    let " F " = " F ".into_iter().map(|e| fold_" R.elem "(e, f)).collect::<Vec<_>>();\n"
+        | "(" "m" sym sym sym ")"                          -> ""
 f       = "(" "f" sym string ")"
 plain   = "(" "rust-enum" sym as N sym as B %where { return rs_start(text, len); } "plain" "(" "sorted" *v as D ")" "(" "arms" *arm ")" ")"
           -> "\001" N "\002#[derive(Default)]\npub enum " B " {\n" rs_decls(D) "}\003"

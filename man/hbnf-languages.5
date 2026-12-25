@@ -77,20 +77,20 @@ for a type that has no declaration.
 After the types comes
 .BR "(walk all)" ,
 of which it makes
-.B (rs\-walk
-with the lines of the
+.BR (rs\-walk .
+It holds the structs and list entries by the names of their rules
+.RB ( visitors ,
+written again as
+.BR folders ),
+each list of one rule
+.RB ( seqs ),
+and for each struct and list entry a node with its members, written once to visit and once to fold.
+The second pass decides from these which members lead to another node (a box, a struct, a list of
+entries or a list of structs) and writes the
 .B Visitor
 and
 .B Folder
-traits, and for each struct and list entry a
-.B node
-(or a
-.B leaf
-when no field of it leads to another), whose fields that do are
-.BR vs ", " vb " and " vl
-to visit, and
-.BR fs ", " fb " and " fl
-to fold: a struct, a box, a list.
+traits and functions.
 .PP
 Where there are actions to run, facts name the bit rules that have a walk,
 .BR "(walked " name ")" ,

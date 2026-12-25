@@ -245,6 +245,11 @@ static void rs_shapes_empty(void) {
     }
 }
 static int rs_spans, rs_alts;
+/* what the walk is given: the nodes by the names of their rules (twice: the two traits), the lists of one rule, and each node's
+   members.  Which member leads to another node is for print.hbnf to say. */
+static rs_text rs_wnodes, rs_wseqs, rs_wbodies;
+static void rs_walk_list(const char *name, const char *elem);
+static void rs_walk_node(const rs_shape *h, int choice);
 static rs_table rs_walks, rs_chains, rs_actions;   /* see the walk of the actions */
 /* for --ast, from the backend: a member's name in a dump, its value's type, whether it is text, the literals of an enum and the
    names of the alternatives of a rule (all as Rust string literals); and, from the enums, the variants of each */
@@ -274,6 +279,8 @@ static int rs_flags(const char *s, size_t n) {
     size_t wn;
     rs_empty(&rs_boxes); rs_empty(&rs_targets); rs_empty(&rs_inlines); rs_empty(&rs_hidden); rs_empty(&rs_choices); rs_empty(&rs_walks); rs_empty(&rs_chains); rs_empty(&rs_actions);
     rs_shapes_empty();
+    rs_wnodes.n = rs_wseqs.n = rs_wbodies.n = 0;
+    rs_add(&rs_wnodes, "", 0); rs_add(&rs_wseqs, "", 0); rs_add(&rs_wbodies, "", 0);
     rs_spans = rs_alts = rs_parents = 0;
     rs_empty(&rs_labels); rs_empty(&rs_prims); rs_empty(&rs_texts); rs_empty(&rs_lits); rs_empty(&rs_altnames); rs_empty(&rs_variants);
     while (p < end && *p != 's') p++;                   /* to the `s` of `(flags` */
@@ -389,7 +396,7 @@ static char *rs_value_only(const char *s, size_t n) {
 }
 static char *rs_list(const char *s, size_t n, const char *es, size_t en) {
     char *name = rs_dup(s, n), *elem = rs_dup(es, en), *r = rs_over(name), *ty;
-    if (!r) { ty = rs_of(elem); r = rs_one(name, "list", ty); free(ty); rs_shape_new(name, 'r', elem); }
+    if (!r) { ty = rs_of(elem); r = rs_one(name, "list", ty); free(ty); rs_shape_new(name, 'r', elem); rs_walk_list(name, elem); }
     free(name); free(elem);
     return r;
 }
@@ -398,6 +405,55 @@ static char *rs_bytes(const char *s, size_t n) {
     if (!r) { r = rs_one(name, "list", "String"); rs_shape_new(name, 'l', 0); }
     free(name);
     return r;
+}
+/* snake_case of a rule's name as the grammar spells it, for the name of a function */
+static void rs_snake(rs_text *t, const char *name) {
+    const char *s = name;
+    size_t i;
+    for (i = 0; i < rs_nnames; i++)
+        if (strcmp(rs_names[i].from, name) == 0) { s = rs_names[i].to; break; }
+    for (; *s; s++) {
+        char c = *s == '-' ? '_' : *s >= 'A' && *s <= 'Z' ? (char)(*s + 32) : *s;
+        rs_add(t, &c, 1);
+    }
+}
+static void rs_walk_list(const char *name, const char *elem) {
+    rs_adds(&rs_wseqs, "(q "); rs_adds(&rs_wseqs, name); rs_adds(&rs_wseqs, " "); rs_adds(&rs_wseqs, elem); rs_adds(&rs_wseqs, " ");
+    rs_snake(&rs_wseqs, elem); rs_adds(&rs_wseqs, ")");
+}
+/* `(m field rule rule_fn [box target_fn])`: one member of a node */
+static void rs_walk_member(rs_text *t, const char *owner, const char *field) {
+    rs_text key = { 0, 0, 0 };
+    const rs_pair *box;
+    rs_adds(&key, owner); rs_adds(&key, " "); rs_adds(&key, field);
+    box = rs_get(&rs_targets, key.s, 0);
+    free(key.s);
+    rs_adds(t, "(m "); rs_field_name(t, field); rs_adds(t, " "); rs_adds(t, field); rs_adds(t, " "); rs_snake(t, field);
+    if (box) { rs_adds(t, " box "); rs_snake(t, box->b); }
+    rs_adds(t, ")");
+}
+/* the node of the struct or entry `name` for the walk; `choice`: it has `_alt` among its members */
+static void rs_walk_node(const rs_shape *h, int choice) {
+    char *type = rs_pascal(h->name);
+    const char *kind = h->kind == 'e' ? "e " : "s ", *entry = h->kind == 'e' ? "_entry" : "", *Entry = h->kind == 'e' ? "Entry" : "";
+    rs_text names = { 0, 0, 0 }, members = { 0, 0, 0 };
+    size_t j;
+    rs_adds(&rs_wnodes, "(t "); rs_adds(&rs_wnodes, kind); rs_adds(&rs_wnodes, h->name); rs_adds(&rs_wnodes, " ");
+    rs_snake(&rs_wnodes, h->name); rs_adds(&rs_wnodes, entry); rs_adds(&rs_wnodes, " "); rs_adds(&rs_wnodes, type);
+    rs_adds(&rs_wnodes, Entry); rs_adds(&rs_wnodes, ")");
+    rs_add(&names, "", 0); rs_add(&members, "", 0);
+    for (j = 0; j < h->nfields; j++) {
+        if (j) rs_adds(&names, ", ");
+        rs_field_name(&names, h->fields[j]);
+        rs_walk_member(&members, h->name, h->fields[j]);
+    }
+    if (choice) rs_adds(&names, ", _alt");
+    if (rs_spans) rs_adds(&names, ", _pos, _end");
+    rs_adds(&rs_wbodies, "(w "); rs_snake(&rs_wbodies, h->name); rs_adds(&rs_wbodies, entry); rs_adds(&rs_wbodies, " ");
+    rs_adds(&rs_wbodies, type); rs_adds(&rs_wbodies, Entry); rs_adds(&rs_wbodies, " \""); rs_adds(&rs_wbodies, names.s);
+    rs_adds(&rs_wbodies, "\" (visit "); rs_adds(&rs_wbodies, members.s); rs_adds(&rs_wbodies, ") (fold ");
+    rs_adds(&rs_wbodies, members.s); rs_adds(&rs_wbodies, "))");
+    free(type); free(names.s); free(members.s);
 }
 /* a struct or the entry of a list: a member for each `(field NAME [list|partial])` or `(ref NAME [partial])` of the text, once,
    then `_alt` where there are alternatives and the caller wants to know which was taken, and `_pos`, `_end` with spans */
@@ -445,6 +501,7 @@ static char *rs_members(const char *form, const char *s, size_t n, const char *m
     if (choice && rs_alts) rs_adds(&t, " (f _alt \"u16\")");
     if (rs_spans) rs_adds(&t, " (f _pos \"usize\") (f _end \"usize\")");
     rs_adds(&t, ")");
+    rs_walk_node(shape, choice && rs_alts);
     rs_empty(&seen);
     free(seen.v);
     free(name);
@@ -456,17 +513,6 @@ static char *rs_struct(const char *s, size_t n, const char *m, size_t mn, const 
 static char *rs_entry(const char *s, size_t n, const char *m, size_t mn, const char *a, size_t an) {
     return rs_members("entry", s, n, m, mn, an != 0, a, an);
 }
-/* snake_case of a rule's name as the grammar spells it, for the name of a function */
-static void rs_snake(rs_text *t, const char *name) {
-    const char *s = name;
-    size_t i;
-    for (i = 0; i < rs_nnames; i++)
-        if (strcmp(rs_names[i].from, name) == 0) { s = rs_names[i].to; break; }
-    for (; *s; s++) {
-        char c = *s == '-' ? '_' : *s >= 'A' && *s <= 'Z' ? (char)(*s + 32) : *s;
-        rs_add(t, &c, 1);
-    }
-}
 static int rs_is_node(const rs_shape *h) { return h->kind == 's' || h->kind == 'e'; }
 static void rs_node_names(rs_text *t, const rs_shape *h) {
     char *type = rs_pascal(h->name);
@@ -476,78 +522,11 @@ static void rs_node_names(rs_text *t, const rs_shape *h) {
     if (h->kind == 'e') rs_adds(t, "Entry");
     free(type);
 }
-/* what a field leads to: 'b' a box over `to`, 's' a struct, 'l' a list of nodes visited by `to`, or 0: a leaf */
-static char rs_leads(const rs_shape *h, const char *field, rs_text *to) {
-    rs_text key = { 0, 0, 0 };
-    const rs_pair *box;
-    const rs_shape *k, *e;
-    char how = 0;
-    rs_adds(&key, h->name); rs_adds(&key, " "); rs_adds(&key, field);
-    box = rs_get(&rs_targets, key.s, 0);
-    free(key.s);
-    if (box) { rs_snake(to, box->b); return 'b'; }
-    k = rs_shape_of(field);
-    if (!k) return 0;
-    if (k->kind == 's') { rs_snake(to, field); how = 's'; }
-    else if (k->kind == 'e') { rs_snake(to, field); rs_adds(to, "_entry"); how = 'l'; }
-    else if (k->kind == 'r') {
-        e = rs_shape_of(k->elem);
-        if (e && e->kind == 's') { rs_snake(to, k->elem); how = 'l'; }
-    }
-    return how;
-}
 static char *rs_walk(const char *s, size_t n) {
     rs_text t = { 0, 0, 0 };
-    size_t i, j;
     (void)s; (void)n;
-    rs_adds(&t, "(rs-walk (visitors ");
-    for (i = 0; i < rs_nshapes; i++)
-        if (rs_is_node(&rs_shapes[i])) { rs_adds(&t, "(t "); rs_node_names(&t, &rs_shapes[i]); rs_adds(&t, ")"); }
-    rs_adds(&t, ") (folders ");
-    for (i = 0; i < rs_nshapes; i++)
-        if (rs_is_node(&rs_shapes[i])) { rs_adds(&t, "(u "); rs_node_names(&t, &rs_shapes[i]); rs_adds(&t, ")"); }
-    rs_adds(&t, ")");
-    for (i = 0; i < rs_nshapes; i++) {
-        const rs_shape *h = &rs_shapes[i];
-        rs_text visit = { 0, 0, 0 }, fold = { 0, 0, 0 };
-        if (!rs_is_node(h)) continue;
-        rs_add(&visit, "", 0); rs_add(&fold, "", 0);
-        for (j = 0; j < h->nfields; j++) {
-            rs_text to = { 0, 0, 0 }, item = { 0, 0, 0 };
-            char how = rs_leads(h, h->fields[j], &to);
-            char open[5];
-            if (!how) continue;
-            rs_field_name(&item, h->fields[j]);
-            rs_adds(&item, " "); rs_adds(&item, to.s); rs_adds(&item, ")");
-            snprintf(open, sizeof open, "(v%c ", how);
-            rs_adds(&visit, open); rs_adds(&visit, item.s);
-            snprintf(open, sizeof open, "(f%c ", how);
-            rs_adds(&fold, open); rs_adds(&fold, item.s);
-            free(to.s); free(item.s);
-        }
-        if (!fold.n) {
-            rs_adds(&t, "(leaf ");
-            rs_node_names(&t, h);
-            rs_adds(&t, ")");
-        } else {
-            rs_adds(&t, "(node ");
-            rs_node_names(&t, h);
-            rs_adds(&t, " \"");
-            for (j = 0; j < h->nfields; j++) {
-                if (j) rs_adds(&t, ", ");
-                rs_field_name(&t, h->fields[j]);
-            }
-            if (rs_alts && rs_get(&rs_choices, h->name, 0)) rs_adds(&t, ", _alt");
-            if (rs_spans) rs_adds(&t, ", _pos, _end");
-            rs_adds(&t, "\" (visit ");
-            rs_adds(&t, visit.s);
-            rs_adds(&t, ") (fold ");
-            rs_adds(&t, fold.s);
-            rs_adds(&t, "))");
-        }
-        free(visit.s); free(fold.s);
-    }
-    rs_adds(&t, ")");
+    rs_adds(&t, "(rs-walk (visitors "); rs_adds(&t, rs_wnodes.s); rs_adds(&t, ") (seqs "); rs_adds(&t, rs_wseqs.s);
+    rs_adds(&t, ") (folders "); rs_adds(&t, rs_wnodes.s); rs_adds(&t, ")"); rs_adds(&t, rs_wbodies.s); rs_adds(&t, ")");
     return t.s;
 }
 /* ---- the walk of the %actions ---- */
