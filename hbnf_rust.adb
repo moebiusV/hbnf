@@ -992,191 +992,6 @@ package body HBNF_Rust is
             return Infos (J).Kind;
          end Ref_Kind;
 
-         --  The visit/fold function base for the ELEMENT of a list rule Name,
-         --  or "" when the element is a scalar/enum leaf: a group element
-         --  becomes `<snake>_entry`, a single-name struct element that struct.
-         function Elem_Fn (Name : String) return String is
-            J    : constant Natural := Find (Rules, Name);
-            Info : constant Rule_Info := Infos (J);
-         begin
-            if J = 0 then
-               return "";
-            end if;
-            if not Info.Elem_Members.Is_Empty then
-               return Rust_Snake (Name) & "_entry";
-            elsif Info.Elem_Name /= Null_Unbounded_String
-              and then Ref_Kind (To_String (Info.Elem_Name)) = Struct
-            then
-               return Rust_Snake (To_String (Info.Elem_Name));
-            else
-               return "";
-            end if;
-         end Elem_Fn;
-
-         --  True when a member Name recurses: a struct, or a list whose
-         --  element is itself composite.
-         function Recurses (Name : String) return Boolean is
-         begin
-            case Ref_Kind (Name) is
-               when Struct => return True;
-               when List => return Elem_Fn (Name) /= "";
-               when others => return False;
-            end case;
-         end Recurses;
-
-         --  Back is the rule a back edge points at, or 0.  The box holds that
-         --  rule whatever the member names, so it is walked through `Back`
-         --  rather than through the member's own kind, which for a member
-         --  naming a scalar alias (`expr = prim`) is not Struct.
-         procedure Visit_Field
-           (Name : String; Back : Natural; Buf : in out U; Ind : String) is
-            F : constant String := Rust_Field (Name);
-         begin
-            if Back > 0 then
-               Append (Buf, Ind & "if let Some(" & F & ") = &n." & F
-                 & " { visit_" & Rust_Snake (To_String (Rules (Back).Name))
-                 & "(" & F & ", v); }");
-               Append (Buf, LF);
-               return;
-            end if;
-            case Ref_Kind (Name) is
-               when Struct =>
-                  Append (Buf, Ind & "visit_" & Rust_Snake (Name)
-                    & "(&n." & F & ", v);");
-                  Append (Buf, LF);
-               when List =>
-                  declare
-                     E : constant String := Elem_Fn (Name);
-                  begin
-                     if E /= "" then
-                        Append (Buf, Ind & "for e in &n." & F & " { visit_"
-                          & E & "(e, v); }");
-                        Append (Buf, LF);
-                     end if;
-                  end;
-               when others =>
-                  null;
-            end case;
-         end Visit_Field;
-
-         procedure Fold_Field
-           (Name : String; Back : Natural; Buf : in out U; Ind : String) is
-            F : constant String := Rust_Field (Name);
-         begin
-            if Back > 0 then
-               Append (Buf, Ind & "let " & F & " = " & F
-                 & ".map(|b| Box::new(fold_"
-                 & Rust_Snake (To_String (Rules (Back).Name)) & "(*b, f)));");
-               Append (Buf, LF);
-               return;
-            end if;
-            case Ref_Kind (Name) is
-               when Struct =>
-                  Append (Buf, Ind & "let " & F & " = fold_"
-                    & Rust_Snake (Name) & "(" & F & ", f);");
-                  Append (Buf, LF);
-               when List =>
-                  declare
-                     E : constant String := Elem_Fn (Name);
-                  begin
-                     if E /= "" then
-                        Append (Buf, Ind & "let " & F & " = " & F
-                          & ".into_iter().map(|e| fold_" & E
-                          & "(e, f)).collect::<Vec<_>>();");
-                        Append (Buf, LF);
-                     end if;
-                  end;
-               when others =>
-                  null;
-            end case;
-         end Fold_Field;
-
-         procedure Emit_Node (Owner : Natural; Type_Name, Fn : String;
-                              Members : Member_Vectors.Vector;
-                              Buf : in out U) is
-            Has_Child : Boolean := False;
-            Has_Alt_Field : constant Boolean :=
-              Struct_Alt (Rules (Owner), Infos (Owner))
-              or else Entry_Alt (Rules (Owner), Infos (Owner));
-            Extra : constant String :=
-              (if Has_Alt_Field then "_alt" else "")
-              & (if Has_Span (Infos (Owner))
-                 then (if Has_Alt_Field then ", " else "") & "_pos, _end" else "");
-         begin
-            for M of Members loop
-               if Recurses (To_String (M.Name))
-                 or else Back_Target (Backs, Owner, To_String (M.Name)) > 0
-               then
-                  Has_Child := True;
-               end if;
-            end loop;
-
-            Append (Buf, "pub fn visit_" & Fn & "(n: &" & Type_Name
-              & ", v: &mut impl Visitor) {");
-            Append (Buf, LF);
-            Append (Buf, "    v.visit_" & Fn & "(n);");
-            Append (Buf, LF);
-            for M of Members loop
-               Visit_Field
-                 (To_String (M.Name),
-                  Back_Target (Backs, Owner, To_String (M.Name)), Buf, "    ");
-            end loop;
-            Append (Buf, "}");
-            Append (Buf, LF);
-            Append (Buf, LF);
-
-            Append (Buf, "pub fn fold_" & Fn & "(n: " & Type_Name
-              & ", f: &mut impl Folder) -> " & Type_Name & " {");
-            Append (Buf, LF);
-            if not Has_Child then
-               Append (Buf, "    f.fold_" & Fn & "(n)");
-            else
-               Append (Buf, "    let " & Type_Name & " { ");
-               declare
-                  First : Boolean := True;
-               begin
-                  for M of Members loop
-                     if not First then
-                        Append (Buf, ", ");
-                     end if;
-                     Append (Buf, Rust_Field (To_String (M.Name)));
-                     First := False;
-                  end loop;
-               end;
-               if Extra /= "" then
-                  Append (Buf, (if Members.Is_Empty then "" else ", ") & Extra);
-               end if;
-               Append (Buf, " } = n;");
-               Append (Buf, LF);
-               for M of Members loop
-                  Fold_Field
-                    (To_String (M.Name),
-                     Back_Target (Backs, Owner, To_String (M.Name)), Buf, "    ");
-               end loop;
-               Append (Buf, "    let n = " & Type_Name & " { ");
-               declare
-                  First : Boolean := True;
-               begin
-                  for M of Members loop
-                     if not First then
-                        Append (Buf, ", ");
-                     end if;
-                     Append (Buf, Rust_Field (To_String (M.Name)));
-                     First := False;
-                  end loop;
-               end;
-               if Extra /= "" then
-                  Append (Buf, (if Members.Is_Empty then "" else ", ") & Extra);
-               end if;
-               Append (Buf, " };");
-               Append (Buf, LF);
-               Append (Buf, "    f.fold_" & Fn & "(n)");
-            end if;
-            Append (Buf, LF);
-            Append (Buf, "}");
-            Append (Buf, LF);
-         end Emit_Node;
-
          function Is_Node (Idx : Natural) return Boolean is
             Info : constant Rule_Info := Infos (Idx);
          begin
@@ -1217,42 +1032,7 @@ package body HBNF_Rust is
          end Node_Members;
 
       begin
-         Append (Buf, "// ---- AST traversal (visit) and transform (fold) ----");
-         Append (Buf, LF);
-
-         Append (Buf, "pub trait Visitor {");
-         Append (Buf, LF);
-         for I in 1 .. N loop
-            if Is_Node (I) then
-               Append (Buf, "    fn visit_" & Node_Fn (I)
-                 & "(&mut self, _n: &" & Node_Type (I) & ") {}");
-               Append (Buf, LF);
-            end if;
-         end loop;
-         Append (Buf, "}");
-         Append (Buf, LF);
-         Append (Buf, LF);
-
-         Append (Buf, "pub trait Folder {");
-         Append (Buf, LF);
-         for I in 1 .. N loop
-            if Is_Node (I) then
-               Append (Buf, "    fn fold_" & Node_Fn (I)
-                 & "(&mut self, n: " & Node_Type (I) & ") -> "
-                 & Node_Type (I) & " { n }");
-               Append (Buf, LF);
-            end if;
-         end loop;
-         Append (Buf, "}");
-         Append (Buf, LF);
-         Append (Buf, LF);
-
-         for I in 1 .. N loop
-            if Is_Node (I) then
-               Emit_Node (I, Node_Type (I), Node_Fn (I), Node_Members (I), Buf);
-               Append (Buf, LF);
-            end if;
-         end loop;
+         Append (Buf, HBNF_Lang.Text ("*walk"));    --  the visit and fold functions: languages/rust
 
          --  The %actions of the bit rules a text rule holds, run after the whole
          --  text has been read: bnf_act_<rule> walks a node, children first, and
@@ -2476,6 +2256,7 @@ package body HBNF_Rust is
                begin
                   HBNF_IR.Sym (F, To_String (Rules (E.Owner).Name));
                   HBNF_IR.Sym (F, To_String (E.Member));
+                  HBNF_IR.Sym (F, To_String (Rules (E.Target).Name));
                end;
             end if;
          end loop;
@@ -2512,6 +2293,7 @@ package body HBNF_Rust is
                HBNF_IR.Add (Program, T);
             end;
          end loop;
+         HBNF_IR.Sym (Fact ("walk"), "all");    --  after the types: the visit and fold functions
          HBNF_Lang.Run ("rust", Rules, Program);
       end;
 

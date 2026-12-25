@@ -36,8 +36,9 @@ pass writes, for each type it writes, the byte 001, the type's name, 002, the so
 What stands between these is the IR it left as it was, and is ignored.
 .SH RUST
 .BI languages/rust/
-writes the declarations of the types: aliases, structs, the entries of lists, enums and unions.
-The parser and the walk functions are still written by the Rust backend.
+writes the declarations of the types (aliases, structs, the entries of lists, enums and unions)
+and the visit and fold functions over them.
+The parser, the walk of the actions, and what \fB\-\-writer\fR and \fB\-\-ast\fR add are still written by the Rust backend.
 .PP
 Its
 .B ir
@@ -46,7 +47,7 @@ pass is given facts ahead of the types, for what the backend's parser must agree
 .nf
 (flags [spans] [alt])      structs record _pos and _end; _alt
 (prefix "hyper_")          what goes before a field name that is a keyword
-(boxed type member)        a field that breaks a cycle: Option<Box<T>>
+(boxed type member T)      a field that breaks a cycle: Option<Box<T>>
 (inline type "u32")        the type of a value, or of a union of one type
 (hidden type)              a type that is no member of a struct
 .fi
@@ -72,6 +73,24 @@ with a
 for each field; or
 .B (rs\-none)
 for a type that has no declaration.
+.PP
+After the types comes
+.BR "(walk all)" ,
+of which it makes
+.B (rs\-walk
+with the lines of the
+.B Visitor
+and
+.B Folder
+traits, and for each struct and list entry a
+.B node
+(or a
+.B leaf
+when no field of it leads to another), whose fields that do are
+.BR vs ", " vb " and " vl
+to visit, and
+.BR fs ", " fb " and " fl
+to fold: a struct, a box, a list.
 .PP
 Its
 .B ir
