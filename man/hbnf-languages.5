@@ -112,6 +112,16 @@ another node, a repetition, the alternatives by
 and the root.
 The second pass writes it as Rust.
 .PP
+The parser is given as a program of its own, one node for each rule the language writes the body of:
+.BI "(scanner\-body " name " """ function """ [""" what """])"
+for a rule that is a scanner
+.RI ( what
+is what a failure says it expected, absent where the scanner may match nothing), and
+.BI "(literal\-body " name " (literals " ... "))"
+for a choice of literals.
+Each comes out as the text of the body, under the name
+.BI body: name \fR.\fP
+.PP
 Where there are actions to run, facts name the bit rules that have a walk,
 .BR "(walked " name ")" ,
 the scalar rules that are one other name,

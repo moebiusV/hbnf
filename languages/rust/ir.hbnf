@@ -117,7 +117,15 @@ static int rs_taken(const char *s) {
     return 0;
 }
 /* the variant of the literal (in its quotes): BASE_Name, with Op<place> for a name that cannot be one, and _2, _3 for a name taken */
+static char *rs_variant_name(const char *s, size_t n);
 static char *rs_variant(const char *s, size_t n) {
+    char *p = rs_variant_name(s, n), *lit = rs_unquote(s, n);
+    rs_note_variant(p);
+    rs_keep_arm(lit, p);
+    free(lit);
+    return p;
+}
+static char *rs_variant_name(const char *s, size_t n) {
     char *lit = rs_unquote(s, n), *name = rs_pascal(lit), *r, *p;
     size_t i, len = strlen(name);
     int plain = 0;
@@ -141,8 +149,6 @@ static char *rs_variant(const char *s, size_t n) {
     rs_used[rs_nused++] = strdup(r);
     p = (char *)malloc(strlen(rs_enum) + strlen(r) + 2);
     sprintf(p, "%s_%s", rs_enum, r);
-    rs_note_variant(p);
-    rs_keep_arm(lit, p);
     free(r); free(name); free(lit);
     return p;
 }
@@ -908,6 +914,11 @@ static void rs_quote_rust(rs_text *t, const char *raw) {
     rs_quote(t, e.s);
     free(e.s);
 }
+static char *rs_pascal_of(const char *s, size_t n) {
+    char *name = rs_dup(s, n), *r = rs_pascal(name);
+    free(name);
+    return r;
+}
 static int rs_shape_kind(const char *name) {
     const rs_shape *h = rs_shape_of(name);
     if (rs_get(&rs_enumarms, name, 0)) return 'E';
@@ -1282,11 +1293,50 @@ static void rs_keep_arm(const char *lit, const char *variant) {
     rs_adds(&t, variant); rs_quote_rust(&t, lit);
     rs_put(&rs_enumarms, strdup(rs_enum_name), t.s);
 }
+/* ---- the parser's body of a choice of literals: each literal's test and variant, and what a failure says it expected ---- */
+static rs_text rs_lexp;
+static char *rs_lname;
+static int rs_lbegin(const char *s, size_t n) {
+    free(rs_lname);
+    rs_lname = rs_dup(s, n);
+    free(rs_enum);
+    rs_enum = rs_type(s, n);
+    while (rs_nused) free(rs_used[--rs_nused]);
+    rs_count = 0;
+    rs_lexp.n = 0;
+    return 1;
+}
+/* `"lit" KIND "len" "variant" "lit in Rust"` of one literal: the name the variant has in the type, and its text for the message */
+static char *rs_lcond(const char *s, size_t n, const char *k, size_t kn) {
+    char *raw = rs_unquote(s, n), *kind = rs_dup(k, kn), *v, num[24];
+    rs_text t = { 0, 0, 0 };
+    if (rs_lexp.n) rs_adds(&rs_lexp, " or ");
+    rs_adds(&rs_lexp, "`"); rs_rust_escape(&rs_lexp, raw); rs_adds(&rs_lexp, "`");
+    v = rs_variant_name(s, n);
+    snprintf(num, sizeof num, "%zu", strlen(raw));
+    rs_adds(&t, kind); rs_adds(&t, " "); rs_adds(&t, num); rs_adds(&t, " "); rs_adds(&t, rs_enum); rs_adds(&t, "::"); rs_adds(&t, v); rs_quote_rust(&t, raw);
+    free(raw); free(kind); free(v);
+    return t.s;
+}
+static char *rs_tight(const char *s, size_t n) {
+    char *r = rs_dup(s, n);
+    rs_squeeze(r);
+    return r;
+}
+static char *rs_expected(const char *s, size_t n) {
+    rs_text t = { 0, 0, 0 };
+    char *base = rs_pascal_of(s, n);
+    rs_adds(&t, base);
+    rs_add(&rs_lexp, "", 0);
+    rs_quote(&t, rs_lexp.s);
+    free(base);
+    return t.s;
+}
 }
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = name | fact | type | walk | writer-fact | writer | acts | ast | "(" op *value *form ")"
+form    = name | fact | type | walk | writer-fact | writer | scanner-body | literal-body | acts | ast | "(" op *value *form ")"
 fact    = "(" "flags" *sym %where { return rs_flags(text, len); } ")"
         | "(" "prefix" string %where { return rs_prefix(text, len); } ")"
         | "(" "boxed" sym sym sym %where { return rs_boxed(text, len); } ")"
@@ -1300,6 +1350,15 @@ fact    = "(" "flags" *sym %where { return rs_flags(text, len); } ")"
         | "(" "walked" sym %where { return rs_walked(text, len); } ")"
         | "(" "chain" sym sym %where { return rs_chain(text, len); } ")"
         | "(" "action" sym string %where { return rs_action(text, len); } ")"
+; the parser: the body of a rule that is a scanner, or a choice of literals (`lit-kind`: how a literal is matched)
+scanner-body = "(" "scanner-body" sym as N string as F string as W ")"       -> "(rs-scan " N " " F " " W ")"
+        | "(" "scanner-body" sym as N string as F ")"                          -> "(rs-scan " N " " F ")"
+literal-body = "(" "literal-body" lname as N "(" "literals" plit as F *pmore as R ")" ")"  -> "(rs-literals " N " " rs_expected(N) " " F rs_tight(R) ")"
+lname   = sym %where { return rs_lbegin(text, len); }
+pmore   = plit as L                                                            -> L
+plit    = "(" "lit" string as L "nocase" lkind as K ")"                        -> "(else " rs_lcond(L, K) " nocase)"
+        | "(" "lit" string as L lkind as K ")"                                 -> "(else " rs_lcond(L, K) ")"
+lkind   = "word" | "boundary" | "bytes"
 ; --writer: the facts, then every rule's pattern, rewritten into what the writer does there
 writer-fact = "(" "jet" sym *value %where { return rs_jet(text, len); } ")"
         | "(" "vtype" sym string %where { return rs_vtype(text, len); } ")"

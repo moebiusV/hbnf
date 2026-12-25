@@ -3365,33 +3365,11 @@ package body HBNF_Rust is
             return False;
          end Assigns;
       begin
-         declare
-            --  The IR's `native` or `token`, lowered: run the scanner here and capture the text.  `native` is its built-in
-            --  scanner, or the stub for hand-written C.
-            use type HBNF_IR.Node_Access;
-            Node : constant HBNF_IR.Node_Access := HBNF_IR.Scanner (Rules, Idx, Can_Be_Empty (NM));
-         begin
-            if Node /= null then
-               declare
-                  Native : constant Boolean := HBNF_IR.Op (Node) = "native";
-               begin
-                  Append (Buf, "    let n = "
-                    & (if Native then Jet_Fn (NM) else Scan_Sel (Rules, NM))
-                    & "(p.text.as_bytes(), p.pos, p.text.len());");
-                  Append (Buf, LF);
-                  if not HBNF_IR.Has (Node, "may-be-empty") then
-                     Append (Buf, "    if n == 0 { return Err(p.fail("""
-                       & (if Native then "a " else "") & NM & """)); }");
-                     Append (Buf, LF);
-                  end if;
-                  Append (Buf, "    let r = p.text[p.pos..p.pos + n].to_string(); p.pos += n;");
-                  Append (Buf, LF);
-                  Append (Buf, "    Ok(r)");
-                  Append (Buf, LF);
-                  return;
-               end;
-            end if;
-         end;
+         --  the bodies languages/rust writes: a scanner's, and a choice of literals
+         if HBNF_Lang.Has ("body:" & NM) then
+            Append (Buf, HBNF_Lang.Text ("body:" & NM));
+            return;
+         end if;
          if Is_List then
             --  The IR's `list`, lowered; a repetition it does not yet hold is read from the element.
             declare
@@ -3562,59 +3540,6 @@ package body HBNF_Rust is
                Append (Buf, "    Ok(r)");
                Append (Buf, LF);
             end;
-         elsif Is_Enum then
-            --  The IR's `literals`, lowered: one test each, in order, and the value is the place of the one that matched.
-            declare
-               Node  : constant HBNF_IR.Node_Access := HBNF_IR.Literal_Choice (Rules, Idx);
-               Lits  : String_Vectors.Vector;
-               Names : String_Vectors.Vector;
-               Expected : U;
-
-               function Lit_At (K : HBNF_IR.Node_Access) return String is
-                  S  : constant String := HBNF_IR.Text (K, 1);
-                  NL : constant String := Img (S'Length);
-                  B  : constant String := "p.text.as_bytes()";
-                  Sl : constant String := B & "[p.pos..p.pos + " & NL & "]";
-                  Eq : constant String :=
-                    (if HBNF_IR.Has (K, "nocase")
-                     then Sl & ".eq_ignore_ascii_case(""" & Rust_Escape (S)
-                          & """.as_bytes())"
-                     else Sl & " == *""" & Rust_Escape (S) & """.as_bytes()");
-               begin
-                  if HBNF_IR.Has (K, "word") then
-                     return "scan_word(" & B & ", p.pos, p.text.len()) == "
-                       & NL & " && " & Eq;
-                  end if;
-                  return "p.pos + " & NL & " <= p.text.len() && " & Eq
-                    & (if HBNF_IR.Has (K, "boundary") then " && p.lit_end(" & NL & ")" else "");
-               end Lit_At;
-            begin
-               for L of Node.Kids loop
-                  Lits.Append (To_Unbounded_String (HBNF_IR.Text (L, 1)));
-               end loop;
-               Names := Enum_Names (Lits);
-
-               Append (Buf, "    if p.pos >= p.text.len() { return Err(p.fail(""a "
-                 & RT & """)); }");
-               Append (Buf, LF);
-               Append (Buf, "    let r = ");
-               for Branch in 1 .. Natural (Node.Kids.Length) loop
-                  declare
-                     K : constant HBNF_IR.Node_Access := Node.Kids (Branch);
-                  begin
-                     Append (Buf, (if Branch = 1 then "if " else " else if ")
-                       & Lit_At (K) & " { p.pos += "
-                       & Img (HBNF_IR.Text (K, 1)'Length) & "; "
-                       & RT & "::" & RT & "_"
-                       & To_String (Names (Branch)) & " }");
-                     Append (Expected, (if Branch = 1 then "" else " or ") & "`" & Rust_Escape (HBNF_IR.Text (K, 1)) & "`");
-                  end;
-               end loop;
-               Append (Buf, " else { return Err(p.fail(""" & To_String (Expected) & """)); };");
-            end;
-            Append (Buf, LF);
-            Append (Buf, "    Ok(r)");
-            Append (Buf, LF);
          elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
             --  The IR's `alias`, lowered.
             declare
@@ -4354,6 +4279,46 @@ package body HBNF_Rust is
       end;
       Append (Res, LF);
       Append (Res, LF);
+
+      --  what languages/rust writes of the parser: a program of its own, the IR nodes of the rules it has a form for
+      declare
+         use type HBNF_IR.Node_Access;
+         Program : constant HBNF_IR.Node_Access := HBNF_IR.Make ("program");
+      begin
+         for I in 1 .. N loop
+            declare
+               NM      : constant String := To_String (Rules (I).Name);
+               P       : constant Element_Vectors.Vector := Rules (I).Pattern;
+               Scanner : constant HBNF_IR.Node_Access := HBNF_IR.Scanner (Rules, I, Can_Be_Empty (NM));
+            begin
+               if Emit_Value_Type (Rules (I)) /= "" then
+                  null;      --  a rule with a value of its own: Emit_Valued
+               elsif Scanner /= null then
+                  declare
+                     F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("scanner-body");
+                  begin
+                     HBNF_IR.Sym (F, NM);
+                     HBNF_IR.Str (F, (if HBNF_IR.Op (Scanner) = "native" then Jet_Fn (NM) else Scan_Sel (Rules, NM)));
+                     if not HBNF_IR.Has (Scanner, "may-be-empty") then
+                        HBNF_IR.Str (F, (if HBNF_IR.Op (Scanner) = "native" then "a " else "") & NM);
+                     end if;
+                     HBNF_IR.Add (Program, F);
+                  end;
+               elsif not (Natural (P.Length) = 1 and then (P (1).Min /= 1 or else P (1).Max /= 1))
+                 and then Is_Pure_Literal_Alt (P)
+               then
+                  declare
+                     F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("literal-body");
+                  begin
+                     HBNF_IR.Sym (F, NM);
+                     HBNF_IR.Add (F, HBNF_IR.Literal_Choice (Rules, I));
+                     HBNF_IR.Add (Program, F);
+                  end;
+               end if;
+            end;
+         end loop;
+         HBNF_Lang.Run ("rust", Rules, Program);
+      end;
 
       for I in 1 .. N loop
          declare
