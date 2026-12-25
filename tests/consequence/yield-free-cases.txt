@@ -1,0 +1,3 @@
+(q)(t a)(u b)	gave up
+(t a (b "c"))(u d)(q)	gave up
+(t a)!	bang a text long enough to be read as a pointer a

@@ -218,6 +218,24 @@ while IFS="$(printf '\t')" read -r input want; do
 	cmp -s "$d/want" "$d/got" || { echo "consequence: FAIL ($n $o [$input]: yields [$(cat "$d/got")])"; fail=1; }
 done < tests/consequence/$n-cases.txt
 done
+# yield-free.hbnf: giving up on a `->` alternative that had succeeded, under the sanitizers where cc has them
+n=yield-free; d=$W/$n; mkdir -p "$d"
+san=-fsanitize=address,undefined
+echo 'int main(void) { return 0; }' | cc $san -x c - -o "$d/t" 2> /dev/null || san=
+for o in --views --no-views; do
+def=; [ $o = --views ] && def=-DHBNF_VIEWS_DRIVER
+"$CLI" tests/consequence/$n.hbnf --backend=c $o > "$d/p.c" 2> "$d/err" \
+	|| { echo "consequence: FAIL ($n $o does not generate: $(head -c 300 "$d/err"))"; fail=1; }
+cat "$d/p.c" tests/consequence/yield-driver.c > "$d/m.c"
+cc $def $san -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+	|| { echo "consequence: FAIL ($n $o: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; }
+while IFS="$(printf '\t')" read -r input want; do
+	total=$((total + 1))
+	got=$(ASAN_OPTIONS=detect_leaks=0 "$d/m" "$input" 2> "$d/san.txt") && [ "$got" = "$want" ] \
+		|| { echo "consequence: FAIL ($n $o [$input]: yields [$got] $(head -c 200 "$d/san.txt"))"; fail=1; }
+done < tests/consequence/$n-cases.txt
+done
+n=yield
 for o in --backend=rust --backend=zig --backend=ada "--backend=c --layout=tape"; do
 	total=$((total + 1))
 	"$CLI" tests/consequence/$n-refused.hbnf $o > "$d/o" 2> "$d/err" && { echo "consequence: FAIL (-> is not refused with $o)"; fail=1; }

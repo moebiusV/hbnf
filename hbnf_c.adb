@@ -1785,6 +1785,11 @@ package body HBNF_C is
    function Is_Overlay (Rules : Rule_Vectors.Vector; Idx : Natural) return Boolean is
       R : constant Rule := Rules (Idx);
    begin
+      --  A `->` clears the other members and leaves only `str`: in shared storage, what frees or walks the alternative
+      --  would read the text as the member that was there.
+      if (for some E of R.Pattern => E.Kind = Block and then E.Op = B_Yield) then
+         return False;
+      end if;
       if Choice_Off or else Spans_On or else Parents_On
         or else Forks_On or else Writer_On or else Has_Listops
         or else HBNF_Grammar.List_Override ("key") /= "" or else HBNF_Grammar.Layout = "tape"

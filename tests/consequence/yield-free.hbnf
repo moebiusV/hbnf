@@ -1,0 +1,16 @@
+; yield-free.hbnf: a `->` alternative leaves only its text, so giving up on it afterwards must free nothing through the
+; members it cleared (they shared storage with the text, and the parser crashed reading it as them).  `doc` is the root.
+prefix none
+whitespace ws
+doc     = bang as B                                  -> B
+        | *item                                      -> "gave up"
+bang    = *v as V "!"                                -> "bang " V
+v       = "(" "t" name as N *node ")"                -> "a text long enough to be read as a pointer " N
+        | "(" "u" name as N *node ")"                -> "another text long enough for that, " N
+        | node                                       -> ""
+node    = "(" name *item ")"
+item    = name | string | node
+string  = "\"" *( schar ) "\""
+schar   = 0x61..0x7a | "\\" 0x61..0x7a
+name    = 1*( 0x61..0x7a )
+ws      = *( " " | 0x0A )
