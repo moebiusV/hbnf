@@ -3022,7 +3022,6 @@ static void hbnf_sb_add(hbnf_sb *b, const char *s, size_t n) {
     }
     memcpy(b->s + b->n, s, n);  b->n += n;  b->s[b->n] = 0;
 }
-static void hbnf_sb_adds(hbnf_sb *b, const char *s) { hbnf_sb_add(b, s, strlen(s)); }
 static void hbnf_cp_add(size_t ss, size_t os, size_t n);
 /* the text of a tag, put in a template: the place it was is noted */
 static void hbnf_sb_tag(hbnf_sb *b, const char *text, const char *s, size_t n) {
@@ -4589,14 +4588,14 @@ static bool parse_core_beta(parser_t *p, beta_t *out) {
           p->pos = st_; fail(p, "a valid beta", 0, p->text + st_, 0); p->pos = k_; free_beta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg21_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_beta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(let ((");
+    hbnf_sb_add (&sb_, "(let ((", 7);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_X_21, cl_X_21);
-    hbnf_sb_adds (&sb_, " ");
+    hbnf_sb_add (&sb_, " ", 1);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_V_21, cl_V_21);
-    hbnf_sb_adds (&sb_, ")) ");
+    hbnf_sb_add (&sb_, ")) ", 3);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_B1_21, cl_B1_21);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_BR_21, cl_BR_21);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "beta", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_beta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -5026,9 +5025,9 @@ static bool parse_core_letstar(parser_t *p, letstar_t *out) {
           p->pos = st_; fail(p, "a valid letstar", 0, p->text + st_, 0); p->pos = k_; free_letstar_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg27_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letstar_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(let");
+    hbnf_sb_add (&sb_, "(let", 4);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_T_27, cl_T_27);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "letstar", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letstar_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }

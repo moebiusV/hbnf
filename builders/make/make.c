@@ -880,7 +880,6 @@ static void hbnf_sb_add(hbnf_sb *b, const char *s, size_t n) {
     }
     memcpy(b->s + b->n, s, n);  b->n += n;  b->s[b->n] = 0;
 }
-static void hbnf_sb_adds(hbnf_sb *b, const char *s) { hbnf_sb_add(b, s, strlen(s)); }
 static void hbnf_cp_add(size_t ss, size_t os, size_t n);
 /* the text of a tag, put in a template: the place it was is noted */
 static void hbnf_sb_tag(hbnf_sb *b, const char *text, const char *s, size_t n) {
@@ -1708,23 +1707,23 @@ static inline bool parse_body_makefile(parser_t *p, makefile_t *out) {
     { __typeof__(*r.items) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_items(p, &t_)) { free_makefile_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } r.items = (__typeof__(r.items))hbnf_alloc(sizeof t_); *r.items = t_; }
     { size_t k_ = p->pos, st_ = es1_13; p->pos = es1_13; skip_ws(p); st_ = p->pos; p->pos = k_; cp_I_1 = st_;  cl_I_1 = k_ - st_; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_adds (&sb_, "# Made from project.conf by the make builder: change that and make this again.\n");
-    hbnf_sb_adds (&sb_, "PACKAGE = ");
+    hbnf_sb_add (&sb_, "# Made from project.conf by the make builder: change that and make this again.\n", 79);
+    hbnf_sb_add (&sb_, "PACKAGE = ", 10);
     hbnf_sb_rw (&sb_, p, p->text + cp_P_1, cl_P_1);
-    hbnf_sb_adds (&sb_, "\nVERSION = ");
+    hbnf_sb_add (&sb_, "\nVERSION = ", 11);
     hbnf_sb_rw (&sb_, p, p->text + cp_V_1, cl_V_1);
-    hbnf_sb_adds (&sb_, "\n\n");
-    hbnf_sb_adds (&sb_, "CC = cc\nCFLAGS = -std=gnu11 -O2 -Wall\nCPPFLAGS =\nLDFLAGS =\n");
-    hbnf_sb_adds (&sb_, "PREFIX = /usr/local\nbindir = $(PREFIX)/bin\nDESTDIR =\nHBNF = hbnf\n\n");
-    hbnf_sb_adds (&sb_, "OBJS =\n\n");
-    hbnf_sb_adds (&sb_, "all: $(PACKAGE)\n\n");
+    hbnf_sb_add (&sb_, "\n\n", 2);
+    hbnf_sb_add (&sb_, "CC = cc\nCFLAGS = -std=gnu11 -O2 -Wall\nCPPFLAGS =\nLDFLAGS =\n", 59);
+    hbnf_sb_add (&sb_, "PREFIX = /usr/local\nbindir = $(PREFIX)/bin\nDESTDIR =\nHBNF = hbnf\n\n", 66);
+    hbnf_sb_add (&sb_, "OBJS =\n\n", 8);
+    hbnf_sb_add (&sb_, "all: $(PACKAGE)\n\n", 17);
     hbnf_sb_rw (&sb_, p, p->text + cp_I_1, cl_I_1);
-    hbnf_sb_adds (&sb_, "$(PACKAGE): $(OBJS)\n\t$(CC) $(LDFLAGS) -o $@ $^\n\n");
-    hbnf_sb_adds (&sb_, "install: all\n\tinstall -d $(DESTDIR)$(bindir)\n\tinstall -m 755 $(PACKAGE) $(DESTDIR)$(bindir)/$(PACKAGE)\n\n");
-    hbnf_sb_adds (&sb_, "uninstall:\n\trm -f $(DESTDIR)$(bindir)/$(PACKAGE)\n\n");
-    hbnf_sb_adds (&sb_, "clean:\n\trm -f $(PACKAGE) $(OBJS) *.new\n\n");
-    hbnf_sb_adds (&sb_, "distclean: clean\n\n");
-    hbnf_sb_adds (&sb_, ".PHONY: all install uninstall clean distclean regen-parsers\n");
+    hbnf_sb_add (&sb_, "$(PACKAGE): $(OBJS)\n\t$(CC) $(LDFLAGS) -o $@ $^\n\n", 48);
+    hbnf_sb_add (&sb_, "install: all\n\tinstall -d $(DESTDIR)$(bindir)\n\tinstall -m 755 $(PACKAGE) $(DESTDIR)$(bindir)/$(PACKAGE)\n\n", 104);
+    hbnf_sb_add (&sb_, "uninstall:\n\trm -f $(DESTDIR)$(bindir)/$(PACKAGE)\n\n", 50);
+    hbnf_sb_add (&sb_, "clean:\n\trm -f $(PACKAGE) $(OBJS) *.new\n\n", 40);
+    hbnf_sb_add (&sb_, "distclean: clean\n\n", 18);
+    hbnf_sb_add (&sb_, ".PHONY: all install uninstall clean distclean regen-parsers\n", 60);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -1841,37 +1840,37 @@ static inline bool parse_body_item(parser_t *p, item_t *out) {
     if (!parse_rule_c_file(p, &r.c_file)) { goto alt_fail_1; }
     { size_t k_ = p->pos, st_ = es6_5; p->pos = es6_5; skip_ws(p); st_ = p->pos; p->pos = k_; cp_S_6 = st_;  cl_S_6 = k_ - st_; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_adds (&sb_, "OBJS += ");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_6, cl_S_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, ".o\n");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_6, cl_S_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, ".o: ");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_6, cl_S_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = unq (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, " ");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, ".c\n");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_6, cl_S_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, ".o: CPPFLAGS += -Dparse_text=");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = ident (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, "_parse_text -Dparse_text_n=");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = ident (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, "_parse_text_n\n");
-    hbnf_sb_adds (&sb_, "regen-parsers: regen-");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, "\n");
-    hbnf_sb_adds (&sb_, "regen-");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, ":\n");
-    hbnf_sb_adds (&sb_, "\t$(HBNF) ");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = unq (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, " --backend=c > ");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, ".c.new\n");
-    hbnf_sb_adds (&sb_, "\tmv ");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, ".c.new ");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, ".c\n\n");
+    hbnf_sb_add (&sb_, "OBJS += ", 8);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_6, cl_S_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ".o\n", 3);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_6, cl_S_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ".o: ", 4);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_6, cl_S_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = unq (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, " ", 1);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ".c\n", 3);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_6, cl_S_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ".o: CPPFLAGS += -Dparse_text=", 29);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = ident (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, "_parse_text -Dparse_text_n=", 27);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = ident (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, "_parse_text_n\n", 14);
+    hbnf_sb_add (&sb_, "regen-parsers: regen-", 21);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, "\n", 1);
+    hbnf_sb_add (&sb_, "regen-", 6);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ":\n", 2);
+    hbnf_sb_add (&sb_, "\t$(HBNF) ", 9);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = unq (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, " --backend=c > ", 15);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ".c.new\n", 7);
+    hbnf_sb_add (&sb_, "\tmv ", 4);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ".c.new ", 7);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_G_6, cl_G_6); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ".c\n\n", 4);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -1893,9 +1892,9 @@ alt_fail_1: __attribute__((unused));
     if (!parse_rule_c_file(p, &r.c_file)) { goto alt_fail_2; }
     { size_t k_ = p->pos, st_ = es7_10; p->pos = es7_10; skip_ws(p); st_ = p->pos; p->pos = k_; cp_S_7 = st_;  cl_S_7 = k_ - st_; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_adds (&sb_, "OBJS += ");
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_7, cl_S_7); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); } free (a0_.s); }
-    hbnf_sb_adds (&sb_, ".o\n\n");
+    hbnf_sb_add (&sb_, "OBJS += ", 8);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_7, cl_S_7); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = stem (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ".o\n\n", 4);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);

@@ -311,7 +311,7 @@ package HBNF_Grammar is
 
    --  The template of a consequence (`->`, `->>`, `=>`, `=>>`), taken apart by the reader.
    type Part_Kind is
-     (Part_Lit,    --  Text: the bytes; Source: the same as written in "..."
+     (Part_Lit,    --  Text: the bytes
       Part_Tag,    --  Text: a tag kept with `as`
       Part_Fact,   --  Text: the tag; Arg: the attribute
       Part_Call);  --  Text: a function of the grammar's code; Arg: its tags, with commas
@@ -320,7 +320,6 @@ package HBNF_Grammar is
       Kind   : Part_Kind := Part_Lit;
       Text   : Unbounded_String;
       Arg    : Unbounded_String;
-      Source : Unbounded_String;
    end record;
 
    package Part_Vectors is new Ada.Containers.Vectors (Positive, Template_Part);

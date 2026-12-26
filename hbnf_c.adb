@@ -6925,7 +6925,22 @@ package body HBNF_C is
                begin
                   case Part.Kind is
                      when HBNF_Grammar.Part_Lit =>
-                        Append (R, Ind & "hbnf_sb_adds (&sb_, """ & To_String (Part.Source) & """);" & LF);
+                        --  by length, so no strlen when the parser runs, and in pieces, so that no string literal
+                        --  comes near the 4095 bytes a C compiler need take
+                        declare
+                           At_B : Natural := W'First;
+                        begin
+                           loop
+                              declare
+                                 Last : constant Natural := Natural'Min (W'Last, At_B + 1023);
+                              begin
+                                 Append (R, Ind & "hbnf_sb_add (&sb_, """ & C_Escape (W (At_B .. Last)) & """, "
+                                   & Img (Last - At_B + 1) & ");" & LF);
+                                 At_B := Last + 1;
+                              end;
+                              exit when At_B > W'Last;
+                           end loop;
+                        end;
                      when HBNF_Grammar.Part_Tag =>
                         Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&sb_, p, " else "hbnf_sb_tag (&sb_, p->text, ")
                           & Tg (W) & ");" & LF);
@@ -6965,7 +6980,7 @@ package body HBNF_C is
                            end loop;
                            Append (R, Ind & "{ " & To_String (Made) & "hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = "
                              & W & " (" & To_String (Args)
-                             & "); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); }" & To_String (Unmake) & " }" & LF);
+                             & "); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); }" & To_String (Unmake) & " }" & LF);
                         end;
                   end case;
                end;

@@ -677,7 +677,6 @@ static void hbnf_sb_add(hbnf_sb *b, const char *s, size_t n) {
     }
     memcpy(b->s + b->n, s, n);  b->n += n;  b->s[b->n] = 0;
 }
-static void hbnf_sb_adds(hbnf_sb *b, const char *s) { hbnf_sb_add(b, s, strlen(s)); }
 static void hbnf_cp_add(size_t ss, size_t os, size_t n);
 /* the text of a tag, put in a template: the place it was is noted */
 static void hbnf_sb_tag(hbnf_sb *b, const char *text, const char *s, size_t n) {
@@ -1557,9 +1556,9 @@ static inline bool parse_core_partial(parser_t *p, partial_t *out) {
     if (!expect_lit(p, ")", 1)) { goto alt_fail_1; }
     { size_t k_ = p->pos, st_ = sg3_; p->pos = sg3_; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); goto alt_fail_1; }
-    hbnf_sb_adds (&sb_, "(field ");
+    hbnf_sb_add (&sb_, "(field ", 7);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_N_3, cl_N_3);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "partial", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       goto alt_fail_1; }
@@ -1582,9 +1581,9 @@ alt_fail_1: __attribute__((unused));
     if (!expect_lit(p, ")", 1)) { goto alt_fail_2; }
     { size_t k_ = p->pos, st_ = sg4_; p->pos = sg4_; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); goto alt_fail_2; }
-    hbnf_sb_adds (&sb_, "(ref ");
+    hbnf_sb_add (&sb_, "(ref ", 5);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_N_4, cl_N_4);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "partial", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       goto alt_fail_2; }

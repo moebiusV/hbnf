@@ -9317,7 +9317,6 @@ static void hbnf_sb_add(hbnf_sb *b, const char *s, size_t n) {
     }
     memcpy(b->s + b->n, s, n);  b->n += n;  b->s[b->n] = 0;
 }
-static void hbnf_sb_adds(hbnf_sb *b, const char *s) { hbnf_sb_add(b, s, strlen(s)); }
 static void hbnf_cp_add(size_t ss, size_t os, size_t n);
 /* the text of a tag, put in a template: the place it was is noted */
 static void hbnf_sb_tag(hbnf_sb *b, const char *text, const char *s, size_t n) {
@@ -11411,9 +11410,9 @@ static bool parse_core_eqnil(parser_t *p, eqnil_t *out) {
           p->pos = st_; fail(p, "a valid eqnil", 0, p->text + st_, 0); p->pos = k_; free_eqnil_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg47_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_eqnil_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(null? ");
+    hbnf_sb_add (&sb_, "(null? ", 7);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_X_47, cl_X_47);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "eqnil", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_eqnil_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -11479,9 +11478,9 @@ static bool parse_core_eqnil2(parser_t *p, eqnil2_t *out) {
           p->pos = st_; fail(p, "a valid eqnil2", 0, p->text + st_, 0); p->pos = k_; free_eqnil2_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg48_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_eqnil2_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(null? ");
+    hbnf_sb_add (&sb_, "(null? ", 7);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_X_48, cl_X_48);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "eqnil2", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_eqnil2_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -11547,9 +11546,9 @@ static bool parse_core_eqnil3(parser_t *p, eqnil3_t *out) {
           p->pos = st_; fail(p, "a valid eqnil3", 0, p->text + st_, 0); p->pos = k_; free_eqnil3_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg49_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_eqnil3_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(null ");
+    hbnf_sb_add (&sb_, "(null ", 6);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_X_49, cl_X_49);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "eqnil3", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_eqnil3_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -11615,9 +11614,9 @@ static bool parse_core_eqnil4(parser_t *p, eqnil4_t *out) {
           p->pos = st_; fail(p, "a valid eqnil4", 0, p->text + st_, 0); p->pos = k_; free_eqnil4_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg50_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_eqnil4_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(null ");
+    hbnf_sb_add (&sb_, "(null ", 6);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_X_50, cl_X_50);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "eqnil4", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_eqnil4_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -11693,11 +11692,11 @@ static bool parse_core_applylist(parser_t *p, applylist_t *out) {
           p->pos = st_; fail(p, "a valid applylist", 0, p->text + st_, 0); p->pos = k_; free_applylist_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg51_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_applylist_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(");
+    hbnf_sb_add (&sb_, "(", 1);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_F_51, cl_F_51);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_P_51, cl_P_51);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_L_51, cl_L_51);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "applylist", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_applylist_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -12089,10 +12088,10 @@ static bool parse_core_applyempty(parser_t *p, applyempty_t *out) {
           p->pos = st_; fail(p, "a valid applyempty", 0, p->text + st_, 0); p->pos = k_; free_applyempty_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg63_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_applyempty_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(");
+    hbnf_sb_add (&sb_, "(", 1);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_F_63, cl_F_63);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_P_63, cl_P_63);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "applyempty", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_applyempty_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -12174,10 +12173,10 @@ static bool parse_core_negif(parser_t *p, negif_t *out) {
           p->pos = st_; fail(p, "a valid negif", 0, p->text + st_, 0); p->pos = k_; free_negif_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg64_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_negif_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(unless ");
+    hbnf_sb_add (&sb_, "(unless ", 8);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_T_64, cl_T_64);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_R_64, cl_R_64);
-    hbnf_sb_adds (&sb_, ")");
+    hbnf_sb_add (&sb_, ")", 1);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "negif", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_negif_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -12351,9 +12350,9 @@ static bool parse_core_ifnoelse(parser_t *p, ifnoelse_t *out) {
           p->pos = st_; fail(p, "a valid ifnoelse", 0, p->text + st_, 0); p->pos = k_; free_ifnoelse_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg67_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_ifnoelse_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_adds (&sb_, "(");
+    hbnf_sb_add (&sb_, "(", 1);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_O_67, cl_O_67);
-    hbnf_sb_adds (&sb_, "when");
+    hbnf_sb_add (&sb_, "when", 4);
     hbnf_sb_tag (&sb_, p->text, p->text + cp_R_67, cl_R_67);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "ifnoelse", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */

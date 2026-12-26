@@ -6392,10 +6392,9 @@ package body HBNF_Grammar is
       function Parse_Template (T : String; Item : String) return Part_Vectors.Vector is
          Parts : Part_Vectors.Vector;
          K     : Natural := T'First;
-         procedure Add (Kind : Part_Kind; Text : String; Arg : String := ""; Source : String := "") is
+         procedure Add (Kind : Part_Kind; Text : String; Arg : String := "") is
          begin
-            Parts.Append (Template_Part'(Kind, To_Unbounded_String (Text), To_Unbounded_String (Arg),
-                                         To_Unbounded_String (Source)));
+            Parts.Append (Template_Part'(Kind, To_Unbounded_String (Text), To_Unbounded_String (Arg)));
          end Add;
       begin
          while K <= T'Last loop
@@ -6415,7 +6414,7 @@ package body HBNF_Grammar is
                   if K > T'Last then
                      Fail (Where & "`=> " & Item & "`: a string in the template is not closed");
                   end if;
-                  Add (Part_Lit, Unescape (T (S .. K - 1)), Source => T (S .. K - 1));
+                  Add (Part_Lit, Unescape (T (S .. K - 1)));
                   K := K + 1;
                end;
             else
