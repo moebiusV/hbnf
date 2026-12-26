@@ -6914,100 +6914,61 @@ package body HBNF_C is
          --  fact the context `attr` holds for that text, `function(tag)` as what the grammar's own
          --  function makes of it.
          --  Rewritten: a tag holds what the `->>`s inside its text made of it (a `->>` template where rewrites nest).
-         function Template_Stmts (T : String; Rewritten : Boolean := False) return String is
+         function Template_Stmts (Parts : HBNF_Grammar.Part_Vectors.Vector; Rewritten : Boolean := False) return String is
             R : U;
-            K : Natural := T'First;
             function Tg (Name : String) return String is
               ("p->text + cp_" & C_Ident_Lower (Name) & "_" & Tsid & ", cl_" & C_Ident_Lower (Name) & "_" & Tsid);
          begin
-            while K <= T'Last loop
-               if T (K) in ' ' | ASCII.HT then
-                  K := K + 1;
-               elsif T (K) = '"' then
-                  declare
-                     S0 : constant Natural := K + 1;
-                  begin
-                     K := S0;
-                     while K <= T'Last and then T (K) /= '"' loop
-                        if T (K) = '\' then
-                           K := K + 1;
-                        end if;
-                        K := K + 1;
-                     end loop;
-                     Append (R, Ind & "hbnf_sb_adds (&sb_, """ & T (S0 .. K - 1) & """);" & LF);
-                     K := K + 1;
-                  end;
-               else
-                  declare
-                     S0 : constant Natural := K;
-                  begin
-                     while K <= T'Last and then T (K) not in ' ' | ASCII.HT | '(' loop
-                        K := K + 1;
-                     end loop;
-                     if K <= T'Last and then T (K) = '(' then
+            for Part of Parts loop
+               declare
+                  W : constant String := To_String (Part.Text);
+               begin
+                  case Part.Kind is
+                     when HBNF_Grammar.Part_Lit =>
+                        Append (R, Ind & "hbnf_sb_adds (&sb_, """ & To_String (Part.Source) & """);" & LF);
+                     when HBNF_Grammar.Part_Tag =>
+                        Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&sb_, p, " else "hbnf_sb_tag (&sb_, p->text, ")
+                          & Tg (W) & ");" & LF);
+                     when HBNF_Grammar.Part_Fact =>
+                        Append (R, Ind & "{ const char *v_; size_t vn_; if (hbnf_fact_get (CTX_"
+                          & C_Ident_Lower (To_String (Part.Arg)) & ", " & Tg (W)
+                          & ", &v_, &vn_)) hbnf_sb_add (&sb_, v_, vn_); }" & LF);
+                     when HBNF_Grammar.Part_Call =>
                         declare
-                           E : Natural := K + 1;
+                           Arg   : constant String := To_String (Part.Arg);
+                           Args  : Unbounded_String;
+                           B     : Natural := Arg'First;
+                           Made, Unmake : Unbounded_String;     --  the rewritten texts of the tags, when Rewritten
+                           N_Arg : Natural := 0;
                         begin
-                           while T (E) /= ')' loop
-                              E := E + 1;
-                           end loop;
-                           declare
-                              Arg : constant String := Ada.Strings.Fixed.Trim (T (K + 1 .. E - 1), Ada.Strings.Both);
-                              Args : Unbounded_String;
-                              B    : Natural := Arg'First;
-                              Made, Unmake : Unbounded_String;     --  the rewritten texts of the tags, when Rewritten
-                              N_Arg : Natural := 0;
-                           begin
-                              --  one tag, or several (`f(N, R)`): each is a pointer and a length
-                              for Q in Arg'First .. Arg'Last + 1 loop
-                                 if Q > Arg'Last or else Arg (Q) = ',' then
-                                    if Length (Args) > 0 then
-                                       Append (Args, ", ");
-                                    end if;
-                                    declare
-                                       Tag : constant String := Tg (Ada.Strings.Fixed.Trim (Arg (B .. Q - 1), Ada.Strings.Both));
-                                       A   : constant String := "a" & Img (N_Arg) & "_";
-                                    begin
-                                       if Rewritten then
-                                          Append (Made, "hbnf_sb " & A & " = { 0, 0, 0 }; hbnf_sb_rw (&" & A & ", p, " & Tag & "); ");
-                                          Append (Args, A & ".s ? " & A & ".s : """", " & A & ".n");
-                                          Append (Unmake, " free (" & A & ".s);");
-                                          N_Arg := N_Arg + 1;
-                                       else
-                                          Append (Args, Tag);
-                                       end if;
-                                    end;
-                                    B := Q + 1;
+                           --  one tag, or several (`f(N, R)`): each is a pointer and a length
+                           for Q in Arg'First .. Arg'Last + 1 loop
+                              if Q > Arg'Last or else Arg (Q) = ',' then
+                                 if Length (Args) > 0 then
+                                    Append (Args, ", ");
                                  end if;
-                              end loop;
-                              Append (R, Ind & "{ " & To_String (Made) & "hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = "
-                                & T (S0 .. K - 1) & " (" & To_String (Args)
-                                & "); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); }" & To_String (Unmake) & " }" & LF);
-                           end;
-                           K := E + 1;
-                        end;
-                     else
-                        declare
-                           W : constant String := T (S0 .. K - 1);
-                           D : Natural := 0;
-                        begin
-                           for I in W'Range loop
-                              if W (I) = '.' then
-                                 D := I;
+                                 declare
+                                    Tag : constant String := Tg (Arg (B .. Q - 1));
+                                    A   : constant String := "a" & Img (N_Arg) & "_";
+                                 begin
+                                    if Rewritten then
+                                       Append (Made, "hbnf_sb " & A & " = { 0, 0, 0 }; hbnf_sb_rw (&" & A & ", p, " & Tag & "); ");
+                                       Append (Args, A & ".s ? " & A & ".s : """", " & A & ".n");
+                                       Append (Unmake, " free (" & A & ".s);");
+                                       N_Arg := N_Arg + 1;
+                                    else
+                                       Append (Args, Tag);
+                                    end if;
+                                 end;
+                                 B := Q + 1;
                               end if;
                            end loop;
-                           if D > 0 then
-                              Append (R, Ind & "{ const char *v_; size_t vn_; if (hbnf_fact_get (CTX_"
-                                & C_Ident_Lower (W (D + 1 .. W'Last)) & ", " & Tg (W (W'First .. D - 1))
-                                & ", &v_, &vn_)) hbnf_sb_add (&sb_, v_, vn_); }" & LF);
-                           else
-                              Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&sb_, p, " else "hbnf_sb_tag (&sb_, p->text, ")
-                                & Tg (W) & ");" & LF);
-                           end if;
+                           Append (R, Ind & "{ " & To_String (Made) & "hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = "
+                             & W & " (" & To_String (Args)
+                             & "); if (r_) { hbnf_sb_adds (&sb_, r_); free (r_); }" & To_String (Unmake) & " }" & LF);
                         end;
-                     end if;
-                  end;
-               end if;
+                  end case;
+               end;
             end loop;
             return To_String (R);
          end Template_Stmts;
@@ -7468,7 +7429,7 @@ Plain_Scope;
                                 & ") { fail(p, ""a rewrite that ends"", 0, p->text + st_, 0); "
                                 & Fail & " }");
                               Append (Buf, LF);
-                              Append (Buf, Template_Stmts (To_String (E.Code)));
+                              Append (Buf, Template_Stmts (E.Parts));
                               if W /= "" then
                                  for I in W'Range loop
                                     if W (I) = '=' and then Eq = 0 then
@@ -7533,7 +7494,7 @@ Plain_Scope;
                               --  where rewrites nest, the text this one stands for is kept, for a `->>` around it
                               Append (Buf, Ind & "{ " & (if Nested then Span_Of ("save") else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
                               Append (Buf, LF);
-                              Append (Buf, Template_Stmts (To_String (E.Code), Rewritten => Nested));
+                              Append (Buf, Template_Stmts (E.Parts, Rewritten => Nested));
                               Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);");
                               Append (Buf, LF);
                               Append (Buf, Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
@@ -7588,7 +7549,7 @@ Plain_Scope;
                                    & "the tree: `->` is not built for `layout tape`, `layout tailq` or `layout rb`";
                               end if;
                               Append (Buf, Ind & "{ " & (if Nested then Span_Of ("save") else "") & "hbnf_sb sb_ = { 0, 0, 0 };" & LF);
-                              Append (Buf, Template_Stmts (To_String (E.Code), Rewritten => Nested));
+                              Append (Buf, Template_Stmts (E.Parts, Rewritten => Nested));
                               Append (Buf, Ind & "  { char *t_ = (char *)hbnf_alloc (sb_.n + 1);" & LF
                                 & Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
                                 & Ind & "    t_[sb_.n] = 0;  free (sb_.s);" & LF);

@@ -3290,7 +3290,7 @@ package body HBNF_Grammar is
          end if;
          Backref_Seen := True;
          return new Element'
-           (Kind => Block, Min => 1, Max => 1, Op => B_Same,
+           (Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Same,
             Ctx => Parts (2).Text, Path => Parts (1).Text,
             Id => (if File_No_Case and then Has_Letter (Parts (1).Text) then 2 else 1),
             Look => <>, Code => <>);
@@ -4519,7 +4519,7 @@ package body HBNF_Grammar is
                --  the position that consume nothing.
                if To_String (N) in "bol" | "eol" then
                   return new Element'
-                    (Kind => Block, Min => 1, Max => 1,
+                    (Kind => Block, Parts => <>, Min => 1, Max => 1,
                      Op => (if To_String (N) = "bol" then B_Bol else B_Eol),
                      Ctx => <>, Path => <>, Id => 0, Look => <>, Code => <>);
                end if;
@@ -5320,7 +5320,7 @@ package body HBNF_Grammar is
                end if;
                Fact_Attr_Used (Attr);
                return new Element'
-                 (Kind => Block, Min => 1, Max => 1, Op => B_Fact_Test,
+                 (Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Fact_Test,
                   Ctx  => To_Unbounded_String (Tag),
                   Path => To_Unbounded_String (Attr),
                   Id   => Op_Id, Look => <>,
@@ -5331,7 +5331,7 @@ package body HBNF_Grammar is
       end Parse_Fact_Cond;
 
       E : Element_Access :=
-        new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Scope,
+        new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Scope,
                      Ctx => <>, Path => <>, Id => 0, Look => <>, Code => <>);
    begin
       Next (P);
@@ -5563,7 +5563,7 @@ package body HBNF_Grammar is
             if N = 0 then
                raise Parse_Error with Where & "`all of ( )` has no member";
             end if;
-            Items.Prepend (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Any_Order, Ctx => <>, Path => Mask,
+            Items.Prepend (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Any_Order, Ctx => <>, Path => Mask,
                                         Id => N, Look => <>,
                                         Code => (if W = "someof" then To_Unbounded_String ("some") else Null_Unbounded_String)));
             return new Element'(Kind => Group, Min => 1, Max => 1, Items => Items);
@@ -5880,7 +5880,7 @@ package body HBNF_Grammar is
            and then not Ends_Pattern (P.Pos + 2)
          then
             Element_Vectors.Append
-              (V, new Element'(Kind => Block, Min => 1, Max => 1,
+              (V, new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1,
                                Op => B_Action, Ctx => <>, Path => <>, Id => 0,
                                Look => <>,
                                Code => P.Toks (P.Pos + 1).Text));
@@ -5891,7 +5891,7 @@ package body HBNF_Grammar is
            and then (not Ends_Pattern (P.Pos + 2) or else Emit_Ends_Alternative (P.Pos + 2))
          then
             Element_Vectors.Append
-              (V, new Element'(Kind => Block, Min => 1, Max => 1,
+              (V, new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1,
                                Op => B_Emit, Ctx => <>, Path => <>, Id => 0,
                                Look => <>,
                                Code => P.Toks (P.Pos + 1).Text));
@@ -5981,7 +5981,7 @@ package body HBNF_Grammar is
                   end if;
                   Op.Look.Append (V.Last_Element);
                   Op.Look.Append
-                    (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Same, Ctx => Op.Ctx, Path => <>,
+                    (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Same, Ctx => Op.Ctx, Path => <>,
                                   Id => (if File_No_Case then 2 else 0), Look => <>, Code => <>));
                   V.Delete_Last;
                   Element_Vectors.Append (V, Op);
@@ -6055,7 +6055,7 @@ package body HBNF_Grammar is
                            V.Append (new Element'(Kind => Group, Min => Lo, Max => Hi, Items => Alts));
                         end;
                      else
-                        V.Append (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Any_Order, Ctx => <>, Path => Mask,
+                        V.Append (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Any_Order, Ctx => <>, Path => Mask,
                                                Id => Natural (Mem.Length), Look => <>, Code => Op.Code));
                         for X of Mem loop
                            if Kind = 'S' then
@@ -6095,7 +6095,7 @@ package body HBNF_Grammar is
                   --  set, which the backend checks the text against
                   declare
                      B : constant Element_Access :=
-                       new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Both, Ctx => <>, Path => <>, Id => 0,
+                       new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Both, Ctx => <>, Path => <>, Id => 0,
                                     Look => <>, Code => <>);
                   begin
                      B.Look.Append (Op);
@@ -6109,7 +6109,7 @@ package body HBNF_Grammar is
            and then not Ends_Pattern (P.Pos + 1)
          then
             Element_Vectors.Append
-              (V, new Element'(Kind => Block, Min => 1, Max => 1,
+              (V, new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1,
                                Op => B_Action, Ctx => <>, Path => <>, Id => 0,
                                Look => <>,
                                Code => Cur (P).Text));
@@ -6186,7 +6186,7 @@ package body HBNF_Grammar is
                end if;
                Switch_Seen := True;
                B.Append
-                 (new Element'(Kind => Block, Min => 1, Max => 1,
+                 (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1,
                                Op => B_Switch, Ctx => Null_Unbounded_String,
                                Path => Null_Unbounded_String,
                                Id => 0, Look => <>, Code => Null_Unbounded_String));
@@ -6240,7 +6240,7 @@ package body HBNF_Grammar is
                end;
             end if;
             B.Append
-              (new Element'(Kind => Block, Min => 1, Max => 1,
+              (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1,
                             Op => B_Switch, Ctx => Pre,
                             Path => (if Tag then To_Unbounded_String ("tag")
                                      else Null_Unbounded_String),
@@ -6277,7 +6277,7 @@ package body HBNF_Grammar is
             Ctx_Pending.Insert (Set, Integer'Image (T.Line) & ":" & Integer'Image (T.Col));
          end if;
          B.Append
-           (new Element'(Kind => Block, Min => 1, Max => 1, Op => Op,
+           (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => Op,
                          Ctx => To_Unbounded_String (Tag), Path => To_Unbounded_String (Set),
                          Id => 0, Look => <>, Code => Null_Unbounded_String));
       end Context_Consequence;
@@ -6336,26 +6336,88 @@ package body HBNF_Grammar is
          Add_Context (Ref (D + 1 .. Ref'Last));
       end Check_Fact_Ref;
 
+      --  The bytes a string written in "..." stands for, with C's escapes
+      function Unescape (S : String) return String is
+         R : Unbounded_String;
+         K : Natural := S'First;
+         function Hex (C : Character) return Natural is
+           (case C is
+              when '0' .. '9' => Character'Pos (C) - Character'Pos ('0'),
+              when 'a' .. 'f' => Character'Pos (C) - Character'Pos ('a') + 10,
+              when others     => Character'Pos (C) - Character'Pos ('A') + 10);
+      begin
+         while K <= S'Last loop
+            if S (K) /= '\' or else K = S'Last then
+               Append (R, S (K));
+               K := K + 1;
+            else
+               K := K + 1;
+               case S (K) is
+                  when '0' .. '7' =>
+                     declare
+                        V : Natural := 0;
+                        E : constant Natural := Natural'Min (S'Last, K + 2);
+                     begin
+                        while K <= E and then S (K) in '0' .. '7' loop
+                           V := V * 8 + Hex (S (K));
+                           K := K + 1;
+                        end loop;
+                        Append (R, Character'Val (V mod 256));
+                     end;
+                  when 'x' =>
+                     declare
+                        V : Natural := 0;
+                     begin
+                        K := K + 1;
+                        while K <= S'Last and then S (K) in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F' loop
+                           V := (V * 16 + Hex (S (K))) mod 256;
+                           K := K + 1;
+                        end loop;
+                        Append (R, Character'Val (V));
+                     end;
+                  when others =>
+                     Append (R, (case S (K) is
+                                   when 'n' => ASCII.LF,  when 't' => ASCII.HT,  when 'r' => ASCII.CR,
+                                   when 'a' => ASCII.BEL, when 'b' => ASCII.BS,  when 'f' => ASCII.FF,
+                                   when 'v' => ASCII.VT,  when others => S (K)));
+                     K := K + 1;
+               end case;
+            end if;
+         end loop;
+         return To_String (R);
+      end Unescape;
+
       --  A template (CONTEXTS.md section 30): strings, tags the alternative kept, `tag.attribute` facts
-      --  and `function(tag)` calls of the grammar's own code, side by side.
-      procedure Check_Template (T : String; Item : String) is
-         K : Natural := T'First;
+      --  and `function(tag)` calls of the grammar's own code, side by side, taken apart.
+      function Parse_Template (T : String; Item : String) return Part_Vectors.Vector is
+         Parts : Part_Vectors.Vector;
+         K     : Natural := T'First;
+         procedure Add (Kind : Part_Kind; Text : String; Arg : String := ""; Source : String := "") is
+         begin
+            Parts.Append (Template_Part'(Kind, To_Unbounded_String (Text), To_Unbounded_String (Arg),
+                                         To_Unbounded_String (Source)));
+         end Add;
       begin
          while K <= T'Last loop
             if T (K) in ' ' | ASCII.HT then
                K := K + 1;
             elsif T (K) = '"' then
                K := K + 1;
-               while K <= T'Last and then T (K) /= '"' loop
-                  if T (K) = '\' then
+               declare
+                  S : constant Natural := K;
+               begin
+                  while K <= T'Last and then T (K) /= '"' loop
+                     if T (K) = '\' then
+                        K := K + 1;
+                     end if;
                      K := K + 1;
+                  end loop;
+                  if K > T'Last then
+                     Fail (Where & "`=> " & Item & "`: a string in the template is not closed");
                   end if;
+                  Add (Part_Lit, Unescape (T (S .. K - 1)), Source => T (S .. K - 1));
                   K := K + 1;
-               end loop;
-               if K > T'Last then
-                  Fail (Where & "`=> " & Item & "`: a string in the template is not closed");
-               end if;
-               K := K + 1;
+               end;
             else
                declare
                   S : constant Natural := K;
@@ -6379,31 +6441,89 @@ package body HBNF_Grammar is
                         end if;
                         --  one tag, or several, with commas: `copy_text(N, R)`
                         declare
-                           A : constant String := T (K + 1 .. E - 1);
-                           B : Natural := A'First;
+                           A    : constant String := T (K + 1 .. E - 1);
+                           B    : Natural := A'First;
+                           Args : Unbounded_String;
                         begin
                            for Q in A'First .. A'Last + 1 loop
                               if Q > A'Last or else A (Q) = ',' then
-                                 if not Tag_Bound (Trim_Blanks (A (B .. Q - 1))) then
+                                 if Q > B and then Length (Args) > 0 then
+                                    Append (Args, ",");
+                                 end if;
+                                 Append (Args, Trim_Blanks (A (B .. Q - 1)));
+                                 if Trim_Blanks (A (B .. Q - 1)) = "" then
                                     Fail (Where & "`=> " & Item & "`: `" & T (S .. K - 1)
                                           & "(...)` takes tags kept earlier in this alternative with `as`");
                                  end if;
                                  B := Q + 1;
                               end if;
                            end loop;
+                           Add (Part_Call, T (S .. K - 1), To_String (Args));
                         end;
                         K := E + 1;
                      end;
-                  elsif Find_Outside (T (S .. K - 1), ".") > 0 then
-                     Check_Fact_Ref (T (S .. K - 1), Item);
-                  elsif not Tag_Bound (T (S .. K - 1)) then
-                     Fail (Where & "`=> " & Item & "`: no `as " & T (S .. K - 1)
-                           & "` stands earlier in this alternative");
+                  else
+                     declare
+                        W : constant String := T (S .. K - 1);
+                        D : constant Natural := Find_Outside (W, ".");
+                     begin
+                        if D > 0 then
+                           if D = W'First or else D = W'Last
+                             or else not (for all Ch of W (D + 1 .. W'Last) => Name_Char (Ch))
+                           then
+                              Fail (Where & "`=> " & Item & "`: `" & W & "` is not `tag.attribute`");
+                           end if;
+                           Add (Part_Fact, W (W'First .. D - 1), W (D + 1 .. W'Last));
+                        else
+                           Add (Part_Tag, W);
+                        end if;
+                     end;
                   end if;
                end;
             end if;
          end loop;
-      end Check_Template;
+         return Parts;
+      end Parse_Template;
+
+      --  every tag a template names is one the alternative kept
+      procedure Check_Parts (Parts : Part_Vectors.Vector; Item : String) is
+      begin
+         for Part of Parts loop
+            case Part.Kind is
+               when Part_Lit =>
+                  null;
+               when Part_Tag =>
+                  if not Tag_Bound (To_String (Part.Text)) then
+                     Fail (Where & "`=> " & Item & "`: no `as " & To_String (Part.Text)
+                           & "` stands earlier in this alternative");
+                  end if;
+               when Part_Fact =>
+                  Check_Fact_Ref (To_String (Part.Text) & "." & To_String (Part.Arg), Item);
+               when Part_Call =>
+                  declare
+                     A : constant String := To_String (Part.Arg);
+                     B : Natural := A'First;
+                  begin
+                     for Q in A'First .. A'Last + 1 loop
+                        if Q > A'Last or else A (Q) = ',' then
+                           if not Tag_Bound (A (B .. Q - 1)) then
+                              Fail (Where & "`=> " & Item & "`: `" & To_String (Part.Text)
+                                    & "(...)` takes tags kept earlier in this alternative with `as`");
+                           end if;
+                           B := Q + 1;
+                        end if;
+                     end loop;
+                  end;
+            end case;
+         end loop;
+      end Check_Parts;
+
+      function Checked_Template (T : String; Item : String) return Part_Vectors.Vector is
+         Parts : constant Part_Vectors.Vector := Parse_Template (T, Item);
+      begin
+         Check_Parts (Parts, Item);
+         return Parts;
+      end Checked_Template;
 
       --  `tag.attr += K` / `-= K`: add a numeric delta to the `attr` counter of the name kept as tag
       procedure Fact_Inc_Consequence (Item : String; Sign : Integer; At_Op : Natural) is
@@ -6432,7 +6552,7 @@ package body HBNF_Grammar is
                else Digits_Str);
          begin
             B.Append
-              (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Fact_Inc,
+              (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Fact_Inc,
                             Ctx => To_Unbounded_String (L (L'First .. D - 1)),
                             Path => To_Unbounded_String (L (D + 1 .. L'Last)),
                             Id => 0, Look => <>,
@@ -6453,7 +6573,7 @@ package body HBNF_Grammar is
             D : constant Natural := Find_Outside (L, ".");
          begin
             B.Append
-              (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Fact,
+              (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Fact,
                             Ctx => To_Unbounded_String (L (L'First .. D - 1)),
                             Path => To_Unbounded_String (L (D + 1 .. L'Last)),
                             Id => 0, Look => <>, Code => To_Unbounded_String (R)));
@@ -6473,11 +6593,12 @@ package body HBNF_Grammar is
            Trim_Blanks (if W = 0 then Item else Item (Item'First .. W - 1));
          With_Part : constant String :=
            (if W = 0 then "" else Trim_Blanks (Item (W + 6 .. Item'Last)));
+         Parts : Part_Vectors.Vector;
       begin
          if Hide /= "" and then not Tag_Bound (Hide) then
             Fail (Where & "`=> " & Full & "`: no `as " & Hide & "` stands earlier in this alternative");
          end if;
-         Check_Template (Template, Item);
+         Parts := Checked_Template (Template, Item);
          if With_Part /= "" then
             declare
                E : constant Natural := Find_Outside (With_Part, "=");
@@ -6500,7 +6621,7 @@ package body HBNF_Grammar is
             Continue_Seen := True;
          end if;
          B.Append
-           (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Reread,
+           (new Element'(Kind => Block, Parts => Parts, Min => 1, Max => 1, Op => B_Reread,
                          Ctx => To_Unbounded_String (Hide), Path => To_Unbounded_String (With_Part),
                          Id => (if To_String (T.Text) = ">" then 1 else 0), Look => <>,
                          Code => To_Unbounded_String (Template)));
@@ -6510,12 +6631,13 @@ package body HBNF_Grammar is
       --  `-> template` (Yield): the rule yields the text of the template, and nothing reads it.
       procedure Tree_Consequence (Item : String) is
          Arrow : constant String := (if Yield then "->" else "->>");
+         Parts : Part_Vectors.Vector;
       begin
          if Group_Depth > 0 then
             Fail (Where & "`" & Arrow & " " & Item & "`: `" & Arrow & "` stands at the end of a rule's own alternative, "
                   & "not inside a group or an option");
          end if;
-         Check_Template (Item, Item);
+         Parts := Checked_Template (Item, Item);
          Reread_Seen := True;     --  the buffer of a template is the runtime of a rewrite (templates/c_reread.tmpl)
          if Yield then
             Yield_Seen := True;
@@ -6523,7 +6645,7 @@ package body HBNF_Grammar is
             Tree_Seen := True;
          end if;
          B.Append
-           (new Element'(Kind => Block, Min => 1, Max => 1, Op => (if Yield then B_Yield else B_Tree),
+           (new Element'(Kind => Block, Parts => Parts, Min => 1, Max => 1, Op => (if Yield then B_Yield else B_Tree),
                          Ctx => Null_Unbounded_String, Path => Null_Unbounded_String,
                          Id => 0, Look => <>, Code => To_Unbounded_String (Item)));
       end Tree_Consequence;
@@ -9671,7 +9793,7 @@ package body HBNF_Grammar is
                         Pat.Append (E);
                      end loop;
                   else
-                     Pat.Append (new Element'(Kind => Block, Min => 1, Max => 1,
+                     Pat.Append (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1,
                                               Op => B_Guard, Ctx => Guard,
                                               Path => <>, Id => 0, Look => <>,
                                               Code => <>));
@@ -11333,7 +11455,7 @@ package body HBNF_Grammar is
                                  Items : Element_Vectors.Vector;
                               begin
                                  Items.Append
-                                   (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Not, Ctx => <>,
+                                   (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Not, Ctx => <>,
                                                  Path => <>, Id => 0, Look => Copy_All (B), Code => <>));
                                  Items.Append_Vector (Copy_All (T));
                                  New_Pat.Append (new Element'(Kind => Group, Min => 0, Max => -1, Items => Items));
@@ -13760,7 +13882,7 @@ package body HBNF_Grammar is
                      Fresh : Rule := Old;
 
                      function Guard (Ctxt : String; Neg : Boolean) return Element_Access is
-                       (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Grammar_Is, Ctx => To_Unbounded_String (Ctxt),
+                       (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Grammar_Is, Ctx => To_Unbounded_String (Ctxt),
                                      Path => (if Neg then To_Unbounded_String ("not") else Null_Unbounded_String),
                                      Id => 0, Look => <>, Code => Null_Unbounded_String));
                      function Ref (N : String) return Element_Access is
@@ -14861,7 +14983,7 @@ package body HBNF_Grammar is
                                             To_String (Cur (P).Text));
                      else
                         Pattern.Append
-                          (new Element'(Kind => Block, Min => 1, Max => 1,
+                          (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1,
                                         Op => B_Emit, Ctx => <>, Path => <>, Id => 0,
                                         Look => <>,
                                         Code => Cur (P).Text));
@@ -14898,7 +15020,7 @@ package body HBNF_Grammar is
                                             To_String (Cur (P).Text));
                      else
                         Pattern.Append
-                          (new Element'(Kind => Block, Min => 1, Max => 1,
+                          (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1,
                                         Op => B_Emit, Ctx => <>, Path => <>, Id => 0,
                                         Look => <>,
                                         Code => Cur (P).Text));
@@ -17322,7 +17444,7 @@ package body HBNF_Grammar is
       end Branch_Count;
 
       function Emit (Code : String) return Element_Access is
-        (new Element'(Kind => Block, Min => 1, Max => 1, Op => B_Emit, Ctx => <>, Path => <>,
+        (new Element'(Kind => Block, Parts => <>, Min => 1, Max => 1, Op => B_Emit, Ctx => <>, Path => <>,
                       Id => 0, Look => <>, Code => To_Unbounded_String (Code)));
 
       function Tag_Of (J : Natural) return String is ("T_" & C_Id (To_String (Rules (J).Name)));

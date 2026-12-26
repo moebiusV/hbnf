@@ -309,6 +309,22 @@ package HBNF_Grammar is
      (Text : String; Slot : Slot_Fn;
       And_Op, Or_Op, Not_Op, Eq_Op, Ge_Op, Le_Op : String) return String;
 
+   --  The template of a consequence (`->`, `->>`, `=>`, `=>>`), taken apart by the reader.
+   type Part_Kind is
+     (Part_Lit,    --  Text: the bytes; Source: the same as written in "..."
+      Part_Tag,    --  Text: a tag kept with `as`
+      Part_Fact,   --  Text: the tag; Arg: the attribute
+      Part_Call);  --  Text: a function of the grammar's code; Arg: its tags, with commas
+
+   type Template_Part is record
+      Kind   : Part_Kind := Part_Lit;
+      Text   : Unbounded_String;
+      Arg    : Unbounded_String;
+      Source : Unbounded_String;
+   end record;
+
+   package Part_Vectors is new Ada.Containers.Vectors (Positive, Template_Part);
+
    type Element (Kind : Element_Kind := Literal) is record
       Min : Natural := 1;   --  minimum occurrences (repetition)
       Max : Integer := 1;   --  -1 = unbounded
@@ -381,6 +397,7 @@ package HBNF_Grammar is
             Id   : Natural := 0;                  --  the emitter's number
             Look : Element_Vectors.Vector;        --  what !x and &x look at
             Code : Unbounded_String := Null_Unbounded_String;
+            Parts : Part_Vectors.Vector;          --  B_Reread, B_Tree, B_Yield: the template
             --  A `%action{ }` met *between* a rule's elements rather than at
             --  its end.  The reader leaves it here; `Lift` turns it into a
             --  hidden rule `<owner>_<n>` carrying the code, with an empty
