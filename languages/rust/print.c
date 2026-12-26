@@ -11882,7 +11882,8 @@ static inline bool parse_body_entry(parser_t *p, entry_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001", 1);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_36, cl_N_36);
-    hbnf_sb_add (&sb_, "\002#[derive(Default)]\npub struct ", 31);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "#[derive(Default)]\npub struct ", 30);
     hbnf_sb_rw (&sb_, p, p->text + cp_B_36, cl_B_36);
     hbnf_sb_add (&sb_, "Entry {\n", 8);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_F_36, cl_F_36); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_fields (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
@@ -11890,7 +11891,8 @@ static inline bool parse_body_entry(parser_t *p, entry_t *out) {
     hbnf_sb_rw (&sb_, p, p->text + cp_B_36, cl_B_36);
     hbnf_sb_add (&sb_, " = Vec<", 7);
     hbnf_sb_rw (&sb_, p, p->text + cp_B_36, cl_B_36);
-    hbnf_sb_add (&sb_, "Entry>;\003", 8);
+    hbnf_sb_add (&sb_, "Entry>;", 7);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -11990,12 +11992,15 @@ static inline bool parse_body_walk(parser_t *p, walk_t *out) {
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { free_walk_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_add (&sb_, "\001*walk\002// ---- AST traversal (visit) and transform (fold) ----\npub trait Visitor {\n", 83);
+    hbnf_sb_add (&sb_, "\001*walk\002", 7);
+    hbnf_sb_add (&sb_, "// ---- AST traversal (visit) and transform (fold) ----\npub trait Visitor {\n", 76);
     hbnf_sb_rw (&sb_, p, p->text + cp_V_38, cl_V_38);
     hbnf_sb_add (&sb_, "}\n\npub trait Folder {\n", 22);
     hbnf_sb_rw (&sb_, p, p->text + cp_W_38, cl_W_38);
     hbnf_sb_add (&sb_, "}\n\n", 3);
-    hbnf_sb_rw (&sb_, p, p->text + cp_B_38, cl_B_38);
+    { hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();
+    hbnf_sb_rw (&v_, p, p->text + cp_B_38, cl_B_38);
+      hbnf_sb_add_ind (&sb_, &v_, &a_, "", 0, 0); }
     hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
@@ -12060,11 +12065,13 @@ static inline bool parse_body_scan_body(parser_t *p, scan_body_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001body:", 6);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_41, cl_N_41);
-    hbnf_sb_add (&sb_, "\002    let n = ", 13);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "    let n = ", 12);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_F_41, cl_F_41); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "(p.text.as_bytes(), p.pos, p.text.len());\n    if n == 0 { return Err(p.fail(\"", 77);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_W_41, cl_W_41); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
-    hbnf_sb_add (&sb_, "\")); }\n    let r = p.text[p.pos..p.pos + n].to_string(); p.pos += n;\n    Ok(r)\n\003", 80);
+    hbnf_sb_add (&sb_, "\")); }\n    let r = p.text[p.pos..p.pos + n].to_string(); p.pos += n;\n    Ok(r)\n", 79);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -12094,9 +12101,11 @@ sfail_r1_1:
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001body:", 6);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_42, cl_N_42);
-    hbnf_sb_add (&sb_, "\002    let n = ", 13);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "    let n = ", 12);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_F_42, cl_F_42); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
-    hbnf_sb_add (&sb_, "(p.text.as_bytes(), p.pos, p.text.len());\n    let r = p.text[p.pos..p.pos + n].to_string(); p.pos += n;\n    Ok(r)\n\003", 115);
+    hbnf_sb_add (&sb_, "(p.text.as_bytes(), p.pos, p.text.len());\n    let r = p.text[p.pos..p.pos + n].to_string(); p.pos += n;\n    Ok(r)\n", 114);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -12167,14 +12176,16 @@ static inline bool parse_body_lit_body(parser_t *p, lit_body_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001body:", 6);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_43, cl_N_43);
-    hbnf_sb_add (&sb_, "\002    if p.pos >= p.text.len() { return Err(p.fail(\"a ", 53);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "    if p.pos >= p.text.len() { return Err(p.fail(\"a ", 52);
     hbnf_sb_rw (&sb_, p, p->text + cp_T_43, cl_T_43);
     hbnf_sb_add (&sb_, "\")); }\n    let r = ", 19);
     hbnf_sb_rw (&sb_, p, p->text + cp_F_43, cl_F_43);
     hbnf_sb_rw (&sb_, p, p->text + cp_R_43, cl_R_43);
     hbnf_sb_add (&sb_, " else { return Err(p.fail(\"", 27);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_X_43, cl_X_43); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
-    hbnf_sb_add (&sb_, "\")); };\n    Ok(r)\n\003", 19);
+    hbnf_sb_add (&sb_, "\")); };\n    Ok(r)\n", 18);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -12700,7 +12711,8 @@ static inline bool parse_body_lbody(parser_t *p, lbody_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001body:", 6);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_57, cl_N_57);
-    hbnf_sb_add (&sb_, "\002    let mut r = Vec::new();\n", 29);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "    let mut r = Vec::new();\n", 28);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_M_57, cl_M_57); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_lstart (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "    loop {\n", 11);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_X_57, cl_X_57); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_lstop (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
@@ -12711,7 +12723,8 @@ static inline bool parse_body_lbody(parser_t *p, lbody_t *out) {
     hbnf_sb_rw (&sb_, p, p->text + cp_P_57, cl_P_57);
     hbnf_sb_add (&sb_, "    }\n", 6);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_M_57, cl_M_57); hbnf_sb a1_ = { 0, 0, 0 }; hbnf_sb_rw (&a1_, p, p->text + cp_N_57, cl_N_57); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_lfloor (a0_.s ? a0_.s : "", a0_.n, a1_.s ? a1_.s : "", a1_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); free (a1_.s); }
-    hbnf_sb_add (&sb_, "    Ok(r)\n\003", 11);
+    hbnf_sb_add (&sb_, "    Ok(r)\n", 10);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -12827,13 +12840,15 @@ static inline bool parse_body_lhead(parser_t *p, lhead_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001head:", 6);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_59, cl_N_59);
-    hbnf_sb_add (&sb_, "\002    let mut r = Vec::new();\n", 29);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "    let mut r = Vec::new();\n", 28);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_M_59, cl_M_59); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_lstart (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "    'list: loop {\n", 18);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_X_59, cl_X_59); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_lstop_list (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "        let save = p.pos;\n", 26);
     hbnf_sb_rw (&sb_, p, p->text + cp_E_59, cl_E_59);
-    hbnf_sb_add (&sb_, "        'alt: {\n\003", 17);
+    hbnf_sb_add (&sb_, "        'alt: {\n", 16);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -12899,7 +12914,8 @@ static inline bool parse_body_ltail(parser_t *p, ltail_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001tail:", 6);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_60, cl_N_60);
-    hbnf_sb_add (&sb_, "\002            p.pos = save;", 26);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "            p.pos = save;", 25);
     hbnf_sb_rw (&sb_, p, p->text + cp_C_60, cl_C_60);
     hbnf_sb_add (&sb_, " break 'list;\n        }\n", 24);
     hbnf_sb_rw (&sb_, p, p->text + cp_S_60, cl_S_60);
@@ -12907,7 +12923,8 @@ static inline bool parse_body_ltail(parser_t *p, ltail_t *out) {
     hbnf_sb_rw (&sb_, p, p->text + cp_P_60, cl_P_60);
     hbnf_sb_add (&sb_, "    }\n", 6);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_M_60, cl_M_60); hbnf_sb a1_ = { 0, 0, 0 }; hbnf_sb_rw (&a1_, p, p->text + cp_N_60, cl_N_60); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_lfloor (a0_.s ? a0_.s : "", a0_.n, a1_.s ? a1_.s : "", a1_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); free (a1_.s); }
-    hbnf_sb_add (&sb_, "    Ok(r)\n\003", 11);
+    hbnf_sb_add (&sb_, "    Ok(r)\n", 10);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -21012,14 +21029,16 @@ static inline bool parse_body_qalt(parser_t *p, qalt_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001alt:", 5);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_265, cl_N_265);
-    hbnf_sb_add (&sb_, "\002    let save = p.pos;\n    let mut r = ", 39);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "    let save = p.pos;\n    let mut r = ", 38);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_T_265, cl_T_265); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "::default();\n    'alt: {\n", 25);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_M_265, cl_M_265); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind2 (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_I_265, cl_I_265); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind2 (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "        p.pos = save;\n        return Err(p.fail(\"a ", 51);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_265, cl_N_265);
-    hbnf_sb_add (&sb_, "\"));\n    }\n    Ok(r)\n\003", 22);
+    hbnf_sb_add (&sb_, "\"));\n    }\n    Ok(r)\n", 21);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -21153,7 +21172,8 @@ static inline bool parse_body_qwrap(parser_t *p, qwrap_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001wrap:", 6);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_267, cl_N_267);
-    hbnf_sb_add (&sb_, "\002fn ", 4);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "fn ", 3);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_F_267, cl_F_267); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "(p: &mut P) -> Result<", 22);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_R_267, cl_R_267); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
@@ -21171,7 +21191,8 @@ static inline bool parse_body_qwrap(parser_t *p, qwrap_t *out) {
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_267, cl_S_267); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "(p: &mut P) -> Result<", 22);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_R_267, cl_R_267); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
-    hbnf_sb_add (&sb_, ", ParseError> {\003", 16);
+    hbnf_sb_add (&sb_, ", ParseError> {", 15);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -21370,11 +21391,13 @@ static inline bool parse_body_qnames(parser_t *p, qnames_t *out) {
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { free_qnames_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_add (&sb_, "\001support:names\002const RN: [&str; ", 32);
+    hbnf_sb_add (&sb_, "\001support:names\002", 15);
+    hbnf_sb_add (&sb_, "const RN: [&str; ", 17);
     hbnf_sb_rw (&sb_, p, p->text + cp_K_277, cl_K_277);
     hbnf_sb_add (&sb_, "] = [\"\",\n", 9);
     hbnf_sb_rw (&sb_, p, p->text + cp_L_277, cl_L_277);
-    hbnf_sb_add (&sb_, "];\n\n\003", 5);
+    hbnf_sb_add (&sb_, "];\n\n", 4);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -22546,7 +22569,8 @@ static inline bool parse_body_qacore(parser_t *p, qacore_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001body:", 6);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_325, cl_N_325);
-    hbnf_sb_add (&sb_, "\002    let n = ", 13);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "    let n = ", 12);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_325, cl_S_325); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, ";\n    if n == 0", 15);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_J_325, cl_J_325); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
@@ -22554,7 +22578,8 @@ static inline bool parse_body_qacore(parser_t *p, qacore_t *out) {
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_D_325, cl_D_325); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "\")); }\n    let r = ", 19);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_V_325, cl_V_325); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
-    hbnf_sb_add (&sb_, "; p.pos += n;\n    Ok(r)\n\003", 25);
+    hbnf_sb_add (&sb_, "; p.pos += n;\n    Ok(r)\n", 24);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -22677,7 +22702,8 @@ static inline bool parse_body_qaexcept(parser_t *p, qaexcept_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001body:", 6);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_327, cl_N_327);
-    hbnf_sb_add (&sb_, "\002    let save = p.pos;\n    let r = ", 35);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "    let save = p.pos;\n    let r = ", 34);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_F_327, cl_F_327); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "(p)?;\n    let end = p.pos;\n    let full = p.text;\n    let (keep_pos, keep_err) = (p.err_pos, (p.err.clone(), p.ex.clone()));\n    p.text = ", 138);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_T_327, cl_T_327); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
@@ -22687,7 +22713,8 @@ static inline bool parse_body_qaexcept(parser_t *p, qaexcept_t *out) {
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_A_327, cl_A_327); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "` that is not `", 15);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_B_327, cl_B_327); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
-    hbnf_sb_add (&sb_, "`\")); }\n    Ok(r)\n\003", 19);
+    hbnf_sb_add (&sb_, "`\")); }\n    Ok(r)\n", 18);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -23020,13 +23047,15 @@ static inline bool parse_body_qvalued(parser_t *p, qvalued_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001value:", 7);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_341, cl_N_341);
-    hbnf_sb_add (&sb_, "\002    let start = p.pos;\n    let mut rv: ", 40);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "    let start = p.pos;\n    let mut rv: ", 39);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_T_341, cl_T_341); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, " = Default::default();\n", 23);
     hbnf_sb_rw (&sb_, p, p->text + cp_L_341, cl_L_341);
     hbnf_sb_add (&sb_, "    let r_ = (|| -> Result<(), ParseError> {\n", 45);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_341, cl_S_341); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind2 (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
-    hbnf_sb_add (&sb_, "        Ok(())\n    })();\n    match r_ { Ok(()) => Ok(rv), Err(e) => { p.pos = start; Err(e) } }\n\003", 97);
+    hbnf_sb_add (&sb_, "        Ok(())\n    })();\n    match r_ { Ok(()) => Ok(rv), Err(e) => { p.pos = start; Err(e) } }\n", 96);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -23062,11 +23091,13 @@ sfail_r1_1:
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001value:", 7);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_342, cl_N_342);
-    hbnf_sb_add (&sb_, "\002    let start = p.pos;\n    let mut rv: ", 40);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "    let start = p.pos;\n    let mut rv: ", 39);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_T_342, cl_T_342); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, " = Default::default();\n    let r_ = (|| -> Result<(), ParseError> {\n", 68);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_342, cl_S_342); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind2 (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
-    hbnf_sb_add (&sb_, "        Ok(())\n    })();\n    match r_ { Ok(()) => Ok(rv), Err(e) => { p.pos = start; Err(e) } }\n\003", 97);
+    hbnf_sb_add (&sb_, "        Ok(())\n    })();\n    match r_ { Ok(()) => Ok(rv), Err(e) => { p.pos = start; Err(e) } }\n", 96);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -23906,7 +23937,8 @@ static inline bool parse_body_qleft(parser_t *p, qleft_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001inner:", 7);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_369, cl_N_369);
-    hbnf_sb_add (&sb_, "\002            if r.is_empty() {\n", 31);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "            if r.is_empty() {\n", 30);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_M_369, cl_M_369); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind16 (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_I_369, cl_I_369); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind16 (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "                p.pos = save;", 29);
@@ -24934,10 +24966,11 @@ static inline bool parse_body_writer(parser_t *p, writer_t *out) {
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { free_writer_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_add (&sb_, "\001*writer\002// ---- write (the tree as text, canonical) ----\ntype BnfScan = fn(&[u8], usize, usize) -> usize;\n/// A pretty-printer's say in how the tree is written.  `before` is asked before each\n/// token or literal and returns what goes before it (None: the writer's own spacing);\n/// `replace` may give other text for it; `enter` and `leave` are called on entering and\n/// leaving each node, with its rule's name.\npub trait Layout {\n    fn before(&mut self, _s: &str) -> Option<String> { None }\n    fn replace(&mut self, _s: &str) -> Option<String> { None }\n    fn enter(&mut self, _rule: &str) {}\n    fn leave(&mut self, _rule: &str) {}\n}\n\nstruct BnfW<'a> {\n    buf: Vec<u8>,\n    last: u8,\n    bad: Option<String>,\n    pscan: Option<BnfScan>,\n    ptxt: Vec<u8>,\n    lay: Option<&'a mut dyn Layout>,\n}\n\nimpl<'a> BnfW<'a> {\n    fn enter(&mut self, rule: &str) {\n        if let Some(l) = self.lay.as_mut() { l.enter(rule); }\n    }\n\n    fn leave(&mut self, rule: &str) {\n        if let Some(l) = self.lay.as_mut() { l.leave(rul", 1024);
-    hbnf_sb_add (&sb_, "e); }\n    }\n\n    fn badw(&mut self, why: &str) {\n        if self.bad.is_none() { self.bad = Some(why.to_string()); }\n    }\n\n    fn put(&mut self, s: &[u8]) {\n        self.buf.extend_from_slice(s);\n        if let Some(c) = s.last() { self.last = *c; }\n    }\n\n    fn delim(c: u8) -> bool {\n        c != 0 && b\"()[],;\".contains(&c)\n    }\n\n    // Would the item just written, with mid and s after it, still end where it\n    // did when the grammar's own scanner reads it?\n    fn fits(&self, mid: &[u8], s: &[u8]) -> bool {\n        let mut t = self.ptxt.clone();\n        t.extend_from_slice(mid);\n        t.extend_from_slice(s);\n        (self.pscan.unwrap())(&t, 0, t.len()) == self.ptxt.len()\n    }\n\n    // What goes between the last item and s: nothing, a blank or a newline, the\n    // first that keeps the last item from reading on into s.\n    fn between(&mut self, gap: bool, s: &[u8]) {\n        if self.buf.is_empty() || s.is_empty() { return; }\n        let a = self.last;\n        let b = s[0];\n        let pref: &[u8] = if", 1024);
-    hbnf_sb_add (&sb_, " gap && a > b' ' && b > b' ' && !Self::delim(a) && !Self::delim(b) { b\" \" } else { b\"\" };\n        if self.pscan.is_some() && a > b' ' {\n            let c: [&[u8]; 3] = [pref, b\" \", b\"\\n\"];\n            let n = if gap { 3 } else { 1 };\n            for x in &c[..n] {\n                if self.fits(x, s) {\n                    self.put(x);\n                    return;\n                }\n            }\n            self.badw(\"two items cannot be written apart: the first would read on into the second\");\n            return;\n        }\n        self.put(pref);\n    }\n\n    fn text(&mut self, gap: bool, s: &[u8], scan: Option<BnfScan>) {\n        let st = String::from_utf8_lossy(s).into_owned();\n        let sep = if s.is_empty() { None } else { self.lay.as_mut().and_then(|l| l.before(&st)) };\n        match sep {\n            Some(x) => self.put(x.as_bytes()),\n            None => self.between(gap, s),\n        }\n        let mut out: Vec<u8> = s.to_vec();\n        if !s.is_empty() {\n            if let Some(r) = self.lay.as_mut().and_t", 1024);
-    hbnf_sb_add (&sb_, "hen(|l| l.replace(&st)) { out = r.into_bytes(); }\n        }\n        self.put(&out);\n        self.pscan = scan;\n        if scan.is_some() {\n            self.ptxt.clear();\n            self.ptxt.extend_from_slice(&out);\n        }\n    }\n\n    fn lit(&mut self, gap: bool, s: &[u8]) {\n        self.text(gap, s, None);\n    }\n\n    fn tok(&mut self, gap: bool, s: &[u8], scan: Option<BnfScan>) {\n        self.text(gap, s, scan);\n    }\n\n    fn str(&mut self, gap: bool, s: &[u8], scan: Option<BnfScan>) {\n        let mut t: Vec<u8> = vec![b'\"'];\n        for &c in s {\n            if c == b'\"' || c == b'\\\\' { t.push(b'\\\\'); }\n            t.push(c);\n        }\n        t.push(b'\"');\n        self.text(gap, &t, scan);\n    }\n}\n\n", 714);
+    hbnf_sb_add (&sb_, "\001*writer\002", 9);
+    hbnf_sb_add (&sb_, "// ---- write (the tree as text, canonical) ----\ntype BnfScan = fn(&[u8], usize, usize) -> usize;\n/// A pretty-printer's say in how the tree is written.  `before` is asked before each\n/// token or literal and returns what goes before it (None: the writer's own spacing);\n/// `replace` may give other text for it; `enter` and `leave` are called on entering and\n/// leaving each node, with its rule's name.\npub trait Layout {\n    fn before(&mut self, _s: &str) -> Option<String> { None }\n    fn replace(&mut self, _s: &str) -> Option<String> { None }\n    fn enter(&mut self, _rule: &str) {}\n    fn leave(&mut self, _rule: &str) {}\n}\n\nstruct BnfW<'a> {\n    buf: Vec<u8>,\n    last: u8,\n    bad: Option<String>,\n    pscan: Option<BnfScan>,\n    ptxt: Vec<u8>,\n    lay: Option<&'a mut dyn Layout>,\n}\n\nimpl<'a> BnfW<'a> {\n    fn enter(&mut self, rule: &str) {\n        if let Some(l) = self.lay.as_mut() { l.enter(rule); }\n    }\n\n    fn leave(&mut self, rule: &str) {\n        if let Some(l) = self.lay.as_mut() { l.leave(rule); }\n   ", 1024);
+    hbnf_sb_add (&sb_, " }\n\n    fn badw(&mut self, why: &str) {\n        if self.bad.is_none() { self.bad = Some(why.to_string()); }\n    }\n\n    fn put(&mut self, s: &[u8]) {\n        self.buf.extend_from_slice(s);\n        if let Some(c) = s.last() { self.last = *c; }\n    }\n\n    fn delim(c: u8) -> bool {\n        c != 0 && b\"()[],;\".contains(&c)\n    }\n\n    // Would the item just written, with mid and s after it, still end where it\n    // did when the grammar's own scanner reads it?\n    fn fits(&self, mid: &[u8], s: &[u8]) -> bool {\n        let mut t = self.ptxt.clone();\n        t.extend_from_slice(mid);\n        t.extend_from_slice(s);\n        (self.pscan.unwrap())(&t, 0, t.len()) == self.ptxt.len()\n    }\n\n    // What goes between the last item and s: nothing, a blank or a newline, the\n    // first that keeps the last item from reading on into s.\n    fn between(&mut self, gap: bool, s: &[u8]) {\n        if self.buf.is_empty() || s.is_empty() { return; }\n        let a = self.last;\n        let b = s[0];\n        let pref: &[u8] = if gap && a", 1024);
+    hbnf_sb_add (&sb_, " > b' ' && b > b' ' && !Self::delim(a) && !Self::delim(b) { b\" \" } else { b\"\" };\n        if self.pscan.is_some() && a > b' ' {\n            let c: [&[u8]; 3] = [pref, b\" \", b\"\\n\"];\n            let n = if gap { 3 } else { 1 };\n            for x in &c[..n] {\n                if self.fits(x, s) {\n                    self.put(x);\n                    return;\n                }\n            }\n            self.badw(\"two items cannot be written apart: the first would read on into the second\");\n            return;\n        }\n        self.put(pref);\n    }\n\n    fn text(&mut self, gap: bool, s: &[u8], scan: Option<BnfScan>) {\n        let st = String::from_utf8_lossy(s).into_owned();\n        let sep = if s.is_empty() { None } else { self.lay.as_mut().and_then(|l| l.before(&st)) };\n        match sep {\n            Some(x) => self.put(x.as_bytes()),\n            None => self.between(gap, s),\n        }\n        let mut out: Vec<u8> = s.to_vec();\n        if !s.is_empty() {\n            if let Some(r) = self.lay.as_mut().and_then(|l| l", 1024);
+    hbnf_sb_add (&sb_, ".replace(&st)) { out = r.into_bytes(); }\n        }\n        self.put(&out);\n        self.pscan = scan;\n        if scan.is_some() {\n            self.ptxt.clear();\n            self.ptxt.extend_from_slice(&out);\n        }\n    }\n\n    fn lit(&mut self, gap: bool, s: &[u8]) {\n        self.text(gap, s, None);\n    }\n\n    fn tok(&mut self, gap: bool, s: &[u8], scan: Option<BnfScan>) {\n        self.text(gap, s, scan);\n    }\n\n    fn str(&mut self, gap: bool, s: &[u8], scan: Option<BnfScan>) {\n        let mut t: Vec<u8> = vec![b'\"'];\n        for &c in s {\n            if c == b'\"' || c == b'\\\\' { t.push(b'\\\\'); }\n            t.push(c);\n        }\n        t.push(b'\"');\n        self.text(gap, &t, scan);\n    }\n}\n\n", 705);
     hbnf_sb_rw (&sb_, p, p->text + cp_F_414, cl_F_414);
     hbnf_sb_rw (&sb_, p, p->text + cp_R_414, cl_R_414);
     hbnf_sb_add (&sb_, "\003", 1);
@@ -25012,7 +25045,9 @@ static inline bool parse_body_wfn(parser_t *p, wfn_t *out) {
     hbnf_sb_add (&sb_, ") {\n    let _ = &n;\n    w.enter(\"", 33);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_N_417, cl_N_417); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "\");\n", 4);
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_B_417, cl_B_417); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    { hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();
+    hbnf_sb_rw (&v_, p, p->text + cp_B_417, cl_B_417);
+      hbnf_sb_add_ind (&sb_, &v_, &a_, "    ", 4, 1); }
     hbnf_sb_add (&sb_, "    w.leave(\"", 13);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_N_417, cl_N_417); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "\");\n}\n\n", 7);
@@ -25332,11 +25367,17 @@ sfail_r1_3:
     if (!expect_lit(p, ")", 1)) { goto alt_fail_5; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "for (i_, e_) in n.iter().enumerate() {\n    if i_ == 0 {\n", 56);
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_B_427, cl_B_427); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind2 (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    { hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();
+    hbnf_sb_rw (&v_, p, p->text + cp_B_427, cl_B_427);
+      hbnf_sb_add_ind (&sb_, &v_, &a_, "        ", 8, 1); }
     hbnf_sb_add (&sb_, "    } else {\n", 13);
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_T_427, cl_T_427); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind2 (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    { hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();
+    hbnf_sb_rw (&v_, p, p->text + cp_T_427, cl_T_427);
+      hbnf_sb_add_ind (&sb_, &v_, &a_, "        ", 8, 1); }
     hbnf_sb_add (&sb_, "    }\n", 6);
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_L_427, cl_L_427); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    { hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();
+    hbnf_sb_rw (&v_, p, p->text + cp_L_427, cl_L_427);
+      hbnf_sb_add_ind (&sb_, &v_, &a_, "    ", 4, 1); }
     hbnf_sb_add (&sb_, "}\n", 2);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
@@ -25893,7 +25934,9 @@ sfail_r1_10:
     hbnf_sb_add (&sb_, "match ", 6);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_X_441, cl_X_441); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, " {\n", 3);
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_A_441, cl_A_441); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_ind (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    { hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();
+    hbnf_sb_rw (&v_, p, p->text + cp_A_441, cl_A_441);
+      hbnf_sb_add_ind (&sb_, &v_, &a_, "    ", 4, 1); }
     hbnf_sb_add (&sb_, "    _ => { w.badw(\"no alternative was recorded (generate with --writer)\"); }\n}\n", 79);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
@@ -26195,7 +26238,8 @@ static inline bool parse_body_acts(parser_t *p, acts_t *out) {
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_T_447, cl_T_447); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_str (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, ", h: &mut Hooks) -> Result<(), String> {\n", 41);
     hbnf_sb_rw (&sb_, p, p->text + cp_C_447, cl_C_447);
-    hbnf_sb_add (&sb_, "    Ok(())\n}\n\n\003", 15);
+    hbnf_sb_add (&sb_, "    Ok(())\n}\n\n", 14);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -26718,7 +26762,9 @@ static inline bool parse_body_ast(parser_t *p, ast_t *out) {
     hbnf_sb_rw (&sb_, p, p->text + cp_B_464, cl_B_464);
     hbnf_sb_add (&sb_, "    }\n    v\n}\n\n/// Enter and leave every node under n; enter answers Continue, Skip (no descent, no leave) or Stop.\npub trait Walker {\n    fn enter(&mut self, _n: Node) -> Walk { Walk::Continue }\n    fn leave(&mut self, _n: Node) -> Walk { Walk::Continue }\n}\n\n/// False if the walk was stopped.\npub fn node_walk(n: Node, w: &mut impl Walker) -> bool {\n    match w.enter(n) {\n        Walk::Stop => return false,\n        Walk::Skip => return true,\n        Walk::Continue => {}\n    }\n    for k in node_kids(n) {\n        if let Val::Node(c) = k.value {\n            if !node_walk(c, w) { return false; }\n        }\n    }\n    !matches!(w.leave(n), Walk::Stop)\n}\n\nfn dump_into(s: &mut String, n: Node) {\n    s.push('(');\n    s.push_str(node_kind_name(n));\n    let a = node_alt(n);\n    if a != 0 { s.push('['); s.push_str(node_alt_name(n, a)); s.push(']'); }\n    for k in node_kids(n) {\n        s.push(' ');\n        s.push_str(k.name);\n        if let Some(i) = k.index { s.push_str(&format!(\"[{}]\", i)); }\n        s.push('=');\n      ", 1024);
     hbnf_sb_add (&sb_, "  match k.value {\n            Val::Node(c) => dump_into(s, c),\n            Val::Str(t) => {\n                s.push('\"');\n                for c in t.chars() {\n                    if c == '\"' || c == '\\\\' { s.push('\\\\'); }\n                    if c == '\\n' { s.push_str(\"\\\\n\"); } else { s.push(c); }\n                }\n                s.push('\"');\n            }\n            Val::Int(i) => s.push_str(&i.to_string()),\n            Val::UInt(u) => s.push_str(&u.to_string()),\n            Val::Bool(b) => s.push_str(if b { \"true\" } else { \"false\" }),\n            Val::Enum(e) => s.push_str(e),\n        }\n    }\n    s.push(')');\n}\n\n/// Two nodes are equal when their dumps are: same rules, alternatives, members and values.\npub fn node_equal(a: Node, b: Node) -> bool { node_dump(a) == node_dump(b) }\n\n/// The S-expression of a node: (kind[alternative] member=value ...).\npub fn node_dump(n: Node) -> String {\n    let mut s = String::new();\n    dump_into(&mut s, n);\n    s\n}\n\n", 966);
-    hbnf_sb_rw (&sb_, p, p->text + cp_T_464, cl_T_464);
+    { hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();
+    hbnf_sb_rw (&v_, p, p->text + cp_T_464, cl_T_464);
+      hbnf_sb_add_ind (&sb_, &v_, &a_, "", 0, 0); }
     hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
@@ -29541,7 +29587,8 @@ static inline bool parse_body_bits(parser_t *p, bits_t *out) {
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
     hbnf_sb_add (&sb_, "\001", 1);
     hbnf_sb_rw (&sb_, p, p->text + cp_N_527, cl_N_527);
-    hbnf_sb_add (&sb_, "\002#[derive(Debug, Clone, Copy, PartialEq, Default)]\npub enum ", 60);
+    hbnf_sb_add (&sb_, "\002", 1);
+    hbnf_sb_add (&sb_, "#[derive(Debug, Clone, Copy, PartialEq, Default)]\npub enum ", 59);
     hbnf_sb_rw (&sb_, p, p->text + cp_B_527, cl_B_527);
     hbnf_sb_add (&sb_, " {\n", 3);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_D_527, cl_D_527); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_decls (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
@@ -29553,7 +29600,8 @@ static inline bool parse_body_bits(parser_t *p, bits_t *out) {
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_A_527, cl_A_527); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_from (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
     hbnf_sb_add (&sb_, "            _ => None,\n        }\n    }\n    pub fn to_u64(&self) -> u64 {\n        match self {\n", 94);
     { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_A_527, cl_A_527); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_to (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
-    hbnf_sb_add (&sb_, "        }\n    }\n}\n\003", 19);
+    hbnf_sb_add (&sb_, "        }\n    }\n}\n", 18);
+    hbnf_sb_add (&sb_, "\003", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);

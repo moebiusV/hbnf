@@ -27,11 +27,57 @@ static char *unq(const char *s, size_t n) {
 include "../project.hbnf"
 
 makefile  = "project" "\"" name as P "\"" "version" "\"" version as V "\"" "language" "c" items as I
-            -> "# Made from project.conf by the make builder: change that and make this again.\n" "PACKAGE = " P "\nVERSION = " V "\n\n" "CC = cc\nCFLAGS = -std=gnu11 -O2 -Wall\nCPPFLAGS =\nLDFLAGS =\n" "PREFIX = /usr/local\nbindir = $(PREFIX)/bin\nDESTDIR =\nHBNF = hbnf\n\n" "OBJS =\n\n" "all: $(PACKAGE)\n\n" I "$(PACKAGE): $(OBJS)\n\t$(CC) $(LDFLAGS) -o $@ $^\n\n" "install: all\n\tinstall -d $(DESTDIR)$(bindir)\n\tinstall -m 755 $(PACKAGE) $(DESTDIR)$(bindir)/$(PACKAGE)\n\n" "uninstall:\n\trm -f $(DESTDIR)$(bindir)/$(PACKAGE)\n\n" "clean:\n\trm -f $(PACKAGE) $(OBJS) *.new\n\n" "distclean: clean\n\n" ".PHONY: all install uninstall clean distclean regen-parsers\n"
+            -> """
+               # Made from project.conf by the make builder: change that and make this again.
+               PACKAGE = %{P}
+               VERSION = %{V}
+
+               CC = cc
+               CFLAGS = -std=gnu11 -O2 -Wall
+               CPPFLAGS =
+               LDFLAGS =
+               PREFIX = /usr/local
+               bindir = $(PREFIX)/bin
+               DESTDIR =
+               HBNF = hbnf
+
+               OBJS =
+
+               all: $(PACKAGE)
+
+               %{I}$(PACKAGE): $(OBJS)
+               	$(CC) $(LDFLAGS) -o $@ $^
+
+               install: all
+               	install -d $(DESTDIR)$(bindir)
+               	install -m 755 $(PACKAGE) $(DESTDIR)$(bindir)/$(PACKAGE)
+
+               uninstall:
+               	rm -f $(DESTDIR)$(bindir)/$(PACKAGE)
+
+               clean:
+               	rm -f $(PACKAGE) $(OBJS) *.new
+
+               distclean: clean
+
+               .PHONY: all install uninstall clean distclean regen-parsers
+               """
 items     = item as I items as R                         -> I R
           | item as I                                    -> I
 ; a parser is committed as it is: building needs no hbnf, only `make regen-parsers` does
 item      = "parser" grammar-file as G "in" c-file as S
-            -> "OBJS += " stem(S) ".o\n" stem(S) ".o: " unq(S) " " stem(G) ".c\n" stem(S) ".o: CPPFLAGS += -Dparse_text=" ident(G) "_parse_text -Dparse_text_n=" ident(G) "_parse_text_n\n" "regen-parsers: regen-" stem(G) "\n" "regen-" stem(G) ":\n" "\t$(HBNF) " unq(G) " --backend=c > " stem(G) ".c.new\n" "\tmv " stem(G) ".c.new " stem(G) ".c\n\n"
-          | "source" c-file as S                         -> "OBJS += " stem(S) ".o\n\n"
+            -> """
+               OBJS += %{stem(S)}.o
+               %{stem(S)}.o: %{unq(S)} %{stem(G)}.c
+               %{stem(S)}.o: CPPFLAGS += -Dparse_text=%{ident(G)}_parse_text -Dparse_text_n=%{ident(G)}_parse_text_n
+               regen-parsers: regen-%{stem(G)}
+               regen-%{stem(G)}:
+               	$(HBNF) %{unq(G)} --backend=c > %{stem(G)}.c.new
+               	mv %{stem(G)}.c.new %{stem(G)}.c
 
+               """
+          | "source" c-file as S
+            -> """
+               OBJS += %{stem(S)}.o
+
+               """
