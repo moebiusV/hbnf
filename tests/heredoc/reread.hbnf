@@ -1,0 +1,17 @@
+; `=>` and `=>>` with blocks: what replaces the match is read again, so the parse succeeds only if the text made is
+; exactly what the other alternatives read, indentation and line feeds too.
+prefix none
+whitespace none
+doc   = *unit
+unit  = "GO " name as N ";"          => """
+                                        {
+                                            %{N}
+                                        }
+                                        """
+      | "REWIND " name as N ";"      =>> """
+                                         DONE %{N}
+                                         -"""
+      | "{" nl "    " name nl "}" nl
+      | "DONE " name
+name  = 1*0x61..0x7A
+nl    = 0x0A

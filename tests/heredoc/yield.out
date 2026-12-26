@@ -1,0 +1,19 @@
+tag=ab hyphen=cd fact=7 call=ab+cd
+%{N} 100%% %% printf("100%%\n") sscanf("%[a-z]") %.o %
+$(CC) ${DESTDIR} $@ $^ $f $x:expr "q" \n \t '
+
+{
+    p
+
+      q
+    fn e {
+        p
+
+          q
+    }
+    fn f {
+        p
+
+          q
+    }
+}

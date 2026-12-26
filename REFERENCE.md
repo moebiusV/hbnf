@@ -361,6 +361,38 @@ text of a deeply nested one is copied once for each level above it.
 A block of code at the top of the grammar holds the template's functions.  Each takes a pointer and a length for each tag and
 returns memory from `malloc`: `char *f(const char *s, size_t n)`.
 
+#### Block templates
+
+A template is strings, tags, facts and functions side by side.  Three or more `"` that end their line open a **block**, in any of
+the four arrows:
+
+```
+item = "parser" grammar-file as G "in" c-file as S
+       -> """
+          OBJS += %{stem(S)}.o
+          %{stem(S)}.o: %{unq(S)} %{stem(G)}.c
+          	$(HBNF) %{unq(G)} --backend=c > %{stem(G)}.c.new
+
+          """
+```
+
+* **Text** is itself: a backslash and a `"` need no escape.  `r"""` is raw, with no splices at all.
+* **The closing fence** has as many quotes as the opening one, on a line of its own, so a block opened with `""""` may hold `"""`.
+  The blanks before it are the margin, taken off every line; a line with something on it and less than the margin is an error.
+  Blank lines need no margin.
+* **The last line feed** is part of the block.  A closing fence written `-"""` leaves it out.
+* **Splices** are `%{tag}`, `%{tag.attribute}` and `%{function(tag, ...)}`.  `%%{` is a literal `%{`.  Every other `%`, and `$`,
+  stays as written (`100%%`, `%.o`, `"%[a-z]"`, `$(CC)`, `$@`).
+* **A splice alone on its line** is indented as a whole: the blanks before it go before every line of its value that is not empty,
+  an empty value takes the line away with it, and no second line feed follows a value that ends in one.
+* **Side by side:** strings and blocks follow one another, also onto indented lines that begin with `"` or `r"""`; `with` and
+  `hiding` may stand after the closing fence.
+* An unbound tag, a line short of the margin, a `%{` with no `}` on its line and a block that is not closed are errors at their
+  line.
+
+`->` is C only.  For `->>`, `=>` and `=>>` the Rust, Zig and Ada backends read a block too, except one with a splice alone on its
+line or a control character in it, which they refuse.  `tests/heredoc.sh`.
+
 ## 7. Whitespace names
 
 Where RFC 5234 has a name for a whitespace or line token, hbnf uses it rather

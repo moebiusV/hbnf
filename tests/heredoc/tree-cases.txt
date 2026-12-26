@@ -1,0 +1,3 @@
+ok	x=1
+ok	x > 1
+bad	x>1

@@ -1,0 +1,37 @@
+; every splice of a block in a `->`: a tag, a hyphenated tag, a fact, a function; `%%{`; what stays as written; and
+; splices that have their line to themselves.  The text must be yield.out.
+prefix none
+whitespace none
+{
+#include <stdlib.h>
+#include <string.h>
+static char *join(const char *a, size_t an, const char *b, size_t bn) {
+    char *r = (char *)malloc(an + bn + 2);
+    memcpy(r, a, an);  r[an] = '+';  memcpy(r + an + 1, b, bn);  r[an + bn + 1] = 0;
+    return r;
+}
+static char *two(const char *s, size_t n) { (void)s; (void)n; return strdup("p\n\n  q\n"); }
+static char *none(const char *s, size_t n) { (void)s; (void)n; return strdup(""); }
+}
+doc    = def ";" body as B          -> B
+def    = name as N "=" num as V     => N.val = V
+body   = name as N " " name as my-tag " " list as L
+                                    -> """
+                                       tag=%{N} hyphen=%{ my-tag } fact=%{N.val} call=%{join(N, my-tag)}
+                                       %%{N} 100%% %% printf("100%%\n") sscanf("%[a-z]") %.o %
+                                       $(CC) ${DESTDIR} $@ $^ $f $x:expr "q" \n \t '
+
+                                       {
+                                           %{two(N)}
+                                           %{none(N)}
+                                           %{L}
+                                       }
+                                       """
+list   = 1*item                     
+item   = "[" name as N "]"          -> """
+                                       fn %{N} {
+                                           %{two(N)}
+                                       }
+                                       """
+name   = 1*0x61..0x7A
+num    = 1*0x30..0x39

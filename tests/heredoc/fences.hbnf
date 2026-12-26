@@ -1,0 +1,20 @@
+; a raw block, a fence of four that holds `"""`, `-"""` and strings and blocks side by side over several lines.
+; The text must be fences.out.
+prefix none
+whitespace none
+doc  = name as N
+       -> r"""
+          %{N} %%{ %{ $x
+            indented
+          """
+          """"
+          %{N} """ end
+          """"
+          """
+          [%{N}]
+          -"""
+          "<" N ">\n"
+          """
+          last
+          -"""
+name = 1*0x61..0x7A

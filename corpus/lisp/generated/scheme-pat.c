@@ -9373,6 +9373,36 @@ static void hbnf_cp_add(size_t ss, size_t os, size_t n) {
     }
     hbnf_cp_new[hbnf_ncp_new].ss = ss;  hbnf_cp_new[hbnf_ncp_new].os = os;  hbnf_cp_new[hbnf_ncp_new].n = n;  hbnf_ncp_new++;
 }
+/* A splice that has a line of a block to itself: the indent of that line goes before every line of the value that is not
+   empty, an empty value takes the line with it, and the line's line feed is not added after a value that ends in one.
+   What is noted of where the value's text came from is set aside while the value is made, and moves with it. */
+typedef struct { hbnf_cpy *cp; size_t n, cap; } hbnf_cps;
+static hbnf_cps __attribute__((unused)) hbnf_cp_aside(void) {
+    hbnf_cps a;
+    a.cp = hbnf_cp_new;  a.n = hbnf_ncp_new;  a.cap = hbnf_capcp_new;
+    hbnf_cp_new = NULL;  hbnf_ncp_new = 0;  hbnf_capcp_new = 0;
+    return a;
+}
+static void __attribute__((unused)) hbnf_sb_add_ind(hbnf_sb *b, hbnf_sb *v, const hbnf_cps *a, const char *ind, size_t ni, int nl) {
+    hbnf_cpy *cp = hbnf_cp_new;
+    size_t ncp = hbnf_ncp_new, i = 0, k;
+    hbnf_cp_new = a->cp;  hbnf_ncp_new = a->n;  hbnf_capcp_new = a->cap;
+    while (i < v->n) {
+        size_t e = i, at;
+        while (e < v->n && v->s[e] != '\n') e++;
+        if (e > i) hbnf_sb_add(b, ind, ni);
+        at = b->n;
+        if (e < v->n) e++;
+        hbnf_sb_add(b, v->s + i, e - i);
+        for (k = 0; k < ncp; k++) {
+            size_t lo = cp[k].os > i ? cp[k].os : i, hi = cp[k].os + cp[k].n < e ? cp[k].os + cp[k].n : e;
+            if (lo < hi) hbnf_cp_add(cp[k].ss + (lo - cp[k].os), at + (lo - i), hi - lo);
+        }
+        i = e;
+    }
+    if (nl && v->n && v->s[v->n - 1] != '\n') hbnf_sb_add(b, "\n", 1);
+    free(cp);  free(v->s);
+}
 /* Text that is a file's (an `#include`): native code building a template says so with hbnf_text_from (file name and contents; hbnf_src_keep
    hands it a string to keep until the next parse), and the rewrite that is made records it, so that a place in that text is known by the
    file and the line in it (`__LINE__`, `__FILE__`). */

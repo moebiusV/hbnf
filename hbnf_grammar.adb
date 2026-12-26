@@ -11,6 +11,7 @@ with Ada.Containers.Ordered_Maps;
 with System.Storage_Elements;
 with Ada.Strings.Hash;
 with Ada.Strings.Fixed;
+with Ada.Strings.Maps;
 with Ada.Directories;
 with Ada.Text_IO;
 with GNAT.OS_Lib;
@@ -183,6 +184,10 @@ package body HBNF_Grammar is
    --  The line of the last `include` in the file being read; a code block after it, before any
    --  rule, belongs to the end of the file (the included rules come first), not the start.
    Epilogue_After_Line : Natural := 0;
+   --  The blocks (`"""`) the lexer has read.  In the text of a consequence a block is SOH, its number, STX.
+   package Block_Vectors is new Ada.Containers.Vectors (Positive, Part_Vectors.Vector, Part_Vectors."=");
+   Blocks          : Block_Vectors.Vector;
+
    Context_Words   : Word_Vectors.Vector;
    Facts_Seen      : Boolean := False;     --  a fact or a template that reads one
    Scopes_Seen     : Boolean := False;     --  a named scope: `%scope(N)`, `within N`, `%import N`
@@ -1365,54 +1370,270 @@ package body HBNF_Grammar is
 
       --  What follows `=>` or `->`, to the end of the alternative (a line end, `|`, a closing bracket, a `%`
       --  word, a comment), is the consequence: one token of text that the reader splits (CONTEXTS.md section 30).
-      procedure Raw_Consequence (I : in out Natural; Col : in out Natural) is
-      begin
-      declare
-         J      : Natural := I;
-         Depth  : Natural := 0;
-         Quoted : Boolean := False;
-      begin
-         while J <= Text'Last loop
-            declare
-               C : constant Character := Text (J);
+      --  A template may have blocks in it (three or more `"` that end their line, `r` before them for a raw one),
+      --  and strings and blocks go on over the indented lines that begin with one.  Gives_Text: `->` or `->>`.
+      procedure Raw_Consequence (I : in out Natural; Col : in out Natural; Gives_Text : Boolean := False) is
+         Out_Text   : Unbounded_String;
+         J          : Natural := I;
+         Depth      : Natural := 0;
+         Quoted     : Boolean := False;
+         Start_Line : constant Positive := Line;
+         Line_Start : Natural := 0;            --  where the line J is on begins, once it is not the first
+         Blank      : constant Ada.Strings.Maps.Character_Set := Ada.Strings.Maps.To_Set (" " & ASCII.HT);
+
+         function Quotes_At (K : Natural) return Natural is
+            E : Natural := K;
+         begin
+            while E <= Text'Last and then Text (E) = '"' loop
+               E := E + 1;
+            end loop;
+            return E - K;
+         end Quotes_At;
+
+         --  the length of a fence at K that opens a block: three quotes or more and nothing after them on the line
+         function Opens (K : Natural) return Natural is
+            N : constant Natural := (if K <= Text'Last then Quotes_At (K) else 0);
+            E : Natural := K + N;
+         begin
+            if N < 3 or else (K > Text'First and then Text (K - 1) = '"') then
+               return 0;
+            end if;
+            while E <= Text'Last and then Text (E) in ' ' | ASCII.HT | ASCII.CR loop
+               E := E + 1;
+            end loop;
+            return (if E > Text'Last or else Text (E) = ASCII.LF then N else 0);
+         end Opens;
+
+         --  The block whose fence of N quotes is at J: its parts are kept, and J is left after the closing fence.
+         procedure Block (Is_Raw : Boolean; N : Positive) is
+            type Span is record
+               First, Last : Natural;
+               Line        : Positive;
+            end record;
+            package Span_Vectors is new Ada.Containers.Vectors (Positive, Span);
+            Lines        : Span_Vectors.Vector;
+            Parts        : Part_Vectors.Vector;
+            Lit          : Unbounded_String;
+            Open_Line    : constant Positive := Line;
+            Margin_First : Natural;
+            Margin_Last  : Natural;
+            Chomp        : Boolean := False;
+            K            : Natural := J + N;
+
+            procedure Flush is
             begin
-               if Quoted then
-                  exit when C in ASCII.LF | ASCII.CR;
-                  if C = '\' and then J < Text'Last and then Text (J + 1) not in ASCII.LF | ASCII.CR then
-                     J := J + 1;          --  `\"` does not close the string
-                  elsif C = '"' then
-                     Quoted := False;
-                  end if;
-               elsif C = '"' then
-                  Quoted := True;
-               elsif C = '(' then
-                  Depth := Depth + 1;
-               elsif C = ')' then
-                  exit when Depth = 0;
-                  Depth := Depth - 1;
-               else
-                  exit when C in ASCII.LF | ASCII.CR | '|' | ']' | '%' | ';';
+               if Length (Lit) > 0 then
+                  Parts.Append (Template_Part'(Kind => Part_Lit, Text => Lit, others => <>));
+                  Lit := Null_Unbounded_String;
                end if;
+            end Flush;
+
+            procedure Splice (Inner : String; Indent : String; Alone : Boolean; Newline : Boolean; At_Line : Positive) is
+            begin
+               Flush;
+               --  what is in it is read by the reader, which knows the tags
+               Parts.Append (Template_Part'(Kind => Part_Tag, Text => To_Unbounded_String (Inner), Arg => Null_Unbounded_String,
+                                            Indent => To_Unbounded_String (Indent), Standalone => Alone,
+                                            Newline => Newline, Line => At_Line));
+            end Splice;
+         begin
+            while K <= Text'Last and then Text (K) /= ASCII.LF loop
+               K := K + 1;
+            end loop;
+            K := K + 1;
+            loop
+               if K > Text'Last then
+                  Fail (Integer'Image (Open_Line) & ": the block opened with " & [1 .. N => '"'] & " is not closed");
+               end if;
+               Line := Line + 1;
+               declare
+                  E : Natural := K;
+                  W : Natural := K;
+               begin
+                  while E <= Text'Last and then Text (E) /= ASCII.LF loop
+                     E := E + 1;
+                  end loop;
+                  while W < E and then Text (W) in ' ' | ASCII.HT loop
+                     W := W + 1;
+                  end loop;
+                  --  the closing fence; `-"""` leaves out the block's last line feed
+                  Chomp := W < E and then Text (W) = '-' and then Quotes_At (W + 1) = N;
+                  if Chomp or else (W < E and then Quotes_At (W) = N) then
+                     Margin_First := K;
+                     Margin_Last := W - 1;
+                     Line_Start := K;
+                     J := W + N + (if Chomp then 1 else 0);
+                     exit;
+                  end if;
+                  Lines.Append (Span'(K, (if E > K and then Text (E - 1) = ASCII.CR then E - 2 else E - 1), Line));
+                  K := E + 1;
+               end;
+            end loop;
+            for Index in Lines.First_Index .. Lines.Last_Index loop
+               declare
+                  L       : constant Span := Lines (Index);
+                  Is_Last : constant Boolean := Index = Lines.Last_Index;
+                  Margin  : constant String := Text (Margin_First .. Margin_Last);
+                  Ends    : constant String := (if Is_Last and then Chomp then "" else [1 => ASCII.LF]);
+               begin
+                  if (for all C of Text (L.First .. L.Last) => C in ' ' | ASCII.HT) then
+                     Append (Lit, Ends);
+                  else
+                     if L.Last - L.First + 1 < Margin'Length
+                       or else Text (L.First .. L.First + Margin'Length - 1) /= Margin
+                     then
+                        Fail (Integer'Image (L.Line)
+                              & ": this line of a block is indented less than the fence that closes the block");
+                     end if;
+                     declare
+                        Body_Text : constant String := Text (L.First + Margin'Length .. L.Last);
+                        S         : Natural := Body_Text'First;
+                        T         : Natural := Body_Text'Last;
+                        At_K      : Natural := Body_Text'First;
+
+                        --  the `}` that ends the splice that begins at From
+                        function Closer (From : Natural) return Natural is
+                        begin
+                           for Q in From + 2 .. Body_Text'Last loop
+                              if Body_Text (Q) = '}' then
+                                 return Q;
+                              end if;
+                           end loop;
+                           Fail (Integer'Image (L.Line) & ": `%{` has no `}` on its line");
+                        end Closer;
+
+                        function Has (From : Natural; Word : String) return Boolean is
+                          (From + Word'Length - 1 <= Body_Text'Last
+                           and then Body_Text (From .. From + Word'Length - 1) = Word);
+                     begin
+                        while S <= T and then Body_Text (S) in ' ' | ASCII.HT loop
+                           S := S + 1;
+                        end loop;
+                        while T >= S and then Body_Text (T) in ' ' | ASCII.HT loop
+                           T := T - 1;
+                        end loop;
+                        if Is_Raw then
+                           Append (Lit, Body_Text & Ends);
+                        elsif Has (S, "%{") and then Closer (S) = T then
+                           Splice (Body_Text (S + 2 .. T - 1), Body_Text (Body_Text'First .. S - 1), True,
+                                   Ends /= "", L.Line);
+                        else
+                           while At_K <= Body_Text'Last loop
+                              if Has (At_K, "%%{") then
+                                 Append (Lit, "%{");
+                                 At_K := At_K + 3;
+                              elsif Has (At_K, "%{") then
+                                 declare
+                                    C : constant Natural := Closer (At_K);
+                                 begin
+                                    Splice (Body_Text (At_K + 2 .. C - 1), "", False, True, L.Line);
+                                    At_K := C + 1;
+                                 end;
+                              else
+                                 Append (Lit, Body_Text (At_K));
+                                 At_K := At_K + 1;
+                              end if;
+                           end loop;
+                           Append (Lit, Ends);
+                        end if;
+                     end;
+                  end if;
+               end;
+            end loop;
+            Flush;
+            Blocks.Append (Parts);
+            declare
+               Number : constant String := Natural'Image (Natural (Blocks.Length));
+            begin
+               Append (Out_Text, String'(ASCII.SOH & Number (Number'First + 1 .. Number'Last) & ASCII.STX));
             end;
-            J := J + 1;
+         end Block;
+
+         --  J is at the end of a line: does the template go on?  Then J is moved to it.
+         function Goes_On return Boolean is
+            So_Far : constant String := Ada.Strings.Fixed.Trim (To_String (Out_Text), Blank, Blank);
+            K      : Natural := J;
+            W      : Natural;
+         begin
+            if Depth > 0 or else So_Far = ""
+              or else not (Gives_Text or else So_Far (So_Far'Last) in '"' | ASCII.STX)
+            then
+               return False;
+            end if;
+            if K <= Text'Last and then Text (K) = ASCII.CR then
+               K := K + 1;
+            end if;
+            if K > Text'Last or else Text (K) /= ASCII.LF then
+               return False;
+            end if;
+            K := K + 1;
+            W := K;
+            while W <= Text'Last and then Text (W) in ' ' | ASCII.HT loop
+               W := W + 1;
+            end loop;
+            if W = K or else W > Text'Last
+              or else not (Text (W) = '"' or else (Text (W) = 'r' and then Opens (W + 1) > 0))
+            then
+               return False;
+            end if;
+            Line := Line + 1;
+            Line_Start := K;
+            J := W;
+            Append (Out_Text, ' ');
+            return True;
+         end Goes_On;
+      begin
+         loop
+            while J <= Text'Last loop
+               declare
+                  C : constant Character := Text (J);
+               begin
+                  if Quoted then
+                     exit when C in ASCII.LF | ASCII.CR;
+                     if C = '\' and then J < Text'Last and then Text (J + 1) not in ASCII.LF | ASCII.CR then
+                        Append (Out_Text, C);
+                        J := J + 1;          --  `\"` does not close the string
+                     elsif C = '"' then
+                        Quoted := False;
+                     end if;
+                  elsif C = '"' and then Opens (J) > 0 then
+                     Block (False, Opens (J));
+                     goto Next_Character;
+                  elsif C = 'r' and then J > Text'First and then Text (J - 1) in ' ' | ASCII.HT | ASCII.LF
+                    and then Opens (J + 1) > 0
+                  then
+                     J := J + 1;
+                     Block (True, Opens (J));
+                     goto Next_Character;
+                  elsif C = '"' then
+                     Quoted := True;
+                  elsif C = '(' then
+                     Depth := Depth + 1;
+                  elsif C = ')' then
+                     exit when Depth = 0;
+                     Depth := Depth - 1;
+                  else
+                     exit when C in ASCII.LF | ASCII.CR | '|' | ']' | '%' | ';';
+                  end if;
+                  Append (Out_Text, Text (J));
+                  J := J + 1;
+               end;
+               <<Next_Character>>
+            end loop;
+            exit when Quoted or else not Goes_On;
          end loop;
          declare
-            First : Natural := I;
-            Last  : Natural := J - 1;
+            Whole    : constant String := Ada.Strings.Fixed.Trim (To_String (Out_Text), Blank, Blank);
+            End_Line : constant Positive := Line;
          begin
-            while First <= Last and then Text (First) in ' ' | ASCII.HT loop
-               First := First + 1;
-            end loop;
-            while Last >= First and then Text (Last) in ' ' | ASCII.HT loop
-               Last := Last - 1;
-            end loop;
-            if First <= Last then
-               Emit (T_Raw, Text (First .. Last));
+            if Whole /= "" then
+               Line := Start_Line;
+               Emit (T_Raw, Whole);
+               Line := End_Line;
             end if;
          end;
-         Col := Col + (J - I);
+         Col := (if Line_Start = 0 then Col + (J - I) else J - Line_Start + 1);
          I := J;
-      end;
       end Raw_Consequence;
 
       --  The index of the bracket that closes the one at From (`(`, `[`),
@@ -2264,11 +2485,11 @@ package body HBNF_Grammar is
                if I + 1 < Text'Last and then Text (I + 1) = '>' and then Text (I + 2) = '>' then
                   --  `->>`: the tree is as if what follows had matched
                   Emit (T_Tree);  I := I + 3;  Col := Col + 3;
-                  Raw_Consequence (I, Col);
+                  Raw_Consequence (I, Col, Gives_Text => True);
                elsif I < Text'Last and then Text (I + 1) = '>' then
                   --  `->`: the rule yields the text of what follows
                   Emit (T_Yield);  I := I + 2;  Col := Col + 2;
-                  Raw_Consequence (I, Col);
+                  Raw_Consequence (I, Col, Gives_Text => True);
                else
                   Emit (T_Dash);   I := I + 1;  Col := Col + 1;
                end if;
@@ -6320,17 +6541,36 @@ package body HBNF_Grammar is
          Facts_Seen := True;
       end Add_Context;
 
+      --  a consequence as an error shows it: a block is not repeated
+      function Shown_Text (Item : String) return String is
+         R        : Unbounded_String;
+         In_Block : Boolean := False;
+      begin
+         for C of Item loop
+            if C = ASCII.SOH then
+               In_Block := True;
+               Append (R, """""""...""""""");
+            elsif C = ASCII.STX then
+               In_Block := False;
+            elsif not In_Block then
+               Append (R, C);
+            end if;
+         end loop;
+         return To_String (R);
+      end Shown_Text;
+
       --  `tag.attr`: the tag kept in this alternative, and an attribute name
-      procedure Check_Fact_Ref (Ref : String; Item : String) is
-         D : constant Natural := Find_Outside (Ref, ".");
+      procedure Check_Fact_Ref (Ref : String; Item : String; Prefix : String := "") is
+         D     : constant Natural := Find_Outside (Ref, ".");
+         At_It : constant String := (if Prefix = "" then Where else Prefix);
       begin
          if D = 0 or else D = Ref'First or else D = Ref'Last
            or else not (for all Ch of Ref (D + 1 .. Ref'Last) => Name_Char (Ch))
          then
-            Fail (Where & "`=> " & Item & "`: `" & Ref & "` is not `tag.attribute`");
+            Fail (At_It & "`=> " & Item & "`: `" & Ref & "` is not `tag.attribute`");
          end if;
          if not Tag_Bound (Ref (Ref'First .. D - 1)) then
-            Fail (Where & "`=> " & Item & "`: no `as " & Ref (Ref'First .. D - 1)
+            Fail (At_It & "`=> " & Item & "`: no `as " & Ref (Ref'First .. D - 1)
                   & "` stands earlier in this alternative");
          end if;
          Add_Context (Ref (D + 1 .. Ref'Last));
@@ -6389,17 +6629,50 @@ package body HBNF_Grammar is
 
       --  A template (CONTEXTS.md section 30): strings, tags the alternative kept, `tag.attribute` facts
       --  and `function(tag)` calls of the grammar's own code, side by side, taken apart.
-      function Parse_Template (T : String; Item : String) return Part_Vectors.Vector is
+      function Parse_Template (T : String; Item : String; Prefix : String) return Part_Vectors.Vector is
          Parts : Part_Vectors.Vector;
          K     : Natural := T'First;
          procedure Add (Kind : Part_Kind; Text : String; Arg : String := "") is
          begin
-            Parts.Append (Template_Part'(Kind, To_Unbounded_String (Text), To_Unbounded_String (Arg)));
+            Parts.Append (Template_Part'(Kind => Kind, Text => To_Unbounded_String (Text), Arg => To_Unbounded_String (Arg),
+                                         others => <>));
          end Add;
       begin
          while K <= T'Last loop
             if T (K) in ' ' | ASCII.HT then
                K := K + 1;
+            elsif T (K) = ASCII.SOH then
+               declare
+                  E : Natural := K + 1;
+               begin
+                  while E <= T'Last and then T (E) /= ASCII.STX loop
+                     E := E + 1;
+                  end loop;
+                  if E > T'Last or else E = K + 1 or else not (for all C of T (K + 1 .. E - 1) => C in '0' .. '9') then
+                     Fail (Prefix & "`=> " & Item & "`: a control character in the template");
+                  end if;
+                  for Raw of Blocks (Positive'Value (T (K + 1 .. E - 1))) loop
+                     if Raw.Kind = Part_Lit then
+                        Parts.Append (Raw);
+                     else
+                        declare
+                           Inner : constant String := Trim_Blanks (To_String (Raw.Text));
+                           Shown : constant String := "%{" & Inner & "}";
+                           At_It : constant String := Integer'Image (Raw.Line) & ": ";
+                           One   : constant Part_Vectors.Vector := Parse_Template (Inner, Shown, At_It);
+                        begin
+                           if Natural (One.Length) /= 1 or else One.First_Element.Kind = Part_Lit then
+                              Fail (At_It & "`" & Shown & "`: a splice is a tag, `tag.attribute` or `function(tag)`");
+                           end if;
+                           Parts.Append (Template_Part'(Kind => One.First_Element.Kind, Text => One.First_Element.Text,
+                                                        Arg => One.First_Element.Arg, Indent => Raw.Indent,
+                                                        Standalone => Raw.Standalone, Newline => Raw.Newline,
+                                                        Line => Raw.Line));
+                        end;
+                     end if;
+                  end loop;
+                  K := E + 1;
+               end;
             elsif T (K) = '"' then
                K := K + 1;
                declare
@@ -6412,7 +6685,7 @@ package body HBNF_Grammar is
                      K := K + 1;
                   end loop;
                   if K > T'Last then
-                     Fail (Where & "`=> " & Item & "`: a string in the template is not closed");
+                     Fail (Prefix & "`=> " & Item & "`: a string in the template is not closed");
                   end if;
                   Add (Part_Lit, Unescape (T (S .. K - 1)));
                   K := K + 1;
@@ -6425,7 +6698,7 @@ package body HBNF_Grammar is
                      K := K + 1;
                   end loop;
                   if K = S then
-                     Fail (Where & "`=> " & Item & "`: a template is strings, tags kept with `as`, "
+                     Fail (Prefix & "`=> " & Item & "`: a template is strings, tags kept with `as`, "
                            & "`tag.attribute` facts and `function(tag)` calls, side by side");
                   end if;
                   if K <= T'Last and then T (K) = '(' then
@@ -6436,7 +6709,7 @@ package body HBNF_Grammar is
                            E := E + 1;
                         end loop;
                         if E > T'Last then
-                           Fail (Where & "`=> " & Item & "`: `" & T (S .. K - 1) & "(` is not closed");
+                           Fail (Prefix & "`=> " & Item & "`: `" & T (S .. K - 1) & "(` is not closed");
                         end if;
                         --  one tag, or several, with commas: `copy_text(N, R)`
                         declare
@@ -6451,7 +6724,7 @@ package body HBNF_Grammar is
                                  end if;
                                  Append (Args, Trim_Blanks (A (B .. Q - 1)));
                                  if Trim_Blanks (A (B .. Q - 1)) = "" then
-                                    Fail (Where & "`=> " & Item & "`: `" & T (S .. K - 1)
+                                    Fail (Prefix & "`=> " & Item & "`: `" & T (S .. K - 1)
                                           & "(...)` takes tags kept earlier in this alternative with `as`");
                                  end if;
                                  B := Q + 1;
@@ -6470,7 +6743,7 @@ package body HBNF_Grammar is
                            if D = W'First or else D = W'Last
                              or else not (for all Ch of W (D + 1 .. W'Last) => Name_Char (Ch))
                            then
-                              Fail (Where & "`=> " & Item & "`: `" & W & "` is not `tag.attribute`");
+                              Fail (Prefix & "`=> " & Item & "`: `" & W & "` is not `tag.attribute`");
                            end if;
                            Add (Part_Fact, W (W'First .. D - 1), W (D + 1 .. W'Last));
                         else
@@ -6488,16 +6761,19 @@ package body HBNF_Grammar is
       procedure Check_Parts (Parts : Part_Vectors.Vector; Item : String) is
       begin
          for Part of Parts loop
+            declare
+               At_It : constant String := (if Part.Line = 0 then Where else Integer'Image (Part.Line) & ": ");
+            begin
             case Part.Kind is
                when Part_Lit =>
                   null;
                when Part_Tag =>
                   if not Tag_Bound (To_String (Part.Text)) then
-                     Fail (Where & "`=> " & Item & "`: no `as " & To_String (Part.Text)
+                     Fail (At_It & "`=> " & Item & "`: no `as " & To_String (Part.Text)
                            & "` stands earlier in this alternative");
                   end if;
                when Part_Fact =>
-                  Check_Fact_Ref (To_String (Part.Text) & "." & To_String (Part.Arg), Item);
+                  Check_Fact_Ref (To_String (Part.Text) & "." & To_String (Part.Arg), Item, At_It);
                when Part_Call =>
                   declare
                      A : constant String := To_String (Part.Arg);
@@ -6506,7 +6782,7 @@ package body HBNF_Grammar is
                      for Q in A'First .. A'Last + 1 loop
                         if Q > A'Last or else A (Q) = ',' then
                            if not Tag_Bound (A (B .. Q - 1)) then
-                              Fail (Where & "`=> " & Item & "`: `" & To_String (Part.Text)
+                              Fail (At_It & "`=> " & Item & "`: `" & To_String (Part.Text)
                                     & "(...)` takes tags kept earlier in this alternative with `as`");
                            end if;
                            B := Q + 1;
@@ -6514,15 +6790,51 @@ package body HBNF_Grammar is
                      end loop;
                   end;
             end case;
+            end;
          end loop;
       end Check_Parts;
 
       function Checked_Template (T : String; Item : String) return Part_Vectors.Vector is
-         Parts : constant Part_Vectors.Vector := Parse_Template (T, Item);
+         Parts : constant Part_Vectors.Vector := Parse_Template (T, Shown_Text (Item), Where);
       begin
-         Check_Parts (Parts, Item);
+         Check_Parts (Parts, Shown_Text (Item));
          return Parts;
       end Checked_Template;
+
+      --  A template for the backends that read it as one line (Rust, Zig, Ada): its blocks written as strings and tags.
+      --  What that cannot say (a standalone splice) is refused for them (HBNF_Compilable.Check_Consequences).
+      function One_Line_Form (T : String; Parts : Part_Vectors.Vector) return String is
+         R : Unbounded_String;
+      begin
+         if (for all C of T => C /= ASCII.SOH) then
+            return T;
+         end if;
+         for Part of Parts loop
+            case Part.Kind is
+               when Part_Lit =>
+                  Append (R, '"');
+                  for C of To_String (Part.Text) loop
+                     case C is
+                        when '\' => Append (R, "\\");
+                        when '"' => Append (R, "\""");
+                        when ASCII.LF => Append (R, "\n");
+                        when ASCII.HT => Append (R, "\t");
+                        when ASCII.CR => Append (R, "\r");
+                        when others => Append (R, C);
+                     end case;
+                  end loop;
+                  Append (R, '"');
+               when Part_Tag =>
+                  Append (R, Part.Text);
+               when Part_Fact =>
+                  Append (R, To_String (Part.Text) & "." & To_String (Part.Arg));
+               when Part_Call =>
+                  Append (R, To_String (Part.Text) & "(" & To_String (Part.Arg) & ")");
+            end case;
+            Append (R, ' ');
+         end loop;
+         return Trim_Blanks (To_String (R));
+      end One_Line_Form;
 
       --  `tag.attr += K` / `-= K`: add a numeric delta to the `attr` counter of the name kept as tag
       procedure Fact_Inc_Consequence (Item : String; Sign : Integer; At_Op : Natural) is
@@ -6623,7 +6935,7 @@ package body HBNF_Grammar is
            (new Element'(Kind => Block, Parts => Parts, Min => 1, Max => 1, Op => B_Reread,
                          Ctx => To_Unbounded_String (Hide), Path => To_Unbounded_String (With_Part),
                          Id => (if To_String (T.Text) = ">" then 1 else 0), Look => <>,
-                         Code => To_Unbounded_String (Template)));
+                         Code => To_Unbounded_String (One_Line_Form (Template, Parts))));
       end Reread_Consequence;
 
       --  `->> template`: the tree of the rule is as if the template, parsed by the rule itself, had matched.
@@ -6646,7 +6958,7 @@ package body HBNF_Grammar is
          B.Append
            (new Element'(Kind => Block, Parts => Parts, Min => 1, Max => 1, Op => (if Yield then B_Yield else B_Tree),
                          Ctx => Null_Unbounded_String, Path => Null_Unbounded_String,
-                         Id => 0, Look => <>, Code => To_Unbounded_String (Item)));
+                         Id => 0, Look => <>, Code => To_Unbounded_String (One_Line_Form (Item, Parts))));
       end Tree_Consequence;
 
       procedure One (Item : String) is

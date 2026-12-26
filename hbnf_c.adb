@@ -6921,8 +6921,13 @@ package body HBNF_C is
          begin
             for Part of Parts loop
                declare
-                  W : constant String := To_String (Part.Text);
+                  W  : constant String := To_String (Part.Text);
+                  Sb : constant String := (if Part.Standalone then "v_" else "sb_");   --  where the value goes
+                  In_B : constant String := To_String (Part.Indent);
                begin
+                  if Part.Standalone then
+                     Append (R, Ind & "{ hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();" & LF);
+                  end if;
                   case Part.Kind is
                      when HBNF_Grammar.Part_Lit =>
                         --  by length, so no strlen when the parser runs, and in pieces, so that no string literal
@@ -6942,12 +6947,12 @@ package body HBNF_C is
                            end loop;
                         end;
                      when HBNF_Grammar.Part_Tag =>
-                        Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&sb_, p, " else "hbnf_sb_tag (&sb_, p->text, ")
+                        Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&" & Sb & ", p, " else "hbnf_sb_tag (&" & Sb & ", p->text, ")
                           & Tg (W) & ");" & LF);
                      when HBNF_Grammar.Part_Fact =>
-                        Append (R, Ind & "{ const char *v_; size_t vn_; if (hbnf_fact_get (CTX_"
+                        Append (R, Ind & "{ const char *fv_; size_t vn_; if (hbnf_fact_get (CTX_"
                           & C_Ident_Lower (To_String (Part.Arg)) & ", " & Tg (W)
-                          & ", &v_, &vn_)) hbnf_sb_add (&sb_, v_, vn_); }" & LF);
+                          & ", &fv_, &vn_)) hbnf_sb_add (&" & Sb & ", fv_, vn_); }" & LF);
                      when HBNF_Grammar.Part_Call =>
                         declare
                            Arg   : constant String := To_String (Part.Arg);
@@ -6978,11 +6983,15 @@ package body HBNF_C is
                                  B := Q + 1;
                               end if;
                            end loop;
-                           Append (R, Ind & "{ " & To_String (Made) & "hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = "
+                           Append (R, Ind & "{ " & To_String (Made) & "hbnf_tpl_base = " & Sb & ".n; hbnf_tpl_text = p->text; char *r_ = "
                              & W & " (" & To_String (Args)
-                             & "); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); }" & To_String (Unmake) & " }" & LF);
+                             & "); if (r_) { hbnf_sb_add (&" & Sb & ", r_, strlen (r_)); free (r_); }" & To_String (Unmake) & " }" & LF);
                         end;
                   end case;
+                  if Part.Standalone then
+                     Append (R, Ind & "  hbnf_sb_add_ind (&sb_, &v_, &a_, """ & C_Escape (In_B) & """, " & Img (In_B'Length)
+                       & ", " & (if Part.Newline then "1" else "0") & "); }" & LF);
+                  end if;
                end;
             end loop;
             return To_String (R);

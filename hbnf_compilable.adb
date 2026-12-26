@@ -1456,6 +1456,28 @@ package body HBNF_Compilable is
          return False;
       end Has_Fancy_Tree;
 
+      --  the line of a part of a block that the one-line form of a template cannot say, 0 where all can be said
+      function C_Block_Line (V : HBNF_Grammar.Element_Vectors.Vector) return Natural is
+         use type HBNF_Grammar.Part_Kind;
+      begin
+         for E of V loop
+            if E.Kind = HBNF_Grammar.Block then
+               for P of E.Parts loop
+                  if P.Standalone
+                    or else (P.Kind = HBNF_Grammar.Part_Lit
+                             and then (for some C of To_String (P.Text) =>
+                                         C < ' ' and then C not in ASCII.LF | ASCII.HT | ASCII.CR))
+                  then
+                     return Natural'Max (P.Line, 1);
+                  end if;
+               end loop;
+            elsif E.Kind = HBNF_Grammar.Group and then C_Block_Line (E.Items) > 0 then
+               return C_Block_Line (E.Items);
+            end if;
+         end loop;
+         return 0;
+      end C_Block_Line;
+
       function Has_Tree (V : HBNF_Grammar.Element_Vectors.Vector) return Boolean is
       begin
          for E of V loop
@@ -1472,6 +1494,11 @@ package body HBNF_Compilable is
          return;
       end if;
       for R of Rules loop
+         if C_Block_Line (R.Pattern) > 0 then
+            raise Parse_Error with
+              Integer'Image (C_Block_Line (R.Pattern)) & ": rule `" & To_String (R.Name) & "` has a block with a splice on a "
+              & "line of its own, or a control character, which only the C backend generates";
+         end if;
          if Has_Other (R.Pattern) then
             raise Parse_Error with
               "rule `" & To_String (R.Name) & "` has a consequence on a context, a fact or a rewrite (`=> set += tag`, `=> template`), "

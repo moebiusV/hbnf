@@ -1,0 +1,10 @@
+; `->>` with a block: the tree is as if the text of the block had matched.  Its last line feed is left out (`-"""`):
+; with one, the rule could not read it.
+prefix none
+whitespace none
+cond = name as A "=" num as B          ->> """
+                                           %{A} > %{B}
+                                           -"""
+     | name " > " num
+name = 1*0x61..0x7A
+num  = 1*0x30..0x39

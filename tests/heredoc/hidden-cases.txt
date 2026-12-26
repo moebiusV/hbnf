@@ -1,0 +1,4 @@
+ok	<go a>
+ok	<go abc>
+bad	<a>
+bad	!

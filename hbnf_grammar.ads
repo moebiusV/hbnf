@@ -320,6 +320,11 @@ package HBNF_Grammar is
       Kind   : Part_Kind := Part_Lit;
       Text   : Unbounded_String;
       Arg    : Unbounded_String;
+      --  a splice of a block that has its line to itself: what is before it, and whether the line's line feed is kept
+      Indent     : Unbounded_String;
+      Standalone : Boolean := False;
+      Newline    : Boolean := True;
+      Line       : Natural := 0;            --  in a block, its line; 0 elsewhere
    end record;
 
    package Part_Vectors is new Ada.Containers.Vectors (Positive, Template_Part);

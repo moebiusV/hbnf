@@ -1,0 +1,7 @@
+ok	GO ab;
+ok	GO ab;GO cd;
+ok	REWIND ab;
+ok	{\n    ab\n}\n
+bad	{\n  ab\n}\n
+bad	GO ;
+bad	REWIND 1;

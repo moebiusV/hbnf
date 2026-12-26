@@ -1,0 +1,17 @@
+; `hiding` through a splice that is indented.  The inner match hides the name it copies; the outer match then copies
+; that text two columns further on.  The name stays hidden only if what was noted of where the text came from moves
+; with the indent: were it not, `not in hidden` would read the name and make it `!`, which nothing reads.
+prefix none
+whitespace none
+doc   = *item
+item  = "<" inner as M ">"           => """
+                                          %{M}
+                                        -"""
+      | " "
+      | name not in hidden as X      => "!"
+      | name
+inner = "go " name as N              => """
+                                        %{N}
+                                        -""" hiding N
+      | name
+name  = 1*0x61..0x7A
