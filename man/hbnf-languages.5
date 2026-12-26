@@ -221,11 +221,22 @@ and each rule's code,
 .BR "(action " name " """ code """)" ;
 and
 .BI "(walk\-acts " own|hosted " """ type """ " " root )
-comes last, of which the pass makes
+comes last.
+The pass
+.B nodes
+adds a copy of the types to it,
+.BI "(a " types ) \fR,
+of which the first pass makes
 .B (rs\-acts
 with one
 .B act
-for each struct and list entry: the calls its fields lead to, then the rule's own code.
+for each struct and list entry: a call for each field, then the rule's own code.
+A call is
+.B (b
+through a box, or
+.BI "(c " "name end end_fn expr" " list|one)" \fR,
+.I end
+being the name reached through rules that are one other name; the second pass says from its sets which function it calls, if any.
 .PP
 With
 .BR \-\-ast ,

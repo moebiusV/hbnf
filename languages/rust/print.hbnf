@@ -5,6 +5,9 @@ prefix none
 whitespace ws
 ; the nodes of the walk by the names of their rules: structs, entries of lists, and lists of structs (with `.elem`)
 context structs
+context walked
+context seqwalk
+context seqact
 context entries
 context seqs
 {
@@ -268,7 +271,7 @@ static char *rs_aliased(const char *b, size_t bn, const char *s, size_t n) {
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = plain | bits | alias | list | struct | entry | none | walk | writer | scan-body | lit-body | lbody | lhead | ltail | lnone | qseq | qalt | qin | qleft | qacore | qacall | qaexcept | qunion | qvalued | acts | ast | support | qwrap | qnames | "(" op *value *form ")"
+form    = plain | bits | alias | list | struct | entry | none | walk | writer | scan-body | lit-body | lbody | lhead | ltail | lnone | qseq | qalt | qin | qleft | qacore | qacall | qaexcept | qunion | qvalued | acts | wfact | ast | support | qwrap | qnames | "(" op *value *form ")"
 alias   = "(" "rs" sym as N "alias" sym as B string as T ")"     -> "\001" N "\002" rs_aliased(B, T) "\003"
 list    = "(" "rs" sym as N "list" sym as B string as T ")"      -> "\001" N "\002pub type " B " = Vec<" rs_unq(T) ">;\003"
 struct  = "(" "rs" sym as N "struct" sym as B *f as F ")"        -> "\001" N "\002#[derive(Default)]\npub struct " B " {\n" rs_fields(F) "}\003"
@@ -1177,11 +1180,20 @@ anode   = "(" "act" sym as F sym as T "(" "calls" *call as C ")" *own as U ")"
              """
 own     = "(" "line" ")"                  -> "    h.line = bnf_line(h.text, n._pos);\n"
         | "(" "user" string as S ")"      -> "    {" rs_str(S) "}\n"
-call    = "(" "ab" string as X sym as T ")"    -> "    if let Some(c) = &" rs_unq(X) " { bnf_act_" T "(c, h)?; }\n"
-        | "(" "awl" string as X sym as T ")"   -> "    for e in &" rs_unq(X) " { walk_" T "(e, h)?; }\n"
-        | "(" "aw" string as X sym as T ")"    -> "    walk_" T "(&" rs_unq(X) ", h)?;\n"
-        | "(" "asl" string as X sym as T ")"   -> "    for e in &" rs_unq(X) " { bnf_act_" T "(e, h)?; }\n"
-        | "(" "as" string as X sym as T ")"    -> "    bnf_act_" T "(&" rs_unq(X) ", h)?;\n"
+; a call: through a box, to the walk of a bit rule, or to the struct, the entries or the list the name ends at
+call    = "(" "b" string as X sym as T ")"                                  -> "    if let Some(c) = &" rs_unq(X) " { bnf_act_" T "(c, h)?; }\n"
+        | "(" "c" sym in walked as N sym sym string as X "list" ")"          -> "    for e in &" rs_unq(X) " { walk_" N "(e, h)?; }\n"
+        | "(" "c" sym in walked as N sym sym string as X "one" ")"           -> "    walk_" N "(&" rs_unq(X) ", h)?;\n"
+        | "(" "c" sym sym in structs sym as S string as X "list" ")"         -> "    for e in &" rs_unq(X) " { bnf_act_" S "(e, h)?; }\n"
+        | "(" "c" sym sym in structs sym as S string as X "one" ")"          -> "    bnf_act_" S "(&" rs_unq(X) ", h)?;\n"
+        | "(" "c" sym sym in entries sym as S string as X sym ")"            -> "    for e in &" rs_unq(X) " { bnf_act_" S "_entry(e, h)?; }\n"
+        | "(" "c" sym sym in seqwalk as E sym string as X sym ")"            -> "    for e in &" rs_unq(X) " { walk_" E.walk "(e, h)?; }\n"
+        | "(" "c" sym sym in seqact as E sym string as X sym ")"             -> "    for e in &" rs_unq(X) " { bnf_act_" E.act "(e, h)?; }\n"
+        | "(" "c" sym sym in seqs as E   sym string as X sym ")"             -> "    for e in &" rs_unq(X) " { bnf_act_" E.act "(e, h)?; }\n"
+        | "(" "c" sym sym sym string sym ")"                                 -> ""
+; what the walk of the actions is told ahead of it
+wfact   = "(" "walked" wkname ")" %bind walked += wkname
+wkname  = sym
 ; --ast: the tree as nodes, with what they hold, a walker and a dump
 ast     = "(" "rs-ast" "(" "variants" *av as V ")" "(" "kinds" *aknd as K ")" "(" "hasalt" *aa as A ")" "(" "altnames" *an as N ")"
           "(" "kids" *akids as B ")" *atail as T ")"
@@ -1416,8 +1428,11 @@ vtrait  = "(" "t" "s" sname sym as F sym as T ")" %bind structs += sname   -> " 
 sname   = sym
 ename   = sym
 ; a list of one rule leads somewhere when that rule is a struct
-wseq    = "(" "q" sym as N sym in structs sym as E ")" => seqs += N, N.elem = E
-        | "(" "q" sym sym sym ")"
+wseq    = "(" "q" sym as N sym in walked as E sym sym sym ")" => seqwalk += N, N.walk = E
+        | "(" "q" sym as N sym in structs sym as E sym in structs sym as G ")" => seqs += N, N.elem = E, N.act = G
+        | "(" "q" sym as N sym in structs sym as E sym sym sym ")" => seqs += N, N.elem = E
+        | "(" "q" sym as N sym sym sym in structs sym as G ")" => seqact += N, N.act = G
+        | "(" "q" sym sym sym sym sym ")"
 ftrait  = "(" "t" sym sym sym as F sym as T ")"   -> "    fn fold_" F "(&mut self, n: " T ") -> " T " { n }\n"
 ; a node none of whose members leads to another, or else the walk into those that do
 wnode   = "(" "w" sym as F sym as T wnames "(" "visit" *lm ")" "(" "fold" *lm ")" ")"
