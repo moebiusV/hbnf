@@ -1,0 +1,64 @@
+.TH HBNF-PROJECT 5 "2026-12-26" hbnf "File Formats"
+.SH NAME
+project.conf \- the description of a project that the hbnf builders read
+.SH SYNOPSIS
+.nf
+project "\fIname\fR"
+version "\fIversion\fR"
+language c
+parser "\fIgrammar\fR.hbnf" in "\fIsource\fR.c"
+source "\fIsource\fR.c"
+.fi
+.SH DESCRIPTION
+The grammar is
+.IR builders/project.hbnf .
+.B project,
+.B version
+and
+.B language
+are written once, in that order.
+.B parser
+and
+.B source
+follow, in any order, at least one of them.
+A
+.B #
+begins a comment.
+A name is letters, digits,
+.B _
+and
+.BR \- ;
+a file is in the same directory, without a path.
+.TP
+.BI "language " c | rust
+The language of the parsers.
+.TP
+.BI "parser """ grammar ".hbnf"" in """ source ".c"""
+A grammar, and the one source file that includes the parser made of it
+.RI ( grammar .c,
+committed with the project).
+The entry points
+.B parse_text
+and
+.B parse_text_n
+of that object are renamed
+.IB grammar _parse_text
+and
+.IB grammar _parse_text_n ,
+with
+.B \-
+in the name written
+.BR _ ,
+so that a program may hold several parsers.
+.TP
+.BI "source """ source ".c"""
+Any other source file.
+.SH BUILDERS
+.B hbnf\-make
+.RI [ file ]
+writes the Makefile to standard output, for
+.B language c
+only.
+The Makefile builds without hbnf;
+.B make regen\-parsers
+makes the parsers again from the grammars.

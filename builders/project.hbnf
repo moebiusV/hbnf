@@ -1,0 +1,23 @@
+; builders/project.hbnf -- project.conf, the description every builder reads.  A builder includes this and says what each
+; statement yields.
+;
+;     project "calc"                      the program's name
+;     version "0.1"
+;     language c                          the language of the parsers: c or rust
+;     parser "calc.hbnf" in "main.c"      a grammar, and the one source file that includes its parser
+;     source "util.c"                     any other source file
+;
+; The first three are written once, in that order.  `parser` and `source` follow, in any order, at least one of them.
+; `#` begins a comment.  A name is letters, digits, `_` and `-`; a file is a name with its extension, in this directory.
+
+comment   = "#" *comment-char
+comment-char = 0x01..0x09 | 0x0B..0x10FFFF
+ws        = 0x20 | 0x09 | 0x0D | 0x0A | comment
+
+name      = 1*name-char
+name-char = 0x41..0x5A | 0x61..0x7A | 0x30..0x39 | "_" | "-"
+version   = 1*version-char
+version-char = 0x41..0x5A | 0x61..0x7A | 0x30..0x39 | "." | "_" | "-" | "+"
+grammar-file = "\"" name ".hbnf\""
+c-file    = "\"" name ".c\""
+language  = "c" | "rust"

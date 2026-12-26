@@ -1,0 +1,37 @@
+; builders/make/make.hbnf -- project.conf (builders/project.hbnf) rewritten into a Makefile for parsers written in C.
+; The parser made of this file is builders/make/make.c: sh scripts/gen-builders.sh
+prefix none
+whitespace ws
+{
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+/* a quoted file's name without the quotes and the extension; `ident`: as a part of a C name */
+static char *mk_cut(const char *s, size_t n, int ident) {
+    char *r = (char *)malloc(n + 1), *p;
+    size_t i = 0;
+    for (s++, n -= 2; i < n && s[i] != '.'; i++) r[i] = s[i];
+    r[i] = 0;
+    if (ident) for (p = r; *p; p++) if (*p == '-') *p = '_';
+    return r;
+}
+static char *stem(const char *s, size_t n) { return mk_cut(s, n, 0); }
+static char *ident(const char *s, size_t n) { return mk_cut(s, n, 1); }
+static char *unq(const char *s, size_t n) {
+    char *r = (char *)malloc(n - 1);
+    memcpy(r, s + 1, n - 2);
+    r[n - 2] = 0;
+    return r;
+}
+}
+include "../project.hbnf"
+
+makefile  = "project" "\"" name as P "\"" "version" "\"" version as V "\"" "language" "c" items as I
+            -> "# Made from project.conf by the make builder: change that and make this again.\n" "PACKAGE = " P "\nVERSION = " V "\n\n" "CC = cc\nCFLAGS = -std=gnu11 -O2 -Wall\nCPPFLAGS =\nLDFLAGS =\n" "PREFIX = /usr/local\nbindir = $(PREFIX)/bin\nDESTDIR =\nHBNF = hbnf\n\n" "OBJS =\n\n" "all: $(PACKAGE)\n\n" I "$(PACKAGE): $(OBJS)\n\t$(CC) $(LDFLAGS) -o $@ $^\n\n" "install: all\n\tinstall -d $(DESTDIR)$(bindir)\n\tinstall -m 755 $(PACKAGE) $(DESTDIR)$(bindir)/$(PACKAGE)\n\n" "uninstall:\n\trm -f $(DESTDIR)$(bindir)/$(PACKAGE)\n\n" "clean:\n\trm -f $(PACKAGE) $(OBJS) *.new\n\n" "distclean: clean\n\n" ".PHONY: all install uninstall clean distclean regen-parsers\n"
+items     = item as I items as R                         -> I R
+          | item as I                                    -> I
+; a parser is committed as it is: building needs no hbnf, only `make regen-parsers` does
+item      = "parser" grammar-file as G "in" c-file as S
+            -> "OBJS += " stem(S) ".o\n" stem(S) ".o: " unq(S) " " stem(G) ".c\n" stem(S) ".o: CPPFLAGS += -Dparse_text=" ident(G) "_parse_text -Dparse_text_n=" ident(G) "_parse_text_n\n" "regen-parsers: regen-" stem(G) "\n" "regen-" stem(G) ":\n" "\t$(HBNF) " unq(G) " --backend=c > " stem(G) ".c.new\n" "\tmv " stem(G) ".c.new " stem(G) ".c\n\n"
+          | "source" c-file as S                         -> "OBJS += " stem(S) ".o\n\n"
+
