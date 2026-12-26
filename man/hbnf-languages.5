@@ -138,13 +138,17 @@ from
 .B list\-head
 and
 .BR list\-tail .
-A sequence of literals, calls, scans, line starts and ends is
+A sequence is
 .BI "(qseq " "name let type " "(qstep (" qnone|qskip|qback " k) " step ") ...)"
 and comes out as
 .BR seq: \fIname\fR,
 with a mark (byte 004) where the backend puts the number of the run.
-A sequence with any other step is still written by the backend.
-A choice whose sequences are all of that kind is
+The steps are literals, calls and scans, line starts and ends, lookaheads, scopes,
+.BR as ,
+the context tests and changes, and
+.BR same .
+Byte 006 takes a new scope number and byte 007 the number of the last scope not yet ended.
+A choice of sequences is
 .BI "(qalt\-body " "name type " "(qcm " yes|no ") item ...)"
 for a struct alternation, coming out as
 .BR alt: \fIname\fR,

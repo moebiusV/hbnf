@@ -3358,15 +3358,106 @@ package body HBNF_Rust is
 
       --  Whether every step of a run is one languages/rust writes.
       function Simple (Seq : HBNF_IR.Node_Access) return Boolean is
-        (for all S of Seq.Kids => HBNF_IR.Op (S) in "skip" | "lit" | "call" | "scan" | "bol" | "eol");
+        (for all S of Seq.Kids => HBNF_IR.Op (S) in "skip" | "lit" | "call" | "scan" | "bol" | "eol" | "as" | "in-ctx" | "not-in-ctx"
+                                                    | "add" | "remove" | "bind" | "same" | "not" | "ahead" | "scope");
 
       --  The nodes of one run of simple steps, each with what stands before it and the names the backend made for it.  Dst is
       --  what takes the fields; Before, the number of elements of the rule that come before the run.
       procedure Add_Steps (Idx : Positive; Seq : HBNF_IR.Node_Access; Dst : String; Before : Natural; Into : HBNF_IR.Node_Access) is
          use type HBNF_IR.Node_Access;
-         NM   : constant String := To_String (Rules (Idx).Name);
-         Skip : Boolean := False;
-         K    : Natural := Before;
+         NM    : constant String := To_String (Rules (Idx).Name);
+         Skips : constant Boolean := Rules (Idx).Whitespace /= Null_Unbounded_String;
+         Skip  : Boolean := False;
+         K     : Natural := Before;
+         Base  : Natural := 0;        --  the element an `as` or a context test is about: the last one that is neither
+         Base_Blanks : Boolean := False;   --  it is the white space rule itself: those blanks are read where they stand
+         Scopes : Natural := 0;       --  the `scope` steps, ended with the run
+
+         function Node_With (Op : String; A, B, C, D : String := ASCII.NUL & "") return HBNF_IR.Node_Access is
+            F : constant HBNF_IR.Node_Access := HBNF_IR.Make (Op);
+         begin
+            for S of String_Vectors.Vector'([To_Unbounded_String (A), To_Unbounded_String (B), To_Unbounded_String (C),
+                                             To_Unbounded_String (D)]) loop
+               exit when To_String (S) = ASCII.NUL & "";
+               HBNF_IR.Str (F, To_String (S));
+            end loop;
+            return F;
+         end Node_With;
+
+         function Lit_Fn_Of (X : HBNF_IR.Node_Access) return String is
+           ((if HBNF_IR.Has (X, "word") then "p.expect_word" else "p.expect_lit")
+            & (if HBNF_IR.Has (X, "nocase") then "_nocase" else "")
+            & (if not HBNF_IR.Has (X, "word") and then HBNF_IR.Has (X, "boundary") then "_b" else ""));
+
+         --  `!x` / `&x`: the alternatives looked at, each the things it reads, and what a failure calls them.
+         function Look_Step (Look : HBNF_IR.Node_Access) return HBNF_IR.Node_Access is
+            V     : constant HBNF_IR.Node_Access := HBNF_IR.Make (if HBNF_IR.Op (Look) = "not" then "qnot" else "qahead");
+            Head  : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Skips then "qover" else "qhere");
+            Desc  : Unbounded_String;
+            First : Boolean := True;
+         begin
+            HBNF_IR.Add (V, Head);
+            for Alt of Look.Kids loop
+               declare
+                  A    : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qlalt");
+                  Read : Boolean := False;   --  the alternative reads something: it opens a block
+               begin
+                  if not First then
+                     Append (Desc, " or ");
+                  end if;
+                  First := False;
+                  for X of Alt.Kids loop
+                     if HBNF_IR.Op (X) = "skip" then
+                        HBNF_IR.Add (A, HBNF_IR.Make ("qlskip"));
+                     else
+                        if not Read then
+                           HBNF_IR.Add (A, HBNF_IR.Make ("qlopen"));
+                           Read := True;
+                        end if;
+                        if HBNF_IR.Op (X) = "lit" then
+                           Append (Desc, "`" & HBNF_IR.Text (X, 1) & "`");
+                           HBNF_IR.Add (A, Node_With ("qllit", Lit_Fn_Of (X), Rust_Escape (HBNF_IR.Text (X, 1))));
+                        else
+                           declare
+                              Name : constant String := HBNF_IR.Text (X, 1);
+                              Scan : constant String :=
+                                (if HBNF_IR.Op (X) = "scan" then Scan_Call (Name)
+                                 elsif Is_Char_Rule (Rules, Name) then Scan_Sel (Rules, Name) & "(p.text.as_bytes(), p.pos, p.text.len())"
+                                 else "");
+                           begin
+                              Append (Desc, Name);
+                              if Scan /= "" then
+                                 HBNF_IR.Add (A, Node_With ("qlscan", Scan));
+                              elsif Find (Rules, Name) = 0 then
+                                 raise Parse_Error with
+                                   "a lookahead (`!` or `&`) looks at a literal, a rule or "
+                                   & "alternatives of those, and `" & Name & "` is not defined";
+                              else
+                                 --  a phrase rule: parsed and thrown away
+                                 HBNF_IR.Add (A, Node_With ((if Ctx_On then "qlctx" else "qlcall"),
+                                   Rule_Call_Named (NM, Name, HBNF_IR.Quoted_Text (X), Rule_Fn (Rust_Snake (Name)) & "(p)")));
+                              end if;
+                           end;
+                        end if;
+                     end if;
+                  end loop;
+                  if Read then
+                     HBNF_IR.Add (A, HBNF_IR.Make ("qlclose"));
+                  end if;
+                  HBNF_IR.Add (V, A);
+               end;
+            end loop;
+            HBNF_IR.Add (V, Node_With ("qlend", Rust_Escape (To_String (Desc))));
+            return V;
+         end Look_Step;
+
+         --  Where the text the step before matched began: past the white space, unless it was the white space.
+         function From return HBNF_IR.Node_Access is
+            F : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Skips and then not Base_Blanks then "qws" else "qat");
+         begin
+            HBNF_IR.Sym (F, Img (Base));
+            return F;
+         end From;
 
          --  The node of one rule reference, as Put_Name writes it.
          function Name_Step (Step : HBNF_IR.Node_Access) return HBNF_IR.Node_Access is
@@ -3412,37 +3503,111 @@ package body HBNF_Rust is
          end Name_Step;
       begin
          for Step of Seq.Kids loop
-            if HBNF_IR.Op (Step) = "skip" then
-               Skip := True;
-            else
-               declare
-                  F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qstep");
-                  --  what stands before the step: nothing, a skip of white space, or one taken back if the step is empty
-                  G : constant HBNF_IR.Node_Access :=
-                    HBNF_IR.Make (if HBNF_IR.Has (Step, "skip-back-if-empty") then "qback"
-                                  elsif Skip then "qskip" else "qnone");
-                  Op : constant String := HBNF_IR.Op (Step);
-                  V : HBNF_IR.Node_Access;
-               begin
-                  K := K + 1;
-                  Skip := False;
-                  HBNF_IR.Sym (G, Img (K));
-                  HBNF_IR.Add (F, G);
-                  if Op in "bol" | "eol" then
-                     V := HBNF_IR.Make ("q" & Op);
-                  elsif Op = "lit" then
-                     V := HBNF_IR.Make ("qlit");
-                     HBNF_IR.Str (V, (if HBNF_IR.Has (Step, "word") then "p.expect_word" else "p.expect_lit")
-                                     & (if HBNF_IR.Has (Step, "nocase") then "_nocase" else "")
-                                     & (if not HBNF_IR.Has (Step, "word") and then HBNF_IR.Has (Step, "boundary") then "_b" else ""));
-                     HBNF_IR.Str (V, Rust_Escape (HBNF_IR.Text (Step, 1)));
-                  else
-                     V := Name_Step (Step);
-                  end if;
-                  HBNF_IR.Add (F, V);
-                  HBNF_IR.Add (Into, F);
-               end;
+            if HBNF_IR.Op (Step) = "as" then
+               HBNF_IR.Add (Into, Node_With ("qdecl", Rust_Snake (HBNF_IR.Text (Step, 1))));
             end if;
+         end loop;
+         for Pos in Seq.Kids.First_Index .. Seq.Kids.Last_Index loop
+            declare
+               Step : constant HBNF_IR.Node_Access := Seq.Kids (Pos);
+               Op   : constant String := HBNF_IR.Op (Step);
+            begin
+               if Op = "skip" then
+                  Skip := True;
+               else
+                  declare
+                     F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qstep");
+                     --  what stands before the step: nothing, a skip of white space, or one taken back if the step is empty
+                     G : constant HBNF_IR.Node_Access :=
+                       HBNF_IR.Make (if HBNF_IR.Has (Step, "skip-back-if-empty") then "qback"
+                                     elsif Skip then "qskip" else "qnone");
+                     --  whether the place before the step is kept, for an `as` or a test after it
+                     Mark : Boolean := False;
+                     E : HBNF_IR.Node_Access;
+                     V : HBNF_IR.Node_Access;
+                  begin
+                     K := K + 1;
+                     if Op not in "as" | "in-ctx" | "not-in-ctx" then
+                        Base := K;
+                        Base_Blanks := Skips and then not Skip;
+                        declare
+                           Nxt : Natural := Pos + 1;
+                        begin
+                           if Nxt <= Seq.Kids.Last_Index and then HBNF_IR.Op (Seq.Kids (Nxt)) = "skip" then
+                              Nxt := Nxt + 1;
+                           end if;
+                           Mark := Nxt <= Seq.Kids.Last_Index and then HBNF_IR.Op (Seq.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx";
+                        end;
+                     end if;
+                     Skip := False;
+                     E := HBNF_IR.Make (if Mark then "qes" else "qnoes");
+                     if Mark then
+                        HBNF_IR.Sym (E, Img (K));
+                     end if;
+                     HBNF_IR.Add (F, E);
+                     HBNF_IR.Sym (G, Img (K));
+                     HBNF_IR.Add (F, G);
+                     if Op in "bol" | "eol" then
+                        V := HBNF_IR.Make ("q" & Op);
+                     elsif Op = "lit" then
+                        V := Node_With ("qlit", Lit_Fn_Of (Step), Rust_Escape (HBNF_IR.Text (Step, 1)));
+                     elsif Op in "not" | "ahead" then
+                        V := Look_Step (Step);
+                     elsif Op = "scope" then
+                        V := HBNF_IR.Make ("qscope");
+                        Scopes := Scopes + 1;
+                     elsif Op in "in-ctx" | "not-in-ctx" then
+                        V := HBNF_IR.Make ("qtest");
+                        HBNF_IR.Add (V, From);
+                        HBNF_IR.Add (V, Node_With ("qwant", (if Op = "in-ctx" then "!" else ""), Ctx_Const (HBNF_IR.Text (Step, 1)),
+                                                   (if Op = "in-ctx" then "in `" else "not in `"), HBNF_IR.Text (Step, 1)));
+                     elsif Op = "as" then
+                        V := HBNF_IR.Make ("qas");
+                        HBNF_IR.Add (V, From);
+                        HBNF_IR.Add (V, Node_With ("qname", Rust_Snake (HBNF_IR.Text (Step, 1))));
+                     elsif Op in "add" | "remove" then
+                        V := Node_With ("qctxop", (if Op = "add" then "add" else "del"), Ctx_Const (HBNF_IR.Text (Step, 1)),
+                                        Rust_Snake (HBNF_IR.Text (Step, 2)));
+                     elsif Op = "bind" then
+                        declare
+                           Path : constant String := HBNF_IR.Quoted_Text (Step);
+                           R : Unbounded_String := To_Unbounded_String (Dst);
+                           B : Natural := Path'First;
+                        begin
+                           for Q in Path'Range loop
+                              if Path (Q) = '.' then
+                                 Append (R, Rust_Field (Path (B .. Q - 1)) & ".");
+                                 B := Q + 1;
+                              end if;
+                           end loop;
+                           Append (R, Rust_Field (Path (B .. Path'Last)));
+                           V := Node_With ("qbind", To_String (R), Ctx_Const (HBNF_IR.Text (Step, 1)));
+                        end;
+                     elsif Op = "same" then
+                        declare
+                           Tag  : constant String := HBNF_IR.Text (Step, 1);
+                           Pre  : constant String := HBNF_IR.Word_After (Step, "front");
+                           NC   : constant String := (if HBNF_IR.Has (Step, "nocase") then "i" else "");
+                        begin
+                           if Pre = "" then
+                              V := Node_With ("qsame" & NC, Rust_Snake (Tag), Rust_Escape (Tag));
+                           else
+                              V := Node_With ((if HBNF_IR.Has (Step, "word") then "qword" else "qfront") & NC,
+                                              Rust_Snake (Tag), Rust_Escape (Tag), Rust_Escape (Pre));
+                           end if;
+                        end;
+                     else
+                        V := Name_Step (Step);
+                     end if;
+                     HBNF_IR.Add (F, V);
+                     HBNF_IR.Add (Into, F);
+                  end;
+               end if;
+            end;
+         end loop;
+         --  what a `scope` bound ends with the run
+         for Q in 1 .. Scopes loop
+            HBNF_IR.Add (Into, HBNF_IR.Make ("qscend"));
          end loop;
       end Add_Steps;
 
@@ -3726,13 +3891,21 @@ package body HBNF_Rust is
 
       --  The text a language wrote for one or more runs of steps: a mark opens each run, another takes its number.
       function Numbered (Text : String) return String is
-         Res : U;
+         Res  : U;
+         Open : String_Vectors.Vector;   --  the scopes not yet ended, the last one ended first
       begin
          for C of Text loop
             if C = ASCII.ENQ then
                Bref_Seq := Bref_Seq + 1;
             elsif C = ASCII.EOT then
                Append (Res, Img (Bref_Seq));
+            elsif C = ASCII.ACK then
+               Scope_Seq := Scope_Seq + 1;
+               Open.Append (To_Unbounded_String (Img (Scope_Seq)));
+               Append (Res, Img (Scope_Seq));
+            elsif C = ASCII.BEL then
+               Append (Res, To_String (Open.Last_Element));
+               Open.Delete_Last;
             else
                Append (Res, C);
             end if;
