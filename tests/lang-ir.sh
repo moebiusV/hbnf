@@ -25,6 +25,15 @@ if $CLI tests/lang/node-names.hbnf --backend=rust > "$W/names.rs" 2> "$W/names.e
 else
 	echo "lang-ir: FAIL (hbnf --backend=rust on tests/lang/node-names.hbnf)"; tail -3 "$W/names.err"; fail=1
 fi
+#  The constructs of a sequence that few other grammars reach: their Rust must compile.
+for g in tests/lang/elements-*.hbnf; do
+	if ! $CLI "$g" --backend=rust > "$W/el.rs" 2> "$W/el.err"; then
+		echo "lang-ir: FAIL (hbnf --backend=rust on $g)"; tail -3 "$W/el.err"; fail=1
+	elif command -v rustc > /dev/null 2>&1 &&
+	     ! rustc --edition 2021 --crate-type lib -A warnings -o "$W/el.rlib" "$W/el.rs" 2> "$W/el.err"; then
+		echo "lang-ir: FAIL (the Rust of $g does not compile)"; head "$W/el.err"; fail=1
+	fi
+done
 #  An exclusion rule names both rules in quotes.
 if ! $CLI corpus/posix/shell-native.hbnf --backend=rust > "$W/excl.rs" 2> "$W/excl.err" ||
    ! grep -q '` that is not `reserved`"' "$W/excl.rs"; then

@@ -1,0 +1,8 @@
+; Constructs of a sequence that languages/rust writes, run through rustc by tests/lang-ir.sh.
+context seen
+program = %scope 1*( e ";" )
+word = 1*( 0x61..0x7A )
+whitespace = SP
+SP = *0x20
+e = "a" all of ( "x" d ) "." / "b" any of ( d "y" ) "." / "c" ( d "y" "z" ) choose 2 "." / "s" word in seen
+d = "def" word as N => seen += N

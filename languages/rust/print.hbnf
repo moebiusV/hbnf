@@ -166,7 +166,10 @@ static char *rs_indent(const char *s, size_t n, size_t by) {
     size_t i, k;
     rs_add(&t, "", 0);
     for (i = 0; i < n; i++) {
-        if (i == 0 || s[i - 1] == '\n') for (k = 0; k < by; k++) rs_add(&t, " ", 1);
+        if (i == 0 || s[i - 1] == '\n') {
+            for (k = i; k < n && (s[k] == '\005' || s[k] == '\021'); k++) ;
+            if (k < n) for (k = 0; k < by; k++) rs_add(&t, " ", 1);
+        }
         rs_add(&t, s + i, 1);
     }
     return t.s;
@@ -216,6 +219,30 @@ static char *rs_vmin(const char *s, size_t n, const char *id, size_t in) {
         sprintf(r, "  if cnt%.*s < %.*s { return Err(p.fail(\"more of it\")); }\n", (int)in, id, (int)n, s);
     return r;
 }
+/* one step of indentation less: the marks that open and end a run stay where they are */
+static char *rs_dedent(const char *s, size_t n) {
+    rs_text t = { 0, 0, 0 };
+    size_t i = 0, k;
+    rs_add(&t, "", 0);
+    while (i < n) {
+        while (i < n && (s[i] == '\005' || s[i] == '\021')) rs_add(&t, s + i++, 1);
+        for (k = 0; k < 4 && i < n && s[i] == ' '; k++) i++;
+        while (i < n && s[i] != '\n') rs_add(&t, s + i++, 1);
+        if (i < n) rs_add(&t, s + i++, 1);
+    }
+    return t.s;
+}
+/* the two arrays an `all of` keeps, named by the member's own name less its number */
+static char *rs_of_group(const char *s, size_t n, const char *front) {
+    char *g = rs_str(s, n), *cut = strrchr(g, '_'), *r;
+    if (cut) *cut = 0;
+    r = (char *)malloc(strlen(g) + strlen(front) + 1);
+    sprintf(r, "%s%s", front, g);
+    free(g);
+    return r;
+}
+static char *rs_member(const char *s, size_t n) { return rs_of_group(s, n, "ao"); }
+static char *rs_count(const char *s, size_t n) { return rs_of_group(s, n, "an"); }
 static char *rs_unq(const char *s, size_t n) {
     size_t tn;
     const char *a = rs_quoted(s, s + n, &tn);
@@ -288,10 +315,8 @@ lspan     = "(" "span" "none" ")"           -> ""
           | "(" "span" "ws" ")"             -> "        { let k = p.pos; p.pos = save; p.skip_ws(); e._pos = p.pos; p.pos = k; }\n        e._end = p.pos;\n"
           | "(" "span" "exact" ")"          -> "        e._pos = save;\n        e._end = p.pos;\n"
 ; a struct sequence of simple steps; \004 is where the number of the run goes
-qseq      = "(" "qseq" sym as N string as L string as T qsteps as S ")"
-          -> "\001seq:" N "\002    " rs_str(L) " r = " rs_str(T) "::default();\n\005" S "    Ok(r)\n\003"
-          | "(" "qseq" sym as N string as L string as T ")"
-          -> "\001seq:" N "\002    " rs_str(L) " r = " rs_str(T) "::default();\n\005    Ok(r)\n\003"
+qseq      = "(" "qseq" sym as N string as L string as T qrun as S ")"
+          -> "\001seq:" N "\002    " rs_str(L) " r = " rs_str(T) "::default();\n" S "    Ok(r)\n\003"
 qsteps    = qstep as S qsteps as R                -> S R
           | qstep as S                            -> S
 qstep     = "(" "qstep" qesm as E "(" "qback" sym as K ")" qdo as S ")"
@@ -301,6 +326,62 @@ qstep     = "(" "qstep" qesm as E "(" "qback" sym as K ")" qdo as S ")"
           | "(" "qdecl" string as T ")"
           -> "    #[allow(unused_assignments)] let mut cp_" rs_str(T) "_\004 = 0usize;\n    #[allow(unused_assignments)] let mut cl_" rs_str(T) "_\004 = 0usize;\n"
           | "(" "qscend" ")"                      -> "    p.cx_scope_end(&sc_\007);\n"
+          | "(" "qsg" ")"                         -> "    let sg_\004 = p.pos;\n"
+; `all of`, `some of`, `choose`: each member at most once, tried in passes
+          | "(" "qanyorder" string as G sym as N qstop as M "(" "qmembers" qmemberl as L ")" qlastly as T ")"
+            -> "    { let mut ao" rs_str(G) " = [false; " N "]; let mut an" rs_str(G) ": u32 = 0;\n      loop {\n" M L "        break;\n      }\n" T "    }\n"
+          | "(" "qcombine" string as G sym as N "(" "qmembers" qmemberl as L ")" qlastly as T ")"
+            -> "    { let mut ao" rs_str(G) " = [false; " N "]; let mut an" rs_str(G) ": u32 = 0;\n" L T "    }\n"
+qstop     = "(" "qatmost" string as G string as X ")" -> "        if an" rs_str(G) " >= " rs_str(X) " { break; }\n"
+          | "(" "qnomost" ")"                         -> ""
+qmemberl  = qmember as X qmemberl as R                -> X R
+          | qmember as X                              -> X
+qmember   = "(" "qmember" string as G sym as J string as Z qcond1 as C qsave as V qundo as U qagain1 as A qrun as S ")"
+            -> "        if " C " {\n          let sv" rs_str(G) " = p.pos;" V "\n          let ok" rs_str(G) " = (|| -> Result<(), ParseError> {\n" rs_ind2(S) "            Ok(())\n          })().is_ok();\n          if !ok" rs_str(G) " { p.pos = sv" rs_str(G) ";" U rs_str(Z) " }\n          else if p.pos > sv" rs_str(G) " { " rs_member(G) "[" J "] = true; " rs_count(G) " += 1;" A " }\n        }\n"
+qcond1    = "(" "qupto" string as G string as X ")"   -> "an" rs_str(G) " < " rs_str(X)
+          | "(" "qunused" string as G string as J ")" -> "!ao" rs_str(G) "[" rs_str(J) "]"
+qsave     = "(" "qcpsave" string as G ")"             -> " let cp" rs_str(G) " = p.cx_mark();"
+          | "(" "qnocp" ")"                           -> ""
+qundo     = "(" "qcpback" string as G ")"             -> " p.cx_reset(&cp" rs_str(G) ");"
+          | "(" "qnocp" ")"                           -> ""
+qagain1   = "(" "qagain" "yes" ")"                    -> " continue;"
+          | "(" "qagain" "no" ")"                     -> ""
+qlastly   = "(" "qatleast" string as G string as X ")" -> "      if an" rs_str(G) " < " rs_str(X) " { return Err(p.fail(\"the members of the group\")); }\n"
+          | "(" "qneeds" string as C ")"              -> "      if !(" rs_str(C) ") { return Err(p.fail(\"all of the members of the group\")); }\n"
+          | "(" "qsome" string as G ")"               -> "      if an" rs_str(G) " == 0 { return Err(p.fail(\"one of the members of the group\")); }\n"
+          | "(" "qanynumber" ")"                      -> ""
+; what a branch must be followed by
+qgd       = "(" "qfree" ")"                           -> ""
+          | "(" "qfollow" sym as K ")"                -> "    { let sv = p.pos; let g = p.guard_" K "(); p.pos = sv; if !g { return Err(p.fail(\"what can follow here\")); } }\n"
+          | "(" "qfollowskip" sym as K ")"            -> "    { let sv = p.pos; p.skip_ws(); let g = p.guard_" K "(); p.pos = sv; if !g { return Err(p.fail(\"what can follow here\")); } }\n"
+; the parts of a rewrite's template
+qparts    = "(" "qparts" qpartl as L ")"              -> L
+          | "(" "qparts" ")"                          -> ""
+qpartl    = qpart as X qpartl as R                    -> X R
+          | qpart as X                                -> X
+qpart     = "(" "qpush" string as S ")"               -> "      sb_.push_str(\"" rs_str(S) "\");\n"
+          | "(" "qpushfact" string as C string as L ")"  -> "      if let Some(v_) = p.cx_fact_get(" rs_str(C) ", " rs_str(L) ") { sb_.push_str(&v_); }\n"
+          | "(" "qpushslice" string as L ")"          -> "      sb_.push_str(" rs_str(L) ");\n"
+          | "(" "qpushcap" string as P string as Q ")" -> "      sb_.push_str(&p.text[" rs_str(P) ".." rs_str(P) " + " rs_str(Q) "]);\n"
+qsubstm   = "(" "qnosubst" ")"                        -> ""
+          | "(" "qsubst" string as C string as A string as B ")" -> "      if let Some(ps_) = p.cx_fact_get(" rs_str(C) ", " rs_str(A) ") { sb_ = bnf_subst(&sb_, &ps_, " rs_str(B) "); }\n"
+qsgm      = "(" "qsgskip" ")"                         -> "p.pos = sg_\004; p.skip_ws(); let st_ = p.pos"
+          | "(" "qsgat" ")"                           -> "let st_ = sg_\004"
+qinl      = qin1 as X qinl as R                       -> X R
+          | qin1 as X                                 -> X
+qin1      = "(" "qinlit" string as L ")"              -> "      if !in_ && &p.text[st_..k_] == \"" rs_str(L) "\" { in_ = true; }\n"
+          | "(" "qinlit_i" string as L ")"            -> "      if !in_ && p.text[st_..k_].eq_ignore_ascii_case(\"" rs_str(L) "\") { in_ = true; }\n"
+          | "(" "qincall" string as C ")"             -> "      if !in_ { let full_ = p.text; p.text = &full_[..k_]; p.pos = st_; let r_ = " rs_str(C) "; let end_ = p.pos; p.text = full_; p.pos = k_; if r_.is_ok() && end_ == k_ { in_ = true; } }\n"
+qlv       = "(" "qlocalvar" string as T ")"           -> "cp_" rs_str(T) "_\004 = st_; cl_" rs_str(T) "_\004 = k_ - st_; "
+          | "(" "qnolocalvar" ")"                     -> ""
+qupv      = "(" "qup" string as P string as Q ")"     -> rs_str(P) " = st_ as i64; " rs_str(Q) " = (k_ - st_) as i64; "
+          | "(" "qnoup" ")"                           -> ""
+qfilt     = "(" "qfilter" string as C string as O string as V ")" -> "        if !(p.cx_fact_count(" rs_str(C) ", &nm_) " rs_str(O) " " rs_str(V) "i64) { continue; }\n"
+          | "(" "qnofilter" ")"                       -> ""
+qmode     = "(" "qdoes" string as C ")"               -> "        let text: &str = nm_.as_str(); let len = text.len(); let _ = (text, len);\n        (|| { " rs_str(C) " })();"
+          | "(" "qholds" string as C string as F ")"  -> "        let text: &str = nm_.as_str(); let len = text.len(); let _ = (text, len);\n        if !(|| -> bool { " rs_str(C) " })() { return Err(p.fail(\"" rs_str(F) "\")); }"
+          | "(" "qcounts" string as C string as O string as V string as F ")"
+            -> "        if !(p.cx_fact_count(" rs_str(C) ", &nm_) " rs_str(O) " " rs_str(V) "i64) { return Err(p.fail(\"" rs_str(F) "\")); }"
 qesm      = "(" "qes" sym as K ")"                -> "    let es_\004_" K " = p.pos;\n"
           | "(" "qnoes" ")"                       -> ""
 ; a lookahead: each alternative tried at the place, nothing consumed
@@ -319,7 +400,41 @@ qlitem    = "(" "qlskip" ")"                      -> "    if ok_ { p.skip_ws(); 
           | "(" "qlctx" string as C ")"           -> "    if ok_ { let cx_ = p.cx_mark(); ok_ = " rs_str(C) ".is_ok(); p.cx_reset(&cx_); }\n"
 qfrom     = "(" "qws" sym as B ")"                -> "p.pos = es_\004_" B "; p.skip_ws(); let st_ = p.pos"
           | "(" "qat" sym as B ")"                -> "let st_ = es_\004_" B
-qdo       = "(" "qnot" "(" "qover" ")" qlooks as A "(" "qlend" string as D ")" ")"
+qdo       = "(" "qgroup" qrun as S ")"             -> rs_ind(S)
+          | "(" "qnothing" ")"                    -> ""
+          | "(" "qkeep" qfrom as P qlv as L qupv as U ")"  -> "    { let k_ = p.pos; " P "; p.pos = k_; " L U "}\n"
+          | "(" "qguarded" string as C ")"        -> "    if !" rs_str(C) " { return Err(p.fail(\"a number the rule takes\")); }\n"
+          | "(" "qspaces" string as E ")"         -> "    { let n_: i64 = " rs_str(E) "; let b_ = p.text.as_bytes(); let mut i_: i64 = 0; while i_ < n_ && p.pos + (i_ as usize) < b_.len() && b_[p.pos + i_ as usize] == b' ' { i_ += 1; } if i_ != n_ { return Err(p.fail(\"the indentation\")); } p.pos += n_ as usize; }\n"
+          | "(" "qgrammar" string as N string as C ")" -> "    if " rs_str(N) rs_str(C) ") { return Err(ParseError { line: 0, col: 0, msg: String::new() }); }\n"
+          | "(" "qcoltest" string as C string as W ")" -> "    { let b_ = p.text.as_bytes(); let mut q_ = p.pos; let mut c_: i64 = 0; while q_ > 0 && b_[q_ - 1] != b'\\n' && b_[q_ - 1] != b'\\r' { q_ -= 1; if (b_[q_] & 0xC0) != 0x80 { c_ += 1; } } if !(" rs_str(C) ") { return Err(p.fail(\"a column where `" rs_str(W) "`\")); } }\n"
+          | "(" "qcol" string as K ")"            -> "    { let b_ = p.text.as_bytes(); let mut q_ = p.pos; let mut c_: i64 = 0; while q_ > 0 && b_[q_ - 1] != b'\\n' && b_[q_ - 1] != b'\\r' { q_ -= 1; if (b_[q_] & 0xC0) != 0x80 { c_ += 1; } } p.fs[p.fb + " rs_str(K) "] = c_; }\n"
+          | "(" "qnum" sym as B string as K ")"   -> "    { let b_ = p.text.as_bytes(); let mut v_: i64 = 0; for q_ in es_\004_" B "..p.pos { v_ = v_ * 10 + (b_[q_] - b'0') as i64; } p.fs[p.fb + " rs_str(K) "] = v_; }\n"
+          | "(" "qvaltest" qfrom as P "(" "qcond" string as C string as W ")" ")"
+            -> "    { let k_ = p.pos; " P "; p.pos = k_; let b_ = p.text.as_bytes(); let mut v_: i64 = 0; let mut c_: i64 = 0; let mut q_ = st_; let mut n_ = false; if q_ < k_ && b_[q_] == b'-' { n_ = true; q_ += 1; } while q_ < k_ && b_[q_].is_ascii_digit() { v_ = v_.wrapping_mul(10).wrapping_add((b_[q_] - b'0') as i64); q_ += 1; } if n_ { v_ = -v_; } let mut r_ = st_; while r_ > 0 && b_[r_ - 1] != b'\\n' && b_[r_ - 1] != b'\\r' { r_ -= 1; if (b_[r_] & 0xC0) != 0x80 { c_ += 1; } } let _ = (v_, c_); if !(" rs_str(C) ") { p.pos = st_; let e_ = p.fail(\"a value where `" rs_str(W) "`\"); p.pos = k_; return Err(e_); } }\n"
+          | "(" "qanyof" qfrom as P qinl as L ")"
+            -> "    { let k_ = p.pos; " P "; p.pos = k_;\n      let mut in_ = false;\n" L "      if !in_ { return Err(p.fail(\"one of the words written\")); } }\n"
+          | "(" "qalso" string as C string as W qfrom as P ")"
+            -> "    { let k_ = p.pos; " P "; p.pos = k_;\n      let full_ = p.text; p.text = &full_[..k_]; p.pos = st_; let r_ = " rs_str(C) "; let end_ = p.pos; p.text = full_; p.pos = k_;\n      if r_.is_err() || end_ != k_ { return Err(p.fail(\"text that is also `" rs_str(W) "`\")); } }\n"
+          | "(" "qfact" string as C string as A string as B ")"     -> "    { let full_ = p.text; p.cx_fact_put(" rs_str(C) ", " rs_str(A) ", " rs_str(B) "); }\n"
+          | "(" "qfactinc" string as C string as A string as V ")"  -> "    { let full_ = p.text; p.cx_fact_inc(" rs_str(C) ", " rs_str(A) ", " rs_str(V) "i64); }\n"
+          | "(" "qfacttest" string as C string as A string as O string as V string as W ")"
+            -> "    { let full_ = p.text; if !(p.cx_fact_count(" rs_str(C) ", " rs_str(A) ") " rs_str(O) " " rs_str(V) "i64) { return Err(p.fail(\"a valid " rs_str(W) "\")); } }\n"
+          | "(" "qexit" "(" "qinscope" ")" "(" "qof" string as C ")" qfilt as F qmode as M ")"
+            -> "    { let ex_ns_ = p.cx_scope_names(" rs_str(C) ", &sc_\022);\n      for nm_ in ex_ns_ {\n" F M "\n      } }\n"
+          | "(" "qexit" "(" "qnoscope" ")" "(" "qof" string as C ")" qfilt as F qmode as M ")"
+            -> "    { let ex_m_ = 0usize; let ex_ns_ = p.cx_scope_names(" rs_str(C) ", &ex_m_);\n      for nm_ in ex_ns_ {\n" F M "\n      } }\n"
+          | "(" "qreread" qsgm as G qparts as P qsubstm as U ")"
+            -> "    { let k_ = p.pos; " G "; p.pos = k_;\n      let full_ = p.text; let mut sb_ = String::new();\n" P U "      if p.rr.is_none() { p.rr = Some((st_, k_, sb_)); } return Err(p.fail(\"a rewrite\")); }\n"
+          | "(" "qswitch" sym as K ")"            -> "    p.push_g(" K ");\n"
+          | "(" "qswitchtag" string as P string as Q string as W ")"
+            -> "    { let (cp_, cl_) = (" rs_str(P) ", " rs_str(Q) ");\n      match P::grammar_named(std::str::from_utf8(&p.text.as_bytes()[cp_..cp_ + cl_]).unwrap_or(\"\")) {\n        Some(g_) => p.push_g(g_),\n        None => { let at_ = p.pos; p.pos = cp_; let e_ = p.fail(\"a grammar: " rs_str(W) "\"); p.pos = at_; return Err(e_); }\n      } }\n"
+          | "(" "qtree" sym as D string as F string as W qparts as P ")"
+            -> "    { let mut sb_ = String::new();\n" P "      if p.td >= " D " { return Err(p.fail(\"a rewrite that ends\")); }\n      let sv_ = (p.pos, p.err_pos, p.err.take(), p.ex.clone()); let full_ = p.text;\n      p.text = unsafe { &*(sb_.as_str() as *const str) }; p.pos = 0; p.err_pos = 0; p.td += 1;\n      let sub_ = " rs_str(F) "(p); let whole_ = p.pos == p.text.len(); p.td -= 1;\n      p.text = full_; p.pos = sv_.0; p.err_pos = sv_.1; p.err = sv_.2; p.ex = sv_.3;\n      match sub_ { Ok(v_) if whole_ => { r = v_; } _ => { return Err(p.fail(\"a tree that is as `" rs_str(W) "`\")); } } }\n"
+          | "(" "qwhere" string as C string as W qfrom as P ")"
+            -> "    { let k_ = p.pos; " P "; p.pos = k_; let full_ = p.text; let text: &str = &full_[st_..k_]; let len = text.len();\n      let ok_: bool = (|| -> bool { " rs_str(C) " })();\n      if !ok_ { p.pos = st_; let e_ = p.fail(\"a valid " rs_str(W) "\"); p.pos = k_; return Err(e_); } }\n"
+          | "(" "qdocode" string as C qfrom as P ")"
+            -> "    { let k_ = p.pos; " P "; p.pos = k_; let full_ = p.text; let text: &str = &full_[st_..k_]; let len = text.len();\n      (|| { " rs_str(C) " })(); }\n"
+          | "(" "qnot" "(" "qover" ")" qlooks as A "(" "qlend" string as D ")" ")"
             -> "    { let sv_ = (p.pos, p.err_pos, p.err.clone(), p.ex.clone()); let mut hit_ = false; let sp_ = p.pos; p.skip_ws(); let hs_ = [sp_, p.pos]; for ps_ in 0..2 { if hit_ || (ps_ == 1 && hs_[1] == sp_) { break; } let h0_ = hs_[ps_];\n" rs_ind(A) "      }\n      p.pos = sv_.0; p.err_pos = sv_.1; p.err = sv_.2; { let d_ = p.ex.depth; p.ex = sv_.3; p.ex.depth = d_; }\n      if hit_ { return Err(p.fail(\"something other than " rs_str(D) "\")); } }\n"
           | "(" "qnot" "(" "qhere" ")" qlooks as A "(" "qlend" string as D ")" ")"
             -> "    { let sv_ = (p.pos, p.err_pos, p.err.clone(), p.ex.clone()); let mut hit_ = false; let h0_ = p.pos;\n" rs_ind(A) "      p.pos = sv_.0; p.err_pos = sv_.1; p.err = sv_.2; { let d_ = p.ex.depth; p.ex = sv_.3; p.ex.depth = d_; }\n      if hit_ { return Err(p.fail(\"something other than " rs_str(D) "\")); } }\n"
@@ -336,18 +451,18 @@ qdo       = "(" "qnot" "(" "qover" ")" qlooks as A "(" "qlend" string as D ")" "
             -> "    { let full_ = p.text; p.cx_" rs_str(O) "(" rs_str(C) ", &full_[cp_" rs_str(T) "_\004 .. cp_" rs_str(T) "_\004 + cl_" rs_str(T) "_\004]); }\n"
           | "(" "qbind" string as V string as C ")"
             -> "    { let v_ = " rs_str(V) ".clone(); p.cx_add(" rs_str(C) ", &v_); }\n"
-          | "(" "qsame" string as T string as G ")"
-            -> "    { let b_ = p.text.as_bytes(); let (cp_, cl_) = (cp_" rs_str(T) "_\004, cl_" rs_str(T) "_\004);\n      if p.pos + cl_ > b_.len() || b_[p.pos..p.pos + cl_] != b_[cp_..cp_ + cl_] { return Err(p.fail(\"the same text again, `" rs_str(G) "`\")); }\n      p.pos += cl_; }\n"
-          | "(" "qsamei" string as T string as G ")"
-            -> "    { let b_ = p.text.as_bytes(); let (cp_, cl_) = (cp_" rs_str(T) "_\004, cl_" rs_str(T) "_\004);\n      if p.pos + cl_ > b_.len() || !b_[p.pos..p.pos + cl_].eq_ignore_ascii_case(&b_[cp_..cp_ + cl_]) { return Err(p.fail(\"the same text again, `" rs_str(G) "`\")); }\n      p.pos += cl_; }\n"
-          | "(" "qword" string as T string as G string as F ")"
-            -> "    { let b_ = p.text.as_bytes(); let pre_ = \"" rs_str(F) "\".as_bytes(); let cl_ = cl_" rs_str(T) "_\004;\n      let n_ = scan_word(b_, p.pos, p.text.len()); let end_ = p.pos + n_;\n      if n_ != pre_.len() + cl_ || !(&b_[p.pos..p.pos + pre_.len()] == pre_) || !(b_[p.pos + pre_.len()..end_] == b_[cp_" rs_str(T) "_\004..cp_" rs_str(T) "_\004 + cl_]) { return Err(p.fail(\"`" rs_str(F) "` and the text kept as `" rs_str(G) "`\")); }\n      p.pos = end_; }\n"
-          | "(" "qwordi" string as T string as G string as F ")"
-            -> "    { let b_ = p.text.as_bytes(); let pre_ = \"" rs_str(F) "\".as_bytes(); let cl_ = cl_" rs_str(T) "_\004;\n      let n_ = scan_word(b_, p.pos, p.text.len()); let end_ = p.pos + n_;\n      if n_ != pre_.len() + cl_ || !(b_[p.pos..p.pos + pre_.len()].eq_ignore_ascii_case(pre_)) || !(b_[p.pos + pre_.len()..end_].eq_ignore_ascii_case(&b_[cp_" rs_str(T) "_\004..cp_" rs_str(T) "_\004 + cl_])) { return Err(p.fail(\"`" rs_str(F) "` and the text kept as `" rs_str(G) "`\")); }\n      p.pos = end_; }\n"
-          | "(" "qfront" string as T string as G string as F ")"
-            -> "    { let b_ = p.text.as_bytes(); let pre_ = \"" rs_str(F) "\".as_bytes(); let cl_ = cl_" rs_str(T) "_\004;\n      let end_ = p.pos + pre_.len() + cl_;\n      if end_ > b_.len() || !(&b_[p.pos..p.pos + pre_.len()] == pre_) || !(b_[p.pos + pre_.len()..end_] == b_[cp_" rs_str(T) "_\004..cp_" rs_str(T) "_\004 + cl_]) { return Err(p.fail(\"`" rs_str(F) "` and the text kept as `" rs_str(G) "`\")); }\n      p.pos = end_; }\n"
-          | "(" "qfronti" string as T string as G string as F ")"
-            -> "    { let b_ = p.text.as_bytes(); let pre_ = \"" rs_str(F) "\".as_bytes(); let cl_ = cl_" rs_str(T) "_\004;\n      let end_ = p.pos + pre_.len() + cl_;\n      if end_ > b_.len() || !(b_[p.pos..p.pos + pre_.len()].eq_ignore_ascii_case(pre_)) || !(b_[p.pos + pre_.len()..end_].eq_ignore_ascii_case(&b_[cp_" rs_str(T) "_\004..cp_" rs_str(T) "_\004 + cl_])) { return Err(p.fail(\"`" rs_str(F) "` and the text kept as `" rs_str(G) "`\")); }\n      p.pos = end_; }\n"
+          | "(" "qsame" string as P string as Q string as G ")"
+            -> "    { let b_ = p.text.as_bytes(); let (cp_, cl_) = (" rs_str(P) ", " rs_str(Q) ");\n      if p.pos + cl_ > b_.len() || b_[p.pos..p.pos + cl_] != b_[cp_..cp_ + cl_] { return Err(p.fail(\"the same text again, `" rs_str(G) "`\")); }\n      p.pos += cl_; }\n"
+          | "(" "qsamei" string as P string as Q string as G ")"
+            -> "    { let b_ = p.text.as_bytes(); let (cp_, cl_) = (" rs_str(P) ", " rs_str(Q) ");\n      if p.pos + cl_ > b_.len() || !b_[p.pos..p.pos + cl_].eq_ignore_ascii_case(&b_[cp_..cp_ + cl_]) { return Err(p.fail(\"the same text again, `" rs_str(G) "`\")); }\n      p.pos += cl_; }\n"
+          | "(" "qword" string as P string as Q string as G string as F ")"
+            -> "    { let b_ = p.text.as_bytes(); let pre_ = \"" rs_str(F) "\".as_bytes(); let cl_ = " rs_str(Q) ";\n      let n_ = scan_word(b_, p.pos, p.text.len()); let end_ = p.pos + n_;\n      if n_ != pre_.len() + cl_ || !(&b_[p.pos..p.pos + pre_.len()] == pre_) || !(b_[p.pos + pre_.len()..end_] == b_[" rs_str(P) ".." rs_str(P) " + cl_]) { return Err(p.fail(\"`" rs_str(F) "` and the text kept as `" rs_str(G) "`\")); }\n      p.pos = end_; }\n"
+          | "(" "qwordi" string as P string as Q string as G string as F ")"
+            -> "    { let b_ = p.text.as_bytes(); let pre_ = \"" rs_str(F) "\".as_bytes(); let cl_ = " rs_str(Q) ";\n      let n_ = scan_word(b_, p.pos, p.text.len()); let end_ = p.pos + n_;\n      if n_ != pre_.len() + cl_ || !(b_[p.pos..p.pos + pre_.len()].eq_ignore_ascii_case(pre_)) || !(b_[p.pos + pre_.len()..end_].eq_ignore_ascii_case(&b_[" rs_str(P) ".." rs_str(P) " + cl_])) { return Err(p.fail(\"`" rs_str(F) "` and the text kept as `" rs_str(G) "`\")); }\n      p.pos = end_; }\n"
+          | "(" "qfront" string as P string as Q string as G string as F ")"
+            -> "    { let b_ = p.text.as_bytes(); let pre_ = \"" rs_str(F) "\".as_bytes(); let cl_ = " rs_str(Q) ";\n      let end_ = p.pos + pre_.len() + cl_;\n      if end_ > b_.len() || !(&b_[p.pos..p.pos + pre_.len()] == pre_) || !(b_[p.pos + pre_.len()..end_] == b_[" rs_str(P) ".." rs_str(P) " + cl_]) { return Err(p.fail(\"`" rs_str(F) "` and the text kept as `" rs_str(G) "`\")); }\n      p.pos = end_; }\n"
+          | "(" "qfronti" string as P string as Q string as G string as F ")"
+            -> "    { let b_ = p.text.as_bytes(); let pre_ = \"" rs_str(F) "\".as_bytes(); let cl_ = " rs_str(Q) ";\n      let end_ = p.pos + pre_.len() + cl_;\n      if end_ > b_.len() || !(b_[p.pos..p.pos + pre_.len()].eq_ignore_ascii_case(pre_)) || !(b_[p.pos + pre_.len()..end_].eq_ignore_ascii_case(&b_[" rs_str(P) ".." rs_str(P) " + cl_])) { return Err(p.fail(\"`" rs_str(F) "` and the text kept as `" rs_str(G) "`\")); }\n      p.pos = end_; }\n"
           | "(" "qlit" string as F string as T ")"  -> "    " rs_str(F) "(\"" rs_str(T) "\")?;\n"
           | "(" "qbol" ")"  -> "    if !(p.pos == 0 || p.text.as_bytes()[p.pos - 1] == b'\\n') { return Err(p.fail(\"the beginning of a line\")); }\n"
           | "(" "qeol" ")"  -> "    if !(p.pos >= p.text.len() || p.text.as_bytes()[p.pos] == b'\\n' || p.text.as_bytes()[p.pos] == b'\\r') { return Err(p.fail(\"the end of a line\")); }\n"
@@ -393,7 +508,7 @@ qvseq     = "(" "qvseq" qvitems as S ")"           -> S
           | "(" "qvseq" ")"                        -> ""
 qvitems   = qvitem as X qvitems as R               -> X R
           | qvitem as X                            -> X
-qvitem    = "(" "qvleaf" sym as K ")"              -> "\016" K "\n"
+qvitem    = "(" "qvrun" qrun as S ")"             -> rs_dedent(S)
           | "(" "qvcall" string as F string as G ")"       -> rs_str(F) " = " rs_str(G) "(p)?;\n"
           | "(" "qvskipcall" string as F string as G ")"   -> "p.skip_ws();\n" rs_str(F) " = " rs_str(G) "(p)?;\n"
           | "(" "qvemit" string as C ")"           -> "{\n    " rs_str(C) "\n}\n"
@@ -420,11 +535,11 @@ qctx_m    = "(" "qctx" "yes" ")"                  -> " p.cx_reset(&cm_);"
           | "(" "qctx" "no" ")"                   -> ""
 qctx_p    = "(" "qctx" "yes" ")"                  -> " p.cx_reset(&cp_);"
           | "(" "qctx" "no" ")"                   -> ""
-qitem     = "(" "qbranch" qrun as S qtag as T ")" -> "|| -> Result<(), ParseError> {\n" S T "    Ok(())\n}"
+qitem     = "(" "qbranch" qrun as S qgd as G qtag as T ")" -> "|| -> Result<(), ParseError> {\n" S G T "    Ok(())\n}"
           | "(" "qshared" qrun as S qcp as C qchain as H ")"
             -> "|| -> Result<(), ParseError> {\n" S "    let pf_ = p.pos;\n" C H "}"
-qrun      = "(" "qrun" qsteps as S ")"            -> "\005" S
-          | "(" "qrun" ")"                        -> "\005"
+qrun      = "(" "qrun" qsteps as S ")"            -> "\005" S "\021"
+          | "(" "qrun" ")"                        -> "\005\021"
           | "(" "qnorun" ")"                      -> ""
 qtag      = "(" "qtag" string as A sym as K ")"   -> "    " rs_str(A) "_alt = " K ";\n"
           | "(" "qtag" ")"                        -> ""

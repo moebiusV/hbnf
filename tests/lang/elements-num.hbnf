@@ -1,0 +1,6 @@
+; Constructs of a sequence that languages/rust writes, run through rustc by tests/lang-ir.sh.
+program = *( block(0) )
+block(K in 0..) := %spaces K name ":" [ eol x %num J %col C tail(J) ]
+tail(N in 0..) := *( 0x0A %spaces N name ) *( 0x0A %spaces(N + 2) bol name )
+name = 1*( 0x61..0x7A )
+x = 1*( 0x30..0x39 )

@@ -1,0 +1,13 @@
+; Constructs of a sequence that languages/rust writes, run through rustc by tests/lang-ir.sh.
+context bound
+program = %scope *stmt %exit(bound as N) %where (N.uses >= 1)
+word = 1*( 0x61..0x7A )
+whitespace = SP
+SP = *( 0x20 / 0x0A )
+stmt = "{" %scope *stmt %exit(bound as N where N.uses < 2) { let _ = (text, len); } "}"
+     / "(" %scope word %exit(bound as N) %where { len > 1 } ")"
+     / "[" %exit(bound as N) { let _ = len; } "]"
+     / "<" %exit(bound as N where N.uses != 0) %where (N.uses > -2) ">"
+     / "let" word as N ";" => bound += N, N.uses += 0
+     / "use" word in bound as N ";" => N.uses += 1
+     / "drop" word in bound as N %where (N.uses <= 3) ";" => N.uses -= 1, bound -= N

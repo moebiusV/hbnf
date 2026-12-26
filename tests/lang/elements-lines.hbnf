@@ -1,0 +1,8 @@
+; Constructs of a sequence that languages/rust writes, run through rustc by tests/lang-ir.sh.
+context seen
+program = *item
+word = 1*( 0x61..0x7A )
+whitespace = SP
+SP = *( 0x20 / 0x09 / 0x0A )
+item = bol word as A eol-part
+eol-part = ";" eol "x"

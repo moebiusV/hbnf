@@ -1,0 +1,5 @@
+; Constructs of a sequence that languages/rust writes, run through rustc by tests/lang-ir.sh.
+doc = ( x / y ) ";" tail
+tail = "t" [ x / y ] "!"
+x = "a" "b"
+y = 1*( "a" / "b" )

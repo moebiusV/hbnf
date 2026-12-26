@@ -1,0 +1,12 @@
+; Constructs of a sequence that languages/rust writes, run through rustc by tests/lang-ir.sh.
+program = 1*( e ";" )
+word = 1*( 0x61..0x7A )
+whitespace = SP
+SP = *0x20
+e = a / b / c / d / f / g
+a = "a" all of ( "x" [ "y" ] word ) "."
+b = "b" some of ( "x" "y" ( "z" word ) ) "."
+c = "c" any of ( "x" "y" "z" ) "."
+d = "d" ( "x" "y" "z" ) choose 2 "."
+f = "f" ( "x" "y" "z" ) permute 2 "."
+g = "g" all of ( "x" "p" ) any of ( "r" "s" ) "."
