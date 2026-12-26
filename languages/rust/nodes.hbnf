@@ -1,0 +1,17 @@
+; languages/rust/nodes.hbnf -- ahead of ir.hbnf: the types are copied under `(walk ...)`, once for each thing the walk makes of them,
+; so that ir.hbnf reads them again with its sets.  A text with no `(walk all)` passes as it is.
+; The parser made of this file is languages/rust/nodes.c: sh scripts/gen-languages.sh
+prefix none
+whitespace ws
+include "../../grammars/irtokens.hbnf"
+
+top     = "(" "types" *fact as F *type as T "(" "walk" "all" ")" *form as R ")"
+          -> "(types " F " " T " (walk (n " T ") (sq " T ") (w " T ")) " R ")"
+        | any as A                                                      -> A
+fact    = "(" fhead *item ")"
+fhead   = "names" | "flags" | "prefix" | "boxed" | "inline" | "hidden" | "walked" | "chain" | "action"
+type    = "(" "type" *item ")"
+form    = "(" *item ")"
+item    = sym | string | form
+any     = 1*( 0x00..0x10FFFF )
+ws      = *( " " | 0x0A | 0x0D | 0x09 )

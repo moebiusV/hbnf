@@ -4,9 +4,11 @@
 
 typedef int (*lg_fn)(const char *text, size_t len, char **out, char *err, size_t errlen);
 int hbnf_lang_rust_ir(const char *, size_t, char **, char *, size_t);
+int hbnf_lang_rust_nodes(const char *, size_t, char **, char *, size_t);
 int hbnf_lang_rust_print(const char *, size_t, char **, char *, size_t);
 
 static const struct { const char *name; lg_fn run; } lg_passes[] = {
+    { "rust/nodes", hbnf_lang_rust_nodes },
     { "rust/ir", hbnf_lang_rust_ir },
     { "rust/print", hbnf_lang_rust_print },
 };

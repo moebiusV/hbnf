@@ -1420,7 +1420,7 @@ wseq    = "(" "q" sym as N sym in structs sym as E ")" => seqs += N, N.elem = E
         | "(" "q" sym sym sym ")"
 ftrait  = "(" "t" sym sym sym as F sym as T ")"   -> "    fn fold_" F "(&mut self, n: " T ") -> " T " { n }\n"
 ; a node none of whose members leads to another, or else the walk into those that do
-wnode   = "(" "w" sym as F sym as T string "(" "visit" *lm ")" "(" "fold" *lm ")" ")"
+wnode   = "(" "w" sym as F sym as T wnames "(" "visit" *lm ")" "(" "fold" *lm ")" ")"
           -> """
              pub fn visit_%{F}(n: &%{T}, v: &mut impl Visitor) {
                  v.visit_%{F}(n);
@@ -1431,19 +1431,23 @@ wnode   = "(" "w" sym as F sym as T string "(" "visit" *lm ")" "(" "fold" *lm ")
              }
 
              """
-        | "(" "w" sym as F sym as T string as L "(" "visit" *vm as V ")" "(" "fold" *fm as G ")" ")"
+        | "(" "w" sym as F sym as T wnames as L "(" "visit" *vm as V ")" "(" "fold" *fm as G ")" ")"
           -> """
              pub fn visit_%{F}(n: &%{T}, v: &mut impl Visitor) {
                  v.visit_%{F}(n);
              %{V}}
 
              pub fn fold_%{F}(n: %{T}, f: &mut impl Folder) -> %{T} {
-                 let %{T} { %{rs_unq(L)} } = n;
-             %{G}    let n = %{T} { %{rs_unq(L)} };
+                 let %{T} { %{L} } = n;
+             %{G}    let n = %{T} { %{L} };
                  f.fold_%{F}(n)
              }
 
              """
+wnames  = "(" "names" nfirst as A *nmore as R ")"         -> A R
+        | "(" "names" ")"                                 -> ""
+nfirst  = "(" "m" sym as F *sym ")"                       -> F
+nmore   = "(" "m" sym as F *sym ")"                       -> ", " F
 lm      = "(" "m" sym sym not in structs not in entries not in seqs sym ")"
 vm      = "(" "m" sym as F sym sym "box" sym as B ")"     -> "    if let Some(" F ") = &n." F " { visit_" B "(" F ", v); }\n"
         | "(" "m" sym as F sym in structs sym as S ")"     -> "    visit_" S "(&n." F ", v);\n"

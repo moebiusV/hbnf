@@ -16,7 +16,7 @@ library project Libhbnf is
    for Source_Dirs use (".", "cli");
    for Source_Files use
      ("hbnf-layout.c", "hbnf-layout-ast.c", "hbnf-layout-nocompact.c", "hbnf-layout-nooverlay.c",
-      "hbnf-lang.c", "hbnf-lang-rust-ir.c", "hbnf-lang-rust-print.c",
+      "hbnf-lang.c", "hbnf-lang-rust-ir.c", "hbnf-lang-rust-nodes.c", "hbnf-lang-rust-print.c",
       "hbnf_grammar.ads", "hbnf_grammar.adb",
       "hbnf_compilable.ads", "hbnf_compilable.adb",
       "hbnf_c.ads", "hbnf_c.adb",

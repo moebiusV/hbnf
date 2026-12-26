@@ -73,8 +73,11 @@ package body HBNF_Lang is
          return;
       end if;
       declare
-         Printed : constant Unbounded_String :=
-           Pass (Name & "/print", Pass (Name & "/ir", To_Unbounded_String (Image (With_Names (Rules, Program)))));
+         Given   : constant Unbounded_String := To_Unbounded_String (Image (With_Names (Rules, Program)));
+         --  a language may have a pass ahead of `ir`, which sets out what that one reads
+         Ready   : constant Unbounded_String :=
+           (if C_Has (To_C (Name & "/nodes")) /= 0 then Pass (Name & "/nodes", Given) else Given);
+         Printed : constant Unbounded_String := Pass (Name & "/print", Pass (Name & "/ir", Ready));
          From    : Positive := 1;
       begin
          --  001, the type's name, 002, its source, 003; what stands between is the IR the passes left as it was

@@ -14,6 +14,9 @@ A pass takes a text and yields a text.
 The C that hbnf makes of each grammar is kept beside it and linked into hbnf.
 The passes run in this order:
 .TP
+.B nodes.hbnf
+sets out what the next pass reads twice (see the walk, below); a language may do without it
+.TP
 .B ir.hbnf
 rewrites the neutral IR into the shape the language wants.
 .TP
@@ -75,8 +78,12 @@ for each field; or
 for a type that has no declaration.
 .PP
 After the types comes
-.BR "(walk all)" ,
-of which it makes
+.BR "(walk all)" .
+The pass
+.B nodes
+runs ahead of the first one and replaces it by the types copied three times,
+.BR "(walk (n " types ") (sq " types ") (w " types "))" ,
+which the first pass reads again to make
 .BR (rs\-walk .
 It holds the structs and list entries by the names of their rules
 .RB ( visitors ,
@@ -84,7 +91,7 @@ written again as
 .BR folders ),
 each list of one rule
 .RB ( seqs ),
-and for each struct and list entry a node with its members, written once to visit and once to fold.
+and for each struct and list entry a node with its members, first their names and then written once to visit and once to fold.
 The second pass decides from these which members lead to another node (a box, a struct, a list of
 entries or a list of structs) and writes the
 .B Visitor
