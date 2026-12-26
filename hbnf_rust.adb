@@ -3669,6 +3669,83 @@ package body HBNF_Rust is
          return To_String (Res);
       end Numbered;
 
+      --  `x = y`, for languages/rust: a core scalar, another rule's value, or one that is not also something else.
+      procedure Alias_Body (Idx : Positive; Program : HBNF_IR.Node_Access) is
+         NM     : constant String := To_String (Rules (Idx).Name);
+         Node   : constant HBNF_IR.Node_Access := HBNF_IR.Alias_Of (Rules, Idx);
+         Target : constant String := HBNF_IR.Text (Node, 1);
+         Except : constant String := HBNF_IR.Word_After (Node, "except");
+         F      : constant HBNF_IR.Node_Access :=
+           HBNF_IR.Make (if HBNF_IR.Has (Node, "core") then "qacore" elsif Except /= "" then "qaexcept" else "qacall");
+      begin
+         HBNF_IR.Sym (F, NM);
+         if HBNF_IR.Has (Node, "core") then
+            HBNF_IR.Str (F, Scan_Call (Target));
+            HBNF_IR.Str (F, Scalar_Reject (Target));
+            HBNF_IR.Str (F, Core_Desc (Target));
+            HBNF_IR.Str (F, Scalar_Value (Target));
+         elsif Except /= "" then
+            HBNF_IR.Str (F, Rule_Fn (Rust_Snake (Target)));
+            HBNF_IR.Str (F, Rule_Fn (Rust_Snake (Except)));
+            HBNF_IR.Str (F, Target);
+            HBNF_IR.Str (F, Except);
+            --  how the input is made to end where the first one did
+            HBNF_IR.Str (F, (if Is_Hosted then "full.cut(end)" else "&full[..end]"));
+         else
+            HBNF_IR.Str (F, Rule_Call_Named (NM, Target, HBNF_IR.Quoted_Text (Node), Rule_Fn (Rust_Snake (Target)) & "(p)"));
+         end if;
+         HBNF_IR.Add (Program, F);
+      end Alias_Body;
+
+      --  A scalar union (str | word, ipv4 | ipv6): each branch as one scalar read, or another rule's; the first that
+      --  matches yields the value.
+      procedure Union_Body (Idx : Positive; Program : HBNF_IR.Node_Access) is
+         use type HBNF_IR.Node_Access;
+         NM   : constant String := To_String (Rules (Idx).Name);
+         P    : constant Element_Vectors.Vector := Rules (Idx).Pattern;
+         Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Choice (Rules, La, Idx);
+         F    : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qunion");
+
+         procedure Branch (Core : Boolean; Name : String) is
+            B : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Core then "qucore" else "qucall");
+         begin
+            if Core then
+               HBNF_IR.Str (B, Scan_Call (Name));
+               HBNF_IR.Str (B, Scalar_Guard (Name));
+               HBNF_IR.Str (B, Scalar_Value (Name));
+            else
+               HBNF_IR.Str (B, "parse_" & Rust_Snake (Name));
+            end if;
+            HBNF_IR.Add (F, B);
+         end Branch;
+      begin
+         HBNF_IR.Sym (F, NM);
+         if Node /= null then
+            for Br of HBNF_IR.Flattened (Node).Kids loop
+               declare
+                  Step : constant HBNF_IR.Node_Access := Br.Kids (1).Kids.Last_Element;
+               begin
+                  Branch (HBNF_IR.Op (Step) = "scan", HBNF_IR.Text (Step, 1));
+               end;
+            end loop;
+         else
+            --  a union the IR does not hold as a choice: the first element of each alternative
+            declare
+               St : Natural := 1;
+            begin
+               for K in 1 .. Natural (P.Length) + 1 loop
+                  if K > Natural (P.Length) or else P (K).Kind = Alt then
+                     if St <= K - 1 and then P (St).Kind = Name then
+                        Branch (Is_Core (To_String (P (St).Name)), To_String (P (St).Name));
+                     end if;
+                     St := K + 1;
+                  end if;
+               end loop;
+            end;
+         end if;
+         HBNF_IR.Add (Program, F);
+      end Union_Body;
+
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
          use type HBNF_IR.Node_Access;
          R  : constant Rule := Rules (Idx);
@@ -3716,117 +3793,8 @@ package body HBNF_Rust is
                end if;
                Append (Buf, HBNF_Lang.Text ("tail:" & NM));
             end;
-         elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
-            --  The IR's `alias`, lowered.
-            declare
-               Node   : constant HBNF_IR.Node_Access := HBNF_IR.Alias_Of (Rules, Idx);
-               Target : constant String := HBNF_IR.Text (Node, 1);
-               Except : constant String := HBNF_IR.Word_After (Node, "except");
-            begin
-            if HBNF_IR.Has (Node, "core") then
-               Append (Buf, "    let n = " & Scan_Call (Target) & ";");
-               Append (Buf, LF);
-               Append (Buf, "    if n == 0" & Scalar_Reject (Target)
-                 & " { return Err(p.fail(""" & Core_Desc (Target)
-                 & """)); }");
-               Append (Buf, LF);
-               Append (Buf, "    let r = " & Scalar_Value (Target)
-                 & "; p.pos += n;");
-               Append (Buf, LF);
-               Append (Buf, "    Ok(r)");
-               Append (Buf, LF);
-            elsif Except /= "" then
-               --  `X = A - B` with a phrase on a side: parse A; then try B on
-               --  exactly the text A matched (the input ends where A did, and
-               --  B must end there too).  If it does, X does not match.
-               declare
-                  A : constant String := Target;
-                  B : constant String := Except;
-               begin
-                  Append (Buf, "    let save = p.pos;" & LF);
-                  Append (Buf, "    let r = " & Rule_Fn (Rust_Snake (A)) & "(p)?;" & LF);
-                  Append (Buf, "    let end = p.pos;" & LF);
-                  Append (Buf, "    let full = p.text;" & LF);
-                  Append (Buf, "    let (keep_pos, keep_err) = (p.err_pos, (p.err.clone(), p.ex.clone()));" & LF);
-                  Append (Buf, (if Is_Hosted
-                                then "    p.text = full.cut(end); p.pos = save;"
-                                else "    p.text = &full[..end]; p.pos = save;") & LF);
-                  Append (Buf, "    let same = " & Rule_Fn (Rust_Snake (B))
-                    & "(p).is_ok() && p.pos == end;" & LF);
-                  Append (Buf, "    p.text = full; p.pos = end;" & LF);
-                  Append (Buf, "    p.err_pos = keep_pos; p.err = keep_err.0; { let d = p.ex.depth; p.ex = keep_err.1; p.ex.depth = d; }" & LF);
-                  Append (Buf, "    if same { p.pos = save; return Err(p.fail(""`" & A
-                    & "` that is not `" & B & """)); }" & LF);
-                  Append (Buf, "    Ok(r)" & LF);
-               end;
-            else
-               Append (Buf, "    "
-                 & Rule_Call_Named (To_String (R.Name), Target, HBNF_IR.Quoted_Text (Node),
-                                    Rule_Fn (Rust_Snake (Target)) & "(p)"));
-               Append (Buf, LF);
-            end if;
-            end;
-         elsif SU /= "" then
-            --  A scalar union (str | word, ipv4 | ipv6): try each branch as a
-            --  single scalar read; the first that matches yields the value.
-            declare
-               use type HBNF_IR.Node_Access;
-               Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Choice (Rules, HBNF_Lookahead.Analyze (Rules), Idx);
-
-               --  One branch: the value of a core type scanned, or another rule's, the first that matches.
-               procedure Branch (Core : Boolean; Name : String) is
-               begin
-                  if Core then
-                     Append (Buf, "    { let n = " & Scan_Call (Name) & "; if n > 0" & Scalar_Guard (Name)
-                       & " { let r = " & Scalar_Value (Name) & "; p.pos += n; return Ok(r); } }");
-                  else
-                     Append (Buf, "    if let Ok(r) = parse_" & Rust_Snake (Name) & "(p) { return Ok(r); }");
-                  end if;
-                  Append (Buf, LF);
-               end Branch;
-            begin
-               if Node /= null then
-                  for Br of HBNF_IR.Flattened (Node).Kids loop
-                     declare
-                        Step : constant HBNF_IR.Node_Access := Br.Kids (1).Kids.Last_Element;
-                     begin
-                        Branch (HBNF_IR.Op (Step) = "scan", HBNF_IR.Text (Step, 1));
-                     end;
-                  end loop;
-               else
-                  declare
-                     St : Natural := 1;
-                  begin
-                  for K in 1 .. Natural (P.Length) + 1 loop
-                     if K > Natural (P.Length) or else P (K).Kind = Alt then
-                        if St <= K - 1 then
-                           declare
-                              E : constant Element_Access := P (St);
-                           begin
-                              if E.Kind = Name
-                                and then Is_Core (To_String (E.Name))
-                              then
-                                 Append (Buf, "    { let n = " & Scan_Call (To_String (E.Name))
-                                   & "; if n > 0" & Scalar_Guard (To_String (E.Name))
-                                   & " { let r = " & Scalar_Value (To_String (E.Name))
-                                   & "; p.pos += n; return Ok(r); } }");
-                                 Append (Buf, LF);
-                              elsif E.Kind = Name then
-                                 Append (Buf, "    if let Ok(r) = parse_"
-                                   & Rust_Snake (To_String (E.Name))
-                                   & "(p) { return Ok(r); }");
-                                 Append (Buf, LF);
-                              end if;
-                           end;
-                        end if;
-                        St := K + 1;
-                     end if;
-                  end loop;
-                  end;
-               end if;
-            end;
-            Append (Buf, "    return Err(p.fail(""a " & NM & """));");
-            Append (Buf, LF);
+         elsif (Natural (P.Length) = 1 and then P (1).Kind = Name) or else SU /= "" then
+            Append (Buf, HBNF_Lang.Text ("body:" & NM));      --  an alias or a scalar union: languages/rust writes it
          elsif Has_Alt (P) and then HBNF_IR.Plain_Choice (Rules, La, Idx) /= null then
             Append (Buf, Numbered (HBNF_Lang.Text ("alt:" & NM)));
          elsif Has_Alt (P) then
@@ -4475,12 +4443,14 @@ package body HBNF_Rust is
                      HBNF_IR.Add (F, HBNF_IR.Literal_Choice (Rules, I));
                      HBNF_IR.Add (Program, F);
                   end;
-               elsif not (Natural (P.Length) = 1 and then P (1).Kind = Name) and then Scalar_Union_Type (Rules, P) = "" then
-                  if Has_Alt (P) then
-                     Choice_Body (I, Program);
-                  else
-                     Sequence_Body (I, Program);
-                  end if;
+               elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
+                  Alias_Body (I, Program);
+               elsif Scalar_Union_Type (Rules, P) /= "" then
+                  Union_Body (I, Program);
+               elsif Has_Alt (P) then
+                  Choice_Body (I, Program);
+               else
+                  Sequence_Body (I, Program);
                end if;
             end;
          end loop;

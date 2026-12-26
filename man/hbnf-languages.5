@@ -121,6 +121,17 @@ is what a failure says it expected, absent where the scanner may match nothing),
 for a choice of literals.
 Each comes out as the text of the body, under the name
 .BI body: name \fR.\fP
+An alias is
+.BR qacore ,
+.B qacall
+or
+.B qaexcept
+.RI ( "x = y \- z" ),
+and a scalar union
+.BR qunion ;
+each comes out as a
+.BI body: name \fR.\fP
+.PP
 A repetition is
 .BI "(list\-body " "name min max" " (skip " yes|no ") (eof " yes|no ") " step " (progress " yes|no "))"
 where it is over one rule
