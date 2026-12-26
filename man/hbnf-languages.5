@@ -121,6 +121,13 @@ is what a failure says it expected, absent where the scanner may match nothing),
 for a choice of literals.
 Each comes out as the text of the body, under the name
 .BI body: name \fR.\fP
+A rule with a value of its own is
+.BR qvalued ,
+its locals and its elements, coming out as
+.BI value: name \fR.\fP
+An element the backend matches itself is left as a mark (byte 016 and a number), and byte 020 stands for a line break in
+the grammar's own code.
+.PP
 An alias is
 .BR qacore ,
 .B qacall

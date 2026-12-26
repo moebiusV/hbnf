@@ -2866,12 +2866,49 @@ package body HBNF_Rust is
       --  value being made (`rv`), each element a local variable of its rule's name.  Rust has no goto, so a way that may fail is a
       --  closure that returns a Result; a choice tries each, giving back what it read and putting back what `rollback { place }`
       --  names (a place the emits change, saved and stored again).  A type of a value, a child or a local needs `Default`.
+      --  The elements of the valued rules that are matched by Emit_Seq; the language leaves a mark where each stands.
+      Leaves : Element_Vectors.Vector;
+
+      --  A rule with a value of its own: what languages/rust wrote, with each mark replaced by the matching of its element
+      --  at the mark's indentation.
       procedure Emit_Valued (Idx : Natural; Buf : in out U) is
+         Text  : constant String := HBNF_Lang.Text ("value:" & To_String (Rules (Idx).Name));
+         Start : Positive := Text'First;   --  of the line being read
+      begin
+         for K in Text'Range loop
+            if Text (K) = ASCII.LF then
+               declare
+                  Line : constant String := Text (Start .. K - 1);
+                  Mark : constant Natural := Ada.Strings.Fixed.Index (Line, [1 => ASCII.SO]);
+               begin
+                  if Mark = 0 then
+                     --  a line break inside the grammar's own code is not one the language indents at
+                     for C of Line loop
+                        Append (Buf, (if C = ASCII.DLE then ASCII.LF else C));
+                     end loop;
+                     Append (Buf, LF);
+                  else
+                     declare
+                        Number : constant Positive := Positive'Value (Line (Mark + 1 .. Line'Last));
+                     begin
+                        Emit_Seq (Idx, Element_Vectors.To_Vector (Leaves (Number), 1), 1, 1, "", Buf, Line (Line'First .. Mark - 1));
+                     end;
+                  end if;
+               end;
+               Start := K + 1;
+            end if;
+         end loop;
+      end Emit_Valued;
+
+      --  The structure of a valued rule's body, for languages/rust: locals, then the elements, with the alternatives and the
+      --  repetitions that put back the state a failed try changed.
+      procedure Valued_Body (Idx : Positive; Program : HBNF_IR.Node_Access) is
          R   : constant Rule := Rules (Idx);
          RN  : constant String := To_String (R.Name);
          Lbl : Natural := 0;
          Seen : String_Vectors.Vector;
          Rb  : String_Vectors.Vector;
+         F   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvalued");
 
          procedure Unsupported (What : String) is
          begin
@@ -2883,6 +2920,17 @@ package body HBNF_Rust is
             Lbl := Lbl + 1;
             return Img (Lbl);
          end Fresh;
+
+         function One_Line (Text : String) return String is
+            Res : String := Text;
+         begin
+            for C of Res loop
+               if C = ASCII.LF then
+                  C := ASCII.DLE;
+               end if;
+            end loop;
+            return Res;
+         end One_Line;
 
          function Code_Of (Text : String) return String is
             Res : U;
@@ -2897,7 +2945,7 @@ package body HBNF_Rust is
                   K := K + 1;
                end if;
             end loop;
-            return To_String (Res);
+            return One_Line (To_String (Res));
          end Code_Of;
 
          function Save (Tag : String) return String is
@@ -2906,7 +2954,7 @@ package body HBNF_Rust is
             for K in 1 .. Natural (Rb.Length) loop
                Append (S, " let rb" & Tag & "_" & Img (K) & " = unsafe { " & To_String (Rb (K)) & " };");
             end loop;
-            return To_String (S);
+            return One_Line (To_String (S));
          end Save;
 
          function Restore (Tag : String) return String is
@@ -2915,7 +2963,7 @@ package body HBNF_Rust is
             for K in 1 .. Natural (Rb.Length) loop
                Append (S, "unsafe { " & To_String (Rb (K)) & " = rb" & Tag & "_" & Img (K) & "; } ");
             end loop;
-            return To_String (S);
+            return One_Line (To_String (S));
          end Restore;
 
          procedure Locals (V : Element_Vectors.Vector) is
@@ -2929,22 +2977,35 @@ package body HBNF_Rust is
                   begin
                      if not Seen.Contains (E.Name) then
                         Seen.Append (E.Name);
-                        Append (Buf, "    let mut " & Rust_Field (N) & ": " & Rust_Type_Of (Rules, N) & " = Default::default();" & LF);
+                        declare
+                           L : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qlocal");
+                        begin
+                           HBNF_IR.Str (L, Rust_Field (N));
+                           HBNF_IR.Str (L, Rust_Type_Of (Rules, N));
+                           HBNF_IR.Add (F, L);
+                        end;
                      end if;
                   end;
                end if;
             end loop;
          end Locals;
 
-         procedure Gen (V : Element_Vectors.Vector; F, L : Natural; Ind : String);
+         procedure Gen (V : Element_Vectors.Vector; First, Last : Natural; Into : HBNF_IR.Node_Access);
 
-         --  One occurrence of E: statements that return Err from the closure they are in when it is not there
-         procedure One (E : Element_Access; Ind : String) is
-            Single : constant Element_Vectors.Vector := Element_Vectors.To_Vector (E, 1);
+         procedure Leaf (E : Element_Access; Into : HBNF_IR.Node_Access) is
+            N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvleaf");
+         begin
+            Leaves.Append (E);
+            HBNF_IR.Sym (N, Img (Natural (Leaves.Length)));
+            HBNF_IR.Add (Into, N);
+         end Leaf;
+
+         --  One occurrence of E
+         procedure One (E : Element_Access; Into : HBNF_IR.Node_Access) is
          begin
             case E.Kind is
                when Group =>
-                  Gen (E.Items, 1, Natural (E.Items.Length), Ind);
+                  Gen (E.Items, 1, Natural (E.Items.Length), Into);
                when Name =>
                   declare
                      N : constant String := To_String (E.Name);
@@ -2954,101 +3015,105 @@ package body HBNF_Rust is
                         if E.Args /= Null_Unbounded_String then
                            Unsupported ("a call with parameters");
                         end if;
-                        if Rules (Idx).Whitespace /= Null_Unbounded_String then
-                           Append (Buf, Ind & "p.skip_ws();" & LF);
-                        end if;
-                        Append (Buf, Ind & Rust_Field (N) & " = " & Rule_Fn (Rust_Snake (N)) & "(p)?;" & LF);
+                        declare
+                           C : constant HBNF_IR.Node_Access :=
+                             HBNF_IR.Make (if R.Whitespace /= Null_Unbounded_String then "qvskipcall" else "qvcall");
+                        begin
+                           HBNF_IR.Str (C, Rust_Field (N));
+                           HBNF_IR.Str (C, Rule_Fn (Rust_Snake (N)));
+                           HBNF_IR.Add (Into, C);
+                        end;
                      else
-                        Emit_Seq (Idx, Single, 1, 1, "", Buf, Ind);
+                        Leaf (E, Into);
                      end if;
                   end;
                when Block =>
                   if E.Op = B_Emit then
-                     Append (Buf, Ind & "{" & LF & Ind & "    " & Code_Of (To_String (E.Code)) & LF & Ind & "}" & LF);
+                     declare
+                        C : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvemit");
+                     begin
+                        HBNF_IR.Str (C, Code_Of (To_String (E.Code)));
+                        HBNF_IR.Add (Into, C);
+                     end;
                   else
                      Unsupported ("a `" & HBNF_Grammar.Block_Op'Image (E.Op) & "` element");
                   end if;
                when Literal | Char_Range =>
-                  Emit_Seq (Idx, Single, 1, 1, "", Buf, Ind);
+                  Leaf (E, Into);
                when others =>
                   Unsupported ("this kind of element");
             end case;
          end One;
 
-         procedure Elem (E : Element_Access; Ind : String) is
+         procedure Elem (E : Element_Access; Into : HBNF_IR.Node_Access) is
          begin
             if E.Min = 1 and then E.Max = 1 then
-               One (E, Ind);
+               One (E, Into);
                return;
             end if;
             declare
                Id : constant String := Fresh;
+               N  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvrep");
+               Seq : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvseq");
             begin
-               Append (Buf, Ind & "{ let mut cnt" & Id & ": usize = 0;" & LF
-                 & Ind & "  loop {" & LF
-                 & Ind & "    let sv" & Id & " = p.pos;" & Save ("l" & Id) & LF);
-               if E.Max >= 0 then
-                  Append (Buf, Ind & "    if cnt" & Id & " >= " & Img (Natural (E.Max)) & " { break; }" & LF);
-               end if;
-               Append (Buf, Ind & "    let ok" & Id & " = (|| -> Result<(), ParseError> {" & LF);
-               One (E, Ind & "        ");
-               Append (Buf, Ind & "        Ok(())" & LF
-                 & Ind & "    })().is_ok();" & LF
-                 & Ind & "    if !ok" & Id & " { p.pos = sv" & Id & "; " & Restore ("l" & Id) & "break; }" & LF
-                 & Ind & "    cnt" & Id & " += 1;" & LF
-                 & Ind & "    if p.pos == sv" & Id & " { break; }" & LF
-                 & Ind & "  }" & LF);
-               if E.Min > 0 then
-                  Append (Buf, Ind & "  if cnt" & Id & " < " & Img (E.Min) & " { return Err(p.fail(""more of it"")); }" & LF);
-               end if;
-               Append (Buf, Ind & "}" & LF);
+               HBNF_IR.Sym (N, Id);
+               HBNF_IR.Sym (N, (if E.Max < 0 then "inf" else Img (Natural (E.Max))));
+               HBNF_IR.Sym (N, Img (E.Min));
+               HBNF_IR.Str (N, Save ("l" & Id));
+               HBNF_IR.Str (N, Restore ("l" & Id));
+               One (E, Seq);
+               HBNF_IR.Add (N, Seq);
+               HBNF_IR.Add (Into, N);
             end;
          end Elem;
 
-         procedure Seq_Range (V : Element_Vectors.Vector; St, En : Natural; Ind : String) is
+         procedure Seq_Range (V : Element_Vectors.Vector; St, En : Natural; Into : HBNF_IR.Node_Access) is
          begin
             for K in St .. En loop
-               Elem (V (K), Ind);
+               Elem (V (K), Into);
             end loop;
          end Seq_Range;
 
-         procedure Gen (V : Element_Vectors.Vector; F, L : Natural; Ind : String) is
+         procedure Gen (V : Element_Vectors.Vector; First, Last : Natural; Into : HBNF_IR.Node_Access) is
             Alts : Natural := 1;
          begin
-            for K in F .. L loop
+            for K in First .. Last loop
                if V (K).Kind = Alt then
                   Alts := Alts + 1;
                end if;
             end loop;
             if Alts = 1 then
-               Seq_Range (V, F, L, Ind);
+               Seq_Range (V, First, Last, Into);
                return;
             end if;
             declare
                Id : constant String := Fresh;
                Bs : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (V);
+               Node : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvalts");
                N  : Natural := 0;
             begin
-               Append (Buf, Ind & "{ let as" & Id & " = p.pos;" & Save ("a" & Id) & "  let mut done" & Id & " = false;" & LF);
+               HBNF_IR.Sym (Node, Id);
+               HBNF_IR.Str (Node, Save ("a" & Id));
                for Br of Bs loop
                   N := N + 1;
-                  if N < Natural (Bs.Length) then
-                     Append (Buf, Ind & "  if !done" & Id & " {" & LF
-                       & Ind & "    let ok = (|| -> Result<(), ParseError> {" & LF);
-                     Seq_Range (V, Br.First, Br.Last, Ind & "        ");
-                     Append (Buf, Ind & "        Ok(())" & LF
-                       & Ind & "    })().is_ok();" & LF
-                       & Ind & "    if ok { done" & Id & " = true; } else { p.pos = as" & Id & "; " & Restore ("a" & Id) & "}" & LF
-                       & Ind & "  }" & LF);
-                  else
-                     Append (Buf, Ind & "  if !done" & Id & " {" & LF);
-                     Seq_Range (V, Br.First, Br.Last, Ind & "    ");
-                     Append (Buf, Ind & "  }" & LF);
-                  end if;
+                  declare
+                     B : constant HBNF_IR.Node_Access := HBNF_IR.Make (if N < Natural (Bs.Length) then "qvtry" else "qvelse");
+                     Seq : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvseq");
+                  begin
+                     HBNF_IR.Sym (B, Id);
+                     if N < Natural (Bs.Length) then
+                        HBNF_IR.Str (B, Restore ("a" & Id));
+                     end if;
+                     Seq_Range (V, Br.First, Br.Last, Seq);
+                     HBNF_IR.Add (B, Seq);
+                     HBNF_IR.Add (Node, B);
+                  end;
                end loop;
-               Append (Buf, Ind & "}" & LF);
+               HBNF_IR.Add (Into, Node);
             end;
          end Gen;
+
+         Seq : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvseq");
       begin
          declare
             T : constant String := HBNF_Grammar.Rollback_State;
@@ -3072,15 +3137,13 @@ package body HBNF_Rust is
                end if;
             end loop;
          end;
-         Append (Buf, "    let start = p.pos;" & LF
-           & "    let mut rv: " & Ret_Type (Idx) & " = Default::default();" & LF);
+         HBNF_IR.Sym (F, RN);
+         HBNF_IR.Str (F, Ret_Type (Idx));
          Locals (R.Pattern);
-         Append (Buf, "    let r_ = (|| -> Result<(), ParseError> {" & LF);
-         Gen (R.Pattern, 1, Natural (R.Pattern.Length), "        ");
-         Append (Buf, "        Ok(())" & LF
-           & "    })();" & LF
-           & "    match r_ { Ok(()) => Ok(rv), Err(e) => { p.pos = start; Err(e) } }" & LF);
-      end Emit_Valued;
+         Gen (R.Pattern, 1, Natural (R.Pattern.Length), Seq);
+         HBNF_IR.Add (F, Seq);
+         HBNF_IR.Add (Program, F);
+      end Valued_Body;
 
       La : constant HBNF_Lookahead.Analysis := HBNF_Lookahead.Analyze (Rules);
 
@@ -4421,7 +4484,10 @@ package body HBNF_Rust is
                Scanner : constant HBNF_IR.Node_Access := HBNF_IR.Scanner (Rules, I, Can_Be_Empty (NM));
             begin
                if Emit_Value_Type (Rules (I)) /= "" then
-                  null;      --  a rule with a value of its own: Emit_Valued
+                  --  a rule with a value of its own, where it has a parse function
+                  if not (Is_Char_Rule (Rules, NM) and then (Is_Core_Name (NM) or else not Is_Char_Token (Rules, NM))) then
+                     Valued_Body (I, Program);
+                  end if;
                elsif Scanner /= null then
                   declare
                      F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("scanner-body");

@@ -202,6 +202,20 @@ static char *rs_ind(const char *s, size_t n) { return rs_indent(s, n, 4); }
 static char *rs_ind2(const char *s, size_t n) { return rs_indent(s, n, 8); }
 static char *rs_ind12(const char *s, size_t n) { return rs_indent(s, n, 12); }
 static char *rs_ind16(const char *s, size_t n) { return rs_indent(s, n, 16); }
+/* the bounds of a repetition in a valued rule, numbered I */
+static char *rs_vmax(const char *s, size_t n, const char *id, size_t in) {
+    char *r = (char *)malloc(n + in + 64);
+    *r = 0;
+    if (!(n == 3 && !memcmp(s, "inf", 3))) sprintf(r, "    if cnt%.*s >= %.*s { break; }\n", (int)in, id, (int)n, s);
+    return r;
+}
+static char *rs_vmin(const char *s, size_t n, const char *id, size_t in) {
+    char *r = (char *)malloc(n + in + 96);
+    *r = 0;
+    if (!(n == 1 && *s == '0'))
+        sprintf(r, "  if cnt%.*s < %.*s { return Err(p.fail(\"more of it\")); }\n", (int)in, id, (int)n, s);
+    return r;
+}
 static char *rs_unq(const char *s, size_t n) {
     size_t tn;
     const char *a = rs_quoted(s, s + n, &tn);
@@ -223,7 +237,7 @@ static char *rs_aliased(const char *b, size_t bn, const char *s, size_t n) {
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = plain | bits | alias | list | struct | entry | none | walk | writer | scan-body | lit-body | lbody | lhead | ltail | lnone | qseq | qalt | qin | qleft | qacore | qacall | qaexcept | qunion | acts | ast | "(" op *value *form ")"
+form    = plain | bits | alias | list | struct | entry | none | walk | writer | scan-body | lit-body | lbody | lhead | ltail | lnone | qseq | qalt | qin | qleft | qacore | qacall | qaexcept | qunion | qvalued | acts | ast | "(" op *value *form ")"
 alias   = "(" "rs" sym as N "alias" sym as B string as T ")"     -> "\001" N "\002" rs_aliased(B, T) "\003"
 list    = "(" "rs" sym as N "list" sym as B string as T ")"      -> "\001" N "\002pub type " B " = Vec<" rs_unq(T) ">;\003"
 struct  = "(" "rs" sym as N "struct" sym as B *f as F ")"        -> "\001" N "\002#[derive(Default)]\npub struct " B " {\n" rs_fields(F) "}\003"
@@ -366,6 +380,32 @@ qubranches = qubranch as X qubranches as R         -> X R
 qubranch  = "(" "qucore" string as S string as G string as V ")"
             -> "    { let n = " rs_str(S) "; if n > 0" rs_str(G) " { let r = " rs_str(V) "; p.pos += n; return Ok(r); } }\n"
           | "(" "qucall" string as F ")"           -> "    if let Ok(r) = " rs_str(F) "(p) { return Ok(r); }\n"
+; a rule with a value of its own.  \016 marks a place the backend fills with the matching of one element, and \020 stands
+; for a line break inside the grammar's own code, which is not indented.
+qvalued   = "(" "qvalued" sym as N string as T qvlocals as L qvseq as S ")"
+          -> "\001value:" N "\002    let start = p.pos;\n    let mut rv: " rs_str(T) " = Default::default();\n" L "    let r_ = (|| -> Result<(), ParseError> {\n" rs_ind2(S) "        Ok(())\n    })();\n    match r_ { Ok(()) => Ok(rv), Err(e) => { p.pos = start; Err(e) } }\n\003"
+          | "(" "qvalued" sym as N string as T qvseq as S ")"
+          -> "\001value:" N "\002    let start = p.pos;\n    let mut rv: " rs_str(T) " = Default::default();\n    let r_ = (|| -> Result<(), ParseError> {\n" rs_ind2(S) "        Ok(())\n    })();\n    match r_ { Ok(()) => Ok(rv), Err(e) => { p.pos = start; Err(e) } }\n\003"
+qvlocals  = qvlocal as X qvlocals as R             -> X R
+          | qvlocal as X                           -> X
+qvlocal   = "(" "qlocal" string as F string as T ")"  -> "    let mut " rs_str(F) ": " rs_str(T) " = Default::default();\n"
+qvseq     = "(" "qvseq" qvitems as S ")"           -> S
+          | "(" "qvseq" ")"                        -> ""
+qvitems   = qvitem as X qvitems as R               -> X R
+          | qvitem as X                            -> X
+qvitem    = "(" "qvleaf" sym as K ")"              -> "\016" K "\n"
+          | "(" "qvcall" string as F string as G ")"       -> rs_str(F) " = " rs_str(G) "(p)?;\n"
+          | "(" "qvskipcall" string as F string as G ")"   -> "p.skip_ws();\n" rs_str(F) " = " rs_str(G) "(p)?;\n"
+          | "(" "qvemit" string as C ")"           -> "{\n    " rs_str(C) "\n}\n"
+          | "(" "qvrep" sym as I sym as X sym as M string as V string as W qvseq as S ")"
+            -> "{ let mut cnt" I ": usize = 0;\n  loop {\n    let sv" I " = p.pos;" rs_str(V) "\n" rs_vmax(X, I) "    let ok" I " = (|| -> Result<(), ParseError> {\n" rs_ind2(S) "        Ok(())\n    })().is_ok();\n    if !ok" I " { p.pos = sv" I "; " rs_str(W) "break; }\n    cnt" I " += 1;\n    if p.pos == sv" I " { break; }\n  }\n" rs_vmin(M, I) "}\n"
+          | "(" "qvalts" sym as I string as V qvbranches as B ")"
+            -> "{ let as" I " = p.pos;" rs_str(V) "  let mut done" I " = false;\n" B "}\n"
+qvbranches = qvbranch as X qvbranches as R         -> X R
+          | qvbranch as X                          -> X
+qvbranch  = "(" "qvtry" sym as I string as W qvseq as S ")"
+            -> "  if !done" I " {\n    let ok = (|| -> Result<(), ParseError> {\n" rs_ind2(S) "        Ok(())\n    })().is_ok();\n    if ok { done" I " = true; } else { p.pos = as" I "; " rs_str(W) "}\n  }\n"
+          | "(" "qvelse" sym as I qvseq as S ")"   -> "  if !done" I " {\n" rs_ind(S) "  }\n"
 ; left recursion: a base choice for the first entry, a tail choice for each later one
 qleft     = "(" "qleft-body" sym as N "(" "qbase" qcm as M qitems as I ")" "(" "qrest" qcm as K qitems as J ")" qctx_m as C ")"
           -> "\001inner:" N "\002            if r.is_empty() {\n" rs_ind16(M) rs_ind16(I) "                p.pos = save;" C " break 'list;\n            }\n" rs_ind12(K) rs_ind12(J) "\003"
