@@ -25,5 +25,10 @@ if $CLI tests/lang/node-names.hbnf --backend=rust > "$W/names.rs" 2> "$W/names.e
 else
 	echo "lang-ir: FAIL (hbnf --backend=rust on tests/lang/node-names.hbnf)"; tail -3 "$W/names.err"; fail=1
 fi
+#  An exclusion rule names both rules in quotes.
+if ! $CLI corpus/posix/shell-native.hbnf --backend=rust > "$W/excl.rs" 2> "$W/excl.err" ||
+   ! grep -q '` that is not `reserved`"' "$W/excl.rs"; then
+	echo "lang-ir: FAIL (the message of the exclusion rule in corpus/posix/shell-native.hbnf)"; fail=1
+fi
 [ "$fail" = 0 ] && echo "lang-ir: OK (the passes in the tree are what the grammars make)"
 exit $fail
