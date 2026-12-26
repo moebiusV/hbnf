@@ -184,6 +184,23 @@ for the choice inside a repeated group, coming out as
 Where the group is left-recursive,
 .BI "(qleft\-body " name " (qbase ...) (qrest ...) (qctx " yes|no "))"
 holds two choices, of the first entry and of each later one, and comes out under the same name.
+What a parser has beside its rules is one node,
+.BR "(support " "(guards ...) (nocase " yes|no ") (boundary " yes|no ") " skip " (frames " yes|no "))" ,
+where
+.I skip
+says which scanners skip the white space; it comes out as
+.BR support:methods ,
+.B support:skip
+and
+.BR support:frames .
+.BI "(wrap " "name function type number snake" " ...)"
+is the function around a rule's body, coming out as
+.BI wrap: name \fR,\fP
+and
+.BI "(names " n " (rn " """rule""" ") ...)"
+is the table of the names an error gives, coming out as
+.BR support:names .
+.PP
 The backend numbers the runs and the scopes, which may nest, from marks the pass leaves in the text:
 byte 005 opens a run and byte 021 ends it, byte 004 is the number of the run around it,
 byte 006 takes a new scope number, byte 022 is the number of the last scope not yet ended and byte 007 ends it.

@@ -220,6 +220,10 @@ static char *rs_vmin(const char *s, size_t n, const char *id, size_t in) {
     return r;
 }
 /* one step of indentation less: the marks that open and end a run stay where they are */
+static char *rs_if(size_t n, const char *s) { return strdup(n ? s : ""); }
+static char *rs_mark(const char *s, size_t n) { (void)s; return rs_if(n, "    let cm = p.cx_mark();\n"); }
+static char *rs_back(const char *s, size_t n) { (void)s; return rs_if(n, "    if r.is_err() { p.cx_reset(&cm); }\n"); }
+static char *rs_save(const char *s, size_t n) { return rs_if(n >= 9 && !memcmp(s, "    r.map", 9), "    let save = p.pos;\n"); }
 static char *rs_dedent(const char *s, size_t n) {
     rs_text t = { 0, 0, 0 };
     size_t i = 0, k;
@@ -264,7 +268,7 @@ static char *rs_aliased(const char *b, size_t bn, const char *s, size_t n) {
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = plain | bits | alias | list | struct | entry | none | walk | writer | scan-body | lit-body | lbody | lhead | ltail | lnone | qseq | qalt | qin | qleft | qacore | qacall | qaexcept | qunion | qvalued | acts | ast | "(" op *value *form ")"
+form    = plain | bits | alias | list | struct | entry | none | walk | writer | scan-body | lit-body | lbody | lhead | ltail | lnone | qseq | qalt | qin | qleft | qacore | qacall | qaexcept | qunion | qvalued | acts | ast | support | qwrap | qnames | "(" op *value *form ")"
 alias   = "(" "rs" sym as N "alias" sym as B string as T ")"     -> "\001" N "\002" rs_aliased(B, T) "\003"
 list    = "(" "rs" sym as N "list" sym as B string as T ")"      -> "\001" N "\002pub type " B " = Vec<" rs_unq(T) ">;\003"
 struct  = "(" "rs" sym as N "struct" sym as B *f as F ")"        -> "\001" N "\002#[derive(Default)]\npub struct " B " {\n" rs_fields(F) "}\003"
@@ -481,6 +485,45 @@ qalt      = "(" "qalt-body" sym as N string as T qcm as M qitems as I ")"
 qin       = "(" "qin-body" sym as N qcm as M qitems as I ")"
           -> "\001inner:" N "\002" rs_ind12(M) rs_ind12(I) "\003"
 ; an alias, and a scalar union
+; the function of a rule, around its body: the depth, the contexts put back where it gives up, the span
+qwrap     = "(" "wrap" sym as N string as F string as R sym as I string as S qwcm as C qspan as P ")" -> "\001wrap:" N "\002fn " rs_str(F) "(p: &mut P) -> Result<" rs_str(R) ", ParseError> {\n    p.enter(" I ");\n" rs_mark(C) rs_save(P) "    let r = parse_body_" rs_str(S) "(p);\n    p.ex.depth -= 1;\n" rs_back(C) P "}\n\nfn parse_body_" rs_str(S) "(p: &mut P) -> Result<" rs_str(R) ", ParseError> {\003"
+qwcm      = "(" "qctx" "yes" ")"                      -> "y"
+          | "(" "qctx" "no" ")"                       -> ""
+qspan     = "(" "nospan" ")"                          -> "    r\n"
+          | "(" "spanskip" ")"                        -> "    r.map(|mut v| {\n        let k = p.pos; p.pos = save; p.skip_ws(); v._pos = p.pos; p.pos = k;\n        v._end = p.pos;\n        v\n    })\n"
+          | "(" "spanat" ")"                          -> "    r.map(|mut v| {\n        v._pos = save;\n        v._end = p.pos;\n        v\n    })\n"
+qnames    = "(" "names" sym as K qrnl as L ")"        -> "\001support:names\002const RN: [&str; " K "] = [\"\",\n" L "];\n\n\003"
+qrnl      = qrn as X qrnl as R                        -> X R
+          | qrn as X                                  -> X
+qrn       = "(" "rn" string as S ")"                  -> "\"" rs_str(S) "\",\n"
+
+; what a parser has beside its rules: the follow guards, the matching that ignores case or ends at a word, the skip of white space
+support   = "(" "support" qgds as G qnc as N qbd as B qws as W qfr as F ")" -> "\001support:methods\002" G N B "\003\001support:skip\002" W "\003\001support:frames\002" F "\003"
+qgds      = "(" "guards" qgdl as L ")"                -> L
+          | "(" "guards" ")"                          -> ""
+qgdl      = qgd1 as X qgdl as R                       -> X R
+          | qgd1 as X                                 -> X
+qgd1      = "(" "gend" sym as K string as E ")"       -> "    #[allow(dead_code)]\n    fn guard_" K "(&self) -> bool {\n        " rs_str(E) "\n    }\n"
+          | "(" "gset" sym as K string as E "(" "granges" qrgl as R ")" ")" -> "    #[allow(dead_code)]\n    fn guard_" K "(&self) -> bool {\n        let c = match self.text[self.pos..].chars().next() { Some(c) => c as u32, None => return " rs_str(E) " };\n        false" R "\n    }\n"
+qrgl      = qrg as X qrgl as R                        -> X R
+          | qrg as X                                  -> X
+qrg       = "(" "grange" string as L string as H ")"  -> " || (c >= " rs_str(L) " && c <= " rs_str(H) ")"
+qnc       = "(" "nocase" "yes" ")"                    -> "    fn expect_word_nocase(&mut self, lit: &str) -> Result<(), ParseError> {\n        let n = scan_word(self.text.as_bytes(), self.pos, self.text.len());\n        if n == lit.len() && self.text[self.pos..self.pos + n].eq_ignore_ascii_case(lit) { self.pos += n; return Ok(()); }\n        Err(self.note(lit, true))\n    }\n    fn expect_lit_nocase(&mut self, lit: &str) -> Result<(), ParseError> {\n        if let Some(b) = self.text.as_bytes().get(self.pos..self.pos + lit.len()) {\n            if b.eq_ignore_ascii_case(lit.as_bytes()) { self.pos += lit.len(); return Ok(()); }\n        }\n        Err(self.note(lit, true))\n    }\n"
+          | "(" "nocase" "no" ")"                     -> ""
+qbd       = "(" "boundary" "yes" ")"                  -> "    #[allow(dead_code)]\n    fn lit_end(&self, n: usize) -> bool {\n        match self.text.as_bytes().get(self.pos + n) { Some(c) => !(c.is_ascii_alphanumeric() || *c == b'_'), None => true }\n    }\n    #[allow(dead_code)]\n    fn expect_lit_b(&mut self, lit: &str) -> Result<(), ParseError> {\n        if self.text.as_bytes().get(self.pos..self.pos + lit.len()) == Some(lit.as_bytes()) && self.lit_end(lit.len()) {\n            self.pos += lit.len();\n            return Ok(());\n        }\n        Err(self.note(lit, true))\n    }\n    #[allow(dead_code)]\n    fn expect_lit_nocase_b(&mut self, lit: &str) -> Result<(), ParseError> {\n        if let Some(b) = self.text.as_bytes().get(self.pos..self.pos + lit.len()) {\n            if b.eq_ignore_ascii_case(lit.as_bytes()) && self.lit_end(lit.len()) { self.pos += lit.len(); return Ok(()); }\n        }\n        Err(self.note(lit, true))\n    }\n"
+          | "(" "boundary" "no" ")"                   -> ""
+qws       = "(" "wsnone" ")"                          -> ""
+          | "(" "wsone" string as F ")"               -> "        loop {\n            let n = scan_" rs_str(F) "(self.text.as_bytes(), self.pos, self.text.len());\n            if n == 0 { break; }\n            self.pos += n;\n        }\n"
+          | "(" "wsswitch" "(" "wsarms" qarml as A ")" qloop as L ")" -> "        match self.g {\n" A "            _ => {\n" L "            }\n        }\n"
+          | "(" "wsswitch" "(" "wsarms" qarml as A ")" ")" -> "        match self.g {\n" A "            _ => {\n            }\n        }\n"
+qarml     = qarm as X qarml as R                      -> X R
+          | qarm as X                                 -> X
+qarm      = "(" "wsarm" sym as K qloop as L ")"       -> "            " K " => {\n" L "            }\n"
+          | "(" "wsarm" sym as K ")"                  -> "            " K " => {\n            }\n"
+qloop     = "(" "wsloop" string as F ")"              -> "                loop { let n = scan_" rs_str(F) "(self.text.as_bytes(), self.pos, self.text.len()); if n == 0 { break; } self.pos += n; }\n"
+qfr       = "(" "frames" "yes" ")"                    -> "\n// ---- frames: the numbers of a rule with parameters worked out while parsing ----\nimpl<'a> P<'a> {\n    fn fpush(&mut self, n: usize) -> usize {\n        let ob = self.fb;\n        self.fb = self.fs.len();\n        self.fs.resize(self.fb + n, 0);\n        ob\n    }\n    fn fpop(&mut self, ob: usize) { self.fs.truncate(self.fb); self.fb = ob; }\n}\n\n"
+          | "(" "frames" "no" ")"                     -> ""
+
 qacore    = "(" "qacore" sym as N string as S string as J string as D string as V ")"
           -> "\001body:" N "\002    let n = " rs_str(S) ";\n    if n == 0" rs_str(J) " { return Err(p.fail(\"" rs_str(D) "\")); }\n    let r = " rs_str(V) "; p.pos += n;\n    Ok(r)\n\003"
 qacall    = "(" "qacall" sym as N string as C ")"  -> "\001body:" N "\002    " rs_str(C) "\n\003"

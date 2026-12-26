@@ -3636,129 +3636,181 @@ package body HBNF_Rust is
          Append (Res, LF);
          Append (Res, LF);
       end if;
+      --  what languages/rust writes of the parser: a program of its own, the IR nodes of the rules it has a form for
+      declare
+         use type HBNF_IR.Node_Access;
+         Program : constant HBNF_IR.Node_Access := HBNF_IR.Make ("program");
+      begin
+         for I in 1 .. N loop
+            declare
+               NM      : constant String := To_String (Rules (I).Name);
+               P       : constant Element_Vectors.Vector := Rules (I).Pattern;
+               Scanner : constant HBNF_IR.Node_Access := HBNF_IR.Scanner (Rules, I, Can_Be_Empty (NM));
+            begin
+               if Emit_Value_Type (Rules (I)) /= "" then
+                  --  a rule with a value of its own, where it has a parse function
+                  if not (Is_Char_Rule (Rules, NM) and then (Is_Core_Name (NM) or else not Is_Char_Token (Rules, NM))) then
+                     Valued_Body (I, Program);
+                  end if;
+               elsif Scanner /= null then
+                  declare
+                     F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("scanner-body");
+                  begin
+                     HBNF_IR.Sym (F, NM);
+                     HBNF_IR.Str (F, (if HBNF_IR.Op (Scanner) = "native" then Jet_Fn (NM) else Scan_Sel (Rules, NM)));
+                     if not HBNF_IR.Has (Scanner, "may-be-empty") then
+                        HBNF_IR.Str (F, (if HBNF_IR.Op (Scanner) = "native" then "a " else "") & NM);
+                     end if;
+                     HBNF_IR.Add (Program, F);
+                  end;
+               elsif Natural (P.Length) = 1 and then (P (1).Min /= 1 or else P (1).Max /= 1) then
+                  List_Body (I, Program);
+               elsif Is_Pure_Literal_Alt (P) then
+                  declare
+                     F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("literal-body");
+                  begin
+                     HBNF_IR.Sym (F, NM);
+                     HBNF_IR.Add (F, HBNF_IR.Literal_Choice (Rules, I));
+                     HBNF_IR.Add (Program, F);
+                  end;
+               elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
+                  Alias_Body (I, Program);
+               elsif Scalar_Union_Type (Rules, P) /= "" then
+                  Union_Body (I, Program);
+               elsif Has_Alt (P) then
+                  Choice_Body (I, Program);
+               else
+                  Sequence_Body (I, Program);
+               end if;
+            end;
+         end loop;
+         --  what a parser has beside its rules
+         declare
+            S  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("support");
+            Gs : constant HBNF_IR.Node_Access := HBNF_IR.Make ("guards");
+            W  : HBNF_IR.Node_Access;
+
+            --  the scanner that skips the white space of grammar Gx, if it has one
+            procedure Loop_Of (Into : HBNF_IR.Node_Access; Name : String) is
+            begin
+               if Name /= "" then
+                  HBNF_IR.Add (Into, Node_With ("wsloop", Rust_Snake (Name)));
+               end if;
+            end Loop_Of;
+         begin
+            --  The guards `/` sets where a union needs backtracking (first match wins, as RFC 3986 section 3.2.2 settles
+            --  `host`): is the next code point one that can follow the choice?
+            for G in 1 .. HBNF_Grammar.Guard_Count loop
+               declare
+                  Rs  : constant HBNF_Grammar.Guard_Range_Array := HBNF_Grammar.Guard_Ranges (G);
+                  Eoi : constant Boolean := HBNF_Grammar.Guard_Eoi (G);
+                  V   : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Rs'Length = 0 then "gend" else "gset");
+                  Rg  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("granges");
+               begin
+                  HBNF_IR.Sym (V, Img (G));
+                  if Rs'Length = 0 then
+                     HBNF_IR.Str (V, (if Eoi then "self.pos >= self.text.len()" else "false"));
+                  else
+                     HBNF_IR.Str (V, (if Eoi then "true" else "false"));
+                     for R of Rs loop
+                        HBNF_IR.Add (Rg, Node_With ("grange", Natural'Image (R.Lo), Natural'Image (R.Hi)));
+                     end loop;
+                     HBNF_IR.Add (V, Rg);
+                  end if;
+                  HBNF_IR.Add (Gs, V);
+               end;
+            end loop;
+            HBNF_IR.Add (S, Gs);
+            HBNF_IR.Add (S, Flag_Node ("nocase", Has_No_Case (Rules)));
+            HBNF_IR.Add (S, Flag_Node ("boundary", HBNF_Grammar.Uses_Boundary (Rules)));
+            if HBNF_Grammar.Uses_Switch then
+               W := HBNF_IR.Make ("wsswitch");
+               declare
+                  Ks : constant HBNF_IR.Node_Access := HBNF_IR.Make ("wsarms");
+               begin
+                  for Gx in 1 .. HBNF_Grammar.Switch_Count loop
+                     declare
+                        Arm : constant HBNF_IR.Node_Access := HBNF_IR.Make ("wsarm");
+                     begin
+                        HBNF_IR.Sym (Arm, Img (Gx));
+                        Loop_Of (Arm, HBNF_Grammar.Switch_Ws (Rules, Gx));
+                        HBNF_IR.Add (Ks, Arm);
+                     end;
+                  end loop;
+                  HBNF_IR.Add (W, Ks);
+                  Loop_Of (W, HBNF_Grammar.Switch_Ws (Rules, 0));
+               end;
+            elsif Ws_Name = "" then
+               W := HBNF_IR.Make ("wsnone");
+            else
+               W := Node_With ("wsone", Rust_Snake (Ws_Name));
+            end if;
+            HBNF_IR.Add (S, W);
+            HBNF_IR.Add (S, Flag_Node ("frames", HBNF_Grammar.Uses_Frames));
+            HBNF_IR.Add (Program, S);
+         end;
+         --  the function of each rule that has a body to run, around it
+         for I in 1 .. N loop
+            declare
+               NM : constant String := To_String (Rules (I).Name);
+            begin
+               if not (Is_Char_Rule (Rules, NM) and then (Is_Core_Name (NM) or else not Is_Char_Token (Rules, NM)))
+                 and then not (Rules (I).Pattern.Is_Empty and then Rules (I).Jet_Code = Null_Unbounded_String)
+               then
+                  declare
+                     W    : constant HBNF_IR.Node_Access := HBNF_IR.Make ("wrap");
+                     Span : constant Boolean := Analyze (Rules, I).Kind = Struct and then Has_Span (Analyze (Rules, I));
+                  begin
+                     HBNF_IR.Sym (W, NM);
+                     HBNF_IR.Str (W, Rule_Fn (Rust_Snake (NM)));
+                     HBNF_IR.Str (W, Ret_Type (I));
+                     HBNF_IR.Sym (W, Img (I));
+                     HBNF_IR.Str (W, Rust_Snake (NM));
+                     HBNF_IR.Add (W, Flag_Node ("qctx", Ctx_On));
+                     HBNF_IR.Add (W, HBNF_IR.Make (if not Span then "nospan"
+                                                   elsif Rules (I).Whitespace /= Null_Unbounded_String then "spanskip"
+                                                   else "spanat"));
+                     HBNF_IR.Add (Program, W);
+                  end;
+               end if;
+            end;
+         end loop;
+         --  the rules an error names, by number (a rule the reader made up for a group or an option is left out)
+         declare
+            T : constant HBNF_IR.Node_Access := HBNF_IR.Make ("names");
+         begin
+            HBNF_IR.Sym (T, Img (N + 1));
+            for I in 1 .. N loop
+               declare
+                  NM     : constant String := To_String (Rules (I).Name);
+                  Cut    : Natural := 0;
+                  Hidden : Boolean := False;
+               begin
+                  for K in reverse NM'Range loop
+                     if NM (K) = '_' then
+                        Cut := K;
+                        exit;
+                     end if;
+                  end loop;
+                  if Cut > NM'First and then Cut < NM'Last
+                    and then (for all C of NM (Cut + 1 .. NM'Last) => C in '0' .. '9')
+                    and then Find (Rules, NM (NM'First .. Cut - 1)) /= 0
+                  then
+                     Hidden := True;
+                  end if;
+                  HBNF_IR.Add (T, Node_With ("rn", (if Hidden then "" else NM)));
+               end;
+            end loop;
+            HBNF_IR.Add (Program, T);
+         end;
+         HBNF_Lang.Run ("rust", Rules, Program);
+      end;
       declare
          Nocase  : U;
          Skip_Ws : U;
       begin
-         --  The guards `/` sets where a union needs backtracking (first match
-         --  wins, as RFC 3986 section 3.2.2 settles `host`): is the next code
-         --  point one that can follow the choice?
-         for G in 1 .. HBNF_Grammar.Guard_Count loop
-            declare
-               Rs  : constant HBNF_Grammar.Guard_Range_Array :=
-                 HBNF_Grammar.Guard_Ranges (G);
-               Gid : constant String := Natural'Image (G);
-            begin
-               Append (Nocase, "    #[allow(dead_code)]" & LF);
-               Append (Nocase, "    fn guard_" & Gid (Gid'First + 1 .. Gid'Last)
-                 & "(&self) -> bool {" & LF);
-               if Rs'Length = 0 then
-                  Append (Nocase, "        " & (if HBNF_Grammar.Guard_Eoi (G)
-                    then "self.pos >= self.text.len()" else "false") & LF
-                    & "    }" & LF);
-                  goto Next_Guard_R;
-               end if;
-               Append (Nocase, "        let c = match self.text[self.pos..].chars().next() {"
-                 & " Some(c) => c as u32, None => return "
-                 & (if HBNF_Grammar.Guard_Eoi (G) then "true" else "false")
-                 & " };" & LF);
-               Append (Nocase, "        false");
-               for R of Rs loop
-                  Append (Nocase, " || (c >= " & Natural'Image (R.Lo) & " && c <= "
-                    & Natural'Image (R.Hi) & ")");
-               end loop;
-               Append (Nocase, LF & "    }" & LF);
-               <<Next_Guard_R>> null;
-            end;
-         end loop;
-         if Has_No_Case (Rules) then
-            Append (Nocase,
-              "    fn expect_word_nocase(&mut self, lit: &str) -> Result<(), ParseError> {");
-            Append (Nocase, LF);
-            Append (Nocase,
-              "        let n = scan_word(self.text.as_bytes(), self.pos, self.text.len());");
-            Append (Nocase, LF);
-            Append (Nocase,
-              "        if n == lit.len() && self.text[self.pos..self.pos + n].eq_ignore_ascii_case(lit) { self.pos += n; return Ok(()); }");
-            Append (Nocase, LF);
-            Append (Nocase, "        Err(self.note(lit, true))");
-            Append (Nocase, LF);
-            Append (Nocase, "    }");
-            Append (Nocase, LF);
-            --  A case-insensitive literal that is not a keyword: its characters.
-            Append (Nocase,
-              "    fn expect_lit_nocase(&mut self, lit: &str) -> Result<(), ParseError> {");
-            Append (Nocase, LF);
-            Append (Nocase,
-              "        if let Some(b) = self.text.as_bytes().get(self.pos..self.pos + lit.len()) {");
-            Append (Nocase, LF);
-            Append (Nocase,
-              "            if b.eq_ignore_ascii_case(lit.as_bytes()) { self.pos += lit.len(); return Ok(()); }");
-            Append (Nocase, LF);
-            Append (Nocase, "        }");
-            Append (Nocase, LF);
-            Append (Nocase, "        Err(self.note(lit, true))");
-            Append (Nocase, LF);
-            Append (Nocase, "    }");
-            Append (Nocase, LF);
-         end if;
-         if HBNF_Grammar.Uses_Boundary (Rules) then
-            --  a letter-led literal of a phrase rule is a whole word: no letter, digit or `_` follows it
-            Append (Nocase, "    #[allow(dead_code)]" & LF);
-            Append (Nocase, "    fn lit_end(&self, n: usize) -> bool {" & LF);
-            Append (Nocase, "        match self.text.as_bytes().get(self.pos + n) { Some(c) => !(c.is_ascii_alphanumeric() || *c == b'_'), None => true }" & LF);
-            Append (Nocase, "    }" & LF);
-            Append (Nocase, "    #[allow(dead_code)]" & LF);
-            Append (Nocase, "    fn expect_lit_b(&mut self, lit: &str) -> Result<(), ParseError> {" & LF);
-            Append (Nocase, "        if self.text.as_bytes().get(self.pos..self.pos + lit.len()) == Some(lit.as_bytes()) && self.lit_end(lit.len()) {" & LF);
-            Append (Nocase, "            self.pos += lit.len();" & LF);
-            Append (Nocase, "            return Ok(());" & LF);
-            Append (Nocase, "        }" & LF);
-            Append (Nocase, "        Err(self.note(lit, true))" & LF);
-            Append (Nocase, "    }" & LF);
-            Append (Nocase, "    #[allow(dead_code)]" & LF);
-            Append (Nocase, "    fn expect_lit_nocase_b(&mut self, lit: &str) -> Result<(), ParseError> {" & LF);
-            Append (Nocase, "        if let Some(b) = self.text.as_bytes().get(self.pos..self.pos + lit.len()) {" & LF);
-            Append (Nocase, "            if b.eq_ignore_ascii_case(lit.as_bytes()) && self.lit_end(lit.len()) { self.pos += lit.len(); return Ok(()); }" & LF);
-            Append (Nocase, "        }" & LF);
-            Append (Nocase, "        Err(self.note(lit, true))" & LF);
-            Append (Nocase, "    }" & LF);
-         end if;
-         if HBNF_Grammar.Uses_Switch then
-            --  one loop for each grammar; the current one is chosen where the white space is skipped
-            Append (Skip_Ws, "        match self.g {" & LF);
-            for Gx in 1 .. HBNF_Grammar.Switch_Count loop
-               Append (Skip_Ws, "            " & Img (Gx) & " => {" & LF);
-               declare
-                  W : constant String := HBNF_Grammar.Switch_Ws (Rules, Gx);
-               begin
-                  if W /= "" then
-                     Append (Skip_Ws, "                loop { let n = scan_" & Rust_Snake (W)
-                       & "(self.text.as_bytes(), self.pos, self.text.len()); if n == 0 { break; } self.pos += n; }" & LF);
-                  end if;
-               end;
-               Append (Skip_Ws, "            }" & LF);
-            end loop;
-            Append (Skip_Ws, "            _ => {" & LF);
-            declare
-               W : constant String := HBNF_Grammar.Switch_Ws (Rules, 0);
-            begin
-               if W /= "" then
-                  Append (Skip_Ws, "                loop { let n = scan_" & Rust_Snake (W)
-                    & "(self.text.as_bytes(), self.pos, self.text.len()); if n == 0 { break; } self.pos += n; }" & LF);
-               end if;
-            end;
-            Append (Skip_Ws, "            }" & LF & "        }" & LF);
-         elsif Ws_Name = "" then
-            Append (Skip_Ws, "");
-         else
-            Append (Skip_Ws, "        loop {" & LF
-              & "            let n = scan_" & Rust_Snake (Ws_Name)
-              & "(self.text.as_bytes(), self.pos, self.text.len());" & LF
-              & "            if n == 0 { break; }" & LF
-              & "            self.pos += n;" & LF
-              & "        }" & LF);
-         end if;
+         Append (Nocase, HBNF_Lang.Text ("support:methods"));
+         Append (Skip_Ws, HBNF_Lang.Text ("support:skip"));
          declare
             V : HBNF_Template.Context := HBNF_Template.View;
          begin
@@ -3957,72 +4009,11 @@ package body HBNF_Rust is
                end if;
             end;
          end if;
-         if HBNF_Grammar.Uses_Frames then
-            Append (Res, LF & "// ---- frames: the numbers of a rule with parameters worked out while parsing ----" & LF
-              & "impl<'a> P<'a> {" & LF
-              & "    fn fpush(&mut self, n: usize) -> usize {" & LF
-              & "        let ob = self.fb;" & LF
-              & "        self.fb = self.fs.len();" & LF
-              & "        self.fs.resize(self.fb + n, 0);" & LF
-              & "        ob" & LF
-              & "    }" & LF
-              & "    fn fpop(&mut self, ob: usize) { self.fs.truncate(self.fb); self.fb = ob; }" & LF
-              & "}" & LF & LF);
-         end if;
+         Append (Res, HBNF_Lang.Text ("support:frames"));
       end;
       Append (Res, LF);
       Append (Res, LF);
 
-      --  what languages/rust writes of the parser: a program of its own, the IR nodes of the rules it has a form for
-      declare
-         use type HBNF_IR.Node_Access;
-         Program : constant HBNF_IR.Node_Access := HBNF_IR.Make ("program");
-      begin
-         for I in 1 .. N loop
-            declare
-               NM      : constant String := To_String (Rules (I).Name);
-               P       : constant Element_Vectors.Vector := Rules (I).Pattern;
-               Scanner : constant HBNF_IR.Node_Access := HBNF_IR.Scanner (Rules, I, Can_Be_Empty (NM));
-            begin
-               if Emit_Value_Type (Rules (I)) /= "" then
-                  --  a rule with a value of its own, where it has a parse function
-                  if not (Is_Char_Rule (Rules, NM) and then (Is_Core_Name (NM) or else not Is_Char_Token (Rules, NM))) then
-                     Valued_Body (I, Program);
-                  end if;
-               elsif Scanner /= null then
-                  declare
-                     F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("scanner-body");
-                  begin
-                     HBNF_IR.Sym (F, NM);
-                     HBNF_IR.Str (F, (if HBNF_IR.Op (Scanner) = "native" then Jet_Fn (NM) else Scan_Sel (Rules, NM)));
-                     if not HBNF_IR.Has (Scanner, "may-be-empty") then
-                        HBNF_IR.Str (F, (if HBNF_IR.Op (Scanner) = "native" then "a " else "") & NM);
-                     end if;
-                     HBNF_IR.Add (Program, F);
-                  end;
-               elsif Natural (P.Length) = 1 and then (P (1).Min /= 1 or else P (1).Max /= 1) then
-                  List_Body (I, Program);
-               elsif Is_Pure_Literal_Alt (P) then
-                  declare
-                     F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("literal-body");
-                  begin
-                     HBNF_IR.Sym (F, NM);
-                     HBNF_IR.Add (F, HBNF_IR.Literal_Choice (Rules, I));
-                     HBNF_IR.Add (Program, F);
-                  end;
-               elsif Natural (P.Length) = 1 and then P (1).Kind = Name then
-                  Alias_Body (I, Program);
-               elsif Scalar_Union_Type (Rules, P) /= "" then
-                  Union_Body (I, Program);
-               elsif Has_Alt (P) then
-                  Choice_Body (I, Program);
-               else
-                  Sequence_Body (I, Program);
-               end if;
-            end;
-         end loop;
-         HBNF_Lang.Run ("rust", Rules, Program);
-      end;
 
       for I in 1 .. N loop
          declare
@@ -4047,29 +4038,7 @@ package body HBNF_Rust is
                      then "_p" else "p");
                begin
                   if Param = "p" then
-                     --  the rule is on the stack of rules being read while its body runs
-                     Append (Res, "fn " & Rule_Fn (Rust_Snake (NM))
-                       & "(p: &mut P) -> Result<" & Ret_Type (I)
-                       & ", ParseError> {" & LF
-                       & "    p.enter(" & Img (I) & ");" & LF
-                       & (if Ctx_On then "    let cm = p.cx_mark();" & LF else "")
-                       & (if Analyze (Rules, I).Kind = Struct and then Has_Span (Analyze (Rules, I))
-                          then "    let save = p.pos;" & LF else "")
-                       & "    let r = parse_body_" & Rust_Snake (NM) & "(p);" & LF
-                       & "    p.ex.depth -= 1;" & LF
-                       & (if Ctx_On then "    if r.is_err() { p.cx_reset(&cm); }" & LF else "")
-                       & (if Analyze (Rules, I).Kind = Struct and then Has_Span (Analyze (Rules, I))
-                          then "    r.map(|mut v| {" & LF
-                            & (if Rules (I).Whitespace /= Null_Unbounded_String
-                               then "        let k = p.pos; p.pos = save; p.skip_ws(); v._pos = p.pos; p.pos = k;" & LF
-                               else "        v._pos = save;" & LF)
-                            & "        v._end = p.pos;" & LF
-                            & "        v" & LF & "    })" & LF
-                          else "    r" & LF)
-                       & "}" & LF & LF);
-                     Append (Res, "fn parse_body_" & Rust_Snake (NM)
-                       & "(p: &mut P) -> Result<" & Ret_Type (I)
-                       & ", ParseError> {");
+                     Append (Res, HBNF_Lang.Text ("wrap:" & NM));
                   else
                      Append (Res, "fn " & Rule_Fn (Rust_Snake (NM))
                        & "(" & Param & ": &mut P) -> Result<" & Ret_Type (I)
@@ -4091,29 +4060,7 @@ package body HBNF_Rust is
 
       --  The rules an error names, by number (a rule the reader made up for a
       --  group or an option is left out).
-      Append (Res, "const RN: [&str; " & Img (N + 1) & "] = [""""," & LF);
-      for I in 1 .. N loop
-         declare
-            NM     : constant String := To_String (Rules (I).Name);
-            Cut    : Natural := 0;
-            Hidden : Boolean := False;
-         begin
-            for K in reverse NM'Range loop
-               if NM (K) = '_' then
-                  Cut := K;
-                  exit;
-               end if;
-            end loop;
-            if Cut > NM'First and then Cut < NM'Last
-              and then (for all C of NM (Cut + 1 .. NM'Last) => C in '0' .. '9')
-              and then Find (Rules, NM (NM'First .. Cut - 1)) /= 0
-            then
-               Hidden := True;
-            end if;
-            Append (Res, (if Hidden then """""" else """" & NM & """") & "," & LF);
-         end;
-      end loop;
-      Append (Res, "];" & LF & LF);
+      Append (Res, HBNF_Lang.Text ("support:names"));
 
       --  The scanners.  A core rule the grammar does not define (`word`,
       --  `int`, `str`, `ws`) is a built-in: hand-written Rust, the same scan
