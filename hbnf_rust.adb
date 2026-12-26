@@ -3082,259 +3082,6 @@ package body HBNF_Rust is
            & "    match r_ { Ok(()) => Ok(rv), Err(e) => { p.pos = start; Err(e) } }" & LF);
       end Emit_Valued;
 
-      --  The IR's plain `seq`, lowered: each step in order.  (What a `skip-back-if-empty` step skipped is given back before the step
-      --  after it.)
-      --  Before: how many elements of the rule come before these.
-      procedure Lower_Sequence
-        (Idx : Positive; Node : HBNF_IR.Node_Access; Dst : String; Buf : in out U; Ind : String := "    "; Before : Natural := 0)
-      is
-         Skips : constant Boolean := Rules (Idx).Whitespace /= Null_Unbounded_String;
-         Scopes : String_Vectors.Vector;   --  the marks of the `scope` steps, ended with the run
-         Base  : Natural := 0;        --  the element an `as` is about: the last one that is not itself an `as`
-         Base_Blanks : Boolean := False;   --  it is the white space rule itself: those blanks are read where they stand
-
-         function Tag_Of (Pfx, Tag : String) return String is (Pfx & "_" & Rust_Snake (Tag) & "_" & Img (Bref_Seq));
-         Sid  : constant String := Img (Bref_Seq + 1);
-         Pend : Unbounded_String;
-         Skip : Boolean := False;
-         K    : Natural := Before;  --  the element of the rule a step is
-      begin
-         Bref_Seq := Bref_Seq + 1;
-         for S of Node.Kids loop
-            if HBNF_IR.Op (S) = "as" then
-               Append (Buf, Ind & "#[allow(unused_assignments)] let mut " & Tag_Of ("cp", HBNF_IR.Text (S, 1)) & " = 0usize;");
-               Append (Buf, LF);
-               Append (Buf, Ind & "#[allow(unused_assignments)] let mut " & Tag_Of ("cl", HBNF_IR.Text (S, 1)) & " = 0usize;");
-               Append (Buf, LF);
-            end if;
-         end loop;
-         for Pos in Node.Kids.First_Index .. Node.Kids.Last_Index loop
-            declare
-               Step : constant HBNF_IR.Node_Access := Node.Kids (Pos);
-            begin
-            if HBNF_IR.Op (Step) = "skip" then
-               Skip := True;
-            else
-               K := K + 1;
-               if Length (Pend) > 0 then
-                  Append (Buf, Ind & To_String (Pend));
-                  Append (Buf, LF);
-                  Pend := Null_Unbounded_String;
-               end if;
-               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" then
-                  Base := K;
-                  Base_Blanks := Skips and then not Skip;
-                  declare
-                     Nxt : Natural := Pos + 1;
-                  begin
-                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "skip" then
-                        Nxt := Nxt + 1;
-                     end if;
-                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" then
-                        Append (Buf, Ind & "let es_" & Sid & "_" & Img (K) & " = p.pos;");
-                        Append (Buf, LF);
-                     end if;
-                  end;
-               end if;
-               if HBNF_IR.Has (Step, "skip-back-if-empty") then
-                  declare
-                     Sb : constant String := "sb_" & Sid & "_" & Img (K);
-                     Sa : constant String := "sa_" & Sid & "_" & Img (K);
-                  begin
-                     Append (Buf, Ind & "let " & Sb & " = p.pos; p.skip_ws(); let " & Sa & " = p.pos;");
-                     Append (Buf, LF);
-                     Pend := To_Unbounded_String ("if p.pos == " & Sa & " { p.pos = " & Sb & "; }");
-                  end;
-               elsif Skip then
-                  Append (Buf, Ind & "p.skip_ws();");
-                  Append (Buf, LF);
-               end if;
-               Skip := False;
-               if HBNF_IR.Op (Step) = "scope" then
-                  Scope_Seq := Scope_Seq + 1;
-                  Scopes.Append (To_Unbounded_String ("sc_" & Img (Scope_Seq)));
-                  Append (Buf, Ind & "let sc_" & Img (Scope_Seq) & " = p.cx_mark();");
-                  Append (Buf, LF);
-               elsif HBNF_IR.Op (Step) in "in-ctx" | "not-in-ctx" then
-                  Put_Ctx_Test (HBNF_IR.Op (Step) = "in-ctx", HBNF_IR.Text (Step, 1),
-                                (if Skips and then not Base_Blanks then "p.pos = es_" & Sid & "_" & Img (Base) & "; p.skip_ws(); " else ""),
-                                (if Skips and then not Base_Blanks then "p.pos" else "es_" & Sid & "_" & Img (Base)), Buf, Ind);
-               elsif HBNF_IR.Op (Step) in "add" | "remove" then
-                  Put_Ctx_Add (HBNF_IR.Op (Step) = "add", HBNF_IR.Text (Step, 1), Tag_Of ("cp", HBNF_IR.Text (Step, 2)),
-                               Tag_Of ("cl", HBNF_IR.Text (Step, 2)), Buf, Ind);
-               elsif HBNF_IR.Op (Step) = "bind" then
-                  Put_Bind (HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Dst, Buf, Ind);
-               elsif HBNF_IR.Op (Step) = "as" then
-                  Append (Buf, Ind & "{ let k_ = p.pos; "
-                    & (if Skips and then not Base_Blanks then "p.pos = es_" & Sid & "_" & Img (Base) & "; p.skip_ws(); " else "")
-                    & "let st_ = " & (if Skips and then not Base_Blanks then "p.pos" else "es_" & Sid & "_" & Img (Base))
-                    & "; p.pos = k_; " & Tag_Of ("cp", HBNF_IR.Text (Step, 1)) & " = st_; "
-                    & Tag_Of ("cl", HBNF_IR.Text (Step, 1)) & " = k_ - st_; }");
-                  Append (Buf, LF);
-               elsif HBNF_IR.Op (Step) = "same" then
-                  Put_Same (Tag_Of ("cp", HBNF_IR.Text (Step, 1)), Tag_Of ("cl", HBNF_IR.Text (Step, 1)), HBNF_IR.Text (Step, 1),
-                            HBNF_IR.Word_After (Step, "front"), HBNF_IR.Has (Step, "word"), HBNF_IR.Has (Step, "nocase"), Buf, Ind);
-               elsif HBNF_IR.Op (Step) in "not" | "ahead" then
-                  Put_Look (Idx, HBNF_IR.Op (Step) = "not", Step, Rules (Idx).Whitespace /= Null_Unbounded_String, Buf, Ind);
-               elsif HBNF_IR.Op (Step) = "bol" then
-                  Append (Buf, Ind & "if !(p.pos == 0 || p.text.as_bytes()[p.pos - 1] == b'\n') "
-                    & "{ return Err(p.fail(""the beginning of a line"")); }");
-                  Append (Buf, LF);
-               elsif HBNF_IR.Op (Step) = "eol" then
-                  Append (Buf, Ind & "if !(p.pos >= p.text.len() || p.text.as_bytes()[p.pos] == b'\n' "
-                    & "|| p.text.as_bytes()[p.pos] == b'\r') "
-                    & "{ return Err(p.fail(""the end of a line"")); }");
-                  Append (Buf, LF);
-               elsif HBNF_IR.Op (Step) = "lit" then
-                  declare
-                     NC : constant String := (if HBNF_IR.Has (Step, "nocase") then "_nocase" else "");
-                  begin
-                     Append (Buf, Ind
-                       & (if HBNF_IR.Has (Step, "word") then "p.expect_word" & NC
-                          elsif HBNF_IR.Has (Step, "boundary") then "p.expect_lit" & NC & "_b"
-                          else "p.expect_lit" & NC)
-                       & "(""" & Rust_Escape (HBNF_IR.Text (Step, 1)) & """)?;");
-                     Append (Buf, LF);
-                  end;
-               else
-                  Put_Name (Idx, HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Dst, Buf, Ind);
-               end if;
-            end if;
-            end;
-         end loop;
-         if Length (Pend) > 0 then
-            Append (Buf, Ind & To_String (Pend));
-            Append (Buf, LF);
-         end if;
-         --  what a `scope` bound ends with the run
-         for Q in reverse 1 .. Natural (Scopes.Length) loop
-            Append (Buf, Ind & "p.cx_scope_end(&" & To_String (Scopes (Q)) & ");");
-            Append (Buf, LF);
-         end loop;
-      end Lower_Sequence;
-
-      --  The IR's `choose`, lowered: each item a closure that returns whether it matched, tried in order; a failed one puts back
-      --  what it took.  A `shared` item reads its steps, then tries its items in turn, each from just after them.
-      procedure Lower_Choice
-        (Idx : Positive; Node : HBNF_IR.Node_Access; Reset : String; Buf : in out U; Ind : String; Acc : String := "r.")
-      is
-         Flat       : constant HBNF_IR.Node_Access := HBNF_IR.Flattened (Node);
-         Tagged_Alt : constant Boolean :=
-           (Writer_On or else Ast_On)
-           and then (if Acc = "r." then Struct_Alt (Rules (Idx), Analyze (Rules, Idx))
-                     else Entry_Alt (Rules (Idx), Analyze (Rules, Idx)));
-         Next       : Positive := 1;    --  the number of the next branch in the order written
-
-         function Reads (Seq : HBNF_IR.Node_Access) return Natural is
-            N : Natural := 0;
-         begin
-            for S of Seq.Kids loop
-               if HBNF_IR.Op (S) /= "skip" then
-                  N := N + 1;
-               end if;
-            end loop;
-            return N;
-         end Reads;
-
-         --  How many elements of the rule come before the branch X.
-         function Offset (X : Positive) return Natural is
-            N : Natural := 0;
-         begin
-            for Y in 1 .. X - 1 loop
-               N := N + Reads (Flat.Kids (Y).Kids (1)) + 1;
-            end loop;
-            return N;
-         end Offset;
-
-         --  The fields the item sets.
-         procedure Fields_Of (Item : HBNF_IR.Node_Access; Done : in out String_Vectors.Vector) is
-         begin
-            if HBNF_IR.Op (Item) = "seq" then
-               for S of Item.Kids loop
-                  declare
-                     F : constant String := HBNF_IR.Word_After (S, "into");
-                  begin
-                     if F /= "" and then not Done.Contains (To_Unbounded_String (Rust_Field (F))) then
-                        Done.Append (To_Unbounded_String (Rust_Field (F)));
-                     end if;
-                  end;
-               end loop;
-            else
-               for K of Item.Kids loop
-                  Fields_Of (K, Done);
-               end loop;
-            end if;
-         end Fields_Of;
-
-         procedure Item_Node (Item : HBNF_IR.Node_Access; Depth : Natural; Ind2, Open, Close : String) is
-            X : constant Positive := Next;
-
-            procedure Steps_Of (Seq : HBNF_IR.Node_Access) is
-            begin
-               if not Seq.Kids.Is_Empty then
-                  Lower_Sequence (Idx, Seq, Acc, Buf, Ind2 & "    ", Offset (X) + Depth);
-               end if;
-            end Steps_Of;
-         begin
-            Append (Buf, Ind2 & Open & "|| -> Result<(), ParseError> {");
-            Append (Buf, LF);
-            if HBNF_IR.Op (Item) = "branch" then
-               Steps_Of (Item.Kids (1));
-               if Tagged_Alt then
-                  Append (Buf, Ind2 & "    " & Acc & "_alt = " & HBNF_IR.Text (Item, 1) & ";");
-                  Append (Buf, LF);
-               end if;
-               Append (Buf, Ind2 & "    Ok(())");
-               Append (Buf, LF);
-               Next := Next + 1;
-            else
-               Steps_Of (Item.Kids (1));
-               Append (Buf, Ind2 & "    let pf_ = p.pos;");
-               Append (Buf, LF);
-               if Ctx_On then
-                  Append (Buf, Ind2 & "    let cp_ = p.cx_mark();");
-                  Append (Buf, LF);
-               end if;
-               for K in 2 .. Natural (Item.Kids.Length) loop
-                  if K < Natural (Item.Kids.Length) then
-                     Item_Node (Item.Kids (K), Depth + Reads (Item.Kids (1)), Ind2 & "    ", "if (",
-                                ")().is_ok() { return Ok(()); }");
-                     Append (Buf, Ind2 & "    p.pos = pf_;" & (if Ctx_On then " p.cx_reset(&cp_);" else ""));
-                     declare
-                        Done : String_Vectors.Vector;
-                     begin
-                        Fields_Of (Item.Kids (K), Done);
-                        for F of Done loop
-                           Append (Buf, " " & Acc & To_String (F) & " = Default::default();");
-                        end loop;
-                     end;
-                     Append (Buf, LF);
-                  else
-                     Item_Node (Item.Kids (K), Depth + Reads (Item.Kids (1)), Ind2 & "    ", "(", ")()");
-                  end if;
-               end loop;
-            end if;
-            Append (Buf, Ind2 & "}" & Close);
-            Append (Buf, LF);
-         end Item_Node;
-
-         First : Boolean := True;
-      begin
-         if Ctx_On then
-            Append (Buf, Ind & "let cm_ = p.cx_mark();");
-            Append (Buf, LF);
-         end if;
-         for Item of Node.Kids loop
-            if not First then
-               Append (Buf, Ind & "p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "")
-                 & (if Reset = "" then "" else " " & Reset & ";"));
-               Append (Buf, LF);
-            end if;
-            First := False;
-            Item_Node (Item, 0, Ind, "if (", ")().is_ok() { break 'alt; }");
-         end loop;
-      end Lower_Choice;
-
       La : constant HBNF_Lookahead.Analysis := HBNF_Lookahead.Analyze (Rules);
 
       --  True when the sequence assigns any field of `r`.  Only a rule
@@ -3355,11 +3102,6 @@ package body HBNF_Rust is
          end loop;
          return False;
       end Assigns;
-
-      --  Whether every step of a run is one languages/rust writes.
-      function Simple (Seq : HBNF_IR.Node_Access) return Boolean is
-        (for all S of Seq.Kids => HBNF_IR.Op (S) in "skip" | "lit" | "call" | "scan" | "bol" | "eol" | "as" | "in-ctx" | "not-in-ctx"
-                                                    | "add" | "remove" | "bind" | "same" | "not" | "ahead" | "scope");
 
       --  The nodes of one run of simple steps, each with what stands before it and the names the backend made for it.  Dst is
       --  what takes the fields; Before, the number of elements of the rule that come before the run.
@@ -3611,7 +3353,7 @@ package body HBNF_Rust is
          end loop;
       end Add_Steps;
 
-      --  A struct sequence of simple steps.  A sequence with any other step stays with Lower_Sequence.
+      --  A struct sequence the IR describes.
       procedure Sequence_Body (Idx : Positive; Program : HBNF_IR.Node_Access) is
          use type HBNF_IR.Node_Access;
          R    : constant Rule := Rules (Idx);
@@ -3619,7 +3361,7 @@ package body HBNF_Rust is
          Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Sequence (Rules, Idx);
          Body_Node : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qseq");
       begin
-         if Node = null or else not Simple (Node) then
+         if Node = null then
             return;
          end if;
          HBNF_IR.Sym (Body_Node, NM);
@@ -3629,8 +3371,9 @@ package body HBNF_Rust is
          HBNF_IR.Add (Program, Body_Node);
       end Sequence_Body;
 
-      --  An IR `choose` whose runs are all of simple steps, as Lower_Choice lowers it: the whole body of a struct alternation
-      --  (Acc "r."), or the choice inside a repeated group (Acc "e.").
+      --  An IR `choose`: each item a closure that returns whether it matched, tried in order; a failed one puts back what it
+      --  took.  A `shared` item reads its steps, then tries its items in turn, each from just after them.  The whole body of a
+      --  struct alternation (Acc "r."), or a choice inside a repeated group (Acc "e.").
       procedure Choice_Nodes
         (Idx : Positive; Node : HBNF_IR.Node_Access; Acc, Reset : String; Into : HBNF_IR.Node_Access)
       is
@@ -3769,17 +3512,14 @@ package body HBNF_Rust is
          end loop;
       end Choice_Nodes;
 
-      function Simple_Choice (Node : HBNF_IR.Node_Access) return Boolean is
-        (if HBNF_IR.Op (Node) = "seq" then Simple (Node) else (for all K of Node.Kids => Simple_Choice (K)));
-
-      --  A struct alternation whose runs are all simple.
+      --  A struct alternation the IR describes.
       procedure Choice_Body (Idx : Positive; Program : HBNF_IR.Node_Access) is
          use type HBNF_IR.Node_Access;
          NM   : constant String := To_String (Rules (Idx).Name);
          Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Choice (Rules, La, Idx);
          F    : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qalt-body");
       begin
-         if Node = null or else not (for all K of Node.Kids => Simple_Choice (K)) then
+         if Node = null then
             return;
          end if;
          HBNF_IR.Sym (F, NM);
@@ -3873,12 +3613,28 @@ package body HBNF_Rust is
                Flag (Tail, "progress", Empty_Ok);
                HBNF_IR.Add (Program, Head);
                HBNF_IR.Add (Program, Tail);
-               if Item /= null and then R.Left_Bases = 0 and then (for all K of Item.Kids => Simple_Choice (K)) then
+               if Item /= null then
                   declare
-                     F : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qin-body");
+                     Left  : constant Boolean := R.Left_Bases > 0;
+                     F     : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Left then "qleft-body" else "qin-body");
+                     Reset : constant String := (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()");
+
+                     --  Left recursion, as a loop: the first entry is a base, each later one a tail.
+                     procedure Half (Op : String; Choice : HBNF_IR.Node_Access) is
+                        H : constant HBNF_IR.Node_Access := HBNF_IR.Make (Op);
+                     begin
+                        Choice_Nodes (Idx, Choice, "e.", Reset, H);
+                        HBNF_IR.Add (F, H);
+                     end Half;
                   begin
                      HBNF_IR.Sym (F, NM);
-                     Choice_Nodes (Idx, Item, "e.", (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()"), F);
+                     if Left then
+                        Half ("qbase", Item.Kids (1));
+                        Half ("qrest", Item.Kids (2));
+                        Flag (F, "qctx", Ctx_On);
+                     else
+                        Choice_Nodes (Idx, Item, "e.", Reset, F);
+                     end if;
                      HBNF_IR.Add (Program, F);
                   end;
                end if;
@@ -3914,6 +3670,7 @@ package body HBNF_Rust is
       end Numbered;
 
       procedure Emit_Rule_Parser (Idx : Natural; Buf : in out U) is
+         use type HBNF_IR.Node_Access;
          R  : constant Rule := Rules (Idx);
          P  : constant Element_Vectors.Vector := R.Pattern;
          NM : constant String := To_String (R.Name);
@@ -3939,51 +3696,23 @@ package body HBNF_Rust is
                Item : constant HBNF_IR.Node_Access := (if List = null then null else List.Kids (1));
             begin
                Append (Buf, HBNF_Lang.Text ("head:" & NM));
-               if HBNF_Lang.Has ("inner:" & NM) then
+               if Item /= null then
                   Append (Buf, Numbered (HBNF_Lang.Text ("inner:" & NM)));
-               else
-               if R.Left_Bases > 0 and then Item /= null then
-                  declare
-                     Reset : constant String := (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()");
-                  begin
-                     Append (Buf, "            if r.is_empty() {");
-                     Append (Buf, LF);
-                     Lower_Choice (Idx, Item.Kids (1), Reset, Buf, "                ", Acc => "e.");
-                     Append (Buf, "                p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "")
-                       & " break 'list;");
-                     Append (Buf, LF);
-                     Append (Buf, "            }");
-                     Append (Buf, LF);
-                     Lower_Choice (Idx, Item.Kids (2), Reset, Buf, "            ", Acc => "e.");
-                  end;
                elsif R.Left_Bases > 0 then
-                  --  Left recursion, as a loop: the first entry is a
-                  --  base, each later one a tail.
-                  Append (Buf, "            if r.is_empty() {");
-                  Append (Buf, LF);
+                  --  Left recursion, as a loop: the first entry is a base, each later one a tail.
+                  Append (Buf, "            if r.is_empty() {" & LF);
                   Emit_Alternation (Idx, Base_Branches (R), "e.",
-                                    (if Lit_Only (E.Items) then ""
-                                     else "e = " & RT & "Entry::default()"), Buf,
+                                    (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()"), Buf,
                                     "                ");
-                  Append (Buf, "                p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "") & " break 'list;");
-                  Append (Buf, LF);
-                  Append (Buf, "            }");
-                  Append (Buf, LF);
+                  Append (Buf, "                p.pos = save;" & (if Ctx_On then " p.cx_reset(&cm_);" else "") & " break 'list;" & LF);
+                  Append (Buf, "            }" & LF);
                   Emit_Alternation (Idx, Tail_Branches (R), "e.",
-                                    (if Lit_Only (E.Items) then ""
-                                     else "e = " & RT & "Entry::default()"), Buf,
-                                    "            ",
-                                    Natural (Alt_Labels_Count (Base_Branches (R))));
-               elsif Item /= null then
-                  Lower_Choice (Idx, Item,
-                                (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()"), Buf,
-                                "            ", Acc => "e.");
+                                    (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()"), Buf,
+                                    "            ", Natural (Alt_Labels_Count (Base_Branches (R))));
                else
                   Emit_Alternation (Idx, E.Items, "e.",
-                                    (if Lit_Only (E.Items) then ""
-                                     else "e = " & RT & "Entry::default()"), Buf,
+                                    (if Lit_Only (E.Items) then "" else "e = " & RT & "Entry::default()"), Buf,
                                     "            ");
-               end if;
                end if;
                Append (Buf, HBNF_Lang.Text ("tail:" & NM));
             end;
@@ -4098,7 +3827,7 @@ package body HBNF_Rust is
             end;
             Append (Buf, "    return Err(p.fail(""a " & NM & """));");
             Append (Buf, LF);
-         elsif HBNF_Lang.Has ("alt:" & NM) then
+         elsif Has_Alt (P) and then HBNF_IR.Plain_Choice (Rules, La, Idx) /= null then
             Append (Buf, Numbered (HBNF_Lang.Text ("alt:" & NM)));
          elsif Has_Alt (P) then
             --  A struct alternation: try each branch with backtracking.
@@ -4108,17 +3837,7 @@ package body HBNF_Rust is
             Append (Buf, LF);
             Append (Buf, "    'alt: {");
             Append (Buf, LF);
-            declare
-               use type HBNF_IR.Node_Access;
-               Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Choice (Rules, HBNF_Lookahead.Analyze (Rules), Idx);
-            begin
-               if Node /= null then
-                  Lower_Choice (Idx, Node, "r = " & RT & "::default()", Buf, "        ");
-               else
-                  Emit_Alternation (Idx, P, "r.", "r = " & RT & "::default()", Buf,
-                                    "        ");
-               end if;
-            end;
+            Emit_Alternation (Idx, P, "r.", "r = " & RT & "::default()", Buf, "        ");
             Append (Buf, "        p.pos = save;");
             Append (Buf, LF);
             Append (Buf, "        return Err(p.fail(""a " & NM & """));");
@@ -4127,7 +3846,7 @@ package body HBNF_Rust is
             Append (Buf, LF);
             Append (Buf, "    Ok(r)");
             Append (Buf, LF);
-         elsif HBNF_Lang.Has ("seq:" & NM) then
+         elsif HBNF_IR.Plain_Sequence (Rules, Idx) /= null then
             Append (Buf, Numbered (HBNF_Lang.Text ("seq:" & NM)));
          else
             --  A struct sequence: match literals and references in order.
@@ -4136,16 +3855,7 @@ package body HBNF_Rust is
                           then "    let mut r = " else "    let r = ")
               & RT & "::default();");
             Append (Buf, LF);
-            declare
-               use type HBNF_IR.Node_Access;
-               Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Sequence (Rules, Idx);
-            begin
-               if Node /= null then
-                  Lower_Sequence (Idx, Node, "r.", Buf);
-               else
-                  Emit_Seq (Idx, P, 1, Natural (P.Length), "r.", Buf);
-               end if;
-            end;
+            Emit_Seq (Idx, P, 1, Natural (P.Length), "r.", Buf);
             Append (Buf, "    Ok(r)");
             Append (Buf, LF);
          end if;

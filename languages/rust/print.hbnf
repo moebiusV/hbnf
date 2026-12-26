@@ -201,6 +201,7 @@ static char *rs_lfloor(const char *s, size_t n, const char *name, size_t nn) {
 static char *rs_ind(const char *s, size_t n) { return rs_indent(s, n, 4); }
 static char *rs_ind2(const char *s, size_t n) { return rs_indent(s, n, 8); }
 static char *rs_ind12(const char *s, size_t n) { return rs_indent(s, n, 12); }
+static char *rs_ind16(const char *s, size_t n) { return rs_indent(s, n, 16); }
 static char *rs_unq(const char *s, size_t n) {
     size_t tn;
     const char *a = rs_quoted(s, s + n, &tn);
@@ -222,7 +223,7 @@ static char *rs_aliased(const char *b, size_t bn, const char *s, size_t n) {
 include "../../grammars/irtokens.hbnf"
 
 top     = form as F                                    -> F
-form    = plain | bits | alias | list | struct | entry | none | walk | writer | scan-body | lit-body | lbody | lhead | ltail | lnone | qseq | qalt | qin | acts | ast | "(" op *value *form ")"
+form    = plain | bits | alias | list | struct | entry | none | walk | writer | scan-body | lit-body | lbody | lhead | ltail | lnone | qseq | qalt | qin | qleft | acts | ast | "(" op *value *form ")"
 alias   = "(" "rs" sym as N "alias" sym as B string as T ")"     -> "\001" N "\002" rs_aliased(B, T) "\003"
 list    = "(" "rs" sym as N "list" sym as B string as T ")"      -> "\001" N "\002pub type " B " = Vec<" rs_unq(T) ">;\003"
 struct  = "(" "rs" sym as N "struct" sym as B *f as F ")"        -> "\001" N "\002#[derive(Default)]\npub struct " B " {\n" rs_fields(F) "}\003"
@@ -350,6 +351,9 @@ qalt      = "(" "qalt-body" sym as N string as T qcm as M qitems as I ")"
           -> "\001alt:" N "\002    let save = p.pos;\n    let mut r = " rs_str(T) "::default();\n    'alt: {\n" rs_ind2(M) rs_ind2(I) "        p.pos = save;\n        return Err(p.fail(\"a " N "\"));\n    }\n    Ok(r)\n\003"
 qin       = "(" "qin-body" sym as N qcm as M qitems as I ")"
           -> "\001inner:" N "\002" rs_ind12(M) rs_ind12(I) "\003"
+; left recursion: a base choice for the first entry, a tail choice for each later one
+qleft     = "(" "qleft-body" sym as N "(" "qbase" qcm as M qitems as I ")" "(" "qrest" qcm as K qitems as J ")" qctx_m as C ")"
+          -> "\001inner:" N "\002            if r.is_empty() {\n" rs_ind16(M) rs_ind16(I) "                p.pos = save;" C " break 'list;\n            }\n" rs_ind12(K) rs_ind12(J) "\003"
 qcm       = "(" "qcm" "yes" ")"                   -> "let cm_ = p.cx_mark();\n"
           | "(" "qcm" "no" ")"                    -> ""
 qitems    = qtop as X qitems as R                 -> X R

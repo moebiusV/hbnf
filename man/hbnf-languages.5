@@ -156,6 +156,9 @@ or
 .BI "(qin\-body " name " (qcm " yes|no ") item ...)"
 for the choice inside a repeated group, coming out as
 .BR inner: \fIname\fR.
+Where the group is left-recursive,
+.BI "(qleft\-body " name " (qbase ...) (qrest ...) (qctx " yes|no "))"
+holds two choices, of the first entry and of each later one, and comes out under the same name.
 A byte 005 opens each run of steps: the backend counts it, and writes the number at each mark 004 after it.
 .PP
 Where there are actions to run, facts name the bit rules that have a walk,
