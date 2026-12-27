@@ -49,7 +49,7 @@ static void lr_text_file(const char *base, const char *text, size_t n) {
         if (p == text || p[-1] == '\n') {   /* a line that does not begin inside a string or a block comment */
             for (q = p; q < end && (*q == ' ' || *q == '\t'); ) q++;
             if (memchr(p, '\t', (size_t)(q - p))) {
-                char *r = (char *)malloc((size_t)(q - p) * 2 + 1), *o = r;
+                char *r = (char *)hbnf_new((size_t)(q - p) * 2 + 1, 1), *o = r;
                 for (s = p; s < q; s++) { *o++ = ' '; if (*s == '\t') *o++ = ' '; }
                 *o = 0;
                 sc_warn(base, (const char *)memchr(p, '\t', (size_t)(q - p)), "tabs", "indentation contains a tab character");
@@ -65,7 +65,7 @@ static void lr_text_file(const char *base, const char *text, size_t n) {
             if (!inline_) {
                 int space = p + semis == q || p[semis] == ' ', top = lint_is("racket") ? 2 : 3, right = depth ? semis == 2 : semis >= top, lvl = right ? semis : depth ? 2 : top;
                 if (!space || !right) {
-                    char *r = (char *)malloc((size_t)(q - p) + 4), *o = r;
+                    char *r = (char *)hbnf_new((size_t)(q - p) + 4, 1), *o = r;
                     for (s = p + semis; s < q && (*s == ' ' || *s == '\t'); ) s++;
                     memset(o, ';', (size_t)lvl); o += lvl;
                     if (s < q) { *o++ = ' '; memcpy(o, s, (size_t)(q - s)); o += q - s; }

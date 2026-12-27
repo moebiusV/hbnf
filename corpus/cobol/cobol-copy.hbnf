@@ -12,6 +12,7 @@ sensitivity string %i
 #include <stdlib.h>
 #include <stddef.h>
 #include <string.h>
+#include "hbnf_skalibs.h"   /* runtime/: compile and link hbnf_skalibs.c */
 #include <ctype.h>
 #include <strings.h>
 
@@ -21,7 +22,8 @@ static char *cob_slurp(const char *path) {
     char *b; long n;
     if (!f) return NULL;
     fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
-    b = (char *)malloc((size_t)n + 1);
+    if (n < 0) { fclose(f); return NULL; }
+    b = (char *)hbnf_new((size_t)n + 1, 1);
     if (fread(b, 1, (size_t)n, f) != (size_t)n) { /* short read: what was read is the text */ }
     b[n] = 0; fclose(f);
     return b;
@@ -53,14 +55,14 @@ static char *cob_find_copy(const char *name, size_t n) {
 /* one pair of REPLACING: what to find (text words separated by one blank), what to put, and whether LEADING (1) or TRAILING (2) */
 typedef struct { char *from, *to; int mode; } CobPair;
 static int cob_isword(int c) { return isalnum(c) || c == '-' || c == '_'; }
-static char *cob_dup(const char *s, size_t n) { char *r = (char *)malloc(n + 1); memcpy(r, s, n); r[n] = 0; return r; }
+static char *cob_dup(const char *s, size_t n) { char *r = (char *)hbnf_new(n + 1, 1); memcpy(r, s, n); r[n] = 0; return r; }
 /* the operand at s: pseudo-text ==...== (its words one blank apart, its edges trimmed) or one word or literal */
 static const char *cob_operand(const char *s, const char *end, char **out) {
     size_t k = 0; char *r;
     while (s < end && isspace((unsigned char)*s)) s++;
     if (s + 1 < end && s[0] == '=' && s[1] == '=') {
         const char *p = s + 2; int gap = 0;
-        r = (char *)malloc((size_t)(end - s) + 1);
+        r = (char *)hbnf_new((size_t)(end - s) + 1, 1);
         while (p + 1 < end && !(p[0] == '=' && p[1] == '=')) {
             if (isspace((unsigned char)*p)) { gap = k > 0; p++; continue; }
             if (gap) { r[k++] = ' '; gap = 0; }
@@ -119,7 +121,7 @@ static long cob_match(const char *t, size_t tn, size_t i, const CobPair *pr) {
 /* the text with each pair applied, in order, to its text words; literals and comments are copied as they stand */
 static char *cob_replace(const char *t, size_t tn, const char *pairs, size_t pn) {
     CobPair v[64]; int np = cob_pairs(pairs, pn, v, 64), k;
-    size_t cap = tn * 2 + 64, n = 0, i = 0; char *r = (char *)malloc(cap);
+    size_t cap = tn * 2 + 64, n = 0, i = 0; char *r = (char *)hbnf_new(cap, 1);
     while (i < tn) {
         long m = -1; int hit = -1;
         for (k = 0; k < np && m < 0; k++) {
@@ -129,7 +131,7 @@ static char *cob_replace(const char *t, size_t tn, const char *pairs, size_t pn)
                 if (i + fl <= tn && strncasecmp(t + i, v[k].from, fl) == 0 && (i + fl == tn || !cob_isword((unsigned char)t[i + fl])) && i > 0 && cob_isword((unsigned char)t[i - 1])) { m = (long)fl; hit = k; }
             } else if ((m = cob_match(t, tn, i, &v[k])) >= 0) hit = k;
         }
-        if (n + (m >= 0 ? strlen(v[hit].to) : 2) + 2 >= cap) { cap = cap * 2 + strlen(m >= 0 ? v[hit].to : "") + 64; r = (char *)realloc(r, cap); }
+        if (n + (m >= 0 ? strlen(v[hit].to) : 2) + 2 >= cap) { cap = cap * 2 + strlen(m >= 0 ? v[hit].to : "") + 64; r = (char *)hbnf_renew(r, cap, 1); }
         if (m >= 0) {
             if (v[hit].mode == 1) { size_t fl = strlen(v[hit].from); size_t tl = strlen(v[hit].to); memcpy(r + n, v[hit].to, tl); n += tl; if ((size_t)m > fl) { memcpy(r + n, t + i + fl, (size_t)m - fl); n += (size_t)m - fl; } }
             else { size_t tl = strlen(v[hit].to); memcpy(r + n, v[hit].to, tl); n += tl; }
@@ -138,11 +140,11 @@ static char *cob_replace(const char *t, size_t tn, const char *pairs, size_t pn)
             char q = t[i]; size_t e = i + 1;
             while (e < tn && t[e] != q) e++;
             if (e < tn) e++;
-            if (n + (e - i) + 2 >= cap) { cap = cap * 2 + (e - i) + 64; r = (char *)realloc(r, cap); }
+            if (n + (e - i) + 2 >= cap) { cap = cap * 2 + (e - i) + 64; r = (char *)hbnf_renew(r, cap, 1); }
             memcpy(r + n, t + i, e - i); n += e - i; i = e;
         } else if (t[i] == '*' && i + 1 < tn && t[i + 1] == '>') {
             size_t e = i; while (e < tn && t[e] != '\n') e++;
-            if (n + (e - i) + 2 >= cap) { cap = cap * 2 + (e - i) + 64; r = (char *)realloc(r, cap); }
+            if (n + (e - i) + 2 >= cap) { cap = cap * 2 + (e - i) + 64; r = (char *)hbnf_renew(r, cap, 1); }
             memcpy(r + n, t + i, e - i); n += e - i; i = e;
         } else r[n++] = t[i++];
     }

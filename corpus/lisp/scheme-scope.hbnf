@@ -14,6 +14,7 @@ whitespace none
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hbnf_skalibs.h"   /* runtime/: compile and link hbnf_skalibs.c */
 static void sc_list(const char *base, const char *form, size_t n);
 static void sc_file(const char *base, const char *text, size_t n);
 }
@@ -130,7 +131,7 @@ static void sc_count_all(const char *s, const char *e, const sc_tok *names, int 
     size_t cap = 16;
     int *tab;
     while (cap < (size_t)n * 2) cap <<= 1;
-    tab = (int *)malloc(cap * sizeof *tab);
+    tab = (int *)hbnf_new(cap, sizeof *tab);
     for (size_t i = 0; i < cap; i++) tab[i] = -1;
     for (int i = 0; i < n; i++) {
         unsigned long h = 5381;
@@ -205,21 +206,23 @@ extern int lint_fix_wanted(const char *rule) __attribute__((weak));
 /* whether the fix of a rule is made: the one rule asked for (SC_ONLY), else the checkers selected (lispfmt.c) */
 static int sc_wanted(const char *rule) { const char *o = getenv("SC_ONLY"); return o ? !strcmp(o, rule) : lint_fix_wanted ? lint_fix_wanted(rule) : 1; }
 static void sc_fix(const char *b, const char *e, char *rep) { if (sc_ne < 256) { sc_edits[sc_ne].b = b; sc_edits[sc_ne].e = e; sc_edits[sc_ne].rep = rep; sc_edits[sc_ne].rule = sc_last_rule; sc_edits[sc_ne].line = sc_last_line; sc_edits[sc_ne].col = sc_last_col; sc_ne++; } else free(rep); }
-static char *sc_str(const char *b, const char *e) { char *r = (char *)malloc((size_t)(e - b) + 1); memcpy(r, b, (size_t)(e - b)); r[e - b] = 0; return r; }
+static char *sc_sdup(const char *s) { size_t n = strlen(s) + 1; return (char *)memcpy(hbnf_new(n, 1), s, n); }
+static char *sc_str(const char *b, const char *e) { char *r = (char *)hbnf_new((size_t)(e - b) + 1, 1); memcpy(r, b, (size_t)(e - b)); r[e - b] = 0; return r; }
 /* pre, then the texts of the tokens a and b each after a space (none after a `(`), then post */
 static char *sc_make(const char *pre, const sc_tok *a, int na, const sc_tok *b, int nb, const char *post) {
     size_t cap = strlen(pre) + strlen(post) + 8, len = 0;
     char *r;
     for (int i = 0; i < na; i++) cap += (size_t)(a[i].e - a[i].b) + 1;
     for (int i = 0; i < nb; i++) cap += (size_t)(b[i].e - b[i].b) + 1;
-    r = (char *)malloc(cap);
-    len = (size_t)sprintf(r, "%s", pre);
+    r = (char *)hbnf_new(cap, 1);
+    len = strlen(pre);
+    memcpy(r, pre, len);
     for (int i = 0; i < na + nb; i++) {
         sc_tok t = i < na ? a[i] : b[i - na];
         if (len && r[len - 1] != '(') r[len++] = ' ';
         memcpy(r + len, t.b, (size_t)(t.e - t.b)); len += (size_t)(t.e - t.b);
     }
-    strcpy(r + len, post);
+    memcpy(r + len, post, strlen(post) + 1);
     return r;
 }
 /* with SC_AT="LINE:COL", only the fix of the finding there (what a quickfix of the language server asks) */
@@ -229,18 +232,18 @@ static int sc_edit_cmp(const void *x, const void *y) { const sc_edit *a = (const
 char *sc_apply(const char *text) {
     size_t n = strlen(text), len = 0;
     const char *at = text;
-    char *r = (char *)malloc(n * 2 + 1);
+    char *r = (char *)hbnf_new(n * 2 + 1, 1);
     qsort(sc_edits, (size_t)sc_ne, sizeof sc_edits[0], sc_edit_cmp);
     for (int i = 0; i < sc_ne; i++) {
         size_t k, m = strlen(sc_edits[i].rep);
         if (sc_edits[i].b < at || (!sc_edits[i].rule || !sc_wanted(sc_edits[i].rule)) || !sc_at(sc_edits[i].line, sc_edits[i].col)) continue;
         k = (size_t)(sc_edits[i].b - at);
-        r = (char *)realloc(r, len + k + m + n + 1);
+        r = (char *)hbnf_renew(r, len + k + m + n + 1, 1);
         memcpy(r + len, at, k); len += k;
         memcpy(r + len, sc_edits[i].rep, m); len += m;
         at = sc_edits[i].e;
     }
-    { size_t k = strlen(at); r = (char *)realloc(r, len + k + 1); memcpy(r + len, at, k); len += k; r[len] = 0; }
+    { size_t k = strlen(at); r = (char *)hbnf_renew(r, len + k + 1, 1); memcpy(r + len, at, k); len += k; r[len] = 0; }
     return r;
 }
 static int sc_tok_eq(sc_tok a, sc_tok b) { return (a.e - a.b) == (b.e - b.b) && memcmp(a.b, b.b, (size_t)(a.e - a.b)) == 0; }

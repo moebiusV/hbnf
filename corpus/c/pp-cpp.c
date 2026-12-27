@@ -3,6 +3,7 @@
  *   hbnf corpus/c/gnu99-cpp.hbnf --backend=c --writer --ast > gnu99.c
  *   cc -include gnu99.c -o ppcpp corpus/c/pp-cpp.c        (or: sh tests/c-cpp.sh)
  *   ./ppcpp [-c] [-I dir] [-D name[=value]] [-U name] program.c > pretty.c
+ * A program that includes <stddef.h> or <stdarg.h> needs the compiler's own headers: -I "$(gcc -print-file-name=include)".
  *
  * The program is parsed as gcc would read it: headers are included, macros expanded, conditionals obeyed.  What is written
  * is the program as it stands, laid out: its #include and #define lines, its macro uses and the branches not taken are

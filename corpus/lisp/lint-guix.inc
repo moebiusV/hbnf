@@ -23,7 +23,7 @@ static int lr_guix_wrap(sc_tok t, const char *end, char p, const char *w, sc_tok
 }
 static char *lr_guix_cat(const char *pre, const char *b, const char *e) {
     size_t n = strlen(pre), m = b ? (size_t)(e - b) : 0;
-    char *r = (char *)malloc(n + m + 1);
+    char *r = (char *)hbnf_new(n + m + 1, 1);
     memcpy(r, pre, n); if (m) memcpy(r + n, b, m);
     r[n + m] = 0;
     return r;
@@ -115,14 +115,14 @@ static void lr_guix_form(const char *base, sc_tok t, lr_guix_ctx c, sc_tok *k, i
                 sc_warn(base, v.b, "arguments-quoted", pairs && !com ? "a quoted `arguments` is the form, not the value; write `(list ...)` and a gexp for each value" : "a quoted `arguments` is the form, not the value; write `(list ...)` with a gexp for each value, and keep the comment by hand");
                 if (pairs && !com) {
                     char *r = lr_guix_cat("(list", 0, 0);
+                    size_t len = strlen(r);
                     for (int j = 0; j < ne; j++) {
-                        char *w = lr_guix_cat(r, 0, 0), *x;
-                        int plain = strncmp(e[j].b, "#:", 2) == 0 || lr_guix_gexp(e[j], E);
-                        x = (char *)realloc(r, strlen(w) + (size_t)(e[j].e - e[j].b) + 8);
-                        r = x; strcpy(r, w); free(w);
-                        strcat(r, plain ? " " : " #~"); strncat(r, e[j].b, (size_t)(e[j].e - e[j].b));
+                        const char *sep = strncmp(e[j].b, "#:", 2) == 0 || lr_guix_gexp(e[j], E) ? " " : " #~";
+                        size_t k = strlen(sep), m = (size_t)(e[j].e - e[j].b);
+                        r = (char *)hbnf_renew(r, len + k + m + 2, 1);   /* and the `)` */
+                        memcpy(r + len, sep, k);  memcpy(r + len + k, e[j].b, m);  len += k + m;
                     }
-                    r = (char *)realloc(r, strlen(r) + 2); strcat(r, ")");
+                    memcpy(r + len, ")", 2);
                     sc_fix(v.b, v.e, r);
                 }
             }

@@ -29,6 +29,7 @@ if [ ! -d "$DIR/gcc-sparse" ]; then
 		&& (cd "$DIR/gcc-sparse" && git sparse-checkout set gcc/testsuite/gcc.c-torture/execute)
 fi
 
+mkdir -p tmp; export TMPDIR="${TMPDIR:-$(pwd)/tmp}"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}

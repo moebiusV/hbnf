@@ -5,6 +5,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
+mkdir -p tmp; export TMPDIR="${TMPDIR:-$(pwd)/tmp}"
 G=$1; OUT=$2; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 "$CLI" "$G" --backend=c > "$T/p.c"
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$T/p.c")

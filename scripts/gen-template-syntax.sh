@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 OUT=${1:-.}
+mkdir -p tmp; export TMPDIR="${TMPDIR:-$(pwd)/tmp}"
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 "$CLI" grammars/template.hbnf --backend=ada --package=HBNF_Template_Syntax > "$W/all.ada"

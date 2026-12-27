@@ -5,6 +5,7 @@
 #   HBNF=/path/to/hbnf sh tests/params.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 T=$(mktemp -d) || exit 1

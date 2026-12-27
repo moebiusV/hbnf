@@ -607,7 +607,7 @@ static char *cpp_try(const char *dir, const char *name, char **found) {
     return t;
 }
 /* Where an include file is looked for.  `#include "x"`: the directory of each file read so far, the newest first, then the directories of the angle chain;
-   `#include <x>`: the angle chain only: the directories the host gave to cpp_add_incdir (-I), then the system directories (gcc's, from tools/gen_gcc_tables.py)
+   `#include <x>`: the angle chain only: the directories the host gave to cpp_add_incdir (-I), then the standard system directories (from tools/gen_gcc_tables.py; the compiler's own, which has <stddef.h>, is the host's to add)
    unless the host set cpp_nostdinc (-nostdinc).  `#include_next` goes on in the chain after the directory the current file was found in. */
 int cpp_nostdinc = 0;
 static int cpp_chain_n(void) { return cpp_nincdirs + (cpp_nostdinc ? 0 : (int)(sizeof cpp_gnu_sysdirs / sizeof *cpp_gnu_sysdirs)); }

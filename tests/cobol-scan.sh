@@ -9,6 +9,7 @@
 #   HBNF=/path/to/hbnf sh tests/cobol-scan.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 T=bench/cache/cobol/tests/gnucobol-3.2/tests/testsuite.src

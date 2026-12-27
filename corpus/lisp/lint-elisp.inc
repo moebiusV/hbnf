@@ -105,7 +105,7 @@ static void lr_elisp_list(const char *base, const char *form, const char *end, s
         if (!sc_is(k[0], "cl-defsubst"))
             for (int i = 3; i < nk; i++)
                 if (lr_elisp_headed(k[i], end, "declare", h, 1) && lr_elisp_col(base, k[i].b) != col + 2) {
-                    char *r = (char *)malloc((size_t)col + 3);
+                    char *r = (char *)hbnf_new((size_t)col + 3, 1);
                     snprintf(m, sizeof m, "`declare` should be indented 2 columns from `%.*s`", (int)(k[0].e - k[0].b), k[0].b);
                     sc_warn(base, k[i].b, "declare-indent", m);
                     r[0] = '\n'; memset(r + 1, ' ', (size_t)col + 1); r[col + 2] = 0;

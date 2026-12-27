@@ -19,6 +19,8 @@ context seqs
 {
 #include <stdlib.h>
 #include <string.h>
+#include "hbnf_skalibs.h"   /* runtime/: compile and link hbnf_skalibs.c */
+static char *rs_sdup(const char *s) { size_t n = strlen(s) + 1; return (char *)memcpy(hbnf_new(n, 1), s, n); }
 #include <stdio.h>
 
 /* the enum being printed */
@@ -27,7 +29,7 @@ static int rs_start(const char *s, size_t n) {
     const char *p = s + n;
     while (p > s && p[-1] != ' ' && p[-1] != '\n') p--;
     free(rs_base);
-    rs_base = (char *)malloc((size_t)(s + n - p) + 1);
+    rs_base = (char *)hbnf_new((size_t)(s + n - p) + 1, 1);
     memcpy(rs_base, p, (size_t)(s + n - p));
     rs_base[s + n - p] = 0;
     return 1;
@@ -36,7 +38,7 @@ typedef struct { char *s; size_t n, cap; } rs_text;
 static void rs_add(rs_text *t, const char *s, size_t n) {
     if (t->n + n + 1 > t->cap) {
         t->cap = 2 * (t->n + n) + 64;
-        t->s = (char *)realloc(t->s, t->cap);
+        t->s = (char *)hbnf_renew(t->s, t->cap, 1);
     }
     memcpy(t->s + t->n, s, n);
     t->n += n;
@@ -74,7 +76,7 @@ static char *rs_decls(const char *s, size_t n) {
         rs_add(&t, i, in);
         if (*v != '-') {
             long x = strtol(v, 0, 10);
-            if (x != prev + 1) { char init[40]; sprintf(init, " = %ld", x); rs_adds(&t, init); }
+            if (x != prev + 1) { char init[40]; snprintf(init, sizeof init, " = %ld", x); rs_adds(&t, init); }
             prev = x;
         }
         rs_adds(&t, ",\n");
@@ -103,7 +105,7 @@ static char *rs_from(const char *s, size_t n) { return rs_arms(s, n, 1); }
 static char *rs_to(const char *s, size_t n) { return rs_arms(s, n, 0); }
 /* a string token of the IR as the bytes it stands for (the %action code) */
 static char *rs_str(const char *s, size_t n) {
-    char *r = (char *)malloc(n + 1);
+    char *r = (char *)hbnf_new(n + 1, 1);
     size_t i = 1, at = 0;
     while (i + 1 < n) {
         if (s[i] == '\\' && i + 2 < n) {
@@ -120,20 +122,20 @@ static char *rs_str(const char *s, size_t n) {
 }
 /* link_<root>, with --parents (`linked` is not empty) */
 static char *rs_link_one(const char *r, size_t rn, const char *t, size_t tn, const char *v, size_t vn, const char *k, size_t kn) {
-    char *s = (char *)malloc(rn + tn + vn + 256);
+    char *s = (char *)hbnf_new(rn + tn + vn + 256, 1);
     (void)k;
     *s = 0;
     if (kn)
-        sprintf(s, "pub fn link_%.*s(root: &%.*s) -> Parents<'_> {\n    let mut map = std::collections::HashMap::new();\n    link_into(&mut map, Node::%.*s(root));\n    Parents { map }\n}\n",
+        snprintf(s, rn + tn + vn + 256, "pub fn link_%.*s(root: &%.*s) -> Parents<'_> {\n    let mut map = std::collections::HashMap::new();\n    link_into(&mut map, Node::%.*s(root));\n    Parents { map }\n}\n",
             (int)rn, r, (int)tn, t, (int)vn, v);
     return s;
 }
 static char *rs_link_many(const char *r, size_t rn, const char *e, size_t en, const char *v, size_t vn, const char *k, size_t kn) {
-    char *s = (char *)malloc(rn + en + vn + 256);
+    char *s = (char *)hbnf_new(rn + en + vn + 256, 1);
     (void)k;
     *s = 0;
     if (kn)
-        sprintf(s, "pub fn link_%.*s(root: &[%.*s]) -> Parents<'_> {\n    let mut map = std::collections::HashMap::new();\n    for e in root { link_into(&mut map, Node::%.*s(e)); }\n    Parents { map }\n}\n",
+        snprintf(s, rn + en + vn + 256, "pub fn link_%.*s(root: &[%.*s]) -> Parents<'_> {\n    let mut map = std::collections::HashMap::new();\n    for e in root { link_into(&mut map, Node::%.*s(e)); }\n    Parents { map }\n}\n",
             (int)rn, r, (int)(en - 2), e + 1, (int)vn, v);
     return s;
 }
@@ -150,7 +152,7 @@ int hbnf_lang_run(const char *name, const char *text, size_t len, char **out, ch
 static char *rs_item(const char *s, size_t n) {
     char *out = 0, err[256];
     if (!hbnf_lang_run("rust/items", s, n, &out, err, sizeof err)) return out;
-    return strdup("compile_error!(\"hbnf: languages/rust/items.hbnf does not read this type\");");
+    return rs_sdup("compile_error!(\"hbnf: languages/rust/items.hbnf does not read this type\");");
 }
 /* the text one level (four blanks) further in */
 static char *rs_indent(const char *s, size_t n, size_t by) {
@@ -168,11 +170,11 @@ static char *rs_indent(const char *s, size_t n, size_t by) {
 }
 /* the bounds of a list: no lower bound writes nothing, and no upper one */
 static char *rs_lbound(const char *a, const char *s, size_t n, const char *z, const char *name, size_t nn) {
-    char *r = (char *)malloc(strlen(a) + n + strlen(z) + nn + 1);
-    sprintf(r, "%s%.*s%s%.*s", a, (int)n, s, z, (int)nn, name);
+    char *r = (char *)hbnf_new(strlen(a) + n + strlen(z) + nn + 1, 1);
+    snprintf(r, strlen(a) + n + strlen(z) + nn + 1, "%s%.*s%s%.*s", a, (int)n, s, z, (int)nn, name);
     return r;
 }
-static char *rs_lempty(void) { return (char *)calloc(1, 1); }
+static char *rs_lempty(void) { return (char *)memset(hbnf_new(1, 1), 0, 1); }
 static char *rs_lstart(const char *s, size_t n) {
     if (n == 1 && *s == '0') return rs_lempty();
     return rs_lbound("    let start = p.pos;\n", "", 0, "", "", 0);
@@ -189,8 +191,8 @@ static char *rs_lstop_list(const char *s, size_t n) { return rs_lstop_at(s, n, "
 static char *rs_lfloor(const char *s, size_t n, const char *name, size_t nn) {
     char *r;
     if (n == 1 && *s == '0') return rs_lempty();
-    r = (char *)malloc(n + nn + 96);
-    sprintf(r, "    if r.len() < %.*s { p.pos = start; return Err(p.fail(\"a %.*s\")); }\n", (int)n, s, (int)nn, name);
+    r = (char *)hbnf_new(n + nn + 96, 1);
+    snprintf(r, n + nn + 96, "    if r.len() < %.*s { p.pos = start; return Err(p.fail(\"a %.*s\")); }\n", (int)n, s, (int)nn, name);
     return r;
 }
 static char *rs_ind(const char *s, size_t n) { return rs_indent(s, n, 4); }
@@ -199,20 +201,20 @@ static char *rs_ind12(const char *s, size_t n) { return rs_indent(s, n, 12); }
 static char *rs_ind16(const char *s, size_t n) { return rs_indent(s, n, 16); }
 /* the bounds of a repetition in a valued rule, numbered I */
 static char *rs_vmax(const char *s, size_t n, const char *id, size_t in) {
-    char *r = (char *)malloc(n + in + 64);
+    char *r = (char *)hbnf_new(n + in + 64, 1);
     *r = 0;
-    if (!(n == 3 && !memcmp(s, "inf", 3))) sprintf(r, "    if cnt%.*s >= %.*s { break; }\n", (int)in, id, (int)n, s);
+    if (!(n == 3 && !memcmp(s, "inf", 3))) snprintf(r, n + in + 64, "    if cnt%.*s >= %.*s { break; }\n", (int)in, id, (int)n, s);
     return r;
 }
 static char *rs_vmin(const char *s, size_t n, const char *id, size_t in) {
-    char *r = (char *)malloc(n + in + 96);
+    char *r = (char *)hbnf_new(n + in + 96, 1);
     *r = 0;
     if (!(n == 1 && *s == '0'))
-        sprintf(r, "  if cnt%.*s < %.*s { return Err(p.fail(\"more of it\")); }\n", (int)in, id, (int)n, s);
+        snprintf(r, n + in + 96, "  if cnt%.*s < %.*s { return Err(p.fail(\"more of it\")); }\n", (int)in, id, (int)n, s);
     return r;
 }
 /* one step of indentation less: the marks that open and end a run stay where they are */
-static char *rs_if(size_t n, const char *s) { return strdup(n ? s : ""); }
+static char *rs_if(size_t n, const char *s) { return rs_sdup(n ? s : ""); }
 static char *rs_mark(const char *s, size_t n) { (void)s; return rs_if(n, "    let cm = p.cx_mark();\n"); }
 static char *rs_back(const char *s, size_t n) { (void)s; return rs_if(n, "    if r.is_err() { p.cx_reset(&cm); }\n"); }
 static char *rs_save(const char *s, size_t n) { return rs_if(n >= 9 && !memcmp(s, "    r.map", 9), "    let save = p.pos;\n"); }
@@ -232,8 +234,8 @@ static char *rs_dedent(const char *s, size_t n) {
 static char *rs_of_group(const char *s, size_t n, const char *front) {
     char *g = rs_str(s, n), *cut = strrchr(g, '_'), *r;
     if (cut) *cut = 0;
-    r = (char *)malloc(strlen(g) + strlen(front) + 1);
-    sprintf(r, "%s%s", front, g);
+    r = (char *)hbnf_new(strlen(g) + strlen(front) + 1, 1);
+    snprintf(r, strlen(g) + strlen(front) + 1, "%s%s", front, g);
     free(g);
     return r;
 }

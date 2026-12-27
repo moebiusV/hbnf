@@ -35,7 +35,7 @@ HyperBNF is not yacc with prettier syntax. It combines EBNF/ABNF/RFC-readable pr
 - **Correctness first, then speed (`R573`).** Conformance gates every speed claim (`R574`, `R578`).
 - **Soft grammar size limit (`R600`):** 5,000 lines of grammar + epilogue is a **soft limit per grammar**, not a hard ceiling and not a combined total.
 - **Non-goals:** No `yylval`, `$1`, global `yyparse`, LR conflict declarations, or GLR purely for yacc compatibility (`$$` in `%emit` is the rule's typed return value, not yacc's).
-- **The C that hbnf writes (the author, 2026-12-26):** it uses skalibs as much as it can, and has no function, idiom or construct that Theo de Raadt or djb would disapprove of or forbid, in string handling, allocation and the rest.  Done: rewrite, context, frame, statement and writer code allocates through `runtime/hbnf_skalibs.c` (vendored, no `-lskarnet`).  So does the native code of `corpus/c/cpp.hbnf`, the `pp` drivers and the make builder.  Not done: the arena and string scratch check a plain `malloc`/`realloc` of their own, the writer and the bit emitter report a failed `malloc` in their own way, and no test yet refuses `strcpy`, `strcat`, `sprintf` or `gets`.
+- **The C that hbnf writes (the author, 2026-12-26):** it uses skalibs as much as it can, and has no function, idiom or construct that Theo de Raadt or djb would disapprove of or forbid, in string handling, allocation and the rest.  Done: rewrite, context, frame, statement and writer code allocates through `runtime/hbnf_skalibs.c` (vendored, no `-lskarnet`).  So does the native code of `corpus/c/cpp.hbnf`, the `pp` drivers and the make builder.  Not done: the arena and string scratch check a plain `malloc`/`realloc` of their own, the writer and the bit emitter report a failed `malloc` in their own way.  A user's own code may call what it likes; hbnf's grammars and the C beside them do not call `strcpy`, `strcat`, `sprintf` or `gets` (the author, 2026-12-27).
 - **Preprocessing (the author, 2026-12-26):** C that hbnf writes from its own tree needs no preprocessor run, unless boilerplate `#include` lines are emitted.
 - **Ada functional style:** Canonical guide at <https://moebiusv.github.io/ada-style-guidelines.html>.
 - **Workflow rules:** No new notation built before shown and approved; abandon merged branches rather than deleting them (`R203`); fix open bugs unless pointless under the planned pipeline (`R252`); run checks after all patches are merged; keep HBNF grammars as the single source of truth across companion repos (`R572`); keep core files, tarballs, and scratch files out of the repo root.
@@ -160,8 +160,8 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 
 ### 3.3 Code, Documentation & Repository Hygiene
 
-- [ ] Delete 4 unreferenced templates (`c_alt_atend`, `c_alt_reset`, `c_seq_kind`, `c_seq_literal`) and deduplicate `Class_Kind` (declared 5× instead of once in `hbnf_shape.ads`).
-- [ ] Remove local absolute path from `tests/lexer/look-ws.hbnf:4` and clean up `tests/consequence.sh` unused `MODE r` branch; verify `hbnf_compilable.ads:7-15` bounds comments.
+- [ ] Deduplicate `Class_Kind` (declared 5× instead of once in `hbnf_shape.ads`).
+- [ ] Clean up `tests/consequence.sh` unused `MODE r` branch; verify `hbnf_compilable.ads:7-15` bounds comments.
 - [ ] Refresh [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md) (documentation) against current features (rewrites, set-logic, facts, wire layer, decided pipeline) and quiet benchmark figures.
 - [ ] External / disk housekeeping: remove loose `hbnf-*.tar.gz` tarballs, core dumps, and 14 finished worktrees; archive loose `.txt` notes to an Attic (`R119`); fold or delete untracked `HISTORY.draft.md`, `RESUME-9b.md`, `RESUME-9c.md`; bump Alpine `testing/hbnf/APKBUILD` pin (drop stale `mustache-ada` dep and `libhbnf-sources.patch`) and update `buildabook`.
 

@@ -9,6 +9,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 # the regeneration below uses gnatchop too, so the skip comes first: without the GNAT tools this suite runs in the container (docker run ... ada-toolchain:edge)

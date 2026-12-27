@@ -5,6 +5,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 mkdir -p "$PWD/tmp"; W=$(mktemp -d "$PWD/tmp/lang-ir.XXXXXX")

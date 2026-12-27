@@ -118,7 +118,7 @@ static void lr_cl_form(const char *form, const char *end, sc_tok *k, int nk, int
             int kw = k[i].b[0] == ':' && k[i].e - k[i].b > 1;
             if (nm.e > nm.b && lr_cl_hdin(nm, lr_cl_loopw) && kw == sym) {
                 size_t len = (size_t)(k[i].e - k[i].b);
-                char *r = (char *)malloc(len + 2), m[256];
+                char *r = (char *)hbnf_new(len + 2, 1), m[256];
                 snprintf(r, len + 2, "%s%.*s", lit ? ":" : "", (int)(len - sym), k[i].b + sym);
                 snprintf(m, sizeof m, "LOOP keyword `%.*s` should be written `%s`", (int)len, k[i].b, r);
                 sc_warn(lr_cl_base, k[i].b, "loop-keyword-style", m);

@@ -13,6 +13,7 @@ export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 HERE=$(pwd)
 # everything is written under the repository's tmp/ (the system's is memory)
 mkdir -p "$HERE/tmp"
+export TMPDIR="${TMPDIR:-$HERE/tmp}"
 E=$(mktemp -d "$HERE/tmp/e2e.XXXXXX") || exit 1
 export TMPDIR=$E
 trap 'rm -rf "$E"' EXIT

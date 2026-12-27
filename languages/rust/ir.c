@@ -2,6 +2,8 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include "hbnf_skalibs.h"   /* runtime/: compile and link hbnf_skalibs.c */
+static char *rs_sdup(const char *s) { size_t n = strlen(s) + 1; return (char *)memcpy(hbnf_new(n, 1), s, n); }
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -10,7 +12,7 @@ static struct { char *from, *to; } *rs_names;
 static size_t rs_nnames, rs_cnames;
 /* a string token of the IR (in its quotes) as the bytes it stands for; the caller frees */
 static char *rs_unquote(const char *s, size_t n) {
-    char *r = (char *)malloc(n + 1);
+    char *r = (char *)hbnf_new(n + 1, 1);
     size_t i = 1, at = 0;
     while (i + 1 < n) {
         if (s[i] == '\\' && i + 2 < n) {
@@ -39,7 +41,7 @@ static int rs_name(const char *s, size_t n) {
             if (strcmp(rs_names[i].from, from) == 0) { free(rs_names[i].to); rs_names[i].to = to; free(from); return 1; }
         if (rs_nnames == rs_cnames) {
             rs_cnames = rs_cnames ? 2 * rs_cnames : 64;
-            rs_names = realloc(rs_names, rs_cnames * sizeof *rs_names);
+            rs_names = hbnf_renew(rs_names, rs_cnames, sizeof *rs_names);
         }
         rs_names[rs_nnames].from = from; rs_names[rs_nnames].to = to; rs_nnames++;
     }
@@ -53,7 +55,7 @@ static char *rs_pascal(const char *name) {
     char *r;
     for (i = 0; i < rs_nnames; i++)
         if (strcmp(rs_names[i].from, name) == 0) { s = rs_names[i].to; break; }
-    r = (char *)malloc(2 * strlen(s) + 2);
+    r = (char *)hbnf_new(2 * strlen(s) + 2, 1);
     for (; *s; s++) {
         char c = *s;
         if (c == '-' || c == '_') { up = 1; num = cur && at > 0; cur = 1; }
@@ -66,17 +68,17 @@ static char *rs_pascal(const char *name) {
         } else { cur = cur && c >= '0' && c <= '9'; r[at++] = c; }
     }
     r[at] = 0;
-    if (!strcmp(r, "Option") || !strcmp(r, "Result") || !strcmp(r, "String") || !strcmp(r, "Vec") || !strcmp(r, "Box")) strcat(r, "_");
+    if (!strcmp(r, "Option") || !strcmp(r, "Result") || !strcmp(r, "String") || !strcmp(r, "Vec") || !strcmp(r, "Box")) memcpy(r + strlen(r), "_", 2);
     return r;
 }
-static char *rs_dup(const char *s, size_t n) { char *r = (char *)malloc(n + 1); memcpy(r, s, n); r[n] = 0; return r; }
+static char *rs_dup(const char *s, size_t n) { char *r = (char *)hbnf_new(n + 1, 1); memcpy(r, s, n); r[n] = 0; return r; }
 /* the Rust name of the type `name` */
 static char *rs_type(const char *s, size_t n) {
     char *name = rs_dup(s, n), *r = rs_pascal(name);
     free(name);
     return r;
 }
-static char *rs_bits(const char *s, size_t n) { (void)s; return strdup(n ? "bits" : "plain"); }
+static char *rs_bits(const char *s, size_t n) { (void)s; return rs_sdup(n ? "bits" : "plain"); }
 /* the enum being read, its variants so far (for the suffixes) and their count */
 static char *rs_enum;
 static char **rs_used;
@@ -123,20 +125,21 @@ static char *rs_variant_name(const char *s, size_t n) {
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) name[i] = '_';
         if (name[i] != '_') plain = 1;
     }
-    r = (char *)malloc(len + 64);
-    if (!plain || (name[0] >= '0' && name[0] <= '9')) sprintf(r, "Op%zu", rs_count);
-    else strcpy(r, name);
+    r = (char *)hbnf_new(len + 64, 1);
+    if (!plain || (name[0] >= '0' && name[0] <= '9')) snprintf(r, len + 64, "Op%zu", rs_count);
+    else memcpy(r, name, strlen(name) + 1);
     if (rs_taken(r)) {
         size_t base = strlen(r), k = 2;
-        do sprintf(r + base, "_%zu", k++); while (rs_taken(r));
+        do snprintf(r + base, len + 64 - base, "_%zu", k++); while (rs_taken(r));
     }
     if (rs_nused == rs_cused) {
         rs_cused = rs_cused ? 2 * rs_cused : 64;
-        rs_used = realloc(rs_used, rs_cused * sizeof *rs_used);
+        rs_used = hbnf_renew(rs_used, rs_cused, sizeof *rs_used);
     }
-    rs_used[rs_nused++] = strdup(r);
-    p = (char *)malloc(strlen(rs_enum) + strlen(r) + 2);
-    sprintf(p, "%s_%s", rs_enum, r);
+    rs_used[rs_nused++] = rs_sdup(r);
+    len = strlen(rs_enum) + strlen(r) + 2;
+    p = (char *)hbnf_new(len, 1);
+    snprintf(p, len, "%s_%s", rs_enum, r);
     free(r); free(name); free(lit);
     return p;
 }
@@ -153,10 +156,10 @@ static char *rs_sort(const char *s, size_t n) {
     rs_item *v = NULL;
     size_t count = 0, cap = 0, i, at = 0;
     int numbered = 0;
-    char *r = (char *)malloc(n + 1);
+    char *r = (char *)hbnf_new(n + 1, 1);
     while (p < end && (close = memchr(p, ')', (size_t)(end - p))) != NULL) {
         while (p < close && *p != '(') p++;
-        if (count == cap) { cap = cap ? 2 * cap : 64; v = realloc(v, cap * sizeof *v); }
+        if (count == cap) { cap = cap ? 2 * cap : 64; v = hbnf_renew(v, cap, sizeof *v); }
         for (q = close; q > p && q[-1] != ' '; q--) ;
         v[count].s = p;
         v[count].n = (size_t)(close + 1 - p);
@@ -181,7 +184,7 @@ typedef struct { char *s; size_t n, cap; } rs_text;
 static void rs_add(rs_text *t, const char *s, size_t n) {
     if (t->n + n + 1 > t->cap) {
         t->cap = 2 * (t->n + n) + 64;
-        t->s = (char *)realloc(t->s, t->cap);
+        t->s = (char *)hbnf_renew(t->s, t->cap, 1);
     }
     memcpy(t->s + t->n, s, n);
     t->n += n;
@@ -212,10 +215,10 @@ static rs_shape *rs_shape_new(const char *name, char kind, const char *elem) {
     rs_shape *h;
     if (rs_nshapes == rs_cshapes) {
         rs_cshapes = rs_cshapes ? 2 * rs_cshapes : 64;
-        rs_shapes = (rs_shape *)realloc(rs_shapes, rs_cshapes * sizeof *rs_shapes);
+        rs_shapes = (rs_shape *)hbnf_renew(rs_shapes, rs_cshapes, sizeof *rs_shapes);
     }
     h = &rs_shapes[rs_nshapes++];
-    h->name = strdup(name); h->kind = kind; h->elem = elem ? strdup(elem) : 0;
+    h->name = rs_sdup(name); h->kind = kind; h->elem = elem ? rs_sdup(elem) : 0;
     return h;
 }
 static const rs_shape *rs_shape_of(const char *name) {
@@ -244,7 +247,7 @@ static char *rs_keyword_prefix;
 static void rs_put(rs_table *t, char *a, char *b) {
     if (t->n == t->cap) {
         t->cap = t->cap ? 2 * t->cap : 64;
-        t->v = (rs_pair *)realloc(t->v, t->cap * sizeof *t->v);
+        t->v = (rs_pair *)hbnf_renew(t->v, t->cap, sizeof *t->v);
     }
     t->v[t->n].a = a; t->v[t->n].b = b; t->n++;
 }
@@ -315,12 +318,12 @@ static int rs_hide(const char *s, size_t n) { char *a, *b; rs_fact(s, n, &a, &b)
 static char *rs_core(const char *name) {
     const char *d;
     char *r;
-    if (!strcmp(name, "str") || !strcmp(name, "atom") || !strcmp(name, "word")) return strdup("String");
-    if (!strcmp(name, "int")) return strdup("i64");
-    if (!strcmp(name, "bool") || !strcmp(name, "flag")) return strdup("bool");
+    if (!strcmp(name, "str") || !strcmp(name, "atom") || !strcmp(name, "word")) return rs_sdup("String");
+    if (!strcmp(name, "int")) return rs_sdup("i64");
+    if (!strcmp(name, "bool") || !strcmp(name, "flag")) return rs_sdup("bool");
     if ((name[0] != 'u' && name[0] != 'i') || !name[1]) return 0;
     for (d = name + 1; *d; d++) if (*d < '0' || *d > '9') return 0;
-    r = strdup(name);
+    r = rs_sdup(name);
     return r;
 }
 /* the Rust type a reference to the rule `name` denotes */
@@ -336,7 +339,7 @@ static void rs_field_name(rs_text *t, const char *name) {
     char *r;
     for (i = 0; i < rs_nnames; i++)
         if (strcmp(rs_names[i].from, name) == 0) { s = rs_names[i].to; break; }
-    r = (char *)malloc(strlen(s) + 1);
+    r = (char *)hbnf_new(strlen(s) + 1, 1);
     for (; *s; s++) r[at++] = *s == '-' ? '_' : *s >= 'A' && *s <= 'Z' ? (char)(*s + 32) : *s;
     r[at] = 0;
     for (i = 0; i < sizeof keywords / sizeof *keywords; i++)
@@ -363,7 +366,7 @@ static char *rs_over_name(const char *name) {
 static char *rs_over(const char *s, size_t n) {
     char *name = rs_dup(s, n), *r = rs_over_name(name);
     free(name);
-    return r ? r : strdup("");
+    return r ? r : rs_sdup("");
 }
 static char *rs_alias(const char *s, size_t n, const char *ts, size_t tn) {
     char *name = rs_dup(s, n), *to = rs_dup(ts, tn), *r = rs_over_name(name), *ty;
@@ -380,7 +383,7 @@ static char *rs_plain(const char *s, size_t n) {
 static char *rs_value_only(const char *s, size_t n) {
     char *name = rs_dup(s, n), *r = rs_over_name(name);
     free(name);
-    return r ? r : strdup("");
+    return r ? r : rs_sdup("");
 }
 static char *rs_list(const char *s, size_t n, const char *es, size_t en) {
     char *name = rs_dup(s, n), *elem = rs_dup(es, en), *r = rs_over_name(name), *ty;
@@ -519,7 +522,7 @@ static char *rs_ac(const char *s, size_t n, const char *flags, size_t fn) {
     free(f);
     return r;
 }
-static char *rs_end_of(const char *s, size_t n) { char *name = rs_dup(s, n), *r = strdup(rs_last(name)); free(name); return r; }
+static char *rs_end_of(const char *s, size_t n) { char *name = rs_dup(s, n), *r = rs_sdup(rs_last(name)); free(name); return r; }
 static char *rs_end_sn(const char *s, size_t n) { char *e = rs_end_of(s, n), *r = rs_sn(e, strlen(e)); free(e); return r; }
 static char *rs_ac1(const char *s, size_t n) { return rs_member_call(s, n, 0); }
 static char *rs_root(const char *s, size_t n) {
@@ -529,7 +532,7 @@ static char *rs_root(const char *s, size_t n) {
     free(name);
     return t.s;
 }
-static char *rs_line(const char *s, size_t n) { (void)s; (void)n; return strdup(rs_spans ? "(line)" : ""); }
+static char *rs_line(const char *s, size_t n) { (void)s; (void)n; return rs_sdup(rs_spans ? "(line)" : ""); }
 /* ---- --ast: the tree as nodes ---- */
 /* `(WORD NAME "a" "b"...)`: the name, and each string as it is written */
 static int rs_keep(rs_table *t, const char *s, size_t n) {
@@ -540,7 +543,7 @@ static int rs_keep(rs_table *t, const char *s, size_t n) {
     p++;
     rs_word(&p, end, &w, &wn);
     rs_word(&p, end, &w, &wn); name = rs_dup(w, wn);
-    while (rs_word(&p, end, &w, &wn)) rs_put(t, strdup(name), rs_dup(w, wn));
+    while (rs_word(&p, end, &w, &wn)) rs_put(t, rs_sdup(name), rs_dup(w, wn));
     free(name);
     return 1;
 }
@@ -560,13 +563,13 @@ static void rs_words(rs_text *t, int n, ...) {
 #define RS_IND3 "\"            \""
 #define RS_IND5 "\"                    \""
 static void rs_elem_type(rs_text *t, const rs_shape *h) {
-    char *ty = h->kind == 'r' ? rs_of(h->elem) : h->kind == 'l' ? strdup("String") : rs_pascal(h->name);
+    char *ty = h->kind == 'r' ? rs_of(h->elem) : h->kind == 'l' ? rs_sdup("String") : rs_pascal(h->name);
     rs_adds(t, ty);
     if (h->kind == 'e') rs_adds(t, "Entry");
     free(ty);
 }
 static void rs_note_enum(const char *name, size_t n) { free(rs_enum_name); rs_enum_name = rs_dup(name, n); }
-static void rs_note_variant(const char *variant) { rs_put(&rs_variants, strdup(rs_enum_name), strdup(variant)); }
+static void rs_note_variant(const char *variant) { rs_put(&rs_variants, rs_sdup(rs_enum_name), rs_sdup(variant)); }
 /* `(walk-ast ROOT`: the node kinds are the structs and lists, in the order of the rules */
 /* the leaves of --ast: what print.hbnf cannot read off the types itself */
 static int rs_entry_owner, rs_branch;
@@ -643,7 +646,7 @@ static char *rs_kr(const char *s, size_t n) {
     return t.s;
 }
 static int rs_inbranch(void) { rs_branch = 1; return 1; }
-static char *rs_brnum(const char *s, size_t n) { char num[24]; (void)s; (void)n; rs_branch = 0; snprintf(num, sizeof num, "%d", ++rs_nbranch); return strdup(num); }
+static char *rs_brnum(const char *s, size_t n) { char num[24]; (void)s; (void)n; rs_branch = 0; snprintf(num, sizeof num, "%d", ++rs_nbranch); return rs_sdup(num); }
 static void rs_squeeze(char *s);
 static char *rs_section(const char *head, const char *s, size_t n, int wanted) {
     rs_text t = { 0, 0, 0 };
@@ -762,13 +765,13 @@ static int rs_shape_kind(const char *name) {
 /* the rule being read: the %where of its name */
 static int rs_wname(const char *s, size_t n) {
     free(rs_cur.name); free(rs_cur.gap); free(rs_cur.last); free(rs_cur.lastx);
-    rs_cur.name = rs_dup(s, n); rs_cur.gap = strdup("false"); rs_cur.last = rs_cur.lastx = 0;
+    rs_cur.name = rs_dup(s, n); rs_cur.gap = rs_sdup("false"); rs_cur.last = rs_cur.lastx = 0;
     rs_cur.kind = (char)rs_shape_kind(rs_cur.name);
     rs_cur.branch = 0;
     rs_empty(&rs_tags);
     return 1;
 }
-static int rs_wphrase(void) { free(rs_cur.gap); rs_cur.gap = strdup("true"); return 1; }
+static int rs_wphrase(void) { free(rs_cur.gap); rs_cur.gap = rs_sdup("true"); return 1; }
 static void rs_val(rs_text *t, const char *name, const char *expr, const char *gap) {
     rs_adds(t, "(val "); rs_adds(t, name); rs_quote(t, expr); rs_adds(t, " "); rs_adds(t, gap); rs_adds(t, ")");
 }
@@ -789,12 +792,12 @@ static char *rs_wcall(const char *s, size_t n) {
     } else {
         rs_val(&t, name, expr.s, rs_cur.gap);
         free(rs_cur.last); free(rs_cur.lastx);
-        rs_cur.last = strdup(name); rs_cur.lastx = expr.s;
+        rs_cur.last = rs_sdup(name); rs_cur.lastx = expr.s;
     }
     free(key.s); free(name);
     return t.s;
 }
-static char *rs_gap(const char *s, size_t n) { (void)s; (void)n; return strdup(rs_cur.gap); }
+static char *rs_gap(const char *s, size_t n) { (void)s; (void)n; return rs_sdup(rs_cur.gap); }
 static char *rs_rq(const char *s, size_t n) {     /* the string token as Rust has it, escaped for the IR */
     char *raw = rs_unquote(s, n);
     rs_text t = { 0, 0, 0 };
@@ -814,10 +817,10 @@ static char *rs_acc(const char *s, size_t n) {     /* ` "n.field"` */
 static char *rs_was(const char *s, size_t n) {
     char *tag = rs_unquote(s, n);
     if (rs_cur.last) {
-        rs_put(&rs_tags, tag, strdup(rs_cur.last));
-        rs_put(&rs_tags, strdup(tag), strdup(rs_cur.lastx));
+        rs_put(&rs_tags, tag, rs_sdup(rs_cur.last));
+        rs_put(&rs_tags, rs_sdup(tag), rs_sdup(rs_cur.lastx));
     } else free(tag);
-    return strdup("");
+    return rs_sdup("");
 }
 /* `$K`, or with the separator `sep` (null: none) */
 static char *rs_wsame(const char *s, size_t n, const char *sep, size_t sn) {
@@ -834,7 +837,7 @@ static char *rs_wsame(const char *s, size_t n, const char *sep, size_t sn) {
     return t.s;
 }
 static char *rs_wsame1(const char *s, size_t n) { return rs_wsame(s, n, 0, 0); }
-static char *rs_armno(const char *s, size_t n) { char num[24]; (void)s; (void)n; snprintf(num, sizeof num, "%d", ++rs_cur.branch); return strdup(num); }
+static char *rs_armno(const char *s, size_t n) { char num[24]; (void)s; (void)n; snprintf(num, sizeof num, "%d", ++rs_cur.branch); return rs_sdup(num); }
 static char *rs_alt_of(const char *s, size_t n) {   /* ` "n._alt"` */
     rs_text t = { 0, 0, 0 }, expr = { 0, 0, 0 };
     (void)s; (void)n;
@@ -894,7 +897,7 @@ static void rs_wnote(rs_wrule_t *r, const char *body, size_t n, int top) {
             const char *e = strchr(val, ' ');
             if (r->ncalls == r->cap) {
                 r->cap = r->cap ? 2 * r->cap : 4;
-                r->calls = (char **)realloc(r->calls, r->cap * sizeof *r->calls);
+                r->calls = (char **)hbnf_renew(r->calls, r->cap, sizeof *r->calls);
             }
             r->calls[r->ncalls++] = rs_dup(val, (size_t)(e - val));
             if (rs_is(at, "(val ") || rs_is(at, "(some ")) { free(only); only = rs_dup(val, (size_t)(e - val)); }
@@ -902,7 +905,7 @@ static void rs_wnote(rs_wrule_t *r, const char *body, size_t n, int top) {
     }
     if (!top) { free(only); free(text.s); return; }
     if (items == 1 && only) { free(r->alias); r->alias = only; } else free(only);
-    if (items && lits == items) { free(r->lits); r->lits = text.s ? text.s : strdup(""); } else free(text.s);
+    if (items && lits == items) { free(r->lits); r->lits = text.s ? text.s : rs_sdup(""); } else free(text.s);
 }
 static const char *rs_vtype_of(const char *name) {
     const rs_pair *p;
@@ -1011,11 +1014,11 @@ static char *rs_wfn(const char *body, size_t n) {
     char *type;
     if (rs_nwr == rs_cwr) {
         rs_cwr = rs_cwr ? 2 * rs_cwr : 64;
-        rs_wr = (rs_wrule_t *)realloc(rs_wr, rs_cwr * sizeof *rs_wr);
+        rs_wr = (rs_wrule_t *)hbnf_renew(rs_wr, rs_cwr, sizeof *rs_wr);
     }
     r = &rs_wr[rs_nwr++];
     memset(r, 0, sizeof *r);
-    r->name = strdup(rs_cur.name);
+    r->name = rs_sdup(rs_cur.name);
     rs_wnote(r, body, n, 1);
     rs_add(&t, "", 0);
     if (!rs_cur.kind) return t.s;
@@ -1116,7 +1119,7 @@ static char *rs_winfo(const char *s, size_t n) {
 static void rs_keep_arm(const char *lit, const char *variant) {
     rs_text t = { 0, 0, 0 };
     rs_adds(&t, variant); rs_quote_rust(&t, lit);
-    rs_put(&rs_enumarms, strdup(rs_enum_name), t.s);
+    rs_put(&rs_enumarms, rs_sdup(rs_enum_name), t.s);
 }
 /* ---- the parser's body of a choice of literals: each literal's test and variant, and what a failure says it expected ---- */
 static rs_text rs_lexp;
@@ -1164,6 +1167,7 @@ static char *rs_expected(const char *s, size_t n) {
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hbnf_skalibs.h"   /* compile and link runtime/hbnf_skalibs.c */
 
 /* Out of memory in a small allocation (an arena chunk, the string
    scratch, a node): stop, as parse.y's lexer does with err(1, ...).  The

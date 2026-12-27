@@ -9,6 +9,7 @@
 #   HBNF=/path/to/hbnf TS_NODE_DIR=... TS_CLI=... sh tests/treesitter.sh GRAMMAR.hbnf GOOD_DIR BAD_DIR
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 GRAMMAR=${1:-corpus/algol60/algol60.hbnf}

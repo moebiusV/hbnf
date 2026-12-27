@@ -18,6 +18,7 @@
 # text, <id>.bnf, with --abnf: it must give the same answers.
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 T=tests/schema

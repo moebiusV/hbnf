@@ -9,6 +9,7 @@ CLI=${HBNF:-./hbnf}
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 GCC=${GCC:-gcc}
 command -v "$GCC" > /dev/null || { echo "c-cpp: SKIP (no gcc to compare with, and no system headers)"; exit 0; }
+GCCINC=$("$GCC" -print-file-name=include)
 mkdir -p tmp
 W=$(mktemp -d "$(pwd)/tmp/c-cpp.XXXXXX")
 trap 'rm -rf "$W"' EXIT
@@ -23,13 +24,14 @@ int main(int argc, char **argv) {
     if (!f) return 2;
     k = fread(in, 1, sizeof in - 1, f);  in[k] = 0;  fclose(f);
     cpp_file = argv[1];
+    cpp_add_incdir(GCC_INCLUDE);   /* <stddef.h> and the other headers that are the compiler's */
     if (!parse_text(in, &t, e, sizeof e, &l, &c)) { printf("%zu:%zu\n", l, c); return 1; }
     if (argc > 2 && (f = fopen(argv[2], "wb")) != NULL) { fputs(hbnf_rr_buf ? hbnf_rr_buf : in, f); fclose(f); }
     puts("ok");
     return 0;
 }
 END
-cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Wno-misleading-indentation -I runtime "$W/m.c" -o "$W/p" 2> "$W/err" || { echo "c-cpp: FAIL (compile: $(grep -m1 error "$W/err"))"; exit 1; }
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Wno-misleading-indentation -I runtime "-DGCC_INCLUDE=\"$GCCINC\"" "$W/m.c" -o "$W/p" 2> "$W/err" || { echo "c-cpp: FAIL (compile: $(grep -m1 error "$W/err"))"; exit 1; }
 # the tokens of a C text, its comments and `#` lines aside
 cat > "$W/tok.py" <<'PY'
 import re, sys
@@ -86,7 +88,7 @@ PY
 roundtrip() {
 	n=$((n + 1))
 	f=$1; shift
-	"$W/pp" -c "$@" "$f" > "$W/out.c" 2> "$W/err" || { echo "c-cpp: FAIL (written: $f: $(head -c 300 "$W/err"))"; fail=1; return; }
+	"$W/pp" -c -I "$GCCINC" "$@" "$f" > "$W/out.c" 2> "$W/err" || { echo "c-cpp: FAIL (written: $f: $(head -c 300 "$W/err"))"; fail=1; return; }
 	python3 -I "$W/same.py" "$f" "$W/out.c" || { echo "c-cpp: FAIL (written: $f is not its own tokens and lines)"; fail=1; }
 }
 for f in tests/c-cpp/*.c tests/c-pp/*.c corpus/c/tests99/good/*.c languages/rust/items.c; do roundtrip "$f"; done

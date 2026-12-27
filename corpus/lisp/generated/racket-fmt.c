@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "hbnf_skalibs.h"   /* runtime/: compile and link hbnf_skalibs.c */
 #include "lispfmt.h"
 static int hbnf_rr_pending(void);   /* the runtime of the rewrites, below */
 typedef struct { const char *name; int rule; } fmt_rule_t;       /* -1: the rest of the clauses line up under the first */
@@ -8145,6 +8146,7 @@ static size_t scan_cgap2_bad_1(const char *s, size_t pos, size_t len) {
     return off;
 }
 
+#include "hbnf_skalibs.h"   /* compile and link runtime/hbnf_skalibs.c */
 
 
 enum { FMT_MAXD = 4096 };
@@ -8684,7 +8686,7 @@ static int fmt_name_ok(const char *b, const char *e, int allow_kw) {
 }
 static char *fmt_name_copy(const char *b, const char *e) {
     size_t n = (size_t)(e - b);
-    char *r = (char *)malloc(n + 1);
+    char *r = (char *)hbnf_new(n + 1, 1);
     int fold = D->fold && !memchr(b, '|', n) && !memchr(b, '\\', n);
     for (size_t i = 0; i < n; i++) r[i] = fold && b[i] >= 'A' && b[i] <= 'Z' ? (char)(b[i] + 32) : b[i];
     r[n] = 0;
@@ -8735,12 +8737,12 @@ static char *fmt_pre(char *text) {
         else if (s == text && fmt_scan_shebang(text, 0, 0)) { t.kind = SK_OTHER; s += fmt_scan_shebang(text, 0, 0); }
         else { t.kind = SK_DATA; s = fmt_closer(c) ? s + 1 : fmt_skip_datum(s); }
         t.e = s;
-        if (nt == cap) { cap = cap ? 2 * cap : 256; tk = (sort_tok *)realloc(tk, cap * sizeof *tk); }
+        if (nt == cap) { cap = cap ? 2 * cap : 256; tk = (sort_tok *)hbnf_renew(tk, cap, sizeof *tk); }
         tk[nt++] = t;
     }
     for (i = 0; i < nt; i++) if (tk[i].kind == SK_DATA) nu++;
     if (nu < 2) { free(tk); return text; }
-    u = (sort_unit *)calloc(nu, sizeof *u);
+    u = (sort_unit *)memset(hbnf_new(nu, sizeof *u), 0, nu * sizeof *u);
     for (i = 0, k = 0; i < nt; i++) if (tk[i].kind == SK_DATA) u[k++].d = i;
     for (i = 0; i < nu; i++) {
         size_t lo = i ? u[i - 1].te : 0, hi = u[i].d;
@@ -8760,14 +8762,14 @@ static char *fmt_pre(char *text) {
         u[i].hs = (k == lo && !cmt) ? hi : k;
         u[i].name = fmt_def_name(tk[u[i].d].b);
     }
-    perm = (size_t *)malloc(nu * sizeof *perm);
+    perm = (size_t *)hbnf_new(nu, sizeof *perm);
     for (i = 0; i < nu; i++) perm[i] = i;
     for (i = 0; i < nu; i = j) {                  /* a run of named units is sorted, stably */
         for (j = i; j < nu && u[j].name; j++) ;
         if (j == i) { j = i + 1; continue; }
         for (k = i + 1; k < j; k++) for (size_t m = k; m > i && strcmp(u[perm[m]].name, u[perm[m - 1]].name) < 0; m--) { size_t x = perm[m]; perm[m] = perm[m - 1]; perm[m - 1] = x; }
     }
-    out = w = (char *)malloc(len + 2 * nu + 16);
+    out = w = (char *)hbnf_new(len + 2 * nu + 16, 1);
     memcpy(w, text, (size_t)(tk[u[0].hs].b - text)); w += tk[u[0].hs].b - text;       /* what stands before the first unit */
     for (i = 0; i < nu; i++) {
         sort_unit *x = &u[perm[i]];
@@ -8803,7 +8805,7 @@ static void fmt_comment(const char *base, const char *text) {
         while (q > base && q[-1] != '\n' && q[-1] != '\r') if (!fmt_ws((unsigned char)*--q)) { inl = 1; break; }
         while (fmt_nmark && fmt_marks[fmt_nmark - 1].off >= off) fmt_nmark--;       /* a comment that is read again */
         if (inl) {
-            if (fmt_nmark == fmt_capmark) { fmt_capmark = fmt_capmark ? 2 * fmt_capmark : 64; fmt_marks = (fmt_mark *)realloc(fmt_marks, fmt_capmark * sizeof *fmt_marks); }
+            if (fmt_nmark == fmt_capmark) { fmt_capmark = fmt_capmark ? 2 * fmt_capmark : 64; fmt_marks = (fmt_mark *)hbnf_renew(fmt_marks, fmt_capmark, sizeof *fmt_marks); }
             fmt_marks[fmt_nmark].off = off; fmt_marks[fmt_nmark].col = fmt_column(base, text); fmt_marks[fmt_nmark].seen = f->seen;
             fmt_nmark++;
         }
@@ -8825,12 +8827,12 @@ static char *fmt_post(const char *t) {
         for (j = i + 1; j < fmt_nmark && fmt_marks[j].pad == fmt_marks[j - 1].pad + 1; j++) if (fmt_marks[j].col > target) target = fmt_marks[j].col;
         for (k = i; k < j; k++) { prev = fmt_marks[k].seen ? target - fmt_marks[k].col : 0; fmt_marks[k].pad = prev; extra += prev; }
     }
-    r = w = (char *)malloc(len + extra + 1);
+    r = w = (char *)hbnf_new(len + extra + 1, 1);
     for (p = t, i = 0; i < fmt_nmark; i++) {
         memcpy(w, p, (size_t)(t + fmt_marks[i].off - p)); w += t + fmt_marks[i].off - p; p = t + fmt_marks[i].off;
         memset(w, ' ', fmt_marks[i].pad); w += fmt_marks[i].pad;
     }
-    strcpy(w, p);
+    memcpy(w, p, strlen(p) + 1);
     return r;
 }
 static void fmt_stray(void) { fmt_frame *f = &fmt_stk[fmt_depth]; f->seen = 1; f->last_comment = 0; f->last_data = 0; }
@@ -8885,7 +8887,7 @@ static int fmt_gap_differs(const char *base, const char *s, size_t n) {
     char *w;
     size_t k;
     fmt_gap_plan(base, s, n, &nl, &sp, &ind);
-    w = (char *)malloc((size_t)nl + (size_t)sp + 2);
+    w = (char *)hbnf_new((size_t)nl + (size_t)sp + 2, 1);
     k = fmt_plan_text(w, nl, sp, ind);
     d = k != n || memcmp(w, s, n) != 0;
     free(w);
@@ -8895,13 +8897,13 @@ static char *fmt_gap(const char *s, size_t n) {
     int nl, sp, ind;
     char *r;
     fmt_gap_plan(hbnf_tpl_text, s, n, &nl, &sp, &ind);
-    r = (char *)malloc((size_t)nl + (size_t)sp + 2);
+    r = (char *)hbnf_new((size_t)nl + (size_t)sp + 2, 1);
     fmt_plan_text(r, nl, sp, ind);
     return r;
 }
 /* the blanks between a prefix and its datum go, when a datum follows */
 static int fmt_pgap_differs(const char *s, size_t n) { return fmt_datum_start(s + n); }
-static char *fmt_nothing(const char *s, size_t n) { char *r = (char *)malloc(1); (void)s; (void)n; r[0] = 0; return r; }
+static char *fmt_nothing(const char *s, size_t n) { char *r = (char *)hbnf_new(1, 1); (void)s; (void)n; r[0] = 0; return r; }
 /* a conditional's feature and form: one blank between them, whatever there was; a form must follow */
 static int fmt_cgap_differs(const char *s, size_t n) { return fmt_datum_start(s + n) && !(n == 1 && s[0] == ' '); }
 static int fmt_cnogap(const char *base, const char *cur) { (void)base; return fmt_datum_start(cur); }
@@ -8918,7 +8920,7 @@ static int fmt_scan_lend(const char *s, size_t pos, size_t len) {
 }
 static char *fmt_dangle(const char *s, size_t n) {
     const fmt_frame *f = &fmt_stk[fmt_depth];
-    char *r = (char *)malloc(f->open_col + n + 3);
+    char *r = (char *)hbnf_new(f->open_col + n + 3, 1);
     size_t k;
     (void)n;
     k = fmt_plan_text(r, 1, (int)f->open_col, 1);
@@ -8927,7 +8929,7 @@ static char *fmt_dangle(const char *s, size_t n) {
 }
 /* the text of a verbatim form with its lines after the first moved by delta columns (sift's shift-block) */
 static char *fmt_shifted(const char *t, size_t n, long delta) {
-    char *r = (char *)malloc(n + (delta > 0 ? (size_t)delta * (n / 2 + 1) : 0) + 1), *w = r;
+    char *r = (char *)hbnf_new(n + (delta > 0 ? (size_t)delta * (n / 2 + 1) : 0) + 1, 1), *w = r;
     size_t i = 0;
     while (i < n) {
         *w++ = t[i];
@@ -8954,10 +8956,10 @@ static int fmt_verb_differs(const char *base, const char *s, size_t n) {
     return d;
 }
 static char *fmt_verb(const char *s, size_t n) { return fmt_verb_expected(hbnf_tpl_text, s, n); }
-static char *fmt_one_space(const char *s, size_t n) { char *r = (char *)malloc(2); (void)s; (void)n; r[0] = ' '; r[1] = 0; return r; }
+static char *fmt_one_space(const char *s, size_t n) { char *r = (char *)hbnf_new(2, 1); (void)s; (void)n; r[0] = ' '; r[1] = 0; return r; }
 /* the clause list gets its square bracket; the list that is read next is the one whose closer is to follow */
 static char *fmt_open_sq(const char *s, size_t n) {
-    char *r = (char *)malloc(2);
+    char *r = (char *)hbnf_new(2, 1);
     (void)s; (void)n;
     r[0] = fmt_opt.brackets == 1 ? '(' : '['; r[1] = 0;
     fmt_swap_flag = fmt_opt.brackets == 1 ? ']' : ')';      /* the closer the list has, to be rewritten when it is reached */
@@ -8969,7 +8971,7 @@ static int fmt_scan_swclose(const char *s, size_t pos, size_t len) {
     return fmt_depth > 0 && fmt_stk[fmt_depth].swapped && s[pos] == fmt_stk[fmt_depth].close ? 1 : 0;
 }
 static char *fmt_fix_close(const char *s, size_t n) {
-    char *r = (char *)malloc(2);
+    char *r = (char *)hbnf_new(2, 1);
     (void)s; (void)n;
     r[0] = fmt_stk[fmt_depth].swap_to; r[1] = 0;
     return r;
@@ -8995,7 +8997,7 @@ static char *fmt_run(const char *text, size_t len, char *err, size_t errlen) {
     char *b, *res, *nl;
     const char *out;
     if (memchr(text, 0, len)) { snprintf(err, errlen, "the text holds a NUL byte"); return NULL; }
-    b = (char *)malloc(len + 1);
+    b = (char *)hbnf_new(len + 1, 1);
     memcpy(b, text, len); b[len] = 0;
     b = fmt_pre(b);
     fmt_reset(b);
@@ -9006,8 +9008,8 @@ static char *fmt_run(const char *text, size_t len, char *err, size_t errlen) {
     }
     out = hbnf_rr_count() ? hbnf_rr_buf : b;
     out = fmt_post(out);
-    res = (char *)malloc(strlen(out) + 1);
-    strcpy(res, out);
+    res = (char *)hbnf_new(strlen(out) + 1, 1);
+    memcpy(res, out, strlen(out) + 1);
     return res;
 }
 const fmt_api_t *fmt_api(void) { static const fmt_api_t a = { fmt_set_option, fmt_run }; return &a; }

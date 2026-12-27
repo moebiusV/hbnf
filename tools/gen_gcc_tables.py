@@ -57,6 +57,9 @@ for line in v.splitlines():
         grab = False
     if grab and line.startswith(' '):
         dirs.append(line.strip())
+# only the standard ones go in the table: a gcc's own directories are where that gcc is installed (a host gives them with -I,
+# `gcc -print-file-name=include`)
+dirs = [d for d in dirs if d == '/usr/local/include' or d == '/usr/include' or d.startswith('/usr/include/')]
 
 # the identifiers the compiler proper holds
 cc1 = run([gcc, '-print-prog-name=cc1']).stdout.strip()

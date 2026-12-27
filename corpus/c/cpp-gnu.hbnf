@@ -415,7 +415,7 @@ static const struct { const char *name, *params, *body; unsigned mask, umask; } 
     { "linux", NULL, "1", 4032u, 0u },
     { "unix", NULL, "1", 4032u, 0u },
 };
-static const char *cpp_gnu_sysdirs[] = { "/home/matthew/hbnf-build/gcc16/inst/lib/gcc/x86_64-pc-linux-gnu/16.2.0/include", "/usr/local/include", "/home/matthew/hbnf-build/gcc16/inst/include", "/home/matthew/hbnf-build/gcc16/inst/lib/gcc/x86_64-pc-linux-gnu/16.2.0/include-fixed", "/usr/include/x86_64-linux-gnu", "/usr/include" };
+static const char *cpp_gnu_sysdirs[] = { "/usr/local/include", "/usr/include/x86_64-linux-gnu", "/usr/include" };
 /* what `__has_attribute(name)` answers, for the names it answers something but 0 for (sorted) */
 static const struct { const char *name; long value; } cpp_gnu_attr[] = {
     { "NSObject", 1L },

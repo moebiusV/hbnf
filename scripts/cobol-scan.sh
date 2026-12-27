@@ -5,14 +5,14 @@
 # Programs that use COPY or REPLACE are listed apart (cobol-outofscope.txt), not as gaps.
 # tools/cobol_extract.py makes such a directory from GnuCOBOL's test suite (bench/cache/cobol, from
 # tools/cobol_fetch.sh).  With no cobc, only the parser's verdicts are written.
-#   HBNF=/path/to/hbnf sh scripts/cobol-scan.sh DIR [OUT]      (default ./hbnf; OUT is where the lists go, default /tmp)
+#   HBNF=/path/to/hbnf sh scripts/cobol-scan.sh DIR [OUT]      (default ./hbnf; OUT is where the lists go, default tmp/)
 # FORMAT=fixed reads the programs in the fixed reference format with corpus/cobol/cobol-fixed.hbnf and asks cobc -fixed.
 set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 DIR=${1:?usage: cobol-scan.sh DIR [OUT]}
-OUT=${2:-/tmp}
+OUT=${2:-tmp}; mkdir -p "$OUT"
 mkdir -p "$PWD/tmp"; W=$(mktemp -d "$PWD/tmp/cobol-scan.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 FORMAT=${FORMAT:-free}

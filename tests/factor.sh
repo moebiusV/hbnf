@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
-trap 'rm -rf "$W" tests/factor/_r-*.hbnf' EXIT
+trap 'rm -rf "$W"' EXIT
 fail=0; n=0
 for g in ladder ladder-union ladder-look; do
 	"$CLI" tests/factor/$g.hbnf --backend=c > "$W/p.c" 2> "$W/err" \
@@ -52,10 +52,11 @@ verdicts() {   # BACKEND OUTPUT: every case has the verdict written for it
 	n=$((n + nc))
 }
 for g in ladder ladder-union ladder-look; do
-	sed "$REN" tests/factor/$g.hbnf > tests/factor/_r-$g.hbnf       # beside the original: the include is relative
+	# the renamed copy goes to the scratch directory, so its include names the tree
+	sed -e "$REN" -e "s|include \"\.\./\.\./|include \"$(pwd)/|" tests/factor/$g.hbnf > "$W/_r-$g.hbnf"
 	if have rustc; then
 		d=$W/rs-$g; mkdir -p "$d"
-		"$CLI" tests/factor/_r-$g.hbnf --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "factor: FAIL ($g does not generate for Rust)"; fail=1; }
+		"$CLI" "$W/_r-$g.hbnf" --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "factor: FAIL ($g does not generate for Rust)"; fail=1; }
 		sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
 		if (cd "$d" && rustc --edition 2021 -A warnings -O -o m m.rs > cc.txt 2>&1); then
 			timeout 120 "$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out"
@@ -63,7 +64,7 @@ for g in ladder ladder-union ladder-look; do
 	fi
 	if have zig; then
 		d=$W/zg-$g; mkdir -p "$d"
-		"$CLI" tests/factor/_r-$g.hbnf --backend=zig > "$d/l.zig" 2> "$d/err" || { echo "factor: FAIL ($g does not generate for Zig)"; fail=1; }
+		"$CLI" "$W/_r-$g.hbnf" --backend=zig > "$d/l.zig" 2> "$d/err" || { echo "factor: FAIL ($g does not generate for Zig)"; fail=1; }
 		: > "$d/files.txt"; k=1
 		while [ $k -le $nc ]; do
 			cp "$W/cases/c$k.txt" "$d/f$k.dat"
@@ -77,14 +78,13 @@ for g in ladder ladder-union ladder-look; do
 	fi
 	if have gnatmake; then
 		d=$W/ad-$g; mkdir -p "$d"
-		"$CLI" tests/factor/_r-$g.hbnf --backend=ada --package=Lad > "$d/all.ada" 2> "$d/err" || { echo "factor: FAIL ($g does not generate for Ada)"; fail=1; }
+		"$CLI" "$W/_r-$g.hbnf" --backend=ada --package=Lad > "$d/all.ada" 2> "$d/err" || { echo "factor: FAIL ($g does not generate for Ada)"; fail=1; }
 		root=$(grep -o "return [A-Za-z0-9_]*_Type" "$d/all.ada" | head -1 | sed 's/return \(.*\)_Type/\1/')
 		sed "s/MODULE/Lad/g; s/ROOT/$root/g" corpus/posix/check.adb > "$d/check.adb"
 		if (cd "$d" && gnatchop -w all.ada > /dev/null 2>&1 && gnatmake -q -O2 -gnat2022 -gnatws check.adb -o m > cc.txt 2>&1); then
 			timeout 120 "$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts ada "$d/out"
 		else echo "factor: FAIL ($g does not compile for Ada: $(grep -m2 error "$d/cc.txt" | head -c 200))"; fail=1; fi
 	fi
-	rm -f tests/factor/_r-$g.hbnf
 done
 # the shared beginning is read once, in the code too: the bare alternative has no second read of the operand
 if [ $fail = 0 ]; then

@@ -145,7 +145,7 @@ static void lr_infer_tadd(lr_infer_tab *t, const char *b, size_t n) {
         size_t oc = t->cap;
         lr_infer_slot *old = t->s;
         t->cap = oc ? oc * 2 : 256;
-        t->s = (lr_infer_slot *)calloc(t->cap, sizeof *t->s);
+        t->s = (lr_infer_slot *)memset(hbnf_new(t->cap, sizeof *t->s), 0, t->cap * sizeof *t->s);
         t->n = 0;
         for (size_t i = 0; i < oc; i++) if (old[i].b) lr_infer_tadd(t, old[i].b, old[i].n);
         free(old);
@@ -281,8 +281,8 @@ static void lr_infer_unused_def(const char *base, const char *text, const char *
         break;
     }
     if (ne >= 0) {
-        sc_tok *names = (sc_tok *)malloc((size_t)(lr_infer_nt + 1) * sizeof *names);
-        int *counts = (int *)malloc((size_t)(lr_infer_nt + 1) * sizeof *counts), nn = 0;
+        sc_tok *names = (sc_tok *)hbnf_new((size_t)(lr_infer_nt + 1), sizeof *names);
+        int *counts = (int *)hbnf_new((size_t)(lr_infer_nt + 1), sizeof *counts), nn = 0;
         for (int t = 0; t < lr_infer_nt; t++) {
             sc_tok nm;
             nk = sc_is_list(lr_infer_top[t]) ? sc_kids(lr_infer_top[t].b, end, k, SC_MAX) : 0;
@@ -344,8 +344,9 @@ static int lr_infer_nl;
 static char *lr_infer_key(sc_tok spec, const char *end) {   /* the names of (a b c) joined by a space */
     sc_tok c[SC_MAX];
     int n = sc_is_list(spec) ? sc_kids(spec.b, end, c, SC_MAX) : 0;
-    char *r = (char *)calloc(1, (size_t)(spec.e - spec.b) + 1);
-    for (int i = 0; i < n; i++) if (!sc_is_list(c[i])) { if (*r) strcat(r, " "); strncat(r, c[i].b, (size_t)(c[i].e - c[i].b)); }
+    char *r = (char *)memset(hbnf_new(1, (size_t)(spec.e - spec.b) + 1), 0, (size_t)(spec.e - spec.b) + 1);
+    size_t at = 0;   /* the names with a space between are no longer than the list they stand in */
+    for (int i = 0; i < n; i++) if (!sc_is_list(c[i])) { size_t k = (size_t)(c[i].e - c[i].b); if (at) r[at++] = ' '; memcpy(r + at, c[i].b, k); at += k; }
     return r;
 }
 /* the names (a (rename b c)) exports: a and c */
@@ -364,7 +365,7 @@ static void lr_infer_declared(const char *text, const char *end, int here) {
         s = t.e;
         if (nk < 2 || l >= 512 || !(mod || sc_is(k[0], "define-library") || sc_is(k[0], "library"))) continue;
         lr_infer_lib[l].key = lr_infer_key(k[1], end);
-        lr_infer_lib[l].ex = (char **)calloc(256, sizeof(char *));
+        lr_infer_lib[l].ex = (char **)memset(hbnf_new(256, sizeof(char *)), 0, 256 * sizeof(char *));
         lr_infer_lib[l].n = 0;                      /* the slot was another file's: its count is not this library's */
         lr_infer_lib[l].here = here;
         for (int j = 2; j < nk; j++) {
@@ -384,25 +385,26 @@ static void lr_infer_project(void) {
     char *queue[512], *slash;
     int files = 0, depth[512], nq = 1;
     if (!f) return;
-    queue[0] = strdup(f); depth[0] = 0;
-    if ((slash = strrchr(queue[0], '/'))) { if (slash == queue[0]) slash[1] = 0; else *slash = 0; } else strcpy(queue[0], ".");
+    queue[0] = sc_sdup(f); depth[0] = 0;
+    if ((slash = strrchr(queue[0], '/'))) { if (slash == queue[0]) slash[1] = 0; else *slash = 0; } else memcpy(queue[0], ".", 2);   /* a name that is not empty has the room */
     for (int q = 0; q < nq && files < 400 && depth[q] <= 5; q++) {
         struct dirent **names = NULL;   /* scandir leaves it alone when the directory is not there */
         int nn = scandir(queue[q], &names, 0, alphasort);
         for (int i = 0; i < nn; i++) {
             const char *nm = names[i]->d_name;
-            char *path = (char *)malloc(strlen(queue[q]) + strlen(nm) + 2);
+            size_t room = strlen(queue[q]) + strlen(nm) + 2;
+            char *path = (char *)hbnf_new(room, 1);
             struct stat st;
             size_t len = strlen(nm);
             int ok = 0;
-            sprintf(path, "%s/%s", queue[q], nm);
+            snprintf(path, room, "%s/%s", queue[q], nm);
             if (nm[0] != '.' && !stat(path, &st) && S_ISDIR(st.st_mode) && nq < 512 && !sc_in((sc_tok){ nm, nm + len }, skip)) { queue[nq] = path; depth[nq++] = depth[q] + 1; continue; }
             for (int e = 0; ext[e]; e++) ok |= len > strlen(ext[e]) && !strcmp(nm + len - strlen(ext[e]), ext[e]);
             if (nm[0] != '.' && ok && files < 400) {
                 FILE *fp = fopen(path, "rb");
                 files++;
                 if (fp) {
-                    char *b = (char *)malloc(300001);
+                    char *b = (char *)hbnf_new(300001, 1);
                     size_t got = fread(b, 1, 300000, fp);
                     fclose(fp);
                     b[got] = 0;
