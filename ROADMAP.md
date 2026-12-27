@@ -35,6 +35,8 @@ HyperBNF is not yacc with prettier syntax. It combines EBNF/ABNF/RFC-readable pr
 - **Correctness first, then speed (`R573`).** Conformance gates every speed claim (`R574`, `R578`).
 - **Soft grammar size limit (`R600`):** 5,000 lines of grammar + epilogue is a **soft limit per grammar**, not a hard ceiling and not a combined total.
 - **Non-goals:** No `yylval`, `$1`, global `yyparse`, LR conflict declarations, or GLR purely for yacc compatibility (`$$` in `%emit` is the rule's typed return value, not yacc's).
+- **The C that hbnf writes (the author, 2026-12-26):** it uses skalibs as much as it can, and has no function, idiom or construct that Theo de Raadt or djb would disapprove of or forbid, in string handling, allocation and the rest.  Not done: the generated C uses `malloc`/`realloc`/`free`, `snprintf` and `memcpy` growth buffers of its own, and native code in `corpus/c/cpp.hbnf` uses `strcpy` and an unchecked `malloc`.
+- **Preprocessing (the author, 2026-12-26):** C that hbnf writes from its own tree needs no preprocessor run, unless boilerplate `#include` lines are emitted.
 - **Ada functional style:** Canonical guide at <https://moebiusv.github.io/ada-style-guidelines.html>.
 - **Workflow rules:** No new notation built before shown and approved; abandon merged branches rather than deleting them (`R203`); fix open bugs unless pointless under the planned pipeline (`R252`); run checks after all patches are merged; keep HBNF grammars as the single source of truth across companion repos (`R572`); keep core files, tarballs, and scratch files out of the repo root.
 
