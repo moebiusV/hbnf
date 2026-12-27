@@ -252,9 +252,19 @@ the literals of an enum; and
 .BR "(altnames " name " \fIstr\fB...)" ,
 the names of a rule's alternatives.
 .BI "(walk\-ast " root )
-comes last, of which the pass makes
-.B (rs\-ast
-with the node kinds, their names and alternatives, the members of each, and the functions over the root.
+comes last.
+The pass
+.B nodes
+adds two copies of the types to it,
+.BI "(a " types )
+and
+.BI "(kd " types ) \fR,
+of which the first pass makes
+.BR (rs\-ast :
+the node kinds, one
+.B (n
+for each with its kind, name, type, element type and the names of its alternatives; and the members of each.
+The second pass says from its sets and the facts what a member holds.
 .PP
 Its
 .B ir

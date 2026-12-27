@@ -5,11 +5,17 @@ prefix none
 whitespace ws
 include "../../grammars/irtokens.hbnf"
 
-top     = "(" "types" *fact as F *type as T "(" "walk" "all" ")" "(" "walk-acts" sym as M string as Y sym as N ")" *form as R ")"
-          -> "(types " F " " T " (walk (n " T ") (sq " T ") (w " T ")) (walk-acts " M " " Y " " N " (a " T ")) " R ")"
+top     = "(" "types" *fact as F *type as T "(" "walk" "all" ")" "(" "walk-acts" sym as M string as Y sym as N ")" *late as R "(" "walk-ast" sym as S ")" ")"
+          -> "(types " F " " T " (walk (n " T ") (sq " T ") (w " T ")) " "(walk-acts " M " " Y " " N " (a " T ")) " R " (walk-ast " S " (a " T ") (kd " T "))" ")"
+        | "(" "types" *fact as F *type as T "(" "walk" "all" ")" "(" "walk-acts" sym as M string as Y sym as N ")" *form as R ")"
+          -> "(types " F " " T " (walk (n " T ") (sq " T ") (w " T ")) " "(walk-acts " M " " Y " " N " (a " T ")) " R ")"
+        | "(" "types" *fact as F *type as T "(" "walk" "all" ")" *late as R "(" "walk-ast" sym as S ")" ")"
+          -> "(types " F " " T " (walk (n " T ") (sq " T ") (w " T ")) " R " (walk-ast " S " (a " T ") (kd " T "))" ")"
         | "(" "types" *fact as F *type as T "(" "walk" "all" ")" *form as R ")"
           -> "(types " F " " T " (walk (n " T ") (sq " T ") (w " T ")) " R ")"
-        | any as A                                                      -> A
+        | any as A -> A
+late    = "(" lhead *item ")"
+lhead   = "jet" | "vtype" | "charrule" | "wire" | "statements" | "rules" | "label" | "prim" | "text-name" | "lits" | "altnames"
 fact    = "(" fhead *item ")"
 fhead   = "names" | "flags" | "prefix" | "boxed" | "inline" | "hidden" | "walked" | "chain" | "action"
 type    = "(" "type" *item ")"
