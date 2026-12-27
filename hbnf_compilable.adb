@@ -1647,7 +1647,7 @@ package body HBNF_Compilable is
    end Check_Names;
 
    --  Which language a block of native code looks written in: "C", "Rust", "Zig" or "Ada", or "" when it is too short or too mixed to
-   --  say.  Each marker is a thing only that language has (Rust's `let mut`, Zig's `@intCast`, Ada's `:=`, C's `NULL` and `->>` with
+   --  say.  Each marker is a thing only that language has (Rust's `let mut`, Zig's `@intCast`, Ada's `:=`, C's `NULL` and `->` with
    --  `size_t`), and a language needs two points and two more than any other: a guess made to warn, never to refuse.
    function Guess_Language (Code : String) return String is
       Scores : array (1 .. 4) of Natural := (others => 0);   --  C, Rust, Zig, Ada

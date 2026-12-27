@@ -7,7 +7,7 @@ set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
-W=$(mktemp -d)
+mkdir -p "$PWD/tmp"; W=$(mktemp -d "$PWD/tmp/lang-ir.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 fail=0
 

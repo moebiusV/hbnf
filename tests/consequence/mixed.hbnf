@@ -1,0 +1,11 @@
+; `=>` and `->` mixed: a `=>` edits the text under a rule that a `->` had rewritten.  What the `->` made stood for text that is
+; gone, and a tag over the new text holds the new text.  The first edit copies the input; the second is made in place.
+prefix none
+whitespace none
+
+doc   = *thing as V              -> "<" V ">"
+thing = swap
+      | "x"
+      | up
+swap  = "{" up "}"               => "xx"
+up    = 0x41..0x5A               -> "u"

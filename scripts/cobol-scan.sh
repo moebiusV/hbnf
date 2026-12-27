@@ -13,7 +13,7 @@ export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 DIR=${1:?usage: cobol-scan.sh DIR [OUT]}
 OUT=${2:-/tmp}
-W=$(mktemp -d)
+mkdir -p "$PWD/tmp"; W=$(mktemp -d "$PWD/tmp/cobol-scan.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 FORMAT=${FORMAT:-free}
 G=corpus/cobol/cobol.hbnf; [ "$FORMAT" = fixed ] && G=corpus/cobol/cobol-fixed.hbnf

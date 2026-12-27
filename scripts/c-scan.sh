@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 GCC=${GCC:-gcc}
-if [ -n "${KEEP:-}" ]; then W=$KEEP; mkdir -p "$W"; else W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; fi   # KEEP=dir keeps the preprocessed files
+if [ -n "${KEEP:-}" ]; then W=$KEEP; mkdir -p "$W"; else mkdir -p "$PWD/tmp"; W=$(mktemp -d "$PWD/tmp/c-scan.XXXXXX"); trap 'rm -rf "$W"' EXIT; fi   # KEEP=dir keeps the preprocessed files
 D=corpus/c
 G=${GRAMMAR:-c11}; STD=${STD:-gnu11}
 PED=; GNU=

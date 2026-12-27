@@ -12,7 +12,7 @@ set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
-W=$(mktemp -d)
+mkdir -p "$PWD/tmp"; W=$(mktemp -d "$PWD/tmp/consequence.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 command -v cc > /dev/null 2>&1 || { echo "consequence: SKIP (no C compiler)"; exit 0; }
 fail=0; total=0
@@ -222,6 +222,21 @@ done
 n=yield-free; d=$W/$n; mkdir -p "$d"
 san=-fsanitize=address,undefined
 echo 'int main(void) { return 0; }' | cc $san -x c - -o "$d/t" 2> /dev/null || san=
+for o in --views --no-views; do
+def=; [ $o = --views ] && def=-DHBNF_VIEWS_DRIVER
+"$CLI" tests/consequence/$n.hbnf --backend=c $o > "$d/p.c" 2> "$d/err" \
+	|| { echo "consequence: FAIL ($n $o does not generate: $(head -c 300 "$d/err"))"; fail=1; }
+cat "$d/p.c" tests/consequence/yield-driver.c > "$d/m.c"
+cc $def $san -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+	|| { echo "consequence: FAIL ($n $o: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; }
+while IFS="$(printf '\t')" read -r input want; do
+	total=$((total + 1))
+	got=$(ASAN_OPTIONS=detect_leaks=0 "$d/m" "$input" 2> "$d/san.txt") && [ "$got" = "$want" ] \
+		|| { echo "consequence: FAIL ($n $o [$input]: yields [$got] $(head -c 200 "$d/san.txt"))"; fail=1; }
+done < tests/consequence/$n-cases.txt
+done
+# mixed.hbnf: `=>` edits the text under a rule a `->` had rewritten; a tag over the new text holds the new text
+n=mixed; d=$W/$n; mkdir -p "$d"
 for o in --views --no-views; do
 def=; [ $o = --views ] && def=-DHBNF_VIEWS_DRIVER
 "$CLI" tests/consequence/$n.hbnf --backend=c $o > "$d/p.c" 2> "$d/err" \

@@ -1,0 +1,3 @@
+{A}	<xx>
+{A}{B}	<xxxx>
+{A}B{C}	<xxuxx>

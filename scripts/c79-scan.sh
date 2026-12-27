@@ -14,7 +14,7 @@ DIR=${1:-c79-corpus}
 mkdir -p "$DIR"; DIR=$(cd "$DIR" && pwd)
 [ -d "$DIR/src" ] || git clone -q --depth 1 --branch Bell-32V https://github.com/dspinellis/unix-history-repo.git "$DIR/src" 2> /dev/null \
 	|| { echo "could not fetch the Bell-32V tag"; exit 1; }
-W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+mkdir -p "$PWD/tmp"; W=$(mktemp -d "$PWD/tmp/c79-scan.XXXXXX"); trap 'rm -rf "$W"' EXIT
 "$CLI" corpus/c/c79.hbnf --backend=c > "$W/c79.c" 2> /dev/null || { echo "generate failed"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/c79.c")
 cat "$W/c79.c" corpus/c/check.c > "$W/m.c"

@@ -13,3 +13,8 @@ __pycache__/
 tests/hbnf_check
 tests/hbnf_match_check
 tests/hbnf_emit_check
+
+# gprbuild directories of a build in the tree
+lib-hbnf/
+obj-cli/
+obj-hbnf/
