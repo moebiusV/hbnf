@@ -921,8 +921,9 @@ rest-all = %scan{ return (int)(len - pos); }
 ; a directive is a `#` that begins a line in the text the user wrote, after blanks and comments (C11 6.10 p2: judged before macros are expanded, so
 ; `EMPTY # define X` is none, nor is what a macro makes); anywhere else `#` is a token like any other.  `bol` asks the text the user wrote.
 ; the end of a group of a conditional is a line that begins with `#else`, `#elif` or `#endif`: what a group holds stops before it
-group-end = bol *W HASH *W ( "else" | "elif" | "endif" ) !name-char
-line-directive = bol *W directive
+group-end = &hash-ahead bol *W HASH *W ( "else" | "elif" | "endif" ) !name-char
+line-directive = &hash-ahead bol *W directive
+hash-ahead     = *W HASH                                              ; looked for first: `bol` reads the log of rewrites, and these rules are tried everywhere
 
 ; the macros that are not defined by a `#define`: their value is made where they stand
 kw-line = "__LINE__" !name-char
