@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hbnf_skalibs.h"
 
 #define DEEP 512
 
@@ -200,11 +201,7 @@ static const char *spacing(pp_t *p, int ev, const char *s) {
 /* ---- comments and # lines ------------------------------------------------------- */
 
 static void put(pp_t *p, const char *s, size_t n) {
-    if (p->len + n + 1 > p->cap) {
-        p->cap = 2 * (p->len + n) + 64;
-        p->buf = realloc(p->buf, p->cap);
-        if (!p->buf) exit(2);
-    }
+    hbnf_readyplus(&p->buf, &p->cap, p->len, n + 1);
     memcpy(p->buf + p->len, s, n);
     p->len += n;
     p->buf[p->len] = 0;
@@ -300,11 +297,10 @@ static const char *before(pp_t *p, const char *s) {
 
 static char *slurp(FILE *f) {
     size_t n = 0, cap = 1 << 16, got;
-    char *b = malloc(cap);
-    if (!b) exit(2);
+    char *b = hbnf_new(cap, 1);
     while ((got = fread(b + n, 1, cap - n - 1, f)) > 0) {
         n += got;
-        if (n + 1 >= cap) { cap *= 2; b = realloc(b, cap); if (!b) exit(2); }
+        if (n + 1 >= cap) b = hbnf_grow(b, &cap, cap + 1, 1);
     }
     b[n] = 0;
     return b;

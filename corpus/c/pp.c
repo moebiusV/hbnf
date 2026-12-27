@@ -50,9 +50,10 @@ static char *prelude;
 static size_t prelude_len, prelude_decls;
 
 static void declare(const char *name, size_t n) {
-    prelude = realloc(prelude, prelude_len + n + 16);
-    if (!prelude) exit(2);
-    prelude_len += (size_t)sprintf(prelude + prelude_len, "typedef int %.*s;", (int)n, name);
+    static size_t cap;
+
+    hbnf_readyplus(&prelude, &cap, prelude_len, n + 16);
+    prelude_len += (size_t)snprintf(prelude + prelude_len, cap - prelude_len, "typedef int %.*s;", (int)n, name);
     prelude_decls++;
 }
 
@@ -72,8 +73,7 @@ static char *pretty(const char *text, char *err, size_t errlen) {
     pp_t st;
 
     size_t len = strlen(text), k;
-    char *full = malloc(prelude_len + len + 1);
-    if (!full) exit(2);
+    char *full = hbnf_new(prelude_len + len + 1, 1);
     memcpy(full, prelude, prelude_len);
     memcpy(full + prelude_len, text, len + 1);
     memset(&tree, 0, sizeof tree);
@@ -85,8 +85,7 @@ static char *pretty(const char *text, char *err, size_t errlen) {
     st.src = text;
     n = write_translation_unit(&tree, NULL, 0);
     if (n == (size_t)-1) { snprintf(err, errlen, "%s", hbnf_write_error); return NULL; }
-    out = malloc(n + 1);
-    if (!out) exit(2);
+    out = hbnf_new(n + 1, 1);
     free(st.buf);
     memset(&st, 0, sizeof st);
     st.src = text;
@@ -104,8 +103,7 @@ static char *pretty(const char *text, char *err, size_t errlen) {
         return NULL;
     }
     put(&st, "\n", 1);
-    out = realloc(out, n + st.len + 1);
-    if (!out) exit(2);
+    out = hbnf_renew(out, n + st.len + 1, 1);
     memcpy(out + n, st.buf, st.len + 1);
     free(st.buf);
     return out;

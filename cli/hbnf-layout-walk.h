@@ -1,6 +1,7 @@
 /* hbnf-layout-walk.h -- what every layout's C file shares: the tree a layout's generated parser leaves, walked and handed to the caller.
    Included after the generated parser (layouts/NAME/ir.c), whose types it uses; the rules of every layout are called `form`, `op`, `value`. */
 #include <stdbool.h>
+#include "hbnf_skalibs.h"
 
 typedef void (*ly_enter_fn)(const char *op, size_t n);
 typedef void (*ly_atom_fn)(const char *s, size_t n, int quoted);
@@ -12,7 +13,7 @@ static int ly_hex(int c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c
 static char *ly_decode(hbnf_str tok, size_t *out_n, int *quoted) {
     const char *s = hbnf_sp(tok);
     size_t n = hbnf_sn(tok), i = 0, at = 0;
-    char *buf = (char *)malloc(n + 1);
+    char *buf = (char *)hbnf_new(n + 1, 1);
     *quoted = n >= 2 && s[0] == '"';
     if (*quoted) { i = 1; n--; }
     while (i < n) {

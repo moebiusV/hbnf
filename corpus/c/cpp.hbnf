@@ -28,9 +28,13 @@ include "cpp-gnu.hbnf"
 #include <stdio.h>
 #include <time.h>
 #include <sys/stat.h>
+#include "hbnf_skalibs.h"   /* runtime/: compile and link hbnf_skalibs.c */
 static int cpp_c23 = 1;     /* a standard in which `true` and `false` are 1 and 0 in `#if` (set by cpp_predef from -std=) */
 static char *cpp_trim(const char *s, size_t n);
 static void cpp_diag(const char *at, const char *kind, const char *fmt, ...);   /* below */
+/* copies of a text, on the checked allocation of runtime/hbnf_skalibs.c */
+static char *cpp_dup(const char *s, size_t n) { char *r = (char *)hbnf_new(n + 1, 1); memcpy(r, s, n); r[n] = 0; return r; }
+static char *cpp_sdup(const char *s) { return cpp_dup(s, strlen(s)); }
 /* A constant expression of `#if`, as the C standard has it (6.10.1): integer constants, character constants, an identifier that is no
    macro is 0, unary and binary operators, ?:, and the comma; arithmetic is intmax_t, or uintmax_t when an operand is unsigned. */
 typedef struct { intmax_t v; int u; } cpp_v;
@@ -72,12 +76,9 @@ static int cpp_esc(void) {   /* after a backslash in a character constant */
 /* assertions (`#assert predicate(answer)`, GNU): the predicates and their answers, answers without blanks round them */
 static char *cpp_as_pred[256], *cpp_as_ans[256];  static int cpp_nas;
 static char *cpp_as_trim(const char *s, size_t n) {
-    char *r;
     while (n > 0 && (*s == ' ' || *s == '\t')) { s++; n--; }
     while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
-    r = (char *)malloc(n + 1);
-    memcpy(r, s, n);  r[n] = 0;
-    return r;
+    return cpp_dup(s, n);
 }
 static intmax_t cpp_assert_has(const char *p, size_t pl, const char *a, size_t al) {
     char *pp = cpp_as_trim(p, pl), *aa = a ? cpp_as_trim(a, al) : NULL;
@@ -267,7 +268,6 @@ static int cpp_truth(const char *s, size_t n) {
     if (cpp_err || cpp_p < cpp_e) return -1;
     return v.v != 0;
 }
-static char *cpp_dup(const char *s, size_t n) { char *r = (char *)malloc(n + 1); memcpy(r, s, n); r[n] = 0; return r; }
 /* `#if e` a `#else` b: the text of the branch that is taken (an expression that is none leaves an #error, as a compiler stops) */
 static char *cpp_if(const char *e, size_t n) {
     int t = cpp_truth(e, n);
@@ -287,7 +287,7 @@ static const char *cpp_incdirs[32];  static int cpp_nincdirs;
 void cpp_add_incdir(const char *d) { if (cpp_nincdirs < 32) cpp_incdirs[cpp_nincdirs++] = d; }
 static char *cpp_dirs[64];  static int cpp_ndirs;
 static char *cpp_line(const char *s, size_t n) {
-    char *r = (char *)malloc(32);
+    char *r = (char *)hbnf_new(32, 1);
     const char *f;
     (void)n;
     snprintf(r, 32, "%lu", (unsigned long)hbnf_orig_place(s, &f));
@@ -301,25 +301,27 @@ static char *cpp_file_lit(const char *s, size_t n) {
     hbnf_orig_place(s, &f);
     name = f ? f : cpp_file;
     m = strlen(name);
-    r = (char *)malloc(2 * m + 3);
+    r = (char *)hbnf_new(m + 2, 2);
     r[k++] = '"';
     for (i = 0; i < m; i++) { if (name[i] == '"' || name[i] == '\\') r[k++] = '\\'; r[k++] = name[i]; }
     r[k++] = '"';  r[k] = 0;
     return r;
 }
 static unsigned cpp_ctr;                                                   /* __COUNTER__ */
-static char cpp_datebuf[16], cpp_timebuf[16];  static int cpp_timeset;       /* __DATE__ and __TIME__: the time of the first use in a parse */
+static char cpp_datebuf[16] = "??? ?? ????", cpp_timebuf[16] = "??:??:??";  static int cpp_timeset;       /* __DATE__ and __TIME__: the time of the first use in a parse */
 static char *cpp_once[256];  static int cpp_nonce;                           /* the files `#pragma once` was read in */
 static void hbnf_line_add(size_t ps, size_t no, const char *file);
 static size_t hbnf_orig_offset(const char *s);
-static char *cpp_counter(const char *s, size_t n) { char *r = (char *)malloc(16); (void)s; (void)n; snprintf(r, 16, "%u", cpp_ctr++); return r; }
+static char *cpp_counter(const char *s, size_t n) { char *r = (char *)hbnf_new(16, 1); (void)s; (void)n; snprintf(r, 16, "%u", cpp_ctr++); return r; }
 static char *cpp_datetime(int which) {
-    char *r = (char *)malloc(32);
+    char *r = (char *)hbnf_new(32, 1);
     if (!cpp_timeset) {
         time_t t = time(NULL);
         struct tm *tm = localtime(&t);
-        strftime(cpp_datebuf, sizeof cpp_datebuf, "%b %e %Y", tm);
-        strftime(cpp_timebuf, sizeof cpp_timebuf, "%H:%M:%S", tm);
+        if (tm) {
+            strftime(cpp_datebuf, sizeof cpp_datebuf, "%b %e %Y", tm);
+            strftime(cpp_timebuf, sizeof cpp_timebuf, "%H:%M:%S", tm);
+        }
         cpp_timeset = 1;
     }
     snprintf(r, 32, "\"%s\"", which ? cpp_timebuf : cpp_datebuf);
@@ -329,7 +331,7 @@ static char *cpp_date(const char *s, size_t n) { (void)s; (void)n; return cpp_da
 static char *cpp_time(const char *s, size_t n) { (void)s; (void)n; return cpp_datetime(1); }
 /* the text of a string literal, as `#pragma` and `#line` read it: the quotes go, and `\"` and `\\` stand for the character */
 static char *cpp_destring(const char *s, size_t n) {
-    char *r = (char *)malloc(n + 1);
+    char *r = (char *)hbnf_new(n + 1, 1);
     size_t i, k = 0;
     for (i = (n > 0 && s[0] == 'L') ? 2 : 1; i + 1 < n; i++) { if (s[i] == '\\' && i + 2 < n && (s[i + 1] == '"' || s[i + 1] == '\\')) i++; r[k++] = s[i]; }
     r[k] = 0;
@@ -360,8 +362,9 @@ static char *cpp_pragma_once(const char *s, size_t n) {
 static char *cpp_pragma(const char *s, size_t n) {
     char *t = cpp_destring(s, n), *r;
     if (strcmp(t, "once") == 0) { free(t);  return cpp_pragma_once(s, n); }
-    r = (char *)malloc(strlen(t) + 16);
-    sprintf(r, "\n#pragma %s\n", t);
+    n = strlen(t) + 16;
+    r = (char *)hbnf_new(n, 1);
+    snprintf(r, n, "\n#pragma %s\n", t);
     free(t);
     return r;
 }
@@ -458,8 +461,8 @@ static int cpp_needs_unsplice(const char *s, size_t n) {
     return 0;
 }
 static char *cpp_unsplice(const char *s, size_t n) {
-    char *r = (char *)malloc(n + 1);
-    size_t *map = (size_t *)malloc(2 * (n + 1) * sizeof *map);
+    char *r = (char *)hbnf_new(n + 1, 1);
+    size_t *map = (size_t *)hbnf_new(n + 1, 2 * sizeof *map);
     size_t i = 0, k = 0, nm = 0;
     while (i < n) {
         char c;
@@ -499,7 +502,7 @@ static void cpp_diag(const char *at, const char *kind, const char *fmt, ...) {
     va_start(ap, fmt);  vsnprintf(msg, sizeof msg, fmt, ap);  va_end(ap);
     snprintf(key, sizeof key, "%lu|%s|%s", (unsigned long)line, kind, msg);
     for (i = 0; i < cpp_nseen_diag; i++) if (strcmp(cpp_seen_diag[i], key) == 0) return;
-    if (cpp_nseen_diag < 512) cpp_seen_diag[cpp_nseen_diag++] = strdup(key);
+    if (cpp_nseen_diag < 512) cpp_seen_diag[cpp_nseen_diag++] = cpp_sdup(key);
     if (kind[0] == 'w') cpp_warnings++; else cpp_errors++;
     if (cpp_diag_hook) cpp_diag_hook(f ? f : cpp_file, line, kind, msg);
     else fprintf(stderr, "%s:%lu: %s: %s\n", f ? f : cpp_file, (unsigned long)line, kind, msg);
@@ -512,7 +515,7 @@ static void cpp_diag_at(const char *file, size_t line, const char *kind, const c
     va_start(ap, fmt);  vsnprintf(msg, sizeof msg, fmt, ap);  va_end(ap);
     snprintf(key, sizeof key, "%s|%lu|%s|%s", file ? file : "", (unsigned long)line, kind, msg);
     for (i = 0; i < cpp_nseen_diag; i++) if (strcmp(cpp_seen_diag[i], key) == 0) return;
-    if (cpp_nseen_diag < 512) cpp_seen_diag[cpp_nseen_diag++] = strdup(key);
+    if (cpp_nseen_diag < 512) cpp_seen_diag[cpp_nseen_diag++] = cpp_sdup(key);
     if (kind[0] == 'w') cpp_warnings++; else cpp_errors++;
     if (cpp_diag_hook) cpp_diag_hook(file ? file : cpp_file, line, kind, msg);
     else fprintf(stderr, "%s:%lu: %s: %s\n", file ? file : cpp_file, (unsigned long)line, kind, msg);
@@ -577,7 +580,7 @@ static void cpp_unterm_call(const char *text) {
 static char *cpp_dirof(const char *path) {
     const char *sl = strrchr(path, '/');
     size_t n = sl ? (size_t)(sl - path) : 0;
-    char *d = (char *)malloc(n + 1);
+    char *d = (char *)hbnf_new(n + 1, 1);
     memcpy(d, path, n);  d[n] = 0;
     return d;
 }
@@ -588,7 +591,7 @@ static char *cpp_slurp(const char *path) {
     if (!f) return NULL;
     fseek(f, 0, SEEK_END);  n = ftell(f);  fseek(f, 0, SEEK_SET);
     if (n < 0) { fclose(f); return NULL; }
-    b = (char *)malloc((size_t)n + 2);
+    b = (char *)hbnf_new((size_t)n + 2, 1);
     if (fread(b, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(b); return NULL; }
     fclose(f);
     if (n > 0 && b[n - 1] != '\n') b[n++] = '\n';
@@ -600,7 +603,7 @@ static char *cpp_try(const char *dir, const char *name, char **found) {
     char *t;
     if (dir[0]) snprintf(path, sizeof path, "%s/%s", dir, name); else snprintf(path, sizeof path, "%s", name);
     t = cpp_slurp(path);
-    if (t) *found = strdup(path);
+    if (t) *found = cpp_sdup(path);
     return t;
 }
 /* Where an include file is looked for.  `#include "x"`: the directory of each file read so far, the newest first, then the directories of the angle chain;
@@ -640,10 +643,10 @@ static char *cpp_include_k(const char *s, size_t n, const char *at, int next, in
     { char *d = cpp_dirof(found);  int i, seen = 0;
       for (i = 0; i < cpp_ndirs; i++) if (strcmp(cpp_dirs[i], d) == 0) seen = 1;
       if (!seen && cpp_ndirs < 64) cpp_dirs[cpp_ndirs++] = d; else free(d); }
-    if (cpp_nf < 256 && cpp_file_idx(found) < 0) { cpp_fpath[cpp_nf] = strdup(found);  cpp_fidx[cpp_nf++] = idx; }
+    if (cpp_nf < 256 && cpp_file_idx(found) < 0) { cpp_fpath[cpp_nf] = cpp_sdup(found);  cpp_fidx[cpp_nf++] = idx; }
     if (cpp_once_has(found)) { free(text);  free(found);  return cpp_dup("\n", 1); }   /* `#pragma once` was read in it */
     if (once) cpp_once_add(found);
-    hbnf_text_from(hbnf_src_keep(found), hbnf_src_keep(strdup(text)));
+    hbnf_text_from(hbnf_src_keep(found), hbnf_src_keep(cpp_sdup(text)));
     /* the file is read as the main file is: trigraphs and `\`-newline taken out first (phases 1 and 2), the places kept for its lines */
     if (cpp_needs_unsplice(text, strlen(text))) { char *proc = cpp_unsplice(text, strlen(text));  free(text);  text = proc; }
     return text;
@@ -720,7 +723,7 @@ static long cpp_embed_size(const cpp_embed_t *e, FILE *f) {   /* the bytes the p
 typedef struct { char *s; size_t n, cap; } cpp_sbuf;
 static void cpp_sadds(cpp_sbuf *b, const char *t) {
     size_t m = strlen(t);
-    if (b->n + m + 1 > b->cap) { b->cap = (b->n + m + 1) * 2;  b->s = (char *)realloc(b->s, b->cap); }
+    hbnf_readyplus(&b->s, &b->cap, b->n, m + 1);
     memcpy(b->s + b->n, t, m + 1);  b->n += m;
 }
 static char *cpp_embed(const char *s, size_t n) {
@@ -734,7 +737,7 @@ static char *cpp_embed(const char *s, size_t n) {
     size = cpp_embed_size(&e, f);
     if (size == 0) { if (e.if_empty) cpp_sadds(&out, e.if_empty); }
     else {
-        unsigned char *buf = (unsigned char *)malloc((size_t)size);
+        unsigned char *buf = (unsigned char *)hbnf_new((size_t)size, 1);
         fseek(f, (long)e.offset, SEEK_SET);
         if (fread(buf, 1, (size_t)size, f) != (size_t)size) size = 0;
         if (e.prefix) cpp_sadds(&out, e.prefix);
@@ -761,7 +764,7 @@ static char *cpp_include_operand(const char *s, size_t n, int next, int once) {
     char *t = cpp_trim(s, n), *r;
     size_t m = strlen(t), i, k = 0;
     int ok = 0;
-    char *op = (char *)malloc(m + 3);
+    char *op = (char *)hbnf_new(m + 3, 1);
     if (m >= 2 && t[0] == '"') { size_t e = 1; while (e < m && t[e] != '"') e++; if (e < m) { memcpy(op, t, e + 1); op[e + 1] = 0; ok = 1; } }
     else if (m >= 2 && t[0] == '<') {
         for (i = 0; i < m; i++) { if (t[i] == ' ' || t[i] == '\t') continue; op[k++] = t[i]; if (t[i] == '>') { ok = 1; break; } }
@@ -810,13 +813,13 @@ static char *cpp_has_feature(const char *s, size_t n, int which) {
     const char *sc = NULL;
     size_t i, an, bn = 0;
     long v = 0;
-    char *r = (char *)malloc(24);
-    if (n >= sizeof a) { strcpy(r, "0"); return r; }
+    char *r = (char *)hbnf_new(24, 1);
+    if (n >= sizeof a) { memcpy(r, "0", 2); return r; }
     for (i = 0; i + 1 < n; i++) if (s[i] == ':' && s[i + 1] == ':') { sc = s + i; break; }
     if (sc) {
         char scope[64];
         size_t sn = (size_t)(sc - s);
-        if (sn >= sizeof scope) { strcpy(r, "0"); return r; }
+        if (sn >= sizeof scope) { memcpy(r, "0", 2); return r; }
         cpp_strip_us(s, sn, scope);
         an = cpp_strip_us(sc + 2, n - sn - 2, b);  bn = an;
         if (strcmp(scope, "gnu") == 0) snprintf(key, sizeof key, "gnu::%s", b); else key[0] = 0;
@@ -852,29 +855,30 @@ static char *cpp_has_ext(const char *s, size_t n) { return cpp_has_feature(s, n,
 static size_t hbnf_inc_depth(const char *s);
 static char *cpp_quote(const char *v) {
     size_t i, k = 0, m = strlen(v);
-    char *r = (char *)malloc(2 * m + 3);
+    char *r = (char *)hbnf_new(m + 2, 2);
     r[k++] = '"';
     for (i = 0; i < m; i++) { if (v[i] == '"' || v[i] == '\\') r[k++] = '\\'; r[k++] = v[i]; }
     r[k++] = '"';  r[k] = 0;
     return r;
 }
-static char *cpp_incl_level(const char *s, size_t n) { char *r = (char *)malloc(16); (void)n; snprintf(r, 16, "%lu", (unsigned long)hbnf_inc_depth(s)); return r; }
+static char *cpp_incl_level(const char *s, size_t n) { char *r = (char *)hbnf_new(16, 1); (void)n; snprintf(r, 16, "%lu", (unsigned long)hbnf_inc_depth(s)); return r; }
 static char *cpp_base_file(const char *s, size_t n) { (void)s; (void)n; return cpp_quote(cpp_file); }
 static char *cpp_file_name(const char *s, size_t n) { const char *f = cpp_file_of(s), *sl = strrchr(f, '/'); (void)n; return cpp_quote(sl ? sl + 1 : f); }
 static char *cpp_timestamp(const char *s, size_t n) {
     struct stat st;
+    struct tm *tm;
     const char *f = cpp_file_of(s);
     char buf[64];
     (void)n;
-    if (stat(f, &st) != 0) return cpp_dup("\"??? ??? ?? ??:??:?? ????\"", 26);
-    strftime(buf, sizeof buf, "%a %b %e %H:%M:%S %Y", localtime(&st.st_mtime));
+    if (stat(f, &st) != 0 || !(tm = localtime(&st.st_mtime))) return cpp_dup("\"??? ??? ?? ??:??:?? ????\"", 26);
+    strftime(buf, sizeof buf, "%a %b %e %H:%M:%S %Y", tm);
     return cpp_quote(buf);
 }
 /* `(a, f(b, c), "x,y")` -> `(\005a\006,\005 f(b, c)\006,\005 "x,y"\006)`: each argument as the standard splits them (at the commas outside brackets,
    strings, characters and comments), bracketed, so that once its macros are expanded (which may add commas) it can still be told from the next */
 static void hbnf_cp_note(const char *src, size_t n, size_t out_in_result);   /* the runtime of the rewrites: this part of the result is that part of the text */
 static char *cpp_wrap(const char *s, size_t n) {
-    char *r = (char *)malloc(3 * n + 16), *o = r;
+    char *r = (char *)hbnf_new(n + 6, 3), *o = r;
     size_t i;
     int depth = 0, q = 0;
     *o++ = '(';  *o++ = '\005';
@@ -1105,8 +1109,8 @@ static void cpp_seed(const char *name, size_t nl, const char *params, size_t pl,
 /* -D and -U of a command line, kept in the order given and put in the contexts after gcc's own macros: cpp_command_define("NAME"), ("NAME=value"),
    ("F(a, b)=body") and cpp_command_undef("NAME") */
 static char *cpp_cmd[128];  static int cpp_ncmd;
-void cpp_command_define(const char *spec) { if (cpp_ncmd < 128) { char *s = (char *)malloc(strlen(spec) + 2);  s[0] = 'D';  strcpy(s + 1, spec);  cpp_cmd[cpp_ncmd++] = s; } }
-void cpp_command_undef(const char *name) { if (cpp_ncmd < 128) { char *s = (char *)malloc(strlen(name) + 2);  s[0] = 'U';  strcpy(s + 1, name);  cpp_cmd[cpp_ncmd++] = s; } }
+void cpp_command_define(const char *spec) { if (cpp_ncmd < 128) { size_t n = strlen(spec);  char *s = (char *)hbnf_new(n + 2, 1);  s[0] = 'D';  memcpy(s + 1, spec, n + 1);  cpp_cmd[cpp_ncmd++] = s; } }
+void cpp_command_undef(const char *name) { if (cpp_ncmd < 128) { size_t n = strlen(name);  char *s = (char *)hbnf_new(n + 2, 1);  s[0] = 'U';  memcpy(s + 1, name, n + 1);  cpp_cmd[cpp_ncmd++] = s; } }
 int cpp_undef = 0;   /* as -undef: gcc's own predefined macros (__GNUC__, __x86_64__, __INT_MAX__ ...) are not defined; the standard's are */
 static char *cpp_predef(const char *s, size_t n) {
     static const char *known[] = { "__LINE__", "__FILE__", "__COUNTER__", "__DATE__", "__TIME__", "__INCLUDE_LEVEL__", "__BASE_FILE__", "__FILE_NAME__",
@@ -1129,7 +1133,7 @@ static char *cpp_predef(const char *s, size_t n) {
     for (k = 0; k < cpp_ncmd; k++) {
         const char *spec = cpp_cmd[k] + 1;
         if (cpp_cmd[k][0] == 'U') {
-            char *nm = hbnf_src_keep(strdup(spec));
+            char *nm = hbnf_src_keep(cpp_sdup(spec));
             hbnf_ctx_del(CTX_defs, nm, strlen(nm));  hbnf_ctx_del(CTX_objs, nm, strlen(nm));  hbnf_ctx_del(CTX_funs, nm, strlen(nm));
         } else {
             const char *eq = strchr(spec, '='), *lp = strchr(spec, '(');
@@ -1140,12 +1144,12 @@ static char *cpp_predef(const char *s, size_t n) {
                 if (!rp) continue;
                 nl = (size_t)(lp - spec);
                 nm = hbnf_src_keep(cpp_dup(spec, nl));  pr = hbnf_src_keep(cpp_dup(lp + 1, (size_t)(rp - lp - 1)));
-                bd = hbnf_src_keep(strdup(eq ? eq + 1 : "1"));
+                bd = hbnf_src_keep(cpp_sdup(eq ? eq + 1 : "1"));
                 cpp_seed(nm, nl, pr, strlen(pr), bd, strlen(bd));
             } else {                                                          /* NAME, NAME=value */
                 char *nm, *bd;
                 nl = eq ? (size_t)(eq - spec) : strlen(spec);
-                nm = hbnf_src_keep(cpp_dup(spec, nl));  bd = hbnf_src_keep(strdup(eq ? eq + 1 : "1"));
+                nm = hbnf_src_keep(cpp_dup(spec, nl));  bd = hbnf_src_keep(cpp_sdup(eq ? eq + 1 : "1"));
                 cpp_seed(nm, nl, NULL, 0, bd, strlen(bd));
             }
         }
@@ -1170,7 +1174,7 @@ static char *cpp_predef(const char *s, size_t n) {
         char *found = cpp_find("stdc-predef.h", 0, 0, &idx);
         char *text = found ? cpp_slurp(found) : NULL;
         if (text) {
-            hbnf_text_from(hbnf_src_keep(found), hbnf_src_keep(strdup(text)));
+            hbnf_text_from(hbnf_src_keep(found), hbnf_src_keep(cpp_sdup(text)));
             if (cpp_needs_unsplice(text, strlen(text))) { char *proc = cpp_unsplice(text, strlen(text));  free(text);  text = proc; }
             return text;
         }
@@ -1184,7 +1188,7 @@ static char *cpp_predef(const char *s, size_t n) {
    directive, and a string or character constant is skipped as one token).  Only `#pragma`, `#ident` and `#sccs` stay.  The
    result is malloc'd. */
 char *cpp_output(const char *s, size_t n) {
-    char *r = (char *)malloc(n + 1);
+    char *r = (char *)hbnf_new(n + 1, 1);
     size_t i = 0, k = 0;
     int bol = 1;
     while (i < n) {
@@ -1253,7 +1257,7 @@ char *cpp_output(const char *s, size_t n) {
 static const char *cpp_text_start(void) { return hbnf_rr_n ? hbnf_rr_buf : hbnf_text0; }
 /* comments and runs of blanks in a macro's replacement are one blank, and the ends have none (C11 6.10.3 p1: the same white space is the same) */
 static char *cpp_norm(const char *s, size_t n) {
-    char *r = (char *)malloc(n + 1);
+    char *r = (char *)hbnf_new(n + 1, 1);
     size_t i = 0, k = 0;
     int sp = 0;
     while (i < n) {

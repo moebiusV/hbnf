@@ -3,9 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hbnf_skalibs.h"
 /* a quoted file's name without the quotes and the extension; `ident`: as a part of a C name */
 static char *mk_cut(const char *s, size_t n, int ident) {
-    char *r = (char *)malloc(n + 1), *p;
+    char *r = (char *)hbnf_new(n + 1, 1), *p;
     size_t i = 0;
     for (s++, n -= 2; i < n && s[i] != '.'; i++) r[i] = s[i];
     r[i] = 0;
@@ -15,7 +16,7 @@ static char *mk_cut(const char *s, size_t n, int ident) {
 static char *stem(const char *s, size_t n) { return mk_cut(s, n, 0); }
 static char *ident(const char *s, size_t n) { return mk_cut(s, n, 1); }
 static char *unq(const char *s, size_t n) {
-    char *r = (char *)malloc(n - 1);
+    char *r = (char *)hbnf_new(n - 1, 1);
     memcpy(r, s + 1, n - 2);
     r[n - 2] = 0;
     return r;
@@ -27,6 +28,7 @@ static char *unq(const char *s, size_t n) {
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hbnf_skalibs.h"   /* compile and link runtime/hbnf_skalibs.c */
 
 /* A string in the tree: a pointer and a length into the input, packed in 8 bytes so a
    field costs what a pointer does.  The tree borrows the text, which must outlive it.

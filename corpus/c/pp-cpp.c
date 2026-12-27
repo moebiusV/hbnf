@@ -23,11 +23,7 @@ typedef struct {
 } cpp_t;
 
 static void emit(cpp_t *c, const char *s, size_t n) {
-    if (c->len + n + 1 > c->cap) {
-        c->cap = 2 * (c->len + n) + 64;
-        c->out = realloc(c->out, c->cap);
-        if (!c->out) exit(2);
-    }
+    hbnf_readyplus(&c->out, &c->cap, c->len, n + 1);
     memcpy(c->out + c->len, s, n);
     c->len += n;
     c->out[c->len] = 0;
