@@ -1,0 +1,14 @@
+; GNU C99 with its preprocessor in one parse: the C grammar reads the program as written, and the rules of cpp.hbnf run
+; wherever white space is skipped (REFERENCE.md, "Rules run by white space").  A directive is obeyed and a macro use
+; expanded between any two tokens, so the C rules see the expansion and the parser keeps the record of what it replaced.
+; C backend only.  The caller sets `cpp_file` to the name of the input (for `#include "..."`); tests/c-cpp.sh shows it.
+prefix none
+include "gnu99.hbnf"
+include "cpp.hbnf"
+
+; white space, without the `pp-line` that would skip a directive unread
+ws = 1*( blank | comment | line-comment | line-splice | predefs | line-directive | obj-use | fun-use )
+
+; cpp.hbnf's `predefs`, for the standard of this grammar: under gcc's default, C23, <stdbool.h> would leave `bool` a
+; keyword that these C rules do not have
+predefs = !"\000" as E %where { if (cpp_std < 0) cpp_set_std("gnu99");  return hbnf_rr_count() == 0; }   => cpp_predef(E)

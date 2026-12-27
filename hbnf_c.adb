@@ -6994,6 +6994,12 @@ package body HBNF_C is
                   end if;
                end;
             end loop;
+            --  a template that is one tag and nothing else copies a slice of the match: places in it stay known
+            if not Rewritten and then Natural (Parts.Length) = 1 and then Parts.First_Element.Kind = HBNF_Grammar.Part_Tag
+              and then not Parts.First_Element.Standalone and then HBNF_Grammar.Uses_Reread
+            then
+               Append (R, Ind & "hbnf_slice_of (p->text + cp_" & C_Ident_Lower (To_String (Parts.First_Element.Text)) & "_" & Tsid & ");" & LF);
+            end if;
             return To_String (R);
          end Template_Stmts;
 

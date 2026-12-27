@@ -269,9 +269,11 @@ static int cpp_truth(const char *s, size_t n) {
 }
 static char *cpp_dup(const char *s, size_t n) { char *r = (char *)malloc(n + 1); memcpy(r, s, n); r[n] = 0; return r; }
 /* `#if e` a `#else` b: the text of the branch that is taken (an expression that is none leaves an #error, as a compiler stops) */
+static void hbnf_slice_of(const char *s);   /* the runtime of the rewrites */
 static char *cpp_pick(const char *e, size_t en, const char *a, size_t an, const char *b, size_t bn) {
     int t = cpp_truth(e, en);
     if (t < 0) return cpp_dup("#error invalid #if expression\n", 30);
+    if (t ? an : bn) hbnf_slice_of(t ? a : b);   /* a place in the group that is kept is still that place of the file */
     return t ? cpp_dup(a, an) : cpp_dup(b, bn);
 }
 static char *cpp_pick1(const char *e, size_t en, const char *a, size_t an) { return cpp_pick(e, en, a, an, "", 0); }

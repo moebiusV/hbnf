@@ -100,6 +100,22 @@ Keywords outside the standard and GNU's common ones (`__label__`, `typeof` is do
 friends are not), semantic checks (types, undeclared names, constraints such as "two
 or more data types"), and a run of the C11 grammar through the Ada backend (`tests/c.sh` has none).
 
+## GNU C99 and the preprocessor in one parse: `gnu99-cpp.hbnf`
+
+`gnu99-cpp.hbnf` includes `gnu99.hbnf` and `cpp.hbnf` and runs the preprocessor's rules wherever the C grammar skips white space, so it reads a `.c` file as written: no preprocessing pass comes first.  The C rules see each macro's expansion and the parser keeps the record of what was replaced, which is what an error's line and column come from.  It uses GNU C99 unless the caller has chosen a standard.  C backend only; the caller sets `cpp_file` to the input's name before `parse_text`.
+
+`pp-cpp.c` writes a program back laid out and unexpanded, reading it with the preprocessor:
+
+```
+hbnf corpus/c/gnu99-cpp.hbnf --backend=c --writer --ast > gnu99.c
+cc -I runtime -include gnu99.c -o ppcpp corpus/c/pp-cpp.c
+./ppcpp [-c] [-I dir] [-D name[=value]] [-U name] program.c > pretty.c
+```
+
+The tree of the expanded program gives the layout (`pp-layout.c`, shared with `pp.c`); the parser says where each token came from (`hbnf_source_span`), so what a header brought in is passed over and a macro's expansion is written as its use.  Branches not taken are kept just as they were.  Unlike `pp.c` it needs the headers, and knows their type names from them.  A conditional with `#elif` is kept whole and not laid out inside.
+
+`sh tests/c-cpp.sh`: what the C rules read has the tokens `gcc -E` gives; errors are reported where they are; what is written back has the program's own tokens, comments and `#` lines, and prints the same again.  An error in the group an `#elif` chain keeps is reported at the chain's first line.
+
 ## The preprocessor: `cpp.hbnf`
 
 The C preprocessor as a grammar: object and function macros with `#`, `##`, `__VA_ARGS__` and `__VA_OPT__`, conditionals with the `#if` expression, `#include` (and

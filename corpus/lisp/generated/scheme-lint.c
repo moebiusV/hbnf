@@ -3130,15 +3130,20 @@ static char *hbnf_rr_hn;                      /* the name the rewrite waiting to
 static int hbnf_rr_macro;                    /* the rewrite that is waiting hides a name (`hiding`): its text is a macro's expansion */
 static const size_t *hbnf_cur_map, *hbnf_rr_map;  static size_t hbnf_cur_nmap, hbnf_rr_nmap;
 static void hbnf_map_from(const size_t *map, size_t n) { hbnf_cur_map = map;  hbnf_cur_nmap = n; }
+/* the replacement is a copy of the matched text at s (a conditional's group): a place in it is then known by where it stood, not only as somewhere
+   in what was replaced.  Said by a bare tag (`=> A`) and by native code; checked when the rewrite is made. */
+static const char *hbnf_cur_slice, *hbnf_rr_slice;
+static void hbnf_slice_of(const char *s) { hbnf_cur_slice = s; }
 static void hbnf_reread(size_t s, size_t e, hbnf_sb *b, const char *rule, int cont) {
     /* a rewrite is waiting already: the rest of the rules, reading the text as cut short, try again and come to the same place; the first
        request is the one that counts */
-    if (hbnf_rr) { free(b->s);  hbnf_ncp_new = 0;  hbnf_cur_file = hbnf_cur_src = NULL;  hbnf_cur_map = NULL;  hbnf_cur_nmap = 0;  return; }
+    if (hbnf_rr) { free(b->s);  hbnf_ncp_new = 0;  hbnf_cur_file = hbnf_cur_src = NULL;  hbnf_cur_map = NULL;  hbnf_cur_nmap = 0;  hbnf_cur_slice = NULL;  return; }
     /* the copies hbnf_subst made go with the rewrite that is made */
     free(hbnf_cp_now);  hbnf_cp_now = hbnf_cp_new;  hbnf_ncp_now = hbnf_ncp_new;  hbnf_cp_new = NULL;  hbnf_ncp_new = 0;  hbnf_capcp_new = 0;
     hbnf_rr_file = hbnf_cur_file;  hbnf_rr_src = hbnf_cur_src;  hbnf_cur_file = hbnf_cur_src = NULL;
     hbnf_rr_macro = hbnf_rr_hn != NULL;
     hbnf_rr_map = hbnf_cur_map;  hbnf_rr_nmap = hbnf_cur_nmap;  hbnf_cur_map = NULL;  hbnf_cur_nmap = 0;
+    hbnf_rr_slice = hbnf_cur_slice;  hbnf_cur_slice = NULL;
     hbnf_rr = 1;  hbnf_rr_cont = cont;  hbnf_rr_s = s;  hbnf_rr_e = e;  hbnf_rr_rule_ = rule;
     free(hbnf_rr_t);
     hbnf_rr_t = b->s ? b->s : strdup("");
@@ -3236,7 +3241,7 @@ static void hbnf_reread_clear(void) {
     size_t i;
     hbnf_ncp_new = 0;  hbnf_ncp_now = 0;
     for (i = 0; i < hbnf_nsrcs; i++) free(hbnf_srcs[i]);
-    hbnf_nlines = 0;  hbnf_nsrcs = 0;  hbnf_cur_map = hbnf_rr_map = NULL;  hbnf_cur_nmap = hbnf_rr_nmap = 0;  hbnf_cur_file = hbnf_cur_src = hbnf_rr_file = hbnf_rr_src = NULL;
+    hbnf_nlines = 0;  hbnf_nsrcs = 0;  hbnf_cur_slice = hbnf_rr_slice = NULL;  hbnf_cur_map = hbnf_rr_map = NULL;  hbnf_cur_nmap = hbnf_rr_nmap = 0;  hbnf_cur_file = hbnf_cur_src = hbnf_rr_file = hbnf_rr_src = NULL;
     for (i = 0; i < hbnf_nkeep; i++) free(hbnf_keep[i]);
     hbnf_nkeep = 0;
     for (i = 0; i < hbnf_nhide; i++) free(hbnf_hide[i].name);
@@ -3253,7 +3258,13 @@ static size_t hbnf_origin(size_t pos, const char *rules[4], int *nr, const char 
         const hbnf_rr_rec *r = &hbnf_rr_log[--i];
         if (pos == r->ns + r->nlen && r->nlen > 0 && !*after && !*nr) *after = r->rule;   /* just after the text a rewrite made */
         if (pos >= r->ns + r->nlen) pos = pos - r->nlen + (r->oe - r->os);
-        else if (pos >= r->ns) { pos = r->os;  if (*nr < 4) rules[(*nr)++] = r->rule; }
+        else if (pos >= r->ns) {
+            if (r->map && !r->file) {                       /* text kept from what was replaced: the place it had there */
+                size_t k = pos - r->ns, extra = 0, q;
+                for (q = 0; q < r->nmap; q++) if (r->map[2 * q] <= k) extra += r->map[2 * q + 1];
+                pos = r->os + k + extra;
+            } else { pos = r->os;  if (*nr < 4) rules[(*nr)++] = r->rule; }
+        }
     }
     return pos;
 }
@@ -3304,6 +3315,33 @@ static size_t hbnf_walk(const char *s, const char **inc, size_t *line, size_t *i
         }
     }
     return pos;
+}
+/* For writing a program back as it was written: the text the tree was read from, and where its n bytes at `at` stand in the text the user gave.
+   0: they are an included file's, or were put in front of the text; 1: *from .. *to are those bytes; 2: a rewrite made them (a macro's expansion),
+   and *from .. *to is what it replaced. */
+static const char *hbnf_text_read(void) { return hbnf_rr_n ? hbnf_rr_buf : hbnf_text0; }
+static int hbnf_source_span(const char *at, size_t n, size_t *from, size_t *to) {
+    size_t s = (size_t)(at - hbnf_text_read()), e = s + n, i = hbnf_rr_nlog, q;
+    int made = 0;
+    while (i > 0) {
+        const hbnf_rr_rec *r = &hbnf_rr_log[--i];
+        size_t was = r->oe - r->os;
+        if (s >= r->ns + r->nlen) { s = s - r->nlen + was;  e = e - r->nlen + was; }
+        else if (e > r->ns) {
+            if (r->file) return 0;
+            if (r->map && s >= r->ns && e <= r->ns + r->nlen) {
+                size_t k = s - r->ns, l = e - 1 - r->ns, x = 0, y = 0;
+                for (q = 0; q < r->nmap; q++) { if (r->map[2 * q] <= k) x += r->map[2 * q + 1];  if (r->map[2 * q] <= l) y += r->map[2 * q + 1]; }
+                s = r->os + k + x;  e = r->os + l + y + 1;
+            } else {
+                made = 1;
+                e = e > r->ns + r->nlen ? e - r->nlen + was : r->oe;
+                s = s < r->ns ? s : r->os;
+            }
+        }
+    }
+    *from = s;  *to = e;
+    return made ? 2 : 1;
 }
 /* how many included files the place s of the text being read is in (`__INCLUDE_LEVEL__`) */
 static size_t hbnf_inc_depth(const char *s) {
@@ -3361,6 +3399,14 @@ static const char *hbnf_splice2(const char *text, size_t len, int cont) {
     size_t tail = len - hbnf_rr_e, nl = hbnf_rr_s + hbnf_rr_tn + tail;
     char *r;
     if (hbnf_rr_n == 0) { hbnf_rr_orig = text;  hbnf_rr_origlen = len; }
+    if (hbnf_rr_slice && !hbnf_rr_map && !hbnf_rr_file && !hbnf_rr_macro
+        && hbnf_rr_slice >= text + hbnf_rr_s && hbnf_rr_slice + hbnf_rr_tn <= text + hbnf_rr_e && memcmp(hbnf_rr_slice, hbnf_rr_t, hbnf_rr_tn) == 0) {
+        size_t *m = (size_t *)malloc(2 * sizeof *m);
+        if (!m) hbnf_oom();
+        m[0] = 0;  m[1] = (size_t)(hbnf_rr_slice - text) - hbnf_rr_s;
+        hbnf_rr_map = (const size_t *)(void *)hbnf_src_keep((char *)m);  hbnf_rr_nmap = 1;
+    }
+    hbnf_rr_slice = NULL;
     if (hbnf_rr_nlog == hbnf_rr_caplog) {
         hbnf_rr_caplog = hbnf_rr_caplog ? hbnf_rr_caplog * 2 : 16;
         hbnf_rr_log = (hbnf_rr_rec *)realloc(hbnf_rr_log, hbnf_rr_caplog * sizeof *hbnf_rr_log);
@@ -4543,6 +4589,7 @@ static inline bool parse_core_eta(parser_t *p, eta_t *out) {
     { size_t k_ = p->pos, st_ = sg20_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_eta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     hbnf_sb_tag (&sb_, p->text, p->text + cp_F_20, cl_F_20);
+    hbnf_slice_of (p->text + cp_F_20);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "eta", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_eta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -4704,6 +4751,7 @@ static bool parse_core_letret(parser_t *p, letret_t *out) {
     { size_t k_ = p->pos, st_ = sg22_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     hbnf_sb_tag (&sb_, p->text, p->text + cp_E_22, cl_E_22);
+    hbnf_slice_of (p->text + cp_E_22);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "letret", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letret_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -4782,6 +4830,7 @@ static bool parse_core_letret2(parser_t *p, letret2_t *out) {
     { size_t k_ = p->pos, st_ = sg23_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret2_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     hbnf_sb_tag (&sb_, p->text, p->text + cp_E_23, cl_E_23);
+    hbnf_slice_of (p->text + cp_E_23);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "letret2", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letret2_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -4860,6 +4909,7 @@ static bool parse_core_letret3(parser_t *p, letret3_t *out) {
     { size_t k_ = p->pos, st_ = sg24_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret3_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     hbnf_sb_tag (&sb_, p->text, p->text + cp_E_24, cl_E_24);
+    hbnf_slice_of (p->text + cp_E_24);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "letret3", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letret3_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -4938,6 +4988,7 @@ static bool parse_core_letret4(parser_t *p, letret4_t *out) {
     { size_t k_ = p->pos, st_ = sg25_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret4_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     hbnf_sb_tag (&sb_, p->text, p->text + cp_E_25, cl_E_25);
+    hbnf_slice_of (p->text + cp_E_25);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "letret4", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letret4_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -4996,6 +5047,7 @@ static bool parse_core_letempty(parser_t *p, letempty_t *out) {
     { size_t k_ = p->pos, st_ = sg26_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letempty_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     hbnf_sb_tag (&sb_, p->text, p->text + cp_B_26, cl_B_26);
+    hbnf_slice_of (p->text + cp_B_26);
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "letempty", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letempty_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
