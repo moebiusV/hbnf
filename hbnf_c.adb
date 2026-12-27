@@ -7516,14 +7516,64 @@ Plain_Scope;
                                    & "of its own, for `layout tailq` or for `layout rb`";
                               end if;
                               --  where rewrites nest, the text this one stands for is kept, for a `->>` around it
-                              Append (Buf, Ind & "{ " & (if Nested then Span_Of ("save") else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
-                              Append (Buf, LF);
-                              Append (Buf, Template_Stmts (E.Parts, Rewritten => Nested));
-                              Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
-                                & Ind & "    t_[sb_.n] = 0;  free (sb_.s);");
-                              Append (Buf, LF);
+                              --  A template of literals and tags has a length known before it is made: it is made
+                              --  once, in the arena, with no growing buffer to copy and give back.
+                              if not Nested
+                                and then (for all Part of E.Parts =>
+                                            Part.Kind in HBNF_Grammar.Part_Lit | HBNF_Grammar.Part_Tag
+                                            and then not Part.Standalone)
+                              then
+                                 declare
+                                    Len, Copy : Unbounded_String;
+                                 begin
+                                    for Part of E.Parts loop
+                                       declare
+                                          W : constant String := To_String (Part.Text);
+                                       begin
+                                          if Part.Kind = HBNF_Grammar.Part_Tag then
+                                             declare
+                                                T : constant String := C_Ident_Lower (W) & "_" & Tsid;
+                                             begin
+                                                Append (Len, " + cl_" & T);
+                                                Append (Copy, Ind & "    memcpy (w_, p->text + cp_" & T & ", cl_" & T
+                                                  & ");  w_ += cl_" & T & ";" & LF);
+                                             end;
+                                          else
+                                             Append (Len, " + " & Img (W'Length));
+                                             --  in pieces, so that no string literal is longer than a C compiler need take
+                                             declare
+                                                At_B : Natural := W'First;
+                                             begin
+                                                while At_B <= W'Last loop
+                                                   declare
+                                                      Last : constant Natural := Natural'Min (W'Last, At_B + 1023);
+                                                   begin
+                                                      Append (Copy, Ind & "    memcpy (w_, """ & C_Escape (W (At_B .. Last))
+                                                        & """, " & Img (Last - At_B + 1) & ");  w_ += "
+                                                        & Img (Last - At_B + 1) & ";" & LF);
+                                                      At_B := Last + 1;
+                                                   end;
+                                                end loop;
+                                             end;
+                                          end if;
+                                       end;
+                                    end loop;
+                                    Append (Buf, Ind & "{ struct { size_t n; } sb_ = { 0" & To_String (Len) & " };" & LF);
+                                    Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1), *w_ = t_;"
+                                      & LF);
+                                    Append (Buf, To_String (Copy));
+                                    Append (Buf, Ind & "    *w_ = 0;" & LF);
+                                 end;
+                              else
+                                 Append (Buf, Ind & "{ " & (if Nested then Span_Of ("save") else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
+                                 Append (Buf, LF);
+                                 Append (Buf, Template_Stmts (E.Parts, Rewritten => Nested));
+                                 Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);");
+                                 Append (Buf, LF);
+                                 Append (Buf, Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
+                                   & Ind & "    t_[sb_.n] = 0;  free (sb_.s);");
+                                 Append (Buf, LF);
+                              end if;
                               Append (Buf, Ind & "    sp_.text = t_;  sp_.len = sb_.n;  sp_.pos = 0;  sp_.err_pos = (size_t)-1;");
                               Append (Buf, LF);
                               Append (Buf, Ind & "    if (hbnf_td >= HBNF_MAX_TREE_DEPTH) { fail(p, ""a rewrite that ends"", 0, p->text + p->pos, 0); "
