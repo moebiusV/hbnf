@@ -37,6 +37,19 @@ The
 .B print
 pass writes, for each type it writes, the byte 001, the type's name, 002, the source of the type, and 003.
 What stands between these is the IR it left as it was, and is ignored.
+.PP
+A language may also have passes that another pass calls on one piece of its text.
+In Rust,
+.B items.hbnf
+is such a pass:
+.B print
+gives it a struct, or the entries of a list, it rewrites
+.RB ( \->> )
+that form into the Rust item it stands for, and the text is written back from the tree
+.RB ( \-\-writer ).
+It uses
+.BR "whitespace none" ,
+so the layout is what its literals say.
 .SH RUST
 .BI languages/rust/
 writes the declarations of the types (aliases, structs, the entries of lists, enums and unions)

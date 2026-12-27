@@ -14,7 +14,9 @@ trap 'rm -rf "$W"' EXIT
 for g in languages/*/*.hbnf; do
 	n=$(basename "$(dirname "$g")")
 	p=$(basename "$g" .hbnf)
-	"$CLI" "$g" --backend=c --no-views > "$W/$p.c"
+	w=
+	[ "$p" != items ] || w=--writer		# its trees are written back
+	"$CLI" "$g" --backend=c --no-views $w > "$W/$p.c"
 	mkdir -p "$OUT/$n"
 	cp "$W/$p.c" "$OUT/$n/$p.c"
 done

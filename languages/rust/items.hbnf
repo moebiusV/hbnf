@@ -1,0 +1,15 @@
+; languages/rust/items.hbnf -- the Rust items that are built as trees and written back.  A `struct` or `entry` form of
+; print.hbnf is rewritten (`->>`) into the Rust it stands for, and the writer (--writer) writes that tree; the literals
+; carry the layout.  The parser and writer made of this file are languages/rust/items.c: sh scripts/gen-languages.sh
+prefix none
+whitespace none
+
+item    = "#[derive(Default)]\npub struct " name " {\n" *field "}" [ "\npub type " name " = Vec<" name ">;" ]
+        | "struct" gap name as B gap *field as F     ->> "#[derive(Default)]\npub struct " B " {\n" F "}"
+        | "entry" gap name as B gap *field as F
+          ->> "#[derive(Default)]\npub struct " B "Entry {\n" F "}\npub type " B " = Vec<" B "Entry>;"
+field   = "    pub " name ": " type ",\n"
+        | "(f " name as N " \"" type as T "\")" gap  ->> "    pub " N ": " T ",\n"
+name    = 1*( 0x41..0x5A | 0x61..0x7A | 0x30..0x39 | "_" | "#" )
+type    = 1*( !",\n" ( 0x20..0x21 | 0x23..0x10FFFF ) )
+gap     = *( " " | 0x0A | 0x0D | 0x09 )
