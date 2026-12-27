@@ -1,6 +1,6 @@
 #!/bin/sh
-# The C99 pretty-printer (corpus/c/pp.c): every program in corpus/c/tests99/good is laid out, the layout reads again and
-# prints the same, and it has the program's tokens (comments are not written back).
+# The C99 pretty-printer (corpus/c/pp.c): every program in corpus/c/tests99/good and tests/c-pp is laid out, the layout reads again and
+# prints the same, and it has the program's tokens, comments and # lines.
 #   HBNF=/path/to/hbnf sh tests/c-pp.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
@@ -17,16 +17,21 @@ import re, sys
 def toks(path):
     s = re.sub(r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')|/\*.*?\*/|//[^\n]*', lambda m: m[1] or ' ', open(path).read(), flags=re.S)
     return re.findall(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_]\w*|\.?\d(?:[eEpP][+-]|[\w.])*|<<=|>>=|\.\.\.|->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%&^|]=|\S', s)
-sys.exit(toks(sys.argv[1]) != toks(sys.argv[2]))
+def kept(path):
+    s = re.findall(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|(/\*.*?\*/|//[^\n]*|^[ \t]*#(?:\\\n|[^\n])*)', open(path).read(), flags=re.S | re.M)
+    return [c.strip() for c in s if c]
+sys.exit(toks(sys.argv[1]) != toks(sys.argv[2]) or kept(sys.argv[1]) != kept(sys.argv[2]))
 PY
 fail=0 n=0
-for f in corpus/c/tests99/good/*.c; do
+for f in corpus/c/tests99/good/*.c tests/c-pp/*.c; do
 	n=$((n + 1))
 	"$W/pp" -c "$f" > "$W/out.c" 2> "$W/err" || { echo "c-pp: FAIL ($f: $(head -c 300 "$W/err"))"; fail=1; continue; }
 	python3 -I "$W/tok.py" "$f" "$W/out.c" || { echo "c-pp: FAIL ($f: the tokens differ)"; fail=1; }
 done
-# the layout itself, on a program with the constructs whose spacing depends on the rule
-"$W/pp" tests/c-pp/layout.c > "$W/out.c" && cmp -s "$W/out.c" tests/c-pp/layout.expected \
-	|| { echo "c-pp: FAIL (tests/c-pp/layout.c is not laid out as layout.expected)"; diff tests/c-pp/layout.expected "$W/out.c" | head; fail=1; }
+# the layout itself: constructs whose spacing depends on the rule, and comments in each kind of place
+for t in layout comments; do
+	"$W/pp" tests/c-pp/$t.c > "$W/out.c" && cmp -s "$W/out.c" tests/c-pp/$t.expected \
+		|| { echo "c-pp: FAIL (tests/c-pp/$t.c is not laid out as $t.expected)"; diff tests/c-pp/$t.expected "$W/out.c" | head; fail=1; }
+done
 [ "$fail" = 0 ] && echo "c-pp: PASS ($n programs and the layout)"
 exit "$fail"

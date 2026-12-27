@@ -13,8 +13,17 @@
  * Braces of a function stand on lines of their own, those of other blocks end
  * the line that opens them.  Indentation is four blanks.
  *
- * What it reads is what c99.hbnf reads: C99 with no preprocessor lines.
- * Comments are white space to that grammar and are not written back.
+ * Comments and the lines that begin with # are white space to c99.hbnf, so they
+ * are not in the tree.  They are kept here: the writer puts out the program's own
+ * tokens in the program's order, so before each one the source is stepped over
+ * the white space in front of the same token, and what stands there is written
+ * again.  A comment that ended a line still ends it, one on a line of its own
+ * stays on one, and one blank line stays where there was one or more.  Should a
+ * token written not be the source's next, nothing is printed: nothing is lost
+ * silently.
+ *
+ * The program is read as it stands, not preprocessed: #include is not followed,
+ * so a type a header declares is not known, and macros are not expanded.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +48,10 @@ typedef struct {
     int newline;                    /* the token before ended its line */
     unsigned char isdo[DEEP];       /* the rule at this level began with `do` */
     char out[2 + 4 * 40 + 1];
+    const char *src;                /* the source, not yet stepped over */
+    char *buf;                      /* what goes before a token, when there are comments */
+    size_t len, cap;
+    int lost;                       /* a token written was not the source's next */
 } pp_t;
 
 static int is(const char *a, const char *b) { return strcmp(a, b) == 0; }
@@ -79,8 +92,8 @@ static const char *line(pp_t *p, int blank, int depth) {
     return p->out;
 }
 
-static const char *layout(void *ctx, int ev, const char *s) {
-    pp_t *p = ctx;
+/* what goes before the token s, comments aside */
+static const char *spacing(pp_t *p, int ev, const char *s) {
     const char *sep, *top;
     int c, i, opens = -1, ends_line = 0, glue_next = 0, closed = 0;
 
@@ -191,6 +204,101 @@ static const char *layout(void *ctx, int ev, const char *s) {
     return sep;
 }
 
+/* ---- comments and # lines ------------------------------------------------------- */
+
+static void put(pp_t *p, const char *s, size_t n) {
+    if (p->len + n + 1 > p->cap) {
+        p->cap = 2 * (p->len + n) + 64;
+        p->buf = realloc(p->buf, p->cap);
+        if (!p->buf) exit(2);
+    }
+    memcpy(p->buf + p->len, s, n);
+    p->len += n;
+    p->buf[p->len] = 0;
+}
+static void puts_(pp_t *p, const char *s) { put(p, s, strlen(s)); }
+
+/* The next comment or # line of the source (as c99-words.hbnf has them), past the white space; *lines is the number of
+   line ends passed.  0: a token or the end is next. */
+static int trivia(const char **src, const char **at, size_t *n, int *lines) {
+    const char *q = *src, *e;
+    *lines = 0;
+    for (;;) {
+        if (*q == '\n') { (*lines)++; q++; }
+        else if (*q == ' ' || *q == '\t' || *q == '\r' || *q == '\v' || *q == '\f') q++;
+        else if (*q == '\\' && (q[1] == '\n' || (q[1] == '\r' && q[2] == '\n'))) q += q[1] == '\n' ? 2 : 3;
+        else break;
+    }
+    *at = q;
+    *src = q;
+    if (q[0] == '/' && q[1] == '*' && (e = strstr(q + 2, "*/")) != NULL) e += 2;
+    else if ((q[0] == '/' && q[1] == '/') || q[0] == '#') {
+        for (e = q; *e && *e != '\n'; e++)
+            if (q[0] == '#' && *e == '\\' && (e[1] == '\n' || (e[1] == '\r' && e[2] == '\n'))) e += e[1] == '\n' ? 1 : 2;
+    } else return 0;
+    *src = e;
+    while (e > q && e[-1] == '\r') e--;
+    *n = (size_t)(e - q);
+    return 1;
+}
+
+/* Puts the comments in front of the next token into p->buf, each where it stood: after what is written, or on a line of
+   its own at the depth given.  *lines is the number of line ends between the last of them and the token.  Returns 0 for
+   none, 1 when the token may follow on the same line, 2 when it may not. */
+static int comments(pp_t *p, int depth, int glued, int blank, int *lines) {
+    const char *at;
+    size_t n;
+    int any = 0;
+    p->len = 0;
+    while (trivia(&p->src, &at, &n, lines)) {
+        int own = *lines > 0 || *at == '#';
+        if (own && (p->prev[0] || any)) {       /* the blank line of the layout goes above the first of them */
+            puts_(p, line(p, *lines > 1 || blank, *at == '#' ? 0 : depth));
+            blank = 0;
+        }
+        else if (!own && !glued) puts_(p, " ");
+        put(p, at, n);
+        any = *at == '#' || at[1] == '/' ? 2 : 1;
+        glued = 0;
+    }
+    return any;
+}
+
+static const char *layout(void *ctx, int ev, const char *s) {
+    pp_t *p = ctx;
+    const char *sep;
+    char was[sizeof p->out];
+    int cdepth, depth = p->depth, glued = p->glue, first = !p->prev[0], brace = is(p->prev, "{"), any, lines;
+    size_t n;
+
+    if (ev != 0) return spacing(p, ev, s);
+    snprintf(was, sizeof was, "%s", spacing(p, ev, s));    /* a copy: line() is called again below */
+    sep = was;
+    /* a comment before a brace is at the depth outside an opening one, inside a closing one */
+    /* ... and before a label, at the label's */
+    if (*sep == '\n' && !is(s, "}") && !is(s, "{")) cdepth = (int)strspn(sep + strspn(sep, "\n"), " ") / 4;
+    else cdepth = is(s, "{") || is(s, "}") ? depth : p->depth;
+    any = comments(p, cdepth, (glued && !brace) || first, sep[0] == '\n' && sep[1] == '\n', &lines);
+    n = strlen(s);
+    if (strncmp(p->src, s, n) != 0) p->lost = 1;
+    else p->src += n;
+
+    if (!any) {
+        if (*sep == '\n' && sep[1] != '\n' && lines > 1 && !is(s, "}")) puts_(p, "\n");    /* keep a blank line */
+        puts_(p, sep);
+        return p->buf;
+    }
+    if (*sep == '\n' || any == 2 || lines) {                /* the token begins a line */
+        if (*sep == '\n') {
+            if (lines > 1) puts_(p, "\n");
+            puts_(p, sep + (sep[1] == '\n'));
+        } else puts_(p, line(p, lines > 1, p->depth));
+        p->newline = 0;
+    } else if (!is(s, ")") && !is(s, "]") && !is(s, ",") && !is(s, ";"))
+        puts_(p, " ");
+    return p->buf;
+}
+
 static char *slurp(FILE *f) {
     size_t n = 0, cap = 1 << 16, got;
     char *b = malloc(cap);
@@ -215,14 +323,32 @@ static char *pretty(const char *text, char *err, size_t errlen) {
     hbnf_write_layout = layout;
     hbnf_write_layout_ctx = &st;
     memset(&st, 0, sizeof st);                 /* the first pass measures, the second writes */
+    st.src = text;
     n = write_translation_unit(&tree, NULL, 0);
     if (n == (size_t)-1) { snprintf(err, errlen, "%s", hbnf_write_error); return NULL; }
-    out = malloc(n + 2);
+    out = malloc(n + 1);
     if (!out) exit(2);
+    free(st.buf);
     memset(&st, 0, sizeof st);
+    st.src = text;
     write_translation_unit(&tree, out, n + 1);
-    out[n] = '\n';
-    out[n + 1] = 0;
+    out[n] = 0;
+
+    /* the comments after the last token, and the end of the last line */
+    {
+        int lines;
+        if (n) strcpy(st.prev, ";");
+        comments(&st, 0, n == 0, 0, &lines);
+    }
+    if (st.lost || *st.src) {
+        snprintf(err, errlen, "what is written is not the program's tokens, at byte %zu", (size_t)(st.src - text));
+        return NULL;
+    }
+    put(&st, "\n", 1);
+    out = realloc(out, n + st.len + 1);
+    if (!out) exit(2);
+    memcpy(out + n, st.buf, st.len + 1);
+    free(st.buf);
     return out;
 }
 

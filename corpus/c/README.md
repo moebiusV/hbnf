@@ -26,8 +26,10 @@ produces.  The preprocessor is `cpp.hbnf` (below); the tools that scan other peo
 
 `pp.c` lays out a C99 program on the parser hbnf makes of `c99.hbnf` with `--writer`: the writer prints the
 tree back token by token, and `pp.c` says what goes before each one, from the rule it stands in.  How to
-build it is at the top of the file; `tests/c-pp.sh` checks it.  It reads what the grammar reads, C with no
-preprocessor lines, and comments are not written back.
+build it is at the top of the file; `tests/c-pp.sh` checks it.  Comments and `#` lines are white space to
+the grammar; `pp.c` keeps them where they stood, stepping over the source as the writer puts its tokens
+out.  The program is read unpreprocessed, so a type that a header declares is not known and macro uses
+must be C as they stand.
 
 ## Checked against gcc
 
