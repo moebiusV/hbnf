@@ -13,6 +13,7 @@
 #   HBNF=/path/to/hbnf sh tests/xml-diff.sh [N [SEED]]      (HBNF_FLAGS= adds generator flags)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 N=${1:-3000}; SEED=${2:-1}
@@ -63,7 +64,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/j" "$W/m.c" 2> "$W/cc" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/j" "$W/m.c" 2> "$W/cc" \
     || { echo "xml-diff: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 python3 -I tests/xml/oracle.py gen "$N" "$SEED" "$W/g" || exit 1
 python3 -I tests/xml/oracle.py mut "$N" "$SEED" "$W/m" || exit 1

@@ -2,6 +2,7 @@
 # The builders (builders/NAME): the committed parser is what its grammar makes, and the make builder's Makefile builds,
 # installs and cleans a project of two parsers.
 cd "$(dirname "$0")/.." || exit 1
+. tests/rt.sh
 command -v cc > /dev/null 2>&1 && command -v make > /dev/null 2>&1 || { echo "builders: SKIP (no cc or make)"; exit 0; }
 HBNF=$(realpath "${HBNF:-./hbnf}")
 mkdir -p tmp
@@ -12,7 +13,7 @@ bad() { echo "builders: FAIL ($1)"; fail=1; }
 
 "$HBNF" builders/make/make.hbnf --backend=c > "$W/make.c" 2> /dev/null && cmp -s "$W/make.c" builders/make/make.c ||
 	bad "builders/make/make.c is not what its grammar makes: sh scripts/gen-builders.sh"
-cc -std=gnu11 -D_GNU_SOURCE -I runtime builders/make/main.c -o "$W/hbnf-make" 2> "$W/cc.txt" || { bad "the builder does not compile"; head "$W/cc.txt"; exit 1; }
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -I runtime builders/make/main.c -o "$W/hbnf-make" 2> "$W/cc.txt" || { bad "the builder does not compile"; head "$W/cc.txt"; exit 1; }
 
 mkdir "$W/p" && cd "$W/p" || exit 1
 printf 'total = num *( "+" num )\nnum = 1*( 0x30..0x39 )\n' > calc.hbnf

@@ -53,8 +53,11 @@ hbnf shopping.hbnf --backend=rust > shopping.rs
 hbnf shopping.hbnf --backend=ada --package=Shopping > shopping.ada    # gnatchop -w splits it
 ```
 
-One file in C, Zig and Rust.  Nothing to link: `#include "shopping.c"`,
-`@import("shopping.zig")`, `mod shopping;`, `with Shopping.Parser;`.
+One file in C, Zig and Rust: `#include "shopping.c"`,
+`@import("shopping.zig")`, `mod shopping;`, `with Shopping.Parser;`.  A C parser
+whose grammar rewrites, keeps contexts or gives rules parameters also includes
+`hbnf_skalibs.h`: copy it and `hbnf_skalibs.c` from `runtime/` beside the parser
+and compile that file with it.  Any other C parser has nothing to link.
 
 ## 3. Read text and use the tree
 

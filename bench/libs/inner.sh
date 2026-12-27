@@ -39,7 +39,7 @@ try() {   # try FORMAT LABEL DOC SRC FLAGS...: compile, then time
 for n in json toml yaml; do
 	t=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' /o/$n.c)
 	cat /o/$n.c /w/bench/formats/time_format.c > /o/$n-m.c
-	$CC -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$t" /o/$n-m.c -o /o/bin-hbnf-$n 2> /dev/null
+	$CC -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$t" /o/$n-m.c -I/w/runtime /w/runtime/hbnf_skalibs.c -o /o/bin-hbnf-$n 2> /dev/null
 	best $n "hbnf (C backend), typed tree" /o/doc.$n /o/bin-hbnf-$n
 done
 # JSON, TOML and YAML again, read onto a flat tape by %emit with no tree (corpus/json/json-tape.hbnf,
@@ -47,7 +47,7 @@ done
 for n in json toml yaml; do
 	t=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' /o/$n-tape.c)
 	cat /o/$n-tape.c /w/bench/formats/time_tape.c > /o/$n-tape-m.c
-	$CC -std=gnu11 -D_GNU_SOURCE -I/w/runtime "-DOUT_T=$t" /o/$n-tape-m.c -o /o/bin-hbnf-$n-tape 2> /dev/null
+	$CC -std=gnu11 -D_GNU_SOURCE -I/w/runtime "-DOUT_T=$t" /o/$n-tape-m.c -I/w/runtime /w/runtime/hbnf_skalibs.c -o /o/bin-hbnf-$n-tape 2> /dev/null
 	best $n "hbnf (C backend), %emit tape" /o/doc.$n /o/bin-hbnf-$n-tape
 done
 
@@ -69,12 +69,12 @@ try yaml rapidyaml  /o/doc.yaml ryml.cpp
 XE=$(python3 -I /w/bench/formats/xml_expect.py /o/doc.xml)
 t=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' /o/xml.c)
 cat /o/xml.c /w/bench/formats/time_xml_tree.c > /o/xml-m.c
-if $CC -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$t" /o/xml-m.c -o /o/bin-hbnf-xml 2> /o/cc.txt; then best xml "hbnf (C backend), tree" /o/doc.xml /o/bin-hbnf-xml
+if $CC -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$t" /o/xml-m.c -I/w/runtime /w/runtime/hbnf_skalibs.c -o /o/bin-hbnf-xml 2> /o/cc.txt; then best xml "hbnf (C backend), tree" /o/doc.xml /o/bin-hbnf-xml
 else printf 'xml\thbnf (C backend), tree\t0\t0\tbuild failed: %s\n' "$(grep -m1 error /o/cc.txt | head -c 80)"; fi
 # and the same grammar read onto a flat tape (--layout=tape): the driver counts the elements, attributes and text from the tape
 tt=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' /o/xml-tape.c)
 cat /o/xml-tape.c /w/bench/formats/time_xml_tape.c > /o/xml-tape-m.c
-if $CC -std=gnu11 -D_GNU_SOURCE -I/w/runtime "-DOUT_T=$tt" /o/xml-tape-m.c -o /o/bin-hbnf-xml-tape 2> /o/cc.txt; then best xml "hbnf (C backend), tape" /o/doc.xml /o/bin-hbnf-xml-tape
+if $CC -std=gnu11 -D_GNU_SOURCE -I/w/runtime "-DOUT_T=$tt" /o/xml-tape-m.c -I/w/runtime /w/runtime/hbnf_skalibs.c -o /o/bin-hbnf-xml-tape 2> /o/cc.txt; then best xml "hbnf (C backend), tape" /o/doc.xml /o/bin-hbnf-xml-tape
 else printf 'xml\thbnf (C backend), tape\t0\t0\tbuild failed: %s\n' "$(grep -m1 error /o/cc.txt | head -c 80)"; fi
 MODE=events try xml "expat, events only" /o/doc.xml expat.c -lexpat
 MODE=copy try xml "expat, events copied into a tree" /o/doc.xml expat.c -lexpat

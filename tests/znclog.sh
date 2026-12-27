@@ -8,6 +8,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 command -v python3 > /dev/null 2>&1 || { echo "znclog: SKIP (no python3)"; exit 0; }
@@ -28,7 +29,7 @@ int main(int argc, char **argv) {
 }
 EOM
 cat "$W/p.c" "$W/main.c" > "$W/m.c"
-cc -O2 -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/znclog" 2> "$W/cc.txt" || { echo "znclog: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc $HBNF_RT -O2 -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/znclog" 2> "$W/cc.txt" || { echo "znclog: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 fail=0; n=0
 # lines written out: a message, a notice, an action and the events, each with delimiters in the text
 cat > "$W/fixed.log" <<'EOF'

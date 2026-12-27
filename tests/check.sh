@@ -41,6 +41,8 @@
 # A second check.sh refuses to start while one is running.
 set -u
 cd "$(dirname "$0")/.."
+mkdir -p tmp
+export TMPDIR="${TMPDIR:-$(pwd)/tmp}"
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 HBNF=${HBNF:-./hbnf}
 export HBNF

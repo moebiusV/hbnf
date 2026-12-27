@@ -8,6 +8,7 @@
 #   HBNF=/path/to/hbnf sh tests/css.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 T=tests/schema
@@ -28,7 +29,7 @@ if command -v cc > /dev/null 2>&1; then
 		|| { echo "css: FAIL (tape: does not generate: $(head -c 200 "$d/err"))"; rc=1; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$d/p.c")
 	cat "$d/p.c" corpus/c/check.c > "$d/m.c"
-	if cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt"; then
+	if cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt"; then
 		"$d/m" $C/good/*.css > "$d/good.out" 2>&1 \
 			|| { echo "css: FAIL (tape refuses a good stylesheet: $(grep -a '^bad' "$d/good.out" | head -2))"; rc=1; }
 		for f in $C/bad/*.css; do

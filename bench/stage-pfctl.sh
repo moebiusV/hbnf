@@ -38,7 +38,7 @@ for v in plain compact; do
 	"$HBNF" /w/grammars/obconf_pfctl.hbnf --backend=c $flag > "$W/$v.c" 2> "$W/h.err" || skip "hbnf generate failed"
 	mkdir -p "$W/$v.d"
 	cat "$W/$v.c" "$here/pfctl/time_hbnf.c" > "$W/$v.d/h.c"
-	gcc -O2 -std=gnu11 -I"$W/$v.d" -I/w/tests/bsdinc "$W/$v.d/h.c" -o "$W/hbnfp-$v" 2> "$W/h.err" \
+	gcc -O2 -std=gnu11 -I"$W/$v.d" -I/w/tests/bsdinc "$W/$v.d/h.c" -I/w/runtime /w/runtime/hbnf_skalibs.c -o "$W/hbnfp-$v" 2> "$W/h.err" \
 		|| skip "hbnf parser build failed: $(grep -m1 error "$W/h.err" | cut -c1-100)"
 done
 

@@ -785,9 +785,7 @@ package body HBNF_C is
         & "static __thread size_t hbnf_cev;" & LF
         & "static void hbnf_push(parser_t *p, int g) {" & LF
         & "    if (p->nev == hbnf_cev) {" & LF
-        & "        hbnf_cev = hbnf_cev ? hbnf_cev * 2 : 64;" & LF
-        & "        hbnf_ev = (hbnf_ev_t *)realloc(hbnf_ev, hbnf_cev * sizeof *hbnf_ev);" & LF
-        & "        if (!hbnf_ev) { fputs(""hbnf: out of memory\n"", stderr); exit(1); }" & LF
+        & "        hbnf_ev = (hbnf_ev_t *)hbnf_grow(hbnf_ev, &hbnf_cev, p->nev + 1, sizeof *hbnf_ev);" & LF
         & "    }" & LF
         & "    hbnf_ev[p->nev].pos = p->pos; hbnf_ev[p->nev].g = g; p->nev++; p->g = g;" & LF
         & "    p->ws_len1 = 0; p->wc_n = 0;" & LF
@@ -2086,6 +2084,23 @@ package body HBNF_C is
       end loop;
       return Name;
    end Alias_Target;
+
+   --  The checked allocation calls of runtime/hbnf_skalibs.c, and where the
+   --  #include goes in a parser that makes one of them.
+   Skalibs_Mark  : constant String := "/*@skalibs@*/";
+   Skalibs_Calls : constant array (1 .. 4) of access constant String :=
+     (new String'("hbnf_renew("), new String'("hbnf_new("),
+      new String'("hbnf_grow("), new String'("hbnf_readyplus("));
+
+   --  Only a part that makes one of those calls needs the vendored file; a
+   --  parser with none compiles on its own.
+   function Skalibs_Include
+     (Text : Ada.Strings.Unbounded.Unbounded_String) return String is
+     (if (for some Call of Skalibs_Calls =>
+            Ada.Strings.Unbounded.Index (Text, Call.all) > 0)
+      then "#include ""hbnf_skalibs.h""   "
+        & "/* compile and link runtime/hbnf_skalibs.c */" & ASCII.LF
+      else "");
 
    function Emit
      (Rules   : Rule_Vectors.Vector;
@@ -4041,9 +4056,8 @@ package body HBNF_C is
            & "static int hbnf_wfits (hbnf_w *w, const char *sep, const char *s)"
            & " {" & LF
            & "    size_t b = strlen (sep), c = strlen (s);" & LF
-           & "    char *t = (char *)malloc (w->plen + b + c + 1);" & LF
+           & "    char *t = (char *)hbnf_new(w->plen + b + c + 1, 1);" & LF
            & "    int ok;" & LF
-           & "    if (!t) return 0;" & LF
            & "    memcpy (t, w->ptxt, w->plen);  memcpy (t + w->plen, sep, b);" & LF
            & "    memcpy (t + w->plen + b, s, c);  t[w->plen + b + c] = 0;" & LF
            & "    ok = w->pscan (t, 0, w->plen + b + c) == w->plen;" & LF
@@ -4086,11 +4100,7 @@ package body HBNF_C is
            & "    hbnf_wput (w, s, n);" & LF
            & "    w->pscan = scan;" & LF
            & "    if (scan) {" & LF
-           & "        if (n + 1 > w->pcap) {" & LF
-           & "            w->pcap = n + 64;" & LF
-           & "            w->ptxt = (char *)realloc (w->ptxt, w->pcap);" & LF
-           & "            if (!w->ptxt) { w->pscan = NULL; return; }" & LF
-           & "        }" & LF
+           & "        w->ptxt = (char *)hbnf_grow(w->ptxt, &w->pcap, n + 1, 1);" & LF
            & "        memcpy (w->ptxt, s, n);  w->plen = n;" & LF
            & "    }" & LF
            & "}" & LF
@@ -4648,6 +4658,7 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "#include <string.h>");
       Append (Res, LF);
+      Append (Res, Skalibs_Mark);
       Append (Res, LF);
       if Views_On then
          Append (Res, "/* A string in the tree: a pointer and a length into the input, packed in 8 bytes so a");
@@ -4823,7 +4834,7 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "        c = cap == (size_t)HBNF_ARENA_CHUNK && hbnf_spare");
       Append (Res, LF);
-      Append (Res, "            ? hbnf_spare : (hbnf_chunk *)malloc(sizeof *c + cap);");
+      Append (Res, "            ? hbnf_spare : cap > (size_t)-1 - sizeof *c ? NULL : (hbnf_chunk *)malloc(sizeof *c + cap);");
       Append (Res, LF);
       Append (Res, "        if (!c) hbnf_oom();");
       Append (Res, LF);
@@ -5223,6 +5234,16 @@ package body HBNF_C is
          Emit_Writer (Res);
          Append (Res, LF);
       end if;
+
+      declare
+         At_Mark : constant Natural := Index (Res, Skalibs_Mark);
+      begin
+         if At_Mark > 0 then
+            Replace_Slice
+              (Res, At_Mark, At_Mark + Skalibs_Mark'Length - 1,
+               Skalibs_Include (Res));
+         end if;
+      end;
 
       return To_String (Res);
    end Emit;
@@ -13461,7 +13482,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
          Insert (Res, Head_End + 1, Bound_Helpers);
       end if;
 
-      return With_Range_Helpers (if HBNF_Grammar.Uses_Switch then Hook_Restores (To_String (Res)) else To_String (Res));
+      return Skalibs_Include (Res) & With_Range_Helpers (if HBNF_Grammar.Uses_Switch then Hook_Restores (To_String (Res)) else To_String (Res));
    end Emit_Parser;
 
    function Emit_Lexer (Rules : Rule_Vectors.Vector) return String is
@@ -13486,7 +13507,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
          Append (Res, LF);
          Append (Res, Epilogue ("C"));
       end if;
-      return To_String (Res);
+      return Skalibs_Include (Res) & To_String (Res);
    end Emit_Lexer;
 
    --  =====================================================================

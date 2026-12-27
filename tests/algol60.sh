@@ -5,6 +5,7 @@
 #   HBNF=/path/to/hbnf sh tests/algol60.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -34,7 +35,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -o "$W/a60" "$W/m.c" 2> "$W/cc" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -o "$W/a60" "$W/m.c" 2> "$W/cc" \
     || { echo "algol60: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 fail=0
 for f in corpus/algol60/tests/good/*.a60; do

@@ -7,13 +7,14 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 "$CLI" tests/ast/ast.hbnf --backend=c --ast-tools > "$W/a.c" || { echo "ast: FAIL (generate)"; exit 1; }
 cat "$W/a.c" tests/ast/main.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror -Itests/bsdinc "$W/m.c" -o "$W/ast" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror -Itests/bsdinc "$W/m.c" -o "$W/ast" \
     2> "$W/cc.txt" || { echo "ast: FAIL (compile)"; head -5 "$W/cc.txt"; exit 1; }
 "$W/ast" > "$W/got.txt"
 if ! cmp -s "$W/got.txt" tests/ast/expected.txt; then
@@ -27,7 +28,7 @@ if [ -d corpus/cobol/tests/good ]; then
 	"$CLI" corpus/cobol/cobol.hbnf --backend=c --ast-tools > "$W/cob.c" 2> "$W/cob.err" \
 		|| { echo "ast: FAIL (generate cobol: $(head -c 200 "$W/cob.err"))"; exit 1; }
 	cat "$W/cob.c" tests/ast/dumpall.c > "$W/cm.c"
-	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -include string.h -DROOT_T=compilation_group_t -DDUMP=dump_compilation_group \
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -include string.h -DROOT_T=compilation_group_t -DDUMP=dump_compilation_group \
 		"$W/cm.c" -o "$W/cobdump" 2> "$W/cc.txt" || { echo "ast: FAIL (compile cobol dump)"; head -5 "$W/cc.txt"; exit 1; }
 	"$W/cobdump" corpus/cobol/tests/good/*.cob > "$W/cobdump.out" 2>&1 \
 		|| { echo "ast: FAIL (the dump of a COBOL tree: $(head -c 300 "$W/cobdump.out"))"; exit 1; }

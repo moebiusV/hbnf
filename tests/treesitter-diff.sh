@@ -9,6 +9,7 @@
 #   HBNF=... TS_NODE_DIR=... TS_CLI=... sh tests/treesitter-diff.sh [N [SEED]]
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 N=${1:-500}; SEED=${2:-1}
@@ -45,7 +46,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -o "$W/a60" "$W/m.c" || { echo "treesitter-diff: FAIL (compile)"; exit 1; }
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -o "$W/a60" "$W/m.c" || { echo "treesitter-diff: FAIL (compile)"; exit 1; }
 "${PYTHON:-python3}" -I "$ORACLE" gen "$N" "$SEED" "$W/g" || exit 1
 "${PYTHON:-python3}" -I "$ORACLE" mut "$N" "$SEED" "$W/m" || exit 1
 export PATH="$TS_NODE_DIR:$PATH"

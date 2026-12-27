@@ -18,7 +18,7 @@ row() {   # row NAME GRAMMAR FILE...
 		outt=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/$name-$v.c")
 		[ -n "$outt" ] || { printf '| %s | | no parse_text | | | |\n' "$name"; return; }
 		cat "$W/$name-$v.c" "$here/corpus/main.c" > "$W/$name-$v.m.c"
-		gcc -O2 -std=gnu11 -D_GNU_SOURCE -w -DOUT_T="$outt" -I/w/tests/bsdinc "$W/$name-$v.m.c" -o "$W/$name-$v" 2> "$W/cc.err" \
+		gcc -O2 -std=gnu11 -D_GNU_SOURCE -w -DOUT_T="$outt" -I/w/tests/bsdinc "$W/$name-$v.m.c" -I/w/runtime /w/runtime/hbnf_skalibs.c -o "$W/$name-$v" 2> "$W/cc.err" \
 			|| { printf '| %s | | compile failed: %s | | | |\n' "$name" "$(grep -m1 error "$W/cc.err" | cut -c1-80)"; return; }
 	done
 	good=""

@@ -13,6 +13,7 @@
 #   HBNF=/path/to/hbnf sh tests/algol60-diff.sh [N [SEED]]
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 N=${1:-800}; SEED=${2:-1}
@@ -43,7 +44,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -o "$W/a60" "$W/m.c" 2> "$W/cc" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -o "$W/a60" "$W/m.c" 2> "$W/cc" \
     || { echo "algol60-diff: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 python3 -I tests/algol60/reference.py gen "$N" "$SEED" "$W/g" || exit 1
 python3 -I tests/algol60/reference.py mut "$N" "$SEED" "$W/m" || exit 1

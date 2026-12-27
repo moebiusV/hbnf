@@ -7,6 +7,7 @@
 #   HBNF=/path/to/hbnf sh tests/js262.sh      (JS262_DIR=dir uses an unpacked copy)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 . bench/pins.txt
@@ -45,7 +46,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-	${CC:-cc} -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Itests/bsdinc -Iruntime "$W/$goal.c" -o "$W/$goal" 2> "$W/cc.err" \
+	${CC:-cc} $HBNF_RT -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Itests/bsdinc -Iruntime "$W/$goal.c" -o "$W/$goal" 2> "$W/cc.err" \
 		|| { echo "js262: FAIL ($goal does not compile)"; head -5 "$W/cc.err"; exit 1; }
 done
 # one process for each file, and ten seconds for it: a few tests are exponential for a parser that tries a reading and then another

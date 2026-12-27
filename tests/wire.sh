@@ -6,6 +6,7 @@ set -u
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 CC=${CC:-gcc}
+. tests/rt.sh
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
 fail=0
@@ -21,7 +22,7 @@ check() {
 	if ! "$CLI" tests/wire/$g.hbnf --backend=c $gen > "$T/$g.c" 2> "$T/$n.err"; then
 		echo "FAIL $n: generation: $(cat "$T/$n.err")"; fail=$((fail+1)); return
 	fi
-	if ! $CC $flags -I"$T" -Icorpus/bip39 -o "$T/$n" tests/wire/${n}_main.c $libs 2> "$T/$n.cc"; then
+	if ! $CC $HBNF_RT $flags -I"$T" -Icorpus/bip39 -o "$T/$n" tests/wire/${n}_main.c $libs 2> "$T/$n.cc"; then
 		echo "FAIL $n: cc"; cat "$T/$n.cc"; fail=$((fail+1)); return
 	fi
 	"$T/$n" > "$T/$n.out" 2>&1
@@ -210,7 +211,7 @@ for lang in chinese_simplified chinese_traditional czech english french \
 		printf '    if (!bad) printf("2048 words at their index\\n");\n'
 		printf '    return bad != 0;\n}\n'
 	} > "$d/main.c"
-	if ! $CC -Wall -Werror -Wno-unused-function -I"$d" -o "$d/main" "$d/main.c" 2> "$d/cc"; then
+	if ! $CC $HBNF_RT -Wall -Werror -Wno-unused-function -I"$d" -o "$d/main" "$d/main.c" 2> "$d/cc"; then
 		echo "FAIL bip39 $lang: cc: $(head -c 300 "$d/cc")"
 		fail=$((fail+1)); continue
 	fi
@@ -224,7 +225,7 @@ done
 d=$T/bip39_phrase; mkdir -p "$d"
 sed "s|\"../../grammars|\"$(pwd)/grammars|" tests/wire/bip39_phrase.hbnf > "$d/p.hbnf"
 if "$CLI" "$d/p.hbnf" --backend=c > "$d/bip39_phrase.c" 2> "$d/err" \
-   && $CC -Wall -Werror -Wno-unused-function -I"$d" -o "$d/m" tests/wire/bip39_phrase_main.c 2> "$d/cc"; then
+   && $CC $HBNF_RT -Wall -Werror -Wno-unused-function -I"$d" -o "$d/m" tests/wire/bip39_phrase_main.c 2> "$d/cc"; then
 	"$d/m" > "$d/out" 2>&1; sed 's/^/    /' "$d/out"
 	if grep -q FAIL "$d/out"; then fail=$((fail+1)); else echo "PASS bip39 vectors"; fi
 else

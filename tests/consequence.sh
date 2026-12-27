@@ -10,6 +10,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 mkdir -p "$PWD/tmp"; W=$(mktemp -d "$PWD/tmp/consequence.XXXXXX")
@@ -31,7 +32,7 @@ run() {
 		|| { echo "consequence: FAIL ($n does not generate: $(head -c 300 "$d/err"))"; fail=1; return; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$d/p.c")
 	cat "$d/p.c" corpus/c/check.c > "$d/m.c"
-	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 		|| { echo "consequence: FAIL ($n: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; return; }
 	"$d/m" "$d"/cases/c*.txt > "$d/out" 2>&1
 	k=1
@@ -118,7 +119,7 @@ for g in loop loop-rewind; do
 	"$CLI" tests/consequence/$g.hbnf --backend=c > "$W/$g.c" 2> "$W/$g.err" || { echo "consequence: FAIL ($g does not generate)"; fail=1; continue; }
 	lroot=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/$g.c")
 	cat "$W/$g.c" corpus/c/check.c > "$W/$g-m.c"
-	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$lroot" -DHBNF_MAX_REREAD=100000 -DHBNF_MAX_REWORK=1073741824 "$W/$g-m.c" -o "$W/$g-m" 2> "$W/$g.cc" || { echo "consequence: FAIL ($g: cc: $(head -c 300 "$W/$g.cc"))"; fail=1; continue; }
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$lroot" -DHBNF_MAX_REREAD=100000 -DHBNF_MAX_REWORK=1073741824 "$W/$g-m.c" -o "$W/$g-m" 2> "$W/$g.cc" || { echo "consequence: FAIL ($g: cc: $(head -c 300 "$W/$g.cc"))"; fail=1; continue; }
 	printf 'a' > "$W/short.txt"; python3 -c "print('a' + 'b' * 2000000, end='')" > "$W/long.txt"
 	for t in short long; do
 		total=$((total + 1)); s0=$(date +%s)
@@ -146,7 +147,7 @@ int main(int argc, char **argv) {
 }
 EOM
 	cat "$d/p.c" "$d/main.c" > "$d/m.c"
-	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 		|| { echo "consequence: FAIL (chain: cc: $(head -c 300 "$d/cc.txt"))"; fail=1; }
 	if [ -x "$d/m" ]; then
 		printf '%s' '#define ADD(a,b) a+b;ADD(1,TWO);' > "$d/t1.txt"; "$d/m" "$d/t1.txt" > "$d/o1.txt"
@@ -156,7 +157,7 @@ EOM
 		grep -q 'note: this is in the expansion of rule `macro-use`' "$d/o1.txt" || { echo "consequence: FAIL (chain: no note naming the rule)"; fail=1; }
 		# with --paths the rule path and the chain are in one message (R670, S4)
 		"$CLI" tests/consequence/macros.hbnf --backend=c --paths > "$d/pp.c" 2> /dev/null
-		cat "$d/pp.c" "$d/main.c" > "$d/mp.c"; cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$d/mp.c" -o "$d/mp" 2> /dev/null
+		cat "$d/pp.c" "$d/main.c" > "$d/mp.c"; cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$d/mp.c" -o "$d/mp" 2> /dev/null
 		total=$((total + 1))
 		if [ -x "$d/mp" ]; then "$d/mp" "$d/t1.txt" > "$d/op.txt"; else : > "$d/op.txt"; fi
 		grep -q '(in doc > stmt > expr > term > macro-use)' "$d/op.txt" && grep -q 'note: this is in the expansion of rule `macro-use`' "$d/op.txt" \
@@ -173,7 +174,7 @@ t=tests/consequence/tree.hbnf; d=$W/tree; mkdir -p "$d"
 	|| { echo "consequence: FAIL (tree does not generate: $(head -c 300 "$d/err"))"; fail=1; }
 if [ -s "$d/p.c" ]; then
 	cat "$d/p.c" tests/consequence/tree-driver.c > "$d/m.c"
-	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 		|| { echo "consequence: FAIL (tree: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; }
 	if [ -x "$d/m" ]; then
 		while IFS="$(printf '\t')" read -r want a b; do
@@ -188,7 +189,7 @@ n=tree-nested; d=$W/$n; mkdir -p "$d"
 "$CLI" tests/consequence/$n.hbnf --backend=c --ast-tools > "$d/p.c" 2> "$d/err" \
 	|| { echo "consequence: FAIL ($n does not generate: $(head -c 300 "$d/err"))"; fail=1; }
 sed 's/cond_t/doc_t/; s/dump_cond/dump_doc/' tests/consequence/tree-driver.c | cat "$d/p.c" - > "$d/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 	|| { echo "consequence: FAIL ($n: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; }
 while IFS="$(printf '\t')" read -r want a b; do
 	total=$((total + 1))
@@ -209,7 +210,7 @@ def=; [ $o = --views ] && def=-DHBNF_VIEWS_DRIVER
 "$CLI" tests/consequence/$n.hbnf --backend=c $o > "$d/p.c" 2> "$d/err" \
 	|| { echo "consequence: FAIL ($n $o does not generate: $(head -c 300 "$d/err"))"; fail=1; }
 cat "$d/p.c" tests/consequence/yield-driver.c > "$d/m.c"
-cc $def -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+cc $HBNF_RT $def -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 	|| { echo "consequence: FAIL ($n $o: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; }
 while IFS="$(printf '\t')" read -r input want; do
 	total=$((total + 1))
@@ -227,7 +228,7 @@ def=; [ $o = --views ] && def=-DHBNF_VIEWS_DRIVER
 "$CLI" tests/consequence/$n.hbnf --backend=c $o > "$d/p.c" 2> "$d/err" \
 	|| { echo "consequence: FAIL ($n $o does not generate: $(head -c 300 "$d/err"))"; fail=1; }
 cat "$d/p.c" tests/consequence/yield-driver.c > "$d/m.c"
-cc $def $san -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+cc $HBNF_RT $def $san -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 	|| { echo "consequence: FAIL ($n $o: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; }
 while IFS="$(printf '\t')" read -r input want; do
 	total=$((total + 1))
@@ -242,7 +243,7 @@ def=; [ $o = --views ] && def=-DHBNF_VIEWS_DRIVER
 "$CLI" tests/consequence/$n.hbnf --backend=c $o > "$d/p.c" 2> "$d/err" \
 	|| { echo "consequence: FAIL ($n $o does not generate: $(head -c 300 "$d/err"))"; fail=1; }
 cat "$d/p.c" tests/consequence/yield-driver.c > "$d/m.c"
-cc $def $san -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+cc $HBNF_RT $def $san -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 	|| { echo "consequence: FAIL ($n $o: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; }
 while IFS="$(printf '\t')" read -r input want; do
 	total=$((total + 1))
@@ -274,7 +275,7 @@ run_tape() {   # run_tape NAME
 		|| { echo "consequence: FAIL ($n does not generate as a tape: $(head -c 300 "$d/err"))"; fail=1; return; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$d/p.c")
 	cat "$d/p.c" tests/consequence/tree-tape-driver.c > "$d/m.c"
-	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DROOT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DROOT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 		|| { echo "consequence: FAIL ($n as a tape: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; return; }
 	cases=tests/consequence/$n-cases.txt; [ -f "$cases" ] || cases=tests/consequence/tree-cases.txt
 	while IFS="$(printf '\t')" read -r want a b; do

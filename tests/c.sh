@@ -8,6 +8,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -17,7 +18,7 @@ D=corpus/c
 "$CLI" $D/c11.hbnf --backend=c > "$W/c11.c" 2> "$W/err" || { echo "c: FAIL (generate)"; grep -v warning "$W/err" | head -5; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/c11.c")
 cat "$W/c11.c" $D/check.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" -Itests/bsdinc "$W/m.c" -o "$W/check" || { echo "c: FAIL (cc)"; exit 1; }
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" -Itests/bsdinc "$W/m.c" -o "$W/check" || { echo "c: FAIL (cc)"; exit 1; }
 
 fail=0; n=0
 for kind in good bad; do

@@ -26,7 +26,7 @@ esac
 "$CLI" $D/$G.hbnf --backend=c > "$W/$G.c" 2> /dev/null || { echo "generate failed"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/$G.c")
 cat "$W/$G.c" $D/check.c > "$W/m.c"
-cc -O1 -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" -Itests/bsdinc "$W/m.c" -o "$W/check" || exit 1
+cc -O1 -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" -Itests/bsdinc "$W/m.c" -I runtime runtime/hbnf_skalibs.c -o "$W/check" || exit 1
 n=0
 find "$@" -name '*.c' -size -300k | sort | while read -r f; do
 	n=$((n + 1)); d=$(dirname "$f")

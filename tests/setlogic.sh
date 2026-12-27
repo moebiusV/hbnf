@@ -13,6 +13,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -48,7 +49,7 @@ same "one of rules, as the choice reads them" "$W/rules.hbnf" "$W/rules-old.hbnf
 "$CLI" "$W/one.hbnf" --backend=c > "$W/one.c" 2> /dev/null
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/one.c")
 cat "$W/one.c" corpus/c/check.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/m.c" -o "$W/check" 2> "$W/cc.txt" || { echo "setlogic: FAIL (the set does not compile: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/m.c" -o "$W/check" 2> "$W/cc.txt" || { echo "setlogic: FAIL (the set does not compile: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 for c in "ok a" "ok ab" "ok abc" "bad abcd" "bad x"; do
 	printf '%s' "${c#* }" > "$W/t.txt"; got=$("$W/check" "$W/t.txt" | cut -d' ' -f1)
 	n=$((n + 1)); [ "$got" = "${c%% *}" ] || { echo "setlogic: FAIL (in ( \"a\" \"abc\" \"ab\" ) on [${c#* }] should be ${c%% *} and is $got)"; fail=1; }
@@ -59,7 +60,7 @@ chk() {	# a grammar, then cases "ok TEXT" or "bad TEXT"
 	"$CLI" "$g" --backend=c > "$W/a.c" 2> "$W/err" || { echo "setlogic: FAIL ($g does not generate: $(head -c 300 "$W/err"))"; fail=1; return; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/a.c")
 	cat "$W/a.c" corpus/c/check.c > "$W/ma.c"
-	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/ma.c" -o "$W/checka" 2> "$W/cc.txt" || { echo "setlogic: FAIL ($g: cc: $(head -c 300 "$W/cc.txt"))"; fail=1; return; }
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/ma.c" -o "$W/checka" 2> "$W/cc.txt" || { echo "setlogic: FAIL ($g: cc: $(head -c 300 "$W/cc.txt"))"; fail=1; return; }
 	for c in "$@"; do
 		printf '%s' "${c#* }" > "$W/t.txt"; got=$("$W/checka" "$W/t.txt" | cut -d' ' -f1)
 		n=$((n + 1)); [ "$got" = "${c%% *}" ] || { echo "setlogic: FAIL ($g on [${c#* }] should be ${c%% *} and is $got)"; fail=1; }

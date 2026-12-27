@@ -8,6 +8,7 @@
 #   HBNF=/path/to/hbnf sh tests/json-diff.sh [N [SEED]]
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 N=${1:-3000}; SEED=${2:-1}
@@ -38,7 +39,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -o "$W/j" "$W/m.c" 2> "$W/cc" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -o "$W/j" "$W/m.c" 2> "$W/cc" \
     || { echo "json-diff: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 python3 -I tests/json/oracle.py gen "$N" "$SEED" "$W/g" || exit 1
 python3 -I tests/json/oracle.py mut "$N" "$SEED" "$W/m" || exit 1

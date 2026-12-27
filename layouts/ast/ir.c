@@ -91,7 +91,7 @@ static void *hbnf_alloc_slow(size_t n) {
 #endif
     if (!c) {
         c = cap == (size_t)HBNF_ARENA_CHUNK && hbnf_spare
-            ? hbnf_spare : (hbnf_chunk *)malloc(sizeof *c + cap);
+            ? hbnf_spare : cap > (size_t)-1 - sizeof *c ? NULL : (hbnf_chunk *)malloc(sizeof *c + cap);
         if (!c) hbnf_oom();
         if (c == hbnf_spare) hbnf_spare = NULL;
         memset(c->data, 0, cap);   /* a chunk is cleared once, as it is taken: no clearing per allocation */
@@ -511,11 +511,14 @@ static void want_text(const parser_t *p, char *want, size_t cap) {
                  p->err_expected ? p->err_expected : "");
         return;
     }
-    n = (size_t)snprintf(want, cap, "one of ");
-    for (int i = 0; i < p->alt_n && n < cap; i++)
-        n += (size_t)snprintf(want + n, cap - n, p->alt_lit[i] ? "%s`%s`" : "%s%s",
-                              i ? ", " : "", p->alt_exp[i] ? p->alt_exp[i] : "");
-    if (p->alt_more && n < cap) snprintf(want + n, cap - n, ", ...");
+    snprintf(want, cap, "one of ");   /* strlen, not what snprintf answers: cap - n never wraps */
+    for (int i = 0; i < p->alt_n; i++) {
+        n = strlen(want);
+        snprintf(want + n, cap - n, p->alt_lit[i] ? "%s`%s`" : "%s%s",
+                 i ? ", " : "", p->alt_exp[i] ? p->alt_exp[i] : "");
+    }
+    n = strlen(want);
+    if (p->alt_more) snprintf(want + n, cap - n, ", ...");
 }
 
 /* A punctuation- or digit-led literal: compare bytes at pos (a prefix is

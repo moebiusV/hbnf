@@ -13,9 +13,9 @@
 library project Libhbnf is
 
    for Languages use ("Ada", "C");
-   for Source_Dirs use (".", "cli");
+   for Source_Dirs use (".", "cli", "runtime");
    for Source_Files use
-     ("hbnf-layout.c", "hbnf-layout-ast.c", "hbnf-layout-nocompact.c", "hbnf-layout-nooverlay.c",
+     ("hbnf_skalibs.c", "hbnf-layout.c", "hbnf-layout-ast.c", "hbnf-layout-nocompact.c", "hbnf-layout-nooverlay.c",
       "hbnf-lang.c", "hbnf-lang-rust-items.c", "hbnf-lang-rust-ir.c", "hbnf-lang-rust-nodes.c", "hbnf-lang-rust-print.c",
       "hbnf_grammar.ads", "hbnf_grammar.adb",
       "hbnf_compilable.ads", "hbnf_compilable.adb",

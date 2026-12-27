@@ -6,6 +6,7 @@
 #   HBNF=/path/to/hbnf sh tests/tailrec.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -31,7 +32,7 @@ int main(void) {
     return 0;
 }
 EOC
-	gcc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/$o.m.c" -o "$W/$o"
+	gcc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/$o.m.c" -o "$W/$o"
 }
 
 randoms() { # $1 = alphabet, $2 = how many: random strings of 0 to 14 of those characters

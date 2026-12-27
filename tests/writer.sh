@@ -5,6 +5,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -23,7 +24,7 @@ round() {
 		echo "FAIL $n: no parse_text or write_ in the generated parser"; fail=$((fail+1)); return
 	fi
 	{ cat "$W/$n.c"; printf '#include <stdlib.h>\n'; cat tests/writer/rt_main.c; } > "$W/${n}_m.c"
-	if ! cc -std=gnu11 -D_GNU_SOURCE -Wno-unused-function -Itests/bsdinc -DOUT_T="$outt" -DWRITE="write_$root" \
+	if ! cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wno-unused-function -Itests/bsdinc -DOUT_T="$outt" -DWRITE="write_$root" \
 	     "$W/${n}_m.c" -o "$W/$n" 2> "$W/$n.cc"; then
 		echo "FAIL $n: cc"; head -8 "$W/$n.cc"; fail=$((fail+1)); return
 	fi

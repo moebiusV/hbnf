@@ -5,7 +5,8 @@
    the walk back stops at the first that ended before the span. */
 static void hbnf_sb_rw(hbnf_sb *b, const parser_t *p, const char *s, size_t n) {
     uintptr_t lo = (uintptr_t)p->text, hi = lo + p->len, at = (uintptr_t)s, end = at + n, low = end;
-    unsigned stk[32], *in = stk, cap = 32, count = 0, i = hbnf_cx.n;
+    unsigned stk[32], *in = stk, count = 0, i = hbnf_cx.n;
+    size_t cap = 32;
     size_t done = 0;
     while (i-- > 0) {
         const hbnf_ce_t *e = &hbnf_cx.e[i];
@@ -14,8 +15,7 @@ static void hbnf_sb_rw(hbnf_sb *b, const parser_t *p, const char *s, size_t n) {
         if (ee <= at && e->n) break;
         if (es < at || ee > low) continue;       /* outside the span, or inside a rewrite already taken */
         if (count == cap) {
-            unsigned *more = (unsigned *)malloc(2 * cap * sizeof *more);
-            if (!more) hbnf_oom();
+            unsigned *more = (unsigned *)hbnf_new(cap, 2 * sizeof *more);
             memcpy(more, in, count * sizeof *in);
             if (in != stk) free(in);
             in = more;  cap *= 2;

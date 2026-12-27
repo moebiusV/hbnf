@@ -7,6 +7,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -19,7 +20,7 @@ for g in layouts/*/ir.hbnf; do
 	cmp -s "$W/gen/$n/ir.c" "layouts/$n/ir.c" || { echo "layout-ir: FAIL (layouts/$n/ir.c is not what $g makes: sh scripts/gen-layouts.sh)"; fail=1; }
 done
 
-cc -std=gnu11 -D_GNU_SOURCE -Itests/bsdinc tests/layout/print.c cli/hbnf-layout.c cli/hbnf-layout-*.c -o "$W/print" 2> "$W/cc" || { echo "layout-ir: FAIL (cc)"; head -5 "$W/cc"; exit 1; }
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Itests/bsdinc tests/layout/print.c cli/hbnf-layout.c cli/hbnf-layout-*.c -o "$W/print" 2> "$W/cc" || { echo "layout-ir: FAIL (cc)"; head -5 "$W/cc"; exit 1; }
 total=0
 same=0
 names=

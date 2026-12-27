@@ -71,6 +71,7 @@
 
 - [x] **Library + CLI split:** `libhbnf` static Ada library (`libhbnf.gpr`) + thin `hbnf` CLI (`hbnf.adb`).
 - [x] **Zero external runtime dependencies:** Built-in Mustache renderer `HBNF_Template` (generated from `grammars/template.hbnf`) replaced external `mustache-ada`; `libhbnf` depends only on the GNAT runtime.
+- [x] **Checked allocation in generated C:** rewrite, context, frame, statement and writer code allocates through `runtime/hbnf_skalibs.c` (skalibs' `alloc` and `stralloc` functions under their ISC notice, plus calls that never return NULL and never wrap a size); only a parser that uses them includes `hbnf_skalibs.h` and links the file, never `-lskarnet`.
 - [x] **Five emitters:** C (warning-free under `-Wextra -Werror` on gcc and clang, `35603f4`), Rust, Zig, Ada, and Tree-sitter (`grammar.js`).
 - [x] **Output layouts:**
   - `ast`: default typed tree across C, Rust, Zig, and Ada; C supports compact overlaid union nodes (`--no-overlay`), value-held small structs, and arena rewind on failed alternatives (`--no-unwind`, `§26/62`).

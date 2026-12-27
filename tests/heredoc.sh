@@ -5,6 +5,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=$(realpath "${HBNF:-./hbnf}")
 command -v cc > /dev/null 2>&1 || { echo "heredoc: SKIP (no C compiler)"; exit 0; }
@@ -21,7 +22,7 @@ build() {
 	g=$1; drv=$2; shift 2
 	"$CLI" "$g" --backend=c > "$W/p.c" 2> "$W/err" || { bad "$g does not generate: $(head -c 300 "$W/err")"; return 1; }
 	cat "$W/p.c" "$drv" > "$W/m.c"
-	cc $san -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$@" "$W/m.c" -o "$W/m" 2> "$W/cc.txt" \
+	cc $HBNF_RT $san -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$@" "$W/m.c" -o "$W/m" 2> "$W/cc.txt" \
 		|| { bad "$g: the C does not compile: $(head -c 400 "$W/cc.txt")"; return 1; }
 }
 # yields NAME TEXT: what `->` of tests/heredoc/NAME.hbnf makes of TEXT is NAME.out, byte for byte
@@ -31,7 +32,7 @@ yields() {
 		def=; [ $o = --views ] && def=-DHBNF_VIEWS_DRIVER
 		"$CLI" "tests/heredoc/$1.hbnf" --backend=c $o > "$W/p.c" 2> "$W/err" || { bad "$1 $o does not generate: $(head -c 300 "$W/err")"; continue; }
 		cat "$W/p.c" tests/consequence/yield-driver.c > "$W/m.c"
-		cc $san $def -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$W/m.c" -o "$W/m" 2> "$W/cc.txt" \
+		cc $HBNF_RT $san $def -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$W/m.c" -o "$W/m" 2> "$W/cc.txt" \
 			|| { bad "$1 $o: the C does not compile: $(head -c 400 "$W/cc.txt")"; continue; }
 		ASAN_OPTIONS=detect_leaks=0 "$W/m" "$2" > "$W/got" 2> "$W/san.txt" && cmp -s "tests/heredoc/$1.out" "$W/got" ||
 			{ bad "$1 $o: $(diff "tests/heredoc/$1.out" "$W/got" | head -8) $(head -c 300 "$W/san.txt")"; }

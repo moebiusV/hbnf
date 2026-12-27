@@ -6,6 +6,7 @@
 set -u
 . "$(dirname "$0")/have.sh"
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 CC=${CC:-gcc}
@@ -87,7 +88,7 @@ int main(void) {
 M
 rc=0
 for x in e b r a; do
-	$CC -Wall -I"$T" -o "$T/$x" "$T/$x.c" 2> "$T/cc" || { echo "FAIL $x: cc"; cat "$T/cc"; rc=1; continue; }
+	$CC $HBNF_RT -Wall -I"$T" -o "$T/$x" "$T/$x.c" 2> "$T/cc" || { echo "FAIL $x: cc"; cat "$T/cc"; rc=1; continue; }
 	"$T/$x" || rc=1
 done
 
@@ -145,7 +146,7 @@ gen() { # GRAMMAR BACKEND OUT [OPTION]
 	"$CLI" "tests/numbers/$1.hbnf" --backend="$2" ${4:-} > "$3" 2> "$T/err" || { echo "FAIL $1 generation ($2): $(cat "$T/err")"; rc=1; return 1; }
 }
 
-if $CC -Wall -I"$T" -o "$T/s" "$T/s.c" 2> "$T/cc"; then run_cases "$T/s" C seq-cases seq-alt
+if $CC $HBNF_RT -Wall -I"$T" -o "$T/s" "$T/s.c" 2> "$T/cc"; then run_cases "$T/s" C seq-cases seq-alt
 else echo "FAIL seq-alt: cc"; cat "$T/cc"; rc=1; fi
 
 if have rustc; then

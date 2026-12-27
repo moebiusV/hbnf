@@ -7,6 +7,7 @@
 #   HBNF=/path/to/hbnf sh tests/context.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -14,7 +15,7 @@ trap 'rm -rf "$W"' EXIT
 "$CLI" tests/context/ctx.hbnf --backend=c --ast > "$W/c.c" 2> "$W/err" \
     || { echo "context: FAIL (generate: $(head -c 300 "$W/err"))"; exit 1; }
 cat "$W/c.c" tests/context/main.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror -Itests/bsdinc "$W/m.c" -o "$W/ctx" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror -Itests/bsdinc "$W/m.c" -o "$W/ctx" \
     2> "$W/cc.txt" || { echo "context: FAIL (compile)"; head -8 "$W/cc.txt"; exit 1; }
 "$W/ctx" > "$W/got.txt"
 if ! cmp -s "$W/got.txt" tests/context/expected.txt; then
@@ -26,7 +27,7 @@ fi
     || { echo "context: FAIL (ctxhash generate: $(head -c 300 "$W/err"))"; exit 1; }
 cat "$W/h.c" corpus/c/check.c > "$W/hm.c"
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/h.c")
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/hm.c" -o "$W/hash" 2> "$W/cc.txt" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/hm.c" -o "$W/hash" 2> "$W/cc.txt" \
     || { echo "context: FAIL (ctxhash compile)"; head -8 "$W/cc.txt"; exit 1; }
 printf 'xyz' > "$W/in.txt"
 "$W/hash" "$W/in.txt" > "$W/hash.out" 2>&1 \
@@ -47,7 +48,7 @@ int main(void) {
     return parse_text("aaabbb", &t, err, sizeof err, &l, &c) ? 3 : 0;
 }
 END
-cc -Wall -Werror=implicit-function-declaration -o "$W/n" "$W/n_main.c" 2> "$W/cc.txt" \
+cc $HBNF_RT -Wall -Werror=implicit-function-declaration -o "$W/n" "$W/n_main.c" 2> "$W/cc.txt" \
     || { echo "context: FAIL (wherenoctx compile)"; head -8 "$W/cc.txt"; exit 1; }
 "$W/n" || { echo "context: FAIL (wherenoctx: the %where did not decide, status $?)"; exit 1; }
 "$CLI" tests/context/wherealt.hbnf --backend=c > "$W/a.c" 2> "$W/err" \
@@ -63,7 +64,7 @@ int main(void) {
     return parse_text("(ay)", &t, err, sizeof err, &l, &c) ? 2 : 0;
 }
 END
-cc -std=gnu11 -Wall -Werror=implicit-function-declaration -D_GNU_SOURCE -I runtime -o "$W/a" "$W/a_main.c" 2> "$W/cc.txt" \
+cc $HBNF_RT -std=gnu11 -Wall -Werror=implicit-function-declaration -D_GNU_SOURCE -I runtime -o "$W/a" "$W/a_main.c" 2> "$W/cc.txt" \
     || { echo "context: FAIL (wherealt compile)"; head -8 "$W/cc.txt"; exit 1; }
 "$W/a" || { echo "context: FAIL (wherealt: a %where of alternatives that begin alike was not given the whole alternative, status $?)"; exit 1; }
 echo "context: OK (cast or product by what A is)"

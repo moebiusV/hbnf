@@ -5,6 +5,7 @@
 #   HBNF=/path/to/hbnf sh tests/forks.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -18,7 +19,7 @@ grep -q "can never match" "$W/err" || { echo "forks: FAIL (no shadowing message)
     || { echo "forks: FAIL (generate: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/f.c")
 cat "$W/f.c" tests/forks/main.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE "-DROOT=$root" -Wall -Wno-unused-function -Werror -o "$W/f" "$W/m.c" 2> "$W/cc" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE "-DROOT=$root" -Wall -Wno-unused-function -Werror -o "$W/f" "$W/m.c" 2> "$W/cc" \
     || { echo "forks: FAIL (compile)"; head -8 "$W/cc"; exit 1; }
 "$W/f" > "$W/got.txt"
 [ -z "${FORKS_UPDATE:-}" ] || cp "$W/got.txt" tests/forks/expected.txt
@@ -37,7 +38,7 @@ grep -q "can never match" "$W/err" || { echo "forks: FAIL (blocks.hbnf: no shado
 "$CLI" tests/forks/blocks.hbnf --backend=c --forks --quiet-forks > "$W/b.c" 2> "$W/err" \
     || { echo "forks: FAIL (blocks.hbnf: generate: $(head -c 300 "$W/err"))"; exit 1; }
 cat "$W/b.c" corpus/c/check.c > "$W/bm.c"
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Wno-unused-but-set-variable -Werror \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Wno-unused-but-set-variable -Werror \
     "-DOUT_T=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/b.c")" "$W/bm.c" -o "$W/blocks" 2> "$W/cc" \
     || { echo "forks: FAIL (blocks.hbnf: compile)"; head -8 "$W/cc"; exit 1; }
 nb=0

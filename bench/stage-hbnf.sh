@@ -7,7 +7,7 @@ rm -f "$RESULTS"/rows/*/10.md "$RESULTS"/vals/pfctl.txt
 
 (cd "$here" && "$HBNF" toy.hbnf --backend=c) > "$W/parser.c" 2> "$W/gen.err" \
 	|| { echo "hbnf: generate failed"; cat "$W/gen.err"; exit 1; }
-gcc -O2 -std=gnu11 -I"$W" -I"$here/drv" "$here/drv/hbnf_toy.c" -o "$W/toy" 2> "$W/cc.err" \
+gcc -O2 -std=gnu11 -I"$W" -I"$here/drv" "$here/drv/hbnf_toy.c" -I"$here/../runtime" "$here/../runtime/hbnf_skalibs.c" -o "$W/toy" 2> "$W/cc.err" \
 	|| { echo "hbnf: compile failed"; head -5 "$W/cc.err"; exit 1; }
 for n in $N_LIST; do
 	bytes=$(wc -c < "$IN/toy-$n.txt")
@@ -19,7 +19,7 @@ done
 "$HBNF" /w/grammars/obconf_pfctl.hbnf --backend=c > "$W/parse.c" 2> "$W/pfctl.err" \
 	|| { echo "pfctl: generate failed"; cat "$W/pfctl.err"; exit 1; }
 cat "$W/parse.c" "$here/time_conf.c" > "$W/pfctl.c"
-gcc -O2 -std=gnu11 -I/w/tests/bsdinc "$W/pfctl.c" -o "$W/pfctl" 2> "$W/cc.err" \
+gcc -O2 -std=gnu11 -I/w/tests/bsdinc "$W/pfctl.c" -I/w/runtime /w/runtime/hbnf_skalibs.c -o "$W/pfctl" 2> "$W/cc.err" \
 	|| { echo "pfctl: compile failed"; grep -m5 error "$W/cc.err"; exit 1; }
 {
 	printf '| rules | input | parse time | rules/s | MB/s | peak RSS |\n'

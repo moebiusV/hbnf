@@ -47,6 +47,7 @@ static __attribute__((noinline, unused)) void tape_grow (void)
     }
 #endif
     cap = tape_cap ? tape_cap * 2 : 1 << 16;
+    if (cap > (size_t) -1 / sizeof *tape) abort ();
     t = (__typeof__ (tape)) realloc (tape, cap * sizeof *tape);
     if (!t) abort ();
     tape = t;

@@ -13,6 +13,7 @@
 #   HBNF=/path/to/hbnf PYTHON=/path/to/python-with-html5lib sh tests/html-diff.sh [N [SEED]]
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 PYTHON=${PYTHON:-python3}
@@ -44,7 +45,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/j" "$W/m.c" 2> "$W/cc" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/j" "$W/m.c" 2> "$W/cc" \
     || { echo "html-diff: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 T=corpus/html/tests
 fail=0

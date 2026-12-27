@@ -4,13 +4,14 @@
 #   HBNF=/path/to/hbnf sh tests/c-pp.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 CLI=${HBNF:-./hbnf}
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 mkdir -p tmp
 W=$(mktemp -d "$(pwd)/tmp/c-pp.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 "$CLI" corpus/c/c99.hbnf --backend=c --writer --ast > "$W/c99.c" || { echo "c-pp: FAIL (generate)"; exit 1; }
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime -include "$W/c99.c" -o "$W/pp" corpus/c/pp.c 2> "$W/cc" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime -include "$W/c99.c" -o "$W/pp" corpus/c/pp.c 2> "$W/cc" \
 	|| { echo "c-pp: FAIL (compile: $(head -c 300 "$W/cc"))"; exit 1; }
 cat > "$W/tok.py" <<'PY'
 import re, sys

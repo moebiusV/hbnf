@@ -6,6 +6,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -16,7 +17,7 @@ run() { # grammar files...
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 	sed "s/ROOT_T/$root/" tests/errors/main.c > "$W/main.c"
 	cat "$W/p.c" "$W/main.c" > "$W/m.c"
-	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/m.c" -o "$W/m" || { echo "errors: FAIL (compile $g)"; exit 1; }
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/m.c" -o "$W/m" || { echo "errors: FAIL (compile $g)"; exit 1; }
 	"$W/m" "$@"
 }
 {

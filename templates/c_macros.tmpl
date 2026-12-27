@@ -1,8 +1,6 @@
 static char *hbnf_strndup(const char *s, size_t n) {
-    char *d = (char *)malloc(n + 1);
+    char *d = (char *)hbnf_new(n + 1, 1);
 
-    if (!d)
-        hbnf_oom();
     memcpy(d, s, n);
     d[n] = '\0';
     return d;
@@ -67,9 +65,7 @@ static int hbnf_symset(const char *nam, size_t len, const char *val,
         *pp = y->next;
         hbnf_sym_free(y);
     }
-    y = (hbnf_sym *)calloc(1, sizeof *y);
-    if (!y)
-        hbnf_oom();
+    y = (hbnf_sym *)memset(hbnf_new(1, sizeof *y), 0, sizeof *y);
     y->nam = hbnf_strndup(nam, len);
     y->val = hbnf_strndup(val, strlen(val));
     y->file = hbnf_file ? hbnf_strndup(hbnf_file, strlen(hbnf_file)) : NULL;
@@ -93,12 +89,10 @@ int cmdline_symset(char *s) {
    runs of blanks (newlines included) collapse to one space, and leading and
    trailing blanks drop. */
 static char *hbnf_join_value(const char *s, size_t n) {
-    char *o = (char *)malloc(n + 1);
+    char *o = (char *)hbnf_new(n + 1, 1);
     size_t used = 0;
     int inq = 0;
 
-    if (!o)
-        hbnf_oom();
     for (size_t i = 0; i < n; i++) {
         char c = s[i];
         if (inq) {
@@ -141,9 +135,7 @@ static void hbnf_define(const char *s, size_t len, size_t line) {
         i++;
     if (i < len && s[i] == '"') {
         size_t j = i + 1;
-        name = (char *)malloc(len + 1);
-        if (!name)
-            hbnf_oom();
+        name = (char *)hbnf_new(len + 1, 1);
         name_len = 0;
         for (; j < len && s[j] != '"'; j++) {
             if (s[j] == '\\' && j + 1 < len) {
@@ -189,14 +181,7 @@ static int hbnf_word_char(char c) {
 /* Append s[0..n) to the growing buffer *o. */
 static void hbnf_put(char **o, size_t *used, size_t *cap, const char *s,
                      size_t n) {
-    if (*used + n + 1 > *cap) {
-        size_t nc = (*used + n + 1) * 2;
-        char *no = (char *)realloc(*o, nc);
-        if (!no)
-            hbnf_oom();
-        *o = no;
-        *cap = nc;
-    }
+    *o = (char *)hbnf_grow(*o, cap, *used + n + 1, 1);
     memcpy(*o + *used, s, n);
     *used += n;
 }
@@ -205,10 +190,8 @@ static void hbnf_put(char **o, size_t *used, size_t *cap, const char *s,
    NULL, with msg, if one is not defined. */
 static char *hbnf_expand(const char *s, size_t len, char *msg, size_t msglen) {
     size_t cap = len + 1, used = 0, i = 0, line = 0, col = 1;
-    char *o = (char *)malloc(cap);
+    char *o = (char *)hbnf_new(cap, 1);
 
-    if (!o)
-        hbnf_oom();
     hbnf_nsegs = 0;
     if (!memchr(s, '$', len)) {                 /* most statements */
         memcpy(o, s, len);

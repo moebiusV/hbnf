@@ -5,6 +5,7 @@
 #   HBNF=/path/to/hbnf sh tests/unicode.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -20,6 +21,6 @@ size=$(wc -c < "$W/p.c")
 [ "$size" -lt 1000000 ] || { echo "unicode: FAIL (the parser is $size bytes: a copy of the repetition for each range)"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 cat "$W/p.c" tests/unicode/main.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/m" 2> "$W/cc" || { echo "unicode: FAIL (the C does not compile: $(head -c 300 "$W/cc"))"; exit 1; }
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/m" 2> "$W/cc" || { echo "unicode: FAIL (the C does not compile: $(head -c 300 "$W/cc"))"; exit 1; }
 got=$("$W/m") || { echo "unicode: FAIL ($got)"; exit 1; }
 case $got in "2457 cases, 0 wrong") echo "unicode: ok (700 ranges, $size bytes of C, $got)";; *) echo "unicode: FAIL ($got)"; exit 1;; esac

@@ -1,11 +1,9 @@
 /* No `macros` directive: a statement is lexed as it is written. */
 static char *hbnf_expand(const char *s, size_t len, char *msg, size_t msglen) {
-    char *o = (char *)malloc(len + 1);
+    char *o = (char *)hbnf_new(len + 1, 1);
 
     (void)msg;
     (void)msglen;
-    if (!o)
-        hbnf_oom();
     memcpy(o, s, len);
     o[len] = '\0';
     return o;

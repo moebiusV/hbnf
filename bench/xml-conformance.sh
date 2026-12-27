@@ -59,7 +59,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e "STALE=$stale" -v "$r
 	want TinyXML-2 && build tinyxml2.cpp -ltinyxml2
 	want RapidXML && build rapidxml.cpp
 	if want hbnf; then t=$(sed -n "s/^bool parse_text(const char \*text, \(.*\) \*out,\$/\1/p" /o/xml.c)
-		cat /o/xml.c /w/corpus/c/check.c > /o/xml-m.c; $CC -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$t" /o/xml-m.c -o /o/bin-hbnf 2> /dev/null || echo "build failed: hbnf" >&2; fi
+		cat /o/xml.c /w/corpus/c/check.c > /o/xml-m.c; $CC -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$t" /o/xml-m.c -I/w/runtime /w/runtime/hbnf_skalibs.c -o /o/bin-hbnf 2> /dev/null || echo "build failed: hbnf" >&2; fi
 	: > /o/verdicts.tsv
 	while IFS="$(printf "\t")" read -r f kind what; do
 		run() { label=$1; shift; want "$label" || return 0

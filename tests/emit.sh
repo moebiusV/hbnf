@@ -7,6 +7,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
@@ -38,7 +39,7 @@ done
 "$CLI" tests/emit/run.hbnf --backend=c > "$W/run.c" 2> "$W/run.err" \
 	|| { echo "emit: FAIL (run: $(head -c 200 "$W/run.err"))"; fail=1; }
 cat tests/emit/run.c >> "$W/run.c"
-${CC:-cc} -std=gnu11 -Wall -Werror -Wno-unused-function -o "$W/run" "$W/run.c" 2> "$W/cc.err" \
+${CC:-cc} $HBNF_RT -std=gnu11 -Wall -Werror -Wno-unused-function -o "$W/run" "$W/run.c" 2> "$W/cc.err" \
 	|| { echo "emit: FAIL (run: does not compile: $(head -c 300 "$W/cc.err"))"; fail=1; }
 if [ -x "$W/run" ]; then
 	while read -r input want; do
@@ -61,7 +62,7 @@ fi
 grep -q 'pn[0-9]*_1_[0-9]*:' "$W/runs.c" && grep -q 'pn[0-9]*_2_[0-9]*:' "$W/runs.c" \
 	|| { echo "emit: FAIL (runs: the shared beginning is not written out once, nor the one under it)"; fail=1; }
 cat tests/emit/runs.c >> "$W/runs.c"
-${CC:-cc} -std=gnu11 -Wall -Werror -Wno-unused-function -o "$W/runs" "$W/runs.c" 2> "$W/cc.err" \
+${CC:-cc} $HBNF_RT -std=gnu11 -Wall -Werror -Wno-unused-function -o "$W/runs" "$W/runs.c" 2> "$W/cc.err" \
 	|| { echo "emit: FAIL (runs: does not compile: $(head -c 300 "$W/cc.err"))"; fail=1; }
 if [ -x "$W/runs" ]; then
 	while IFS== read -r input want; do
@@ -85,7 +86,7 @@ fi
 "$CLI" corpus/json/json-tape.hbnf --backend=c > "$W/jt.c" 2> "$W/jt.err" \
 	|| { echo "emit: FAIL (json-tape: $(head -c 200 "$W/jt.err"))"; fail=1; }
 cat tests/emit/json-tape.c >> "$W/jt.c"
-${CC:-cc} -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/jt" "$W/jt.c" 2> "$W/cc.err" \
+${CC:-cc} $HBNF_RT -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/jt" "$W/jt.c" 2> "$W/cc.err" \
 	&& python3 tests/emit/json-tape.py corpus/json/tests "$W/jt" \
 	|| { echo "emit: FAIL (json-tape: $(head -c 300 "$W/cc.err"))"; fail=1; }
 # TOML read onto a tape: the same language as toml.hbnf (asked of tomllib about random documents and
@@ -96,7 +97,7 @@ TOML_GRAMMAR=corpus/toml/toml-tape.hbnf HBNF="$CLI" sh tests/toml-diff.sh 300 1 
 "$CLI" corpus/toml/toml-tape.hbnf --backend=c > "$W/tt.c" 2> "$W/tt.err" \
 	|| { echo "emit: FAIL (toml-tape: $(head -c 200 "$W/tt.err"))"; fail=1; }
 cat tests/emit/toml-tape.c >> "$W/tt.c"
-${CC:-cc} -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/tt" "$W/tt.c" 2> "$W/cc.err" \
+${CC:-cc} $HBNF_RT -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -Iruntime -o "$W/tt" "$W/tt.c" 2> "$W/cc.err" \
 	&& python3 tests/emit/toml-tape.py corpus/toml/tests "$W/tt" \
 	|| { echo "emit: FAIL (toml-tape: $(head -c 300 "$W/cc.err"))"; fail=1; }
 # YAML read onto a tape: the same language as yaml.hbnf (the YAML test suite, valid and invalid cases) and
@@ -109,7 +110,7 @@ if [ -d "$Y" ]; then
 	"$CLI" corpus/yaml/yaml-tape.hbnf --backend=c --root=yaml > "$W/yt.c" 2> "$W/yt.err" \
 		|| { echo "emit: FAIL (yaml-tape: $(head -c 200 "$W/yt.err"))"; fail=1; }
 	cat tests/emit/yaml-tape.c >> "$W/yt.c"
-	${CC:-cc} -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -D_GNU_SOURCE -Iruntime -o "$W/yt" "$W/yt.c" 2> "$W/cc.err" \
+	${CC:-cc} $HBNF_RT -O1 -std=gnu11 -Wall -Werror -Wno-unused-function -D_GNU_SOURCE -Iruntime -o "$W/yt" "$W/yt.c" 2> "$W/cc.err" \
 		&& python3 tests/emit/yaml-tape.py "$Y" "$W/yt" corpus/yaml/suite-gaps.txt corpus/yaml/tape-gaps.txt > "$W/yt.out" \
 		|| { echo "emit: FAIL (yaml-tape: $(tail -4 "$W/yt.out" "$W/cc.err" 2>/dev/null | head -c 400))"; fail=1; }
 fi
@@ -118,7 +119,7 @@ fi
 "$CLI" tests/emit/rollback.hbnf --backend=c > "$W/rb.c" 2> "$W/rb.err" \
 	|| { echo "emit: FAIL (rollback: $(head -c 200 "$W/rb.err"))"; fail=1; }
 cat tests/emit/rollback.c >> "$W/rb.c"
-${CC:-cc} -std=gnu11 -Wall -Werror -Wno-unused-function -o "$W/rb" "$W/rb.c" 2> "$W/cc.err" \
+${CC:-cc} $HBNF_RT -std=gnu11 -Wall -Werror -Wno-unused-function -o "$W/rb" "$W/rb.c" 2> "$W/cc.err" \
 	|| { echo "emit: FAIL (rollback: does not compile: $(head -c 300 "$W/cc.err"))"; fail=1; }
 if [ -x "$W/rb" ]; then
 	while read -r input want; do

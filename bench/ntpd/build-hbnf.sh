@@ -9,4 +9,4 @@ mkdir -p "$d"
 "${HBNF:?HBNF}" /w/grammars/bind/ntpd.hbnf --backend=c > "$d/parse.c"
 gcc -O2 -std=gnu11 -D_GNU_SOURCE -w -include "$here/shim/compat.h" \
 	-I"$d" -I/w/runtime -I"$src" -I"$here/shim" -I/w/tests/bsdinc -I"$here/../drv" \
-	"$d/parse.c" /w/runtime/hbnf_conf.c "$here/stubs.c" "$here/main-ntpd.c" -o "$d/hbnfd"
+	"$d/parse.c" /w/runtime/hbnf_conf.c /w/runtime/hbnf_skalibs.c "$here/stubs.c" "$here/main-ntpd.c" -o "$d/hbnfd"

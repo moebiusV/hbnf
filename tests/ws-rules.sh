@@ -5,6 +5,7 @@
 #   HBNF=/path/to/hbnf sh tests/ws-rules.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 CLI=${HBNF:-./hbnf}
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 export ASAN_OPTIONS=detect_leaks=0
@@ -24,7 +25,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 END
-	cc -std=gnu11 -D_GNU_SOURCE -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I runtime "$W/m.c" -o "$W/$g" 2> "$W/err" \
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I runtime "$W/m.c" -o "$W/$g" 2> "$W/err" \
 		|| { echo "ws-rules: FAIL ($g does not compile: $(grep -m1 error "$W/err"))"; fail=1; continue; }
 	while IFS='	' read -r want text; do
 		n=$((n + 1))

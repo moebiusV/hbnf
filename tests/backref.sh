@@ -12,6 +12,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -20,7 +21,7 @@ trap 'rm -rf "$W"' EXIT
     || { echo "backref: FAIL (generate: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/t.c")
 cat "$W/t.c" tests/backref/main.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE "-DROOT=$root" -Wall -Wno-unused-function -Werror -o "$W/t" "$W/m.c" 2> "$W/cc" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE "-DROOT=$root" -Wall -Wno-unused-function -Werror -o "$W/t" "$W/m.c" 2> "$W/cc" \
     || { echo "backref: FAIL (compile)"; head -8 "$W/cc"; exit 1; }
 "$W/t" > "$W/got.txt"
 [ -z "${BACKREF_UPDATE:-}" ] || cp "$W/got.txt" tests/backref/expected.txt
@@ -43,7 +44,7 @@ int main(void) {
     return bad != 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -o "$W/w" "$W/w.c" 2> "$W/cc2" || { echo "backref: FAIL (compile writer)"; head -5 "$W/cc2"; exit 1; }
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -o "$W/w" "$W/w.c" 2> "$W/cc2" || { echo "backref: FAIL (compile writer)"; head -5 "$W/cc2"; exit 1; }
 "$W/w" || { echo "backref: FAIL (writer)"; exit 1; }
 
 # The same in Rust, Zig and Ada: the lines C printed (tests/backref/main.{rs,zig,adb}).
@@ -96,7 +97,7 @@ parsers() {
 		c)
 			root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$d/p.c")
 			cat "$d/p.c" corpus/c/check.c > "$d/m.c"
-			cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
+			cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$d/m.c" -o "$d/m" 2> "$d/cc.txt" \
 				|| { echo "backref: FAIL ($t, C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; continue; }
 			"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1 ;;
 		rust)

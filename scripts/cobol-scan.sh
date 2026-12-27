@@ -20,7 +20,7 @@ G=corpus/cobol/cobol.hbnf; [ "$FORMAT" = fixed ] && G=corpus/cobol/cobol-fixed.h
 "$CLI" $G --root=compilation-group --backend=c > "$W/cobol.c" 2> "$W/err" || { echo "cobol-scan: generate failed"; head -5 "$W/err"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/cobol.c")
 cat "$W/cobol.c" corpus/c/check.c > "$W/m.c"
-cc -O1 -w -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$root" "$W/m.c" -o "$W/check" || { echo "cobol-scan: cc failed"; exit 1; }
+cc -O1 -w -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$root" "$W/m.c" -I runtime runtime/hbnf_skalibs.c -o "$W/check" || { echo "cobol-scan: cc failed"; exit 1; }
 ls "$DIR"/*.cob | sort > "$W/files"
 xargs "$W/check" < "$W/files" > "$OUT/cobol-parser.txt" 2>&1
 n=$(wc -l < "$W/files"); pa=$(grep -c '^ok ' "$OUT/cobol-parser.txt")

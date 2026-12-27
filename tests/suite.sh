@@ -9,6 +9,7 @@
 # Each backend is run under a timeout: a parser that never ends fails.
 
 . "$(dirname "$0")/have.sh"
+. tests/rt.sh
 want() { case " $BACKENDS " in *" $1 "*) return 0 ;; esac; return 1; }
 
 # A parser that never ends is a failure, not a hung test run.
@@ -58,7 +59,7 @@ suite() { # LABEL SCHEMA-FILE [ROOT-RULE], with ACCEPT and REJECT set
 	    return 0;
 	}
 	EOC
-			if gcc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$D/m.c" -o "$D/c" 2> "$D/cc.err"; then
+			if gcc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$D/m.c" -o "$D/c" 2> "$D/cc.err"; then
 				guard "$D/c" $ACCEPT $REJECT > "$D/c.out"
 				verdicts C "$D/c.out"
 			else

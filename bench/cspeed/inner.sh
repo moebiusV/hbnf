@@ -18,10 +18,10 @@ for f in src/lua-5.4.7/src/*.c src/zlib-1.3.1/*.c src/sqlite-amalgamation-345010
 done
 t=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' c11.c)
 cat c11.c /w/bench/formats/time_c.c > c11-m.c
-gcc -O2 -w -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$t" c11-m.c -o bin-c11 || { echo "build failed"; exit 1; }
+gcc -O2 -w -std=gnu11 -D_GNU_SOURCE "-DOUT_T=$t" c11-m.c -I/w/runtime /w/runtime/hbnf_skalibs.c -o bin-c11 || { echo "build failed"; exit 1; }
 t=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' c11-tape.c)
 cat c11-tape.c /w/bench/formats/time_c.c > c11-tape-m.c
-gcc -O2 -w -std=gnu11 -D_GNU_SOURCE -DTAPE -I/w/runtime "-DOUT_T=$t" c11-tape-m.c -o bin-c11-tape || { echo "tape build failed"; exit 1; }
+gcc -O2 -w -std=gnu11 -D_GNU_SOURCE -DTAPE -I/w/runtime "-DOUT_T=$t" c11-tape-m.c -I/w/runtime /w/runtime/hbnf_skalibs.c -o bin-c11-tape || { echo "tape build failed"; exit 1; }
 echo "files $(wc -l < list)"
 big=$(ls -S $(cat list) | head -1)
 for b in c11 c11-tape; do   # the typed tree, then the tape (--layout=tape)

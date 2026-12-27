@@ -100,6 +100,7 @@ static __attribute__ ((noinline, unused)) double hbnf_strtod_slow (const char *s
 {
     char stack[256], *b = n < sizeof stack ? stack : (char *) malloc (n + 1);
     double d;
+    if (!b) abort ();
     memcpy (b, s, n);
     b[n] = 0;
     d = strtod (b, 0);

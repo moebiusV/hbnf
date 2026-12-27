@@ -34,6 +34,6 @@ ghc -O2 -i$H -outputdir b_yaml $H/yaml/Yaml.hs -o /o/bin/yaml > /dev/null
 for n in json toml yaml; do
   t=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' /o/$n-tape.c)
   cat /o/$n-tape.c /w/bench/formats/time_tape.c > $n-tape-m.c
-  gcc -O2 -w -std=gnu11 -D_GNU_SOURCE -I/w/runtime "-DOUT_T=$t" $n-tape-m.c -o /o/bin/hbnf-$n-tape
+  gcc -O2 -w -std=gnu11 -D_GNU_SOURCE -I/w/runtime "-DOUT_T=$t" $n-tape-m.c -I/w/runtime /w/runtime/hbnf_skalibs.c -o /o/bin/hbnf-$n-tape
 done
 echo built

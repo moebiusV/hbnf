@@ -8,6 +8,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -18,7 +19,7 @@ GR=${POSIX_GRAMMAR:-shell.y}   # shell.y: the standard's yacc text read as it is
 "$CLI" $D/$GR --backend=c > "$W/shell.c" 2> "$W/err" || { echo "posix: FAIL (generate)"; grep -v warning "$W/err" | head -5; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/shell.c")
 cat "$W/shell.c" $D/check.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -DOUT_T="$root" -Itests/bsdinc "$W/m.c" -o "$W/check" || { echo "posix: FAIL (cc)"; exit 1; }
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -DOUT_T="$root" -Itests/bsdinc "$W/m.c" -o "$W/check" || { echo "posix: FAIL (cc)"; exit 1; }
 
 fail=0; n=0
 for kind in good bad; do

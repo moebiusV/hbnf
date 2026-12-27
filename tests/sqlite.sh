@@ -12,6 +12,7 @@
 #   HBNF=/path/to/hbnf sh tests/sqlite.sh        (SQLITE_ZIP=file uses a copy of the amalgamation)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 . bench/pins.txt
@@ -43,7 +44,7 @@ for spec in "c11 gnu11 - accept" "gnu99 gnu99 - accept" "pcc99 gnu11 - accept" "
 		|| { echo "sqlite: FAIL ($g does not generate: $(head -c 200 "$W/$g.err"))"; fail=1; continue; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/$g.c")
 	cat "$W/$g.c" corpus/c/check.c > "$W/m$g.c"
-	${CC:-cc} -O1 -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" -Itests/bsdinc "$W/m$g.c" -o "$W/check$g" 2> "$W/cc.err" \
+	${CC:-cc} $HBNF_RT -O1 -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" -Itests/bsdinc "$W/m$g.c" -o "$W/check$g" 2> "$W/cc.err" \
 		|| { echo "sqlite: FAIL ($g parser does not compile: $(head -c 200 "$W/cc.err"))"; fail=1; continue; }
 	gcc -E -std=$std $GNU "-D__attribute__(x)=" "-D__asm__(x)=" "-D__asm(x)=" -w -I"$SQ" "$SQ/sqlite3.c" > "$W/$g.i" 2> /dev/null \
 		|| { echo "sqlite: FAIL (gcc cannot preprocess sqlite3.c for $g)"; fail=1; continue; }
@@ -63,7 +64,7 @@ PY
 		# gcc's own verdict on the same text, for the standard the grammar is
 		if gcc -fsyntax-only -std=$std $PED "$W/$g.i" 2> "$W/gcc.err"; then gcc_says=accept; else gcc_says=refuse; fi
 		[ "$gcc_says" = "$want" ] \
-			|| { echo "sqlite: FAIL (gcc -std=$std $PED would $gcc_says sqlite3.c; the test expects $want: $(grep -m1 error "$W/gcc.err" | cut -c1-200))"; fail=1; continue; }
+			|| { echo "sqlite: FAIL (gcc $HBNF_RT -std=$std $PED would $gcc_says sqlite3.c; the test expects $want: $(grep -m1 error "$W/gcc.err" | cut -c1-200))"; fail=1; continue; }
 	fi
 	# the line markers told gcc which text is a system header's (it does not hold those to -pedantic); the grammar reads none
 	grep -v '^# [0-9]' "$W/$g.i" > "$W/$g.plain" && mv "$W/$g.plain" "$W/$g.i"

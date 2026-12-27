@@ -5,6 +5,7 @@
 #   HBNF=/path/to/hbnf sh tests/cobol-copy.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -12,7 +13,7 @@ trap 'rm -rf "$W"' EXIT
 "$CLI" corpus/cobol/cobol-copy.hbnf --root=compilation-group --backend=c > "$W/p.c" 2> "$W/err" || { echo "cobol-copy: FAIL (generate: $(head -c 300 "$W/err"))"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 cat "$W/p.c" corpus/c/check.c > "$W/m.c"
-cc -O1 -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/check" 2> "$W/cc.txt" || { echo "cobol-copy: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
+cc $HBNF_RT -O1 -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "-DOUT_T=$root" "$W/m.c" -o "$W/check" 2> "$W/cc.txt" || { echo "cobol-copy: FAIL (cc: $(head -c 300 "$W/cc.txt"))"; exit 1; }
 mkdir -p "$W/lib" "$W/w"
 cd "$W/w"
 fail=0; n=0

@@ -10,6 +10,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 T=tests/portable
@@ -29,7 +30,7 @@ check() {   # check BACKEND OUTPUT
 # the driver prints strings as char arrays; views have their own test (tests/views.sh)
 "$CLI" $T/portable.hbnf --backend=c --no-views > "$W/p.c" || exit 1
 cat "$W/p.c" $T/main.c > "$W/m.c"
-if cc -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror -Itests/bsdinc "$W/m.c" -o "$W/c" 2> "$W/cc.txt"; then
+if cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror -Itests/bsdinc "$W/m.c" -o "$W/c" 2> "$W/cc.txt"; then
 	(cd $T && "$W/c" $FILES) > "$W/c.txt"; check C "$W/c.txt"
 else
 	echo "portable: C FAIL (compile)"; head -5 "$W/cc.txt"; rc=1

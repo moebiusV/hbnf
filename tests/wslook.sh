@@ -10,6 +10,7 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -38,7 +39,7 @@ run() {   # NAME
 	"$CLI" $G --backend=c > "$W/p.c" 2> "$W/err" || { echo "wslook: FAIL ($1 does not generate for C: $(head -c 300 "$W/err"))"; fail=1; return; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 	cat "$W/p.c" corpus/c/check.c > "$W/pm.c"
-	cc -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "wslook: FAIL ($1, C: $(head -c 300 "$W/cc.err"))"; fail=1; return; }
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "wslook: FAIL ($1, C: $(head -c 300 "$W/cc.err"))"; fail=1; return; }
 	"$W/pcheck" "$W"/cases/c*.txt > "$W/p.out" 2>&1; verdicts c "$W/p.out" $1
 	if have rustc; then
 		d=$W/rs; rm -rf "$d"; mkdir -p "$d"

@@ -7,6 +7,7 @@ set -u
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 CC=${CC:-gcc}
+. tests/rt.sh
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
 fail=0
@@ -39,7 +40,7 @@ int main(void) {
 	return bad != 0;
 }
 M
-$CC -Wall -Wextra -I"$T" -o "$T/main" "$T/main.c" 2> "$T/cc" \
+$CC $HBNF_RT -Wall -Wextra -I"$T" -o "$T/main" "$T/main.c" 2> "$T/cc" \
 	|| { echo "FAIL cc: $(head -c 400 "$T/cc")"; exit 1; }
 "$T/main" || fail=$((fail+1))
 

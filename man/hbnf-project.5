@@ -62,3 +62,14 @@ only.
 The Makefile builds without hbnf;
 .B make regen\-parsers
 makes the parsers again from the grammars.
+.PP
+A parser with rewrites, contexts or rules with parameters includes
+.I hbnf_skalibs.h
+and needs
+.I hbnf_skalibs.c
+linked with it.
+Copy both from hbnf's
+.I runtime
+directory into the project and commit them; the Makefile links the
+.I .c
+file when it is there.

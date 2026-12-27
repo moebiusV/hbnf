@@ -8,13 +8,14 @@
 . "$(dirname "$0")/have.sh"
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 "$CLI" tests/leftrec/leftrec.hbnf --backend=c > "$W/l.c" || { echo "leftrec: FAIL (generate)"; exit 1; }
 cat "$W/l.c" tests/leftrec/main.c > "$W/m.c"
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror -Itests/bsdinc "$W/m.c" -o "$W/leftrec" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Wno-unused-function -Werror -Itests/bsdinc "$W/m.c" -o "$W/leftrec" \
     2> "$W/cc.txt" || { echo "leftrec: FAIL (compile)"; head -5 "$W/cc.txt"; exit 1; }
 (cd tests/leftrec && "$W/leftrec" good.conf *.bad) > "$W/got.txt"
 if ! cmp -s "$W/got.txt" tests/leftrec/expected.txt; then
@@ -69,7 +70,7 @@ run_backends() {   # GRAMMAR CASES-FILE
 	"$CLI" $H --backend=c > "$W/p.c" 2> "$W/err" || { echo "leftrec: FAIL ($H does not generate for C: $(head -c 300 "$W/err"))"; exit 1; }
 	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/p.c")
 	cat "$W/p.c" corpus/c/check.c > "$W/pm.c"
-	cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "leftrec: FAIL (C: $(head -c 300 "$W/cc.err"))"; exit 1; }
+	cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function "-DOUT_T=$root" "$W/pm.c" -o "$W/pcheck" 2> "$W/cc.err" || { echo "leftrec: FAIL (C: $(head -c 300 "$W/cc.err"))"; exit 1; }
 	"$W/pcheck" "$W"/cases/c*.txt > "$W/p.out" 2>&1; verdicts c "$W/p.out"
 	if have rustc; then
 		d=$W/rs; rm -rf "$d"; mkdir -p "$d"

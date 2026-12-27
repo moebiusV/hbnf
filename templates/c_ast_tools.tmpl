@@ -146,8 +146,7 @@ static int node_equal(const void *a, node_kind_t ka, const void *b, node_kind_t 
     if (ka != kb) return 0;
     na = node_dump(a, ka, NULL, 0);  nb = node_dump(b, kb, NULL, 0);
     if (na != nb) return 0;
-    x = (char *)malloc(na + 1);  y = (char *)malloc(nb + 1);
-    if (!x || !y) { free(x);  free(y);  return 0; }
+    x = (char *)hbnf_new(na + 1, 1);  y = (char *)hbnf_new(nb + 1, 1);
     node_dump(a, ka, x, na + 1);  node_dump(b, kb, y, nb + 1);
     same = memcmp(x, y, na) == 0;
     free(x);  free(y);

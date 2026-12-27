@@ -6,10 +6,7 @@ static long *hbnf_fs;
 static size_t hbnf_fsp, hbnf_fcap, hbnf_fb;
 #define HF(i) (hbnf_fs[hbnf_fb + (i)])
 static void hbnf_fgrow(size_t need) {
-    hbnf_fcap = hbnf_fcap ? hbnf_fcap * 2 : 256;
-    while (hbnf_fcap < need) hbnf_fcap *= 2;
-    hbnf_fs = (long *)realloc(hbnf_fs, hbnf_fcap * sizeof *hbnf_fs);
-    if (!hbnf_fs) hbnf_oom();
+    hbnf_fs = (long *)hbnf_grow(hbnf_fs, &hbnf_fcap, need, sizeof *hbnf_fs);
 }
 /* Inline, so the size is a constant at each call and the clearing is a store or two. */
 static inline __attribute__((always_inline, unused)) size_t hbnf_fpush(size_t n) {

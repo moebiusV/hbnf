@@ -4,6 +4,7 @@
 #   HBNF=/path/to/hbnf sh tests/c-cpp.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 CLI=${HBNF:-./hbnf}
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 GCC=${GCC:-gcc}
@@ -28,7 +29,7 @@ int main(int argc, char **argv) {
     return 0;
 }
 END
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Wno-misleading-indentation -I runtime "$W/m.c" -o "$W/p" 2> "$W/err" || { echo "c-cpp: FAIL (compile: $(grep -m1 error "$W/err"))"; exit 1; }
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Wno-misleading-indentation -I runtime "$W/m.c" -o "$W/p" 2> "$W/err" || { echo "c-cpp: FAIL (compile: $(grep -m1 error "$W/err"))"; exit 1; }
 # the tokens of a C text, its comments and `#` lines aside
 cat > "$W/tok.py" <<'PY'
 import re, sys
@@ -69,7 +70,7 @@ bad 4:9 '#ifdef NOPE\n#elif 1\nint a;\nint b = @;\n#endif\n'
 # Written back (corpus/c/pp-cpp.c), a program has its own tokens, comments and # lines: nothing is expanded, what a header
 # brought in is not there, and what is written prints the same again
 "$CLI" corpus/c/gnu99-cpp.hbnf --backend=c --writer --ast > "$W/w.c" 2> "$W/err" || { echo "c-cpp: FAIL (generate the writer)"; exit 1; }
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Wno-misleading-indentation -I runtime -include "$W/w.c" -o "$W/pp" corpus/c/pp-cpp.c 2> "$W/err" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Wno-misleading-indentation -I runtime -include "$W/w.c" -o "$W/pp" corpus/c/pp-cpp.c 2> "$W/err" \
 	|| { echo "c-cpp: FAIL (compile pp-cpp.c: $(grep -m1 error "$W/err"))"; exit 1; }
 cat > "$W/same.py" <<'PY'
 import re, sys

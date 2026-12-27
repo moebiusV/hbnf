@@ -18,7 +18,7 @@ mkdir -p "$PWD/tmp"; W=$(mktemp -d "$PWD/tmp/c79-scan.XXXXXX"); trap 'rm -rf "$W
 "$CLI" corpus/c/c79.hbnf --backend=c > "$W/c79.c" 2> /dev/null || { echo "generate failed"; exit 1; }
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/c79.c")
 cat "$W/c79.c" corpus/c/check.c > "$W/m.c"
-cc -O1 -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" -Itests/bsdinc "$W/m.c" -o "$W/check" || exit 1
+cc -O1 -std=gnu11 -D_GNU_SOURCE -w "-DOUT_T=$root" -Itests/bsdinc "$W/m.c" -I runtime runtime/hbnf_skalibs.c -o "$W/check" || exit 1
 S=$DIR/src; mkdir -p "$W/inc"; ln -s "$S/usr/src/sys/h" "$W/inc/sys"
 M=$S/usr/src/cmd/pcc
 n=0; skipped=0

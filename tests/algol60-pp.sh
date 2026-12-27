@@ -7,13 +7,14 @@
 #   HBNF=/path/to/hbnf sh tests/algol60-pp.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 "$CLI" corpus/algol60/algol60.hbnf --backend=c --writer --ast > "$W/a60.c" 2> "$W/err" \
     || { echo "algol60-pp: FAIL (generate: $(head -c 300 "$W/err"))"; exit 1; }
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -include "$W/a60.c" -o "$W/pp" corpus/algol60/pp.c 2> "$W/cc" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -include "$W/a60.c" -o "$W/pp" corpus/algol60/pp.c 2> "$W/cc" \
     || { echo "algol60-pp: FAIL (compile)"; head -8 "$W/cc"; exit 1; }
 fail=0; n=0
 for f in corpus/algol60/tests/good/*.a60; do

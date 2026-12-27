@@ -6,6 +6,7 @@
 set -u
 rc=0   # any suite below that fails makes this one fail
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 # it builds the generators with gnatmake and compiles a parser in each language: without the GNAT tools it runs in the container
 command -v gnatmake > /dev/null 2>&1 || { echo "e2e: SKIP (no gnatmake: run it in the ada-toolchain:edge-full container)"; exit 0; }
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
@@ -45,8 +46,8 @@ cp "$B/hbnf" $E/hbnf || exit 1
 rm -rf "$B"
 # the generators' C (the passes of the languages, languages/), which gnatmake does not compile: it is given the objects
 mkdir "$E/co"
-for f in cli/hbnf-lang*.c; do
-	(cd "$E/co" && gcc -O2 -std=gnu11 -D_GNU_SOURCE -c "$HERE/$f" 2> cc.txt) || { head -20 "$E/co/cc.txt"; echo "e2e: $f does not compile"; exit 1; }
+for f in cli/hbnf-lang*.c runtime/hbnf_skalibs.c; do
+	(cd "$E/co" && gcc -O2 -std=gnu11 -D_GNU_SOURCE -I"$HERE/runtime" -c "$HERE/$f" 2> cc.txt) || { head -20 "$E/co/cc.txt"; echo "e2e: $f does not compile"; exit 1; }
 done
 gnatmake -q $A tests/gen_all.adb -o $E/gen_all -largs "$E"/co/*.o
 for b in $E/hbnf $E/gen_all; do
@@ -63,7 +64,7 @@ done
 echo "== C =="
 $E/hbnf $E/server-np.hbnf --backend=c --no-views > $E/server.c
 cp tests/c_main.c $E/
-( cd $E && gcc -std=gnu11 -D_GNU_SOURCE -I"$HERE/tests/bsdinc" c_main.c -o c_test 2> c_test.err \
+( cd $E && gcc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -I"$HERE/tests/bsdinc" c_main.c -o c_test 2> c_test.err \
     && ./c_test ) || { head -20 $E/c_test.err; echo "e2e: the C smoke test failed"; rc=1; }
 
 echo "== C: entry points the grammar's epilogue writes (tests/server_ffi.hbnf) =="
@@ -72,14 +73,14 @@ cat $E/server_ffi.c tests/conf_main.c > $E/conf_test.c
 ( cd $E
   printf '"example.com"\non wg0 port 443\n"/var/www"\n"www"\nyes\n' > valid.conf
   printf '"example.com"\non wg0 port oops\n"/var/www"\n"www"\nyes\n' > bad.conf
-  gcc -std=gnu11 -D_GNU_SOURCE -I"$HERE/runtime" -I"$HERE/tests/bsdinc" conf_test.c "$HERE/runtime/hbnf_conf.c" \
+  gcc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -I"$HERE/runtime" -I"$HERE/tests/bsdinc" conf_test.c "$HERE/runtime/hbnf_conf.c" \
     -o conf_test > cc.out 2>&1 \
     && ./conf_test || { head -20 cc.out; false; }
 ) || { echo "e2e: the C entry-point test failed"; rc=1; }
 
 echo "== FFI (C shared lib + ctypes/Fiddle) =="
 ( cd $E
-  cc -shared -fPIC -I"$HERE/runtime" -I"$HERE/tests/bsdinc" server_ffi.c "$HERE/runtime/hbnf_conf.c" -o libhbnfconf.so 2>&1 | head -10
+  cc $HBNF_RT -shared -fPIC -I"$HERE/runtime" -I"$HERE/tests/bsdinc" server_ffi.c "$HERE/runtime/hbnf_conf.c" -o libhbnfconf.so 2>&1 | head -10
   if command -v python3 >/dev/null 2>&1; then
     cp "$HERE/bindings/python/hbnfconf.py" .
     echo "  python:"; LD_LIBRARY_PATH=. python3 hbnfconf.py valid.conf 2>&1 | head -20

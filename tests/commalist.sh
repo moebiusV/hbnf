@@ -4,6 +4,7 @@
 #   HBNF=/path/to/hbnf sh tests/commalist.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d)
@@ -34,6 +35,6 @@ int main(void) {
     return bad != 0;
 }
 EOC
-cc -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -o "$W/cl" "$W/m.c" 2> "$W/cc" \
+cc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -o "$W/cl" "$W/m.c" 2> "$W/cc" \
     || { echo "commalist: FAIL (compile)"; head -5 "$W/cc"; exit 1; }
 if "$W/cl"; then echo "commalist: OK (13 lists accepted, 10 refused)"; else echo "commalist: FAIL"; exit 1; fi

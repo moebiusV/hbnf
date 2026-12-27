@@ -8,7 +8,8 @@ cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 OUT=${1:-cli}
-W=$(mktemp -d)
+mkdir -p tmp
+W=$(mktemp -d "$(pwd)/tmp/gen.XXXXXX")
 trap 'rm -rf "$W"' EXIT
 "$CLI" grammars/hbnf-cli.hbnf --backend=c > "$W/hbnf-cli.c"
 mkdir -p "$OUT"

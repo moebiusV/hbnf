@@ -12,7 +12,7 @@ HBNF ?= ../../hbnf
 VERSION = 0.1
 PARSERS = scheme racket elisp cl
 LINTERS = scope pat lint
-OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) $(addsuffix -lint.o,$(LINTERS)) cli.o cfg.o lsp-json.o stdmeta.o cout.o inflate.o proc.o compiler.o sources.o stdidx.o lsindex.o act.o lsp.o lispfmt.o)
+OBJS = $(addprefix $(BUILD)/,$(addsuffix -fmt.o,$(PARSERS)) $(addsuffix -lint.o,$(LINTERS)) cli.o cfg.o lsp-json.o stdmeta.o cout.o inflate.o proc.o compiler.o sources.o stdidx.o lsindex.o act.o lsp.o lispfmt.o hbnf_skalibs.o)
 # each generated parser is a translation unit of its own, with the names that would clash made different
 CC_GEN = $(CC) $(CFLAGS) -std=gnu11 -D_GNU_SOURCE -w -I. -I$(RUNTIME)
 DISTFILES = configure Makefile README COPYING AUTHORS NEWS ChangeLog INSTALL README.distributions lispfmt.1 lispfmt.yaml.5 lispfmt.c lispfmt.h lsp.c lsp.h lspmsg.h lsindex.c lsindex.h inflate.c inflate.h compiler.c compiler.h proc.c proc.h sources.c sources.h stdidx.c stdidx.h act.c act.h \
@@ -24,6 +24,8 @@ all: $(BUILD)/lispfmt
 
 $(BUILD)/lispfmt: $(OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(OBJS)
+$(BUILD)/hbnf_skalibs.o: $(RUNTIME)/hbnf_skalibs.c $(RUNTIME)/hbnf_skalibs.h
+	$(CC) $(CFLAGS) -std=gnu11 -Wall -c $< -o $@
 $(BUILD)/%-fmt.o: generated/%-fmt.c lispfmt.h
 	$(CC_GEN) -Dparse_text=parse_text_$* -Dparse_text_n=parse_text_n_$* -Dfmt_api=fmt_api_$* -c $< -o $@
 # a linter: its generated parser and lintwrap.c in one unit, the parser's root type found in the parser
@@ -89,7 +91,7 @@ distclean: clean
 dist: $(DISTFILES)
 	rm -rf lispfmt-$(VERSION) && mkdir lispfmt-$(VERSION) lispfmt-$(VERSION)/generated
 	for f in $(DISTFILES); do cp $$f lispfmt-$(VERSION)/$$f; done
-	cp $(RUNTIME)/hbnf_argv.h lispfmt-$(VERSION)/
+	cp $(RUNTIME)/hbnf_argv.h $(RUNTIME)/hbnf_skalibs.c $(RUNTIME)/hbnf_skalibs.h lispfmt-$(VERSION)/
 	tar cf - lispfmt-$(VERSION) | gzip -9 > lispfmt-$(VERSION).tar.gz && rm -rf lispfmt-$(VERSION)
 
 regen-parsers:

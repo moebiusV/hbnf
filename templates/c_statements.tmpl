@@ -68,9 +68,7 @@ typedef struct {
 static void hbnf_src_file(hbnf_src_t *s, FILE *f) {
     memset(s, 0, sizeof *s);
     s->f = f;
-    s->blk = (char *)malloc(HBNF_BLOCK);
-    if (!s->blk)
-        hbnf_oom();
+    s->blk = (char *)hbnf_new(HBNF_BLOCK, 1);
 }
 
 static void hbnf_src_done(hbnf_src_t *s) {
@@ -100,14 +98,8 @@ static int hbnf_getc(hbnf_src_t *s) {
 static void hbnf_ungetc(hbnf_src_t *s, int c) {
     if (c == EOF)
         return;
-    if (s->nback == s->capback) {
-        size_t nc = s->capback ? s->capback * 2 : 64;
-        char *nb = (char *)realloc(s->back, nc);
-        if (!nb)
-            hbnf_oom();
-        s->back = nb;
-        s->capback = nc;
-    }
+    if (s->nback == s->capback)
+        s->back = (char *)hbnf_grow(s->back, &s->capback, s->nback + 1, 1);
     s->back[s->nback++] = (char)c;
 }
 
@@ -118,16 +110,8 @@ typedef struct {
 } hbnf_buf_t;
 
 static void hbnf_buf_grow(hbnf_buf_t *b, size_t n) {
-    if (b->len + n + 1 > b->cap) {
-        size_t nc = b->cap ? b->cap * 2 : 256;
-        char *ns;
-        while (nc < b->len + n + 1)
-            nc *= 2;
-        if (!(ns = (char *)realloc(b->s, nc)))
-            hbnf_oom();
-        b->s = ns;
-        b->cap = nc;
-    }
+    if (b->len + n + 1 > b->cap)
+        b->s = (char *)hbnf_grow(b->s, &b->cap, b->len + n + 1, 1);
 }
 
 static void hbnf_buf_put(hbnf_buf_t *b, int c) {

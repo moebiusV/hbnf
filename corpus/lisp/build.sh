@@ -9,4 +9,4 @@ G=$1; OUT=$2; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 "$CLI" "$G" --backend=c > "$T/p.c"
 root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$T/p.c")
 cat "$T/p.c" corpus/lisp/${3:-rewrite.c} > "$T/all.c"
-cc -std=gnu11 -D_GNU_SOURCE -O2 -w -I runtime -I corpus/lisp "-DOUT_T=$root" "$T/all.c" -o "$OUT"
+cc -std=gnu11 -D_GNU_SOURCE -O2 -w -I runtime -I corpus/lisp "-DOUT_T=$root" "$T/all.c" runtime/hbnf_skalibs.c -o "$OUT"

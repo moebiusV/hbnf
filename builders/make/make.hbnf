@@ -42,6 +42,8 @@ makefile  = "project" "\"" name as P "\"" "version" "\"" version as V "\"" "lang
                HBNF = hbnf
 
                OBJS =
+               # runtime/hbnf_skalibs.c, copied here with its header, when a parser includes it
+               OBJS += $(patsubst %.c,%.o,$(wildcard hbnf_skalibs.c))
 
                all: $(PACKAGE)
 

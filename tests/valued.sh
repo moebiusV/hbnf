@@ -5,6 +5,7 @@
 #   HBNF=/path/to/hbnf sh tests/valued.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
+. tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
@@ -15,7 +16,7 @@ run() {
 	"$CLI" tests/valued/$n.hbnf --backend=c > "$W/$n.c" 2> "$W/$n.err" \
 		|| { echo "valued: FAIL ($n: $(head -c 200 "$W/$n.err"))"; fail=1; cat > /dev/null; return; }
 	cat tests/valued/driver.c >> "$W/$n.c"
-	${CC:-cc} -std=gnu11 -Wall -Werror -Wno-unused-function -o "$W/$n" "$W/$n.c" 2> "$W/cc.err" \
+	${CC:-cc} $HBNF_RT -std=gnu11 -Wall -Werror -Wno-unused-function -o "$W/$n" "$W/$n.c" 2> "$W/cc.err" \
 		|| { echo "valued: FAIL ($n: does not compile: $(head -c 300 "$W/cc.err"))"; fail=1; cat > /dev/null; return; }
 	while IFS== read -r input want; do
 		got=$("$W/$n" "$input")
