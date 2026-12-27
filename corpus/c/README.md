@@ -22,6 +22,13 @@ forms system headers use; `c-words.hbnf` has the tokens as rules of characters. 
 of a small C compiler written in HyperBNF (parse, check, lower, write), and it parses what a C preprocessor
 produces.  The preprocessor is `cpp.hbnf` (below); the tools that scan other people's C can use gcc's (`gcc -E -P`) or this one.
 
+## Pretty-printing
+
+`pp.c` lays out a C99 program on the parser hbnf makes of `c99.hbnf` with `--writer`: the writer prints the
+tree back token by token, and `pp.c` says what goes before each one, from the rule it stands in.  How to
+build it is at the top of the file; `tests/c-pp.sh` checks it.  It reads what the grammar reads, C with no
+preprocessor lines, and comments are not written back.
+
 ## Checked against gcc
 
 - **`tests/c.sh`**: 57 small files, 38 that `gcc -fsyntax-only` accepts and 19 it refuses with a syntax
