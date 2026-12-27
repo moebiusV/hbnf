@@ -13732,6 +13732,10 @@ package body HBNF_Grammar is
    --  The grammars of a parser that switches: 0 is the including grammar, 1 ..
    --  Switch_Count the scopes (`include "f" as x`) in name order.
    function Uses_Switch return Boolean is (Switch_Seen);
+   Ws_Hooks : array (1 .. 16) of Unbounded_String;
+   Ws_Hooked : Natural := 0;
+   function Ws_Hook_Count return Natural is (Ws_Hooked);
+   function Ws_Hook (I : Positive) return String is (To_String (Ws_Hooks (I)));
    function Uses_Facts return Boolean is (Facts_Seen);
    function Uses_Scopes return Boolean is (Scopes_Seen);
    function Uses_Reread return Boolean is (Reread_Seen);
@@ -15989,6 +15993,9 @@ package body HBNF_Grammar is
                   --  parser scans it), even though no pattern names it.
                   if Rules (I).Whitespace /= Null_Unbounded_String then
                      Mark (Rules (I).Whitespace);
+                     for H in 1 .. Ws_Hooked loop       --  and the rules it named, taken out of it
+                        Mark (Ws_Hooks (H));
+                     end loop;
                   end if;
                end if;
                return;
@@ -17280,7 +17287,113 @@ package body HBNF_Grammar is
          end loop;
          return True;
       end Plain_Text;
+
+      --  `ws = 1*( blank | comment | directive )`: an alternative that names a rule of the tree is not scanned; it is
+      --  taken out, and the parser tries it after each run of the others.
+      procedure Split_Whitespace is
+         --  A scanner cannot record or rewrite: a rule that does, itself or by what it names, has to be parsed.
+         --  (Is_Char_Rule would say so too, but not yet: `~x` is still to be made into ranges.)
+         Seen : Name_Sets.Set;
+         function Acts (N : String) return Boolean is
+            function In_Elements (V : Element_Vectors.Vector) return Boolean is
+            begin
+               for E of V loop
+                  case E.Kind is
+                     when Name => if Acts (To_String (E.Name)) then return True; end if;
+                     when Group => if In_Elements (E.Items) then return True; end if;
+                     when Block =>
+                        if E.Op in B_Action | B_Emit | B_Bind | B_Bind_Code | B_Add | B_Remove | B_Fact | B_Fact_Inc
+                                   | B_Exit | B_Reread | B_Switch
+                        then
+                           return True;
+                        end if;
+                     when others => null;
+                  end case;
+               end loop;
+               return False;
+            end In_Elements;
+            J : constant Natural := Index_Of (Rules, N);
+         begin
+            if J = 0 or else Seen.Contains (N) then
+               return False;
+            end if;
+            Seen.Insert (N);
+            return Rules (J).Jet_Code = Null_Unbounded_String and then In_Elements (Rules (J).Pattern);
+         end Acts;
+      begin
+         for Using of Rules loop
+            if Using.Whitespace /= Null_Unbounded_String then
+               declare
+                  J : constant Natural := Index_Of (Rules, To_String (Using.Whitespace));
+               begin
+                  if J /= 0 and then Rules (J).Jet_Code = Null_Unbounded_String
+                    and then Natural (Rules (J).Pattern.Length) >= 1
+                  then
+                     declare
+                        Top    : constant Element_Access := Rules (J).Pattern.First_Element;
+                        Boxed  : constant Boolean := Natural (Rules (J).Pattern.Length) = 1 and then Top.Kind = Group;
+                        From   : constant Element_Vectors.Vector := (if Boxed then Top.Items else Rules (J).Pattern);
+                        Kept   : Element_Vectors.Vector;
+                        Seg    : Element_Vectors.Vector;
+                        Before : constant Natural := Ws_Hooked;
+                        procedure Close is
+                        begin
+                           if Natural (Seg.Length) = 1 and then Seg.First_Element.Kind = Name
+                             and then Seg.First_Element.Min = 1 and then Seg.First_Element.Max = 1
+                           then
+                              declare
+                                 N : constant String := To_String (Seg.First_Element.Name);
+                              begin
+                                 Seen.Clear;
+                                 if Acts (N) then
+                                    if Ws_Hooked = Ws_Hooks'Last then
+                                       Fail ("the white-space rule names more than 16 rules that are parsed");
+                                    end if;
+                                    Ws_Hooked := Ws_Hooked + 1;
+                                    Ws_Hooks (Ws_Hooked) := Seg.First_Element.Name;
+                                    Seg.Clear;
+                                    return;
+                                 end if;
+                              end;
+                           end if;
+                           if not Kept.Is_Empty then
+                              Kept.Append (new Element'(Kind => Alt, Min => 1, Max => 1, others => <>));
+                           end if;
+                           for E of Seg loop
+                              Kept.Append (E);
+                           end loop;
+                           Seg.Clear;
+                        end Close;
+                     begin
+                        for E of From loop
+                           if E.Kind = Alt then
+                              Close;
+                           else
+                              Seg.Append (E);
+                           end if;
+                        end loop;
+                        Close;
+                        if Ws_Hooked > Before then
+                           if Kept.Is_Empty then
+                              Fail ("the white-space rule `" & To_String (Using.Whitespace)
+                                    & "` needs an alternative of characters beside the rules it names");
+                           end if;
+                           if Boxed then
+                              Top.Items := Kept;
+                           else
+                              Rules (J).Pattern := Kept;
+                           end if;
+                        end if;
+                     end;
+                  end if;
+               end;
+               exit;
+            end if;
+         end loop;
+      end Split_Whitespace;
    begin
+      Ws_Hooked := 0;
+      Split_Whitespace;
       --  what `phrase` names must be a rule that skips white space and is parsed
       for N of Phrase_Bases loop
          declare

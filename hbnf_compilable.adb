@@ -1962,6 +1962,12 @@ package body HBNF_Compilable is
          end if;
       end loop;
 
+      if HBNF_Grammar.Ws_Hook_Count > 0 and then Backend /= "c" then
+         raise Parse_Error with
+           "the white-space rule names `" & HBNF_Grammar.Ws_Hook (1) & "`, a rule that is parsed: only the C backend "
+           & "runs a rule where white space is skipped";
+      end if;
+
       --  The parser skips the whitespace rule by running a scanner over it,
       --  so it must be one: text, in a rule of characters (or a scanner action).
       --  Anything else would leave the parser calling a scanner that is not there.

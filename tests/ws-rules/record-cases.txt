@@ -1,0 +1,4 @@
+ok	#def a\na=1;
+ok	#def a\n#def b a=1; #def c\nb = 2; c=#def d\n3;
+refused	a=1;
+refused	#def a\nb=1;

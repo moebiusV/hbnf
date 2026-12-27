@@ -11841,6 +11841,26 @@ Plain_Scope;
                Append (Ws_Skip, "}" & LF & LF);
             end;
          end if;
+         if HBNF_Grammar.Ws_Hook_Count > 0 then
+            if HBNF_Grammar.Uses_Switch then
+               raise HBNF_Grammar.Parse_Error with
+                 "a white-space rule that names rules to parse is not built for a grammar that switches";
+            end if;
+            declare
+               Seg : Unbounded_String := To_Unbounded_String (Slice (Ws_Skip, Ws_Mark + 1, Length (Ws_Skip)));
+               At_Call : Natural;
+            begin
+               Delete (Ws_Skip, Ws_Mark + 1, Length (Ws_Skip));
+               loop
+                  At_Call := Index (Seg, " skip_ws(parser_t *p)");
+                  exit when At_Call = 0;
+                  Replace_Slice (Seg, At_Call, At_Call + 8, " skip_ws_chars(");
+               end loop;
+               Append (Ws_Skip, To_String (Seg));
+               Append (Ws_Skip, "static void skip_ws_rules(parser_t *p);" & LF
+                 & "static inline void skip_ws(parser_t *p) { skip_ws_rules(p); }" & LF & LF);
+            end;
+         end if;
          if HBNF_Grammar.Uses_Switch then
             --  This grammar's own skip, under names of its own; skip_ws below picks one.
             declare
@@ -12034,6 +12054,57 @@ Plain_Scope;
                  & "}" & LF);
             end;
          end if;
+      end if;
+      --  The rules the white-space rule names are tried where white space is skipped, one after another until none
+      --  matches.  While one runs nothing is skipped (it reads its own blanks).  One that asks for a rewrite (`=>`) has
+      --  it made at once: it stands at or after all that has been read.
+      if HBNF_Grammar.Ws_Hook_Count > 0 then
+         Append (Res, "static int hbnf_in_ws;" & LF
+           & "static size_t hbnf_no_rule_at, hbnf_no_rule_len;   /* where none matched, +1 */" & LF
+           & "static void skip_ws_rules(parser_t *p) {" & LF
+           & "    if (hbnf_in_ws) return;" & LF
+           & "    for (;;) {" & LF
+           & "        skip_ws_chars(p);" & LF
+           & "        if (p->pos >= p->len || (hbnf_no_rule_at == p->pos + 1 && hbnf_no_rule_len == p->len)) return;" & LF
+           & (if HBNF_Grammar.Uses_Reread then "        if (hbnf_rr) return;" & LF else "")
+           & "        parser_t was = *p;" & LF
+           & (if HBNF_Grammar.Uses_Reread then "        unsigned made_ = hbnf_rr_n;" & LF else "")
+           & "        hbnf_in_ws = 1;" & LF
+           --  white space that does not match is no failure of the parse: its rules record none
+           & "        int quiet_ = p->quiet;" & LF);
+         for H in 1 .. HBNF_Grammar.Ws_Hook_Count loop
+            for I in 1 .. Natural (Rules.Length) loop
+               if To_String (Rules (I).Name) = HBNF_Grammar.Ws_Hook (H) then
+                  declare
+                     T     : constant String := Out_Type (I);       --  `TYPE *out`
+                     Star  : constant Natural := Ada.Strings.Fixed.Index (T, "*", Ada.Strings.Backward);
+                  begin
+                     Append (Res, "        p->quiet = 1;" & LF
+                       & "        { " & T (T'First .. Star - 1) & " got_;  memset(&got_, 0, sizeof got_);" & LF
+                       & "          if (parse_rule_" & C_Name (HBNF_Grammar.Ws_Hook (H))
+                       & "(p, &got_) && p->pos > was.pos) { hbnf_in_ws = 0;  p->quiet = quiet_; continue; } }" & LF);
+                     if HBNF_Grammar.Uses_Reread then
+                        Append (Res, "        if (hbnf_rr) {" & LF
+                          & "            p->text = hbnf_splice2(p->text, hbnf_rr_len0, 1);  p->len = hbnf_rr_nlen;" & LF
+                          & "            p->pos = hbnf_rr_s;  p->wc_n = 0;  p->ws_at1 = 0;  p->ws_len1 = 0;  hbnf_no_rule_at = 0;" & LF
+                          & "            hbnf_in_ws = 0;  p->quiet = quiet_;  continue;" & LF
+                          & "        }" & LF);
+                     end if;
+                     if HBNF_Grammar.Uses_Reread then
+                        --  a rule's own wrapper may have made the rewrite: the text is the new one then
+                        Append (Res, "        if (hbnf_rr_n != made_) { p->pos = was.pos;  p->wc_n = 0;  p->ws_at1 = 0;  p->ws_len1 = 0;"
+                          & "  hbnf_no_rule_at = 0;  hbnf_in_ws = 0;  p->quiet = quiet_;  continue; }" & LF);
+                     end if;
+                     Append (Res, "        *p = was;" & LF);
+                  end;
+               end if;
+            end loop;
+         end loop;
+         Append (Res, "        hbnf_in_ws = 0;" & LF
+           & "        hbnf_no_rule_at = p->pos + 1;  hbnf_no_rule_len = p->len;" & LF
+           & "        return;" & LF
+           & "    }" & LF
+           & "}" & LF & LF);
       end if;
       if HBNF_Grammar.Uses_Frames then
          Append (Res, HBNF_Template.Get ("c_frames"));
@@ -12521,7 +12592,7 @@ Plain_Scope;
            & " size_t *err_line, size_t *err_col) {");
          Append (Res, LF);
          Append (Res, (if HBNF_Grammar.Uses_Reread then "    hbnf_reread_clear();  hbnf_text0 = text;" & LF else "")
-           & (if Ctx_On then "    hbnf_ctx_clear();" & LF else "")
+           & (if Ctx_On then "    hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "    hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
            & (if HBNF_Grammar.Uses_Frames
               then "    hbnf_fsp = 0; hbnf_fb = 0;"
                    & (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0
@@ -12596,7 +12667,7 @@ Plain_Scope;
               & "        int q_ = p.quiet;" & LF
               & "        hbnf_rr_work += hbnf_rr_len0;   /* what a rewind reads again */" & LF
               & "        text = hbnf_splice(p.text, hbnf_rr_len0);  len = hbnf_rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */" & LF
-              & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "")
+              & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "        hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
               & (if HBNF_Grammar.Uses_Frames
                  then "        hbnf_fsp = 0; hbnf_fb = 0;"
                       & (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0
@@ -12610,7 +12681,7 @@ Plain_Scope;
               & "    }" & LF
               & "    if (p.quiet) {" & LF
               & "        hbnf_reread_clear();   /* the rewrites of the first pass are made again by the second */" & LF
-              & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "")
+              & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "        hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
               & (if HBNF_Grammar.Uses_Frames
                  then "        hbnf_fsp = 0; hbnf_fb = 0;"
                       & (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0
@@ -12626,7 +12697,7 @@ Plain_Scope;
          else
          Append (Res, "fail_:" & LF
            & "    if (p.quiet) {" & LF
-           & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "")
+           & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "        hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
            & (if HBNF_Grammar.Uses_Frames
               then "        hbnf_fsp = 0; hbnf_fb = 0;"
                    & (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0

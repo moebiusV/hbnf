@@ -243,6 +243,11 @@ package HBNF_Grammar is
    function Uses_Tree return Boolean;
    --  The first rule whose `->` or `->>` tags something that one of them rewrites, "" when none does: the tag holds the rewritten text.
    function Nested_Rewrite_Rule return String;
+
+   --  The alternatives of the white-space rule that are not rules of characters: rules that are parsed, not scanned,
+   --  where white space is skipped (a preprocessor's directives).  They are taken out of the white-space rule.
+   function Ws_Hook_Count return Natural;
+   function Ws_Hook (I : Positive) return String;
    --  The condition of `x where (col ...)` written in a backend's language (Lang: c, rust, zig or ada) on `c_`, the column.
    function Col_Condition_Text (S : String; Lang : String) return String;
    function Uses_Switch return Boolean;

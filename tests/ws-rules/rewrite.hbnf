@@ -1,0 +1,12 @@
+prefix none
+whitespace ws
+context defs
+root = *item
+item = name in defs "=" num ";"
+ws = 1*( " " | 0x0A | def | inc | off )
+def = "#def" *W name %bind defs += name
+inc = "#inc" => "#def z z=5; "
+off = "#off" *~0x23 "#on" [ *~0x21 "!" ] => ""     ; the part in brackets reads to the end of the input and fails
+W = " "
+name = 1*0x61..0x7A
+num = 1*0x30..0x39

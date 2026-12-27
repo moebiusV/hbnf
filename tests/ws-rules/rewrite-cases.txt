@@ -1,0 +1,7 @@
+ok	#inc\nz=6;
+ok	#def a\n a=1; #inc a=2; z=3;
+ok	#off x=1; junk #on #def q\nq=1;
+ok	#inc #inc z=1; #off y #on z=2;
+refused	z=1;
+refused	#def a a=1; #off unterminated
+1:21	#def a #off y #on a 1; more text after it

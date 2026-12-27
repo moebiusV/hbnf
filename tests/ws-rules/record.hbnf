@@ -1,0 +1,10 @@
+prefix none
+whitespace ws
+context defs
+root = *item
+item = name in defs "=" num ";"
+ws = 1*( " " | 0x0A | hook )
+hook = "#def" *W name %bind defs += name
+W = " "
+name = 1*0x61..0x7A
+num = 1*0x30..0x39
