@@ -794,25 +794,22 @@ static char *rs_wcall(const char *s, size_t n) {
     free(key.s); free(name);
     return t.s;
 }
-/* a name repeated or optional */
-static char *rs_wfor(const char *s, size_t n) {
-    char *name = rs_dup(s, n);
-    rs_text t = { 0, 0, 0 }, expr = { 0, 0, 0 };
-    rs_accessor(&expr, name);
-    rs_adds(&t, "(for"); rs_quote(&t, expr.s); rs_adds(&t, " ");
-    rs_val(&t, name, "(*e_)", rs_cur.gap); rs_adds(&t, ")");
-    free(expr.s); free(name);
-    return t.s;
-}
-static char *rs_wlit(const char *op, const char *s, size_t n) {
+static char *rs_gap(const char *s, size_t n) { (void)s; (void)n; return strdup(rs_cur.gap); }
+static char *rs_rq(const char *s, size_t n) {     /* the string token as Rust has it, escaped for the IR */
     char *raw = rs_unquote(s, n);
     rs_text t = { 0, 0, 0 };
-    rs_adds(&t, op); rs_adds(&t, rs_cur.gap); rs_quote_rust(&t, raw); rs_adds(&t, ")");
+    rs_quote_rust(&t, raw);
     free(raw);
     return t.s;
 }
-static char *rs_lit1(const char *s, size_t n) { return rs_wlit("(lit ", s, n); }
-static char *rs_lit0(const char *s, size_t n) { return rs_wlit("(olit ", s, n); }
+static char *rs_acc(const char *s, size_t n) {     /* ` "n.field"` */
+    char *name = rs_dup(s, n);
+    rs_text t = { 0, 0, 0 }, expr = { 0, 0, 0 };
+    rs_accessor(&expr, name);
+    rs_quote(&t, expr.s);
+    free(expr.s); free(name);
+    return t.s;
+}
 /* `x as K`: how x is written, for the `$K` that writes it again */
 static char *rs_was(const char *s, size_t n) {
     char *tag = rs_unquote(s, n);
@@ -837,19 +834,13 @@ static char *rs_wsame(const char *s, size_t n, const char *sep, size_t sn) {
     return t.s;
 }
 static char *rs_wsame1(const char *s, size_t n) { return rs_wsame(s, n, 0, 0); }
-/* one alternative of the rule, numbered from 1 */
-static char *rs_warm(const char *s, size_t n) {
-    rs_text t = { 0, 0, 0 };
-    char num[24];
-    snprintf(num, sizeof num, "(arm %d ", ++rs_cur.branch);
-    rs_adds(&t, num); rs_add(&t, s, n); rs_adds(&t, ")");
-    return t.s;
-}
-static char *rs_wmatch(const char *s, size_t n) {
+static char *rs_armno(const char *s, size_t n) { char num[24]; (void)s; (void)n; snprintf(num, sizeof num, "%d", ++rs_cur.branch); return strdup(num); }
+static char *rs_alt_of(const char *s, size_t n) {   /* ` "n._alt"` */
     rs_text t = { 0, 0, 0 }, expr = { 0, 0, 0 };
+    (void)s; (void)n;
     rs_accessor(&expr, 0);
     rs_adds(&expr, "_alt");
-    rs_adds(&t, "(match"); rs_quote(&t, expr.s); rs_adds(&t, " "); rs_add(&t, s, n); rs_adds(&t, ")");
+    rs_quote(&t, expr.s);
     free(expr.s);
     return t.s;
 }
@@ -13085,7 +13076,11 @@ static inline bool parse_body_wchoice(parser_t *p, wchoice_t *out) {
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { free_wchoice_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_A_57, cl_A_57); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_wmatch (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, "(match", 6);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_A_57, cl_A_57); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_alt_of (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, " ", 1);
+    hbnf_sb_rw (&sb_, p, p->text + cp_A_57, cl_A_57);
+    hbnf_sb_add (&sb_, ")", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -13146,7 +13141,11 @@ static inline bool parse_body_warm(parser_t *p, warm_t *out) {
     if (!parse_rule_wseq(p, &r.wseq)) { free_warm_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     { size_t k_ = p->pos, st_ = es58_2; p->pos = es58_2; skip_ws(p); st_ = p->pos; p->pos = k_; cp_S_58 = st_;  cl_S_58 = k_ - st_; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_58, cl_S_58); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_warm (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, "(arm ", 5);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_S_58, cl_S_58); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_armno (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, " ", 1);
+    hbnf_sb_rw (&sb_, p, p->text + cp_S_58, cl_S_58);
+    hbnf_sb_add (&sb_, ")", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -13300,7 +13299,10 @@ static inline bool parse_body_witem(parser_t *p, witem_t *out) {
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { goto sfail_r1_1; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_L_63, cl_L_63); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_lit1 (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, "(lit ", 5);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_L_63, cl_L_63); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_gap (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_L_63, cl_L_63); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_rq (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ")", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -13410,7 +13412,10 @@ sfail_r1_2:
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { goto sfail_r3_1; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_L_67, cl_L_67); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_lit0 (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, "(olit ", 6);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_L_67, cl_L_67); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_gap (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_L_67, cl_L_67); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_rq (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, ")", 1);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -13459,7 +13464,14 @@ sfail_r3_1:
     skip_ws(p);
     if (!expect_lit(p, ")", 1)) { goto sfail_r2_1; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_N_68, cl_N_68); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_wfor (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, "(for", 4);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_N_68, cl_N_68); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_acc (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, " (val ", 6);
+    hbnf_sb_rw (&sb_, p, p->text + cp_N_68, cl_N_68);
+    hbnf_sb_add (&sb_, " \"(*e_)\"", 8);
+    hbnf_sb_add (&sb_, " ", 1);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_N_68, cl_N_68); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_gap (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
+    hbnf_sb_add (&sb_, "))", 2);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
