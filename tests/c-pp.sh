@@ -33,5 +33,12 @@ for t in layout comments; do
 	"$W/pp" tests/c-pp/$t.c > "$W/out.c" && cmp -s "$W/out.c" tests/c-pp/$t.expected \
 		|| { echo "c-pp: FAIL (tests/c-pp/$t.c is not laid out as $t.expected)"; diff tests/c-pp/$t.expected "$W/out.c" | head; fail=1; }
 done
+# a header's type name is known, another one only with -T; the line of an error is the program's
+printf '#include <stdio.h>\nsize_t n(FILE *f, my_t m)\n{\n    return (size_t)m;\n}\n' > "$W/h.c"
+"$W/pp" -c -T my_t "$W/h.c" > "$W/out.c" 2> "$W/err" && cmp -s "$W/h.c" "$W/out.c" \
+	|| { echo "c-pp: FAIL (header type names: $(head -c 300 "$W/err"))"; fail=1; }
+if "$W/pp" "$W/h.c" > "$W/out.c" 2> "$W/err" || ! grep -q ' 2:' "$W/err" || [ -s "$W/out.c" ]; then
+	echo "c-pp: FAIL (an unknown type name is not refused at its line: $(head -c 200 "$W/err"))"; fail=1
+fi
 [ "$fail" = 0 ] && echo "c-pp: PASS ($n programs and the layout)"
 exit "$fail"

@@ -2,7 +2,7 @@
  *
  *   hbnf corpus/c/c99.hbnf --backend=c --writer --ast > c99.c
  *   cc -include c99.c -o cpp99 corpus/c/pp.c          (or: sh tests/c-pp.sh)
- *   ./cpp99 program.c > pretty.c
+ *   ./cpp99 [-T name]... program.c > pretty.c
  *
  * The parser reads the program into a tree and the generated writer prints the
  * tree back, token by token.  All this file does is say what goes before each
@@ -22,8 +22,10 @@
  * token written not be the source's next, nothing is printed: nothing is lost
  * silently.
  *
- * The program is read as it stands, not preprocessed: #include is not followed,
- * so a type a header declares is not known, and macros are not expanded.
+ * The program is read as it stands, not preprocessed: #include is not followed
+ * and macros are not expanded.  The type names of the standard headers, and a few
+ * of POSIX, are known all the same (header_types below); -T name makes another
+ * one known.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,6 +54,7 @@ typedef struct {
     char *buf;                      /* what goes before a token, when there are comments */
     size_t len, cap;
     int lost;                       /* a token written was not the source's next */
+    int started;                    /* something is written */
 } pp_t;
 
 static int is(const char *a, const char *b) { return strcmp(a, b) == 0; }
@@ -252,7 +255,7 @@ static int comments(pp_t *p, int depth, int glued, int blank, int *lines) {
     p->len = 0;
     while (trivia(&p->src, &at, &n, lines)) {
         int own = *lines > 0 || *at == '#';
-        if (own && (p->prev[0] || any)) {       /* the blank line of the layout goes above the first of them */
+        if (own && (p->started || any)) {       /* the blank line of the layout goes above the first of them */
             puts_(p, line(p, *lines > 1 || blank, *at == '#' ? 0 : depth));
             blank = 0;
         }
@@ -279,6 +282,7 @@ static const char *layout(void *ctx, int ev, const char *s) {
     if (*sep == '\n' && !is(s, "}") && !is(s, "{")) cdepth = (int)strspn(sep + strspn(sep, "\n"), " ") / 4;
     else cdepth = is(s, "{") || is(s, "}") ? depth : p->depth;
     any = comments(p, cdepth, (glued && !brace) || first, sep[0] == '\n' && sep[1] == '\n', &lines);
+    p->started = 1;
     n = strlen(s);
     if (strncmp(p->src, s, n) != 0) p->lost = 1;
     else p->src += n;
@@ -311,6 +315,36 @@ static char *slurp(FILE *f) {
     return b;
 }
 
+/* ---- the type names of headers not read ---------------------------------------- */
+
+static const char header_types[] =
+    "size_t ssize_t ptrdiff_t wchar_t wint_t wctype_t wctrans_t mbstate_t bool "
+    "int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t "
+    "int_least8_t int_least16_t int_least32_t int_least64_t uint_least8_t uint_least16_t uint_least32_t uint_least64_t "
+    "int_fast8_t int_fast16_t int_fast32_t int_fast64_t uint_fast8_t uint_fast16_t uint_fast32_t uint_fast64_t "
+    "intptr_t uintptr_t intmax_t uintmax_t imaxdiv_t div_t ldiv_t lldiv_t float_t double_t fenv_t fexcept_t "
+    "FILE fpos_t va_list jmp_buf sig_atomic_t time_t clock_t off_t pid_t uid_t gid_t mode_t ";
+
+/* They are made known to the parser by declarations in front of the program, on its first line so that the line numbers
+   stay; pretty takes the declarations out of the tree again. */
+static char *prelude;
+static size_t prelude_len, prelude_decls;
+
+static void declare(const char *name, size_t n) {
+    prelude = realloc(prelude, prelude_len + n + 16);
+    if (!prelude) exit(2);
+    prelude_len += (size_t)sprintf(prelude + prelude_len, "typedef int %.*s;", (int)n, name);
+    prelude_decls++;
+}
+
+static int is_name(const char *s) {
+    size_t i;
+    for (i = 0; s[i]; i++)
+        if (!(s[i] == '_' || (s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || (i && s[i] >= '0' && s[i] <= '9')))
+            return 0;
+    return i > 0;
+}
+
 /* Parse text and write it as the printer lays it out; NULL when it does not parse. */
 static char *pretty(const char *text, char *err, size_t errlen) {
     static struct translation_unit_list tree;
@@ -318,8 +352,14 @@ static char *pretty(const char *text, char *err, size_t errlen) {
     char *out;
     pp_t st;
 
+    size_t len = strlen(text), k;
+    char *full = malloc(prelude_len + len + 1);
+    if (!full) exit(2);
+    memcpy(full, prelude, prelude_len);
+    memcpy(full + prelude_len, text, len + 1);
     memset(&tree, 0, sizeof tree);
-    if (!parse_text(text, &tree, err, errlen, &line_, &col)) return NULL;
+    if (!parse_text(full, &tree, err, errlen, &line_, &col)) return NULL;
+    for (k = 0; k < prelude_decls && tree.head; k++) tree.head = tree.head->_link;
     hbnf_write_layout = layout;
     hbnf_write_layout_ctx = &st;
     memset(&st, 0, sizeof st);                 /* the first pass measures, the second writes */
@@ -337,7 +377,7 @@ static char *pretty(const char *text, char *err, size_t errlen) {
     /* the comments after the last token, and the end of the last line */
     {
         int lines;
-        if (n) strcpy(st.prev, ";");
+        st.started = n != 0;
         comments(&st, 0, n == 0, 0, &lines);
     }
     if (st.lost || *st.src) {
@@ -356,11 +396,15 @@ int main(int argc, char **argv) {
     char err[512], *a, *b;
     FILE *f = stdin;
     int check = 0, i;
-    const char *path = NULL;
+    const char *path = NULL, *t;
 
+    for (t = header_types; *t; t += strcspn(t, " ") + 1) declare(t, strcspn(t, " "));
     for (i = 1; i < argc; i++) {
         if (is(argv[i], "-c")) check = 1;           /* print it twice over, as a test */
-        else path = argv[i];
+        else if (is(argv[i], "-T") && i + 1 < argc) {
+            if (!is_name(argv[++i])) { fprintf(stderr, "pp: -T wants a name, not %s\n", argv[i]); return 2; }
+            declare(argv[i], strlen(argv[i]));
+        } else path = argv[i];
     }
     if (path) {
         f = fopen(path, "rb");
