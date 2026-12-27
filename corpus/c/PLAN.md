@@ -16,6 +16,7 @@
 
 - [ ] **Every C grammar includes the preprocessor.** `cpp` passes its AST directly down to the C parser: one program, no text handed between two passes, as the first C compiler had its preprocessor inside one binary.
 - [ ] **The preprocessor and the parser play tag** (the author, 2026-12-23): control passes back and forth between them and they operate as one unified grammar. The preprocessor may be written as its own grammar and included in the C grammar, if that is easier.
+- [ ] **The merged grammar round trips** (the author, 2026-12-26): pretty-printing a source file gives back that file, laid out, with its `#include` and `#define` lines, its macro uses and the branches not taken as written; the expansion is for the parser to read, not for the printer.  Not built: `cpp.hbnf` yields expanded text, and `pp.c` reads C unpreprocessed, keeping `#` lines and comments.
 - [ ] **A matching preprocessor for each C version:** `c79`, `c89`, `c99`, `pcc99`, `gnu99`, `c11`, and `c17` and `c23` when written, each get their own `cpp`.
 - [ ] **Cut `cpp.hbnf` down with the rewrite rules.** Interleaving native code and grammar rules is the intended use; the measure is total lines.
 - [ ] **Tables do not count toward the line limit.** `cpp-gnu.hbnf` is mostly constants and defines a compiler brings with it (predefined macros, the `__has_*` answers).
