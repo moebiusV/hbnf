@@ -1433,9 +1433,13 @@ static void hbnf_hide_move(const char *text, size_t s, size_t e, size_t tn, int 
 }
 /* the texts a continuing rewrite left behind: what was read from them (the strings of the tree) stays valid until the next parse */
 static char **hbnf_keep;  static size_t hbnf_nkeep, hbnf_capkeep;
+/* what hbnf_walk answered, kept (below) */
+typedef struct { size_t at, nlog, pos, line, incoff; const char *inc, *src; int made; } hbnf_walk_t;   /* at: the place + 1, 0 for none */
+static hbnf_walk_t hbnf_walks[8192];
 static void hbnf_reread_clear(void) {
     size_t i;
     hbnf_ncp_new = 0;  hbnf_ncp_now = 0;
+    memset(hbnf_walks, 0, sizeof hbnf_walks);      /* another text */
     for (i = 0; i < hbnf_nsrcs; i++) free(hbnf_srcs[i]);
     hbnf_nlines = 0;  hbnf_nsrcs = 0;  hbnf_cur_slice = hbnf_rr_slice = NULL;  hbnf_cur_map = hbnf_rr_map = NULL;  hbnf_cur_nmap = hbnf_rr_nmap = 0;  hbnf_cur_file = hbnf_cur_src = hbnf_rr_file = hbnf_rr_src = NULL;
     for (i = 0; i < hbnf_nkeep; i++) free(hbnf_keep[i]);
@@ -1482,7 +1486,8 @@ static void hbnf_line_add(size_t ps, size_t no, const char *file) {
 }
 /* where the place s of the text being read stands in the text the user wrote; *inc is the file and *line the line in it when it is in the text of an
    included file (then the result is not an offset) */
-static size_t hbnf_walk(const char *s, const char **inc, size_t *line, size_t *incoff, int *made) {
+static const char *hbnf_walk_src;              /* the contents of the included file the last walk ended in */
+static size_t hbnf_walk_log(const char *s, const char **inc, size_t *line, size_t *incoff, int *made) {
     const char *base = hbnf_rr_n ? hbnf_rr_buf : hbnf_text0;
     size_t pos, i = hbnf_rr_nlog, j;
     *inc = NULL;  *line = 1;  *incoff = 0;  *made = 0;
@@ -1497,7 +1502,7 @@ static size_t hbnf_walk(const char *s, const char **inc, size_t *line, size_t *i
                 if (r->map) for (q = 0; q < r->nmap; q++) if (r->map[2 * q] <= k) extra += r->map[2 * q + 1];   /* splices taken out of it: back to the file as it is */
                 k += extra;
                 for (j = 0; j < k && r->src[j]; j++) if (r->src[j] == '\n') (*line)++;
-                *inc = r->file;  *incoff = k;
+                *inc = r->file;  *incoff = k;  hbnf_walk_src = r->src;
                 return pos;
             }
             if (r->map) {                                   /* text was taken out of it here and there: a place is where it was, plus that */
@@ -1511,6 +1516,23 @@ static size_t hbnf_walk(const char *s, const char **inc, size_t *line, size_t *i
         }
     }
     return pos;
+}
+/* A walk goes through the whole log of rewrites, and a parser that backtracks asks about the same places again and again: the answers are kept.
+   One holds while nothing more is rewritten. */
+static size_t hbnf_walk(const char *s, const char **inc, size_t *line, size_t *incoff, int *made) {
+    const char *base = hbnf_rr_n ? hbnf_rr_buf : hbnf_text0;
+    size_t at;
+    hbnf_walk_t *c;
+    if (!base || s < base) return hbnf_walk_log(s, inc, line, incoff, made);
+    at = (size_t)(s - base);  c = &hbnf_walks[at & 8191];
+    if (c->at != at + 1 || c->nlog != hbnf_rr_nlog) {
+        hbnf_walk_src = NULL;
+        c->pos = hbnf_walk_log(s, &c->inc, &c->line, &c->incoff, &c->made);
+        c->src = hbnf_walk_src;  c->at = at + 1;  c->nlog = hbnf_rr_nlog;
+    }
+    hbnf_walk_src = c->src;
+    *inc = c->inc;  *line = c->line;  *incoff = c->incoff;  *made = c->made;
+    return c->pos;
 }
 /* For writing a program back as it was written: the text the tree was read from, and where its n bytes at `at` stand in the text the user gave.
    0: they are an included file's, or were put in front of the text; 1: *from .. *to are those bytes; 2: a rewrite made them (a macro's expansion),
@@ -1564,14 +1586,14 @@ static size_t hbnf_orig_offset(const char *s) { const char *f; size_t l, o; int 
    it stood in the text the user wrote (or in the included file it came from): after `EMPTY`, a `#` is still where it was.  What a macro made (a
    name that `hiding` hid) is no start of a line, and what another rewrite put back is judged by the text as it is now. */
 static int hbnf_orig_bol(const char *s) {
-    const char *f, *src = NULL, *base = hbnf_rr_n ? hbnf_rr_buf : hbnf_text0;
-    size_t line, off, pos, i = hbnf_rr_nlog;
+    const char *f, *src, *base = hbnf_rr_n ? hbnf_rr_buf : hbnf_text0;
+    size_t line, off, pos;
     int made;
     pos = hbnf_walk(s, &f, &line, &off, &made);
     if (made == 2) return 0;
     if (made == 1 || !hbnf_text0) return s == base || s[-1] == '\n' || s[-1] == '\r';
     if (f) {
-        while (i > 0) { const hbnf_rr_rec *r = &hbnf_rr_log[--i]; if (r->file == f) { src = r->src;  break; } }
+        src = hbnf_walk_src;
         return !src || off == 0 || src[off - 1] == '\n' || src[off - 1] == '\r';
     }
     return pos == 0 || hbnf_text0[pos - 1] == '\n' || hbnf_text0[pos - 1] == '\r';
