@@ -269,14 +269,11 @@ static int cpp_truth(const char *s, size_t n) {
 }
 static char *cpp_dup(const char *s, size_t n) { char *r = (char *)malloc(n + 1); memcpy(r, s, n); r[n] = 0; return r; }
 /* `#if e` a `#else` b: the text of the branch that is taken (an expression that is none leaves an #error, as a compiler stops) */
-static void hbnf_slice_of(const char *s);   /* the runtime of the rewrites */
-static char *cpp_pick(const char *e, size_t en, const char *a, size_t an, const char *b, size_t bn) {
-    int t = cpp_truth(e, en);
-    if (t < 0) return cpp_dup("#error invalid #if expression\n", 30);
-    if (t ? an : bn) hbnf_slice_of(t ? a : b);   /* a place in the group that is kept is still that place of the file */
-    return t ? cpp_dup(a, an) : cpp_dup(b, bn);
+static char *cpp_if(const char *e, size_t n) {
+    int t = cpp_truth(e, n);
+    if (t < 0) return cpp_dup("#error invalid #if expression\n#if 0", 35);   /* and it is false, as gcc takes it */
+    return cpp_dup(t ? "#if 1" : "#if 0", 5);
 }
-static char *cpp_pick1(const char *e, size_t en, const char *a, size_t an) { return cpp_pick(e, en, a, an, "", 0); }
 /* `__LINE__` and `__FILE__`, and `#include`.  The line is that of the place in the text the user wrote (the macro call a place came from, for text
    a macro made; for the text of an included file, the line in that file); the file is the name the host put in cpp_file before it called
    parse_text, or the path of the included file.  `#include "x"` looks in the directory of each file read so far, the newest first (the first
@@ -1047,30 +1044,28 @@ line-text  = %scan{
 }
 empty      = *"\001"
 
-; a conditional group is replaced by the branch that is taken
-cond = cond-true | cond-false | cond-expr
-cond-true  = HASH *W true-guard line-end *item as A [ *W HASH *W "else" line-end skip-group ] *W HASH *W "endif" line-end    => A
-cond-false = HASH *W false-guard line-end skip-group *W HASH *W "else" line-end *item as A *W HASH *W "endif" line-end       => A
+; A conditional is taken apart where it stands, so what is kept keeps its place.  A group that is taken replaces the whole of it.
+; A false group with an `#elif` after it goes, with the `el`: what is left is an `#if`.  An `#if` that no guard reads has its line
+; made `#if 1` or `#if 0` (cpp_if).
+cond = cond-true | cond-false | cond-if
+cond-true  = HASH *W true-guard line-end *item as A [ *W HASH *W "else" line-end skip-group | elifs ] *W HASH *W "endif" line-end   => A
+cond-false = HASH *W false-guard line-end skip-group *W HASH *W el &if-word                                                  => "#"
+           | HASH *W false-guard line-end skip-group *W HASH *W "else" line-end *item as A *W HASH *W "endif" line-end       => A
            | HASH *W false-guard line-end skip-group *W HASH *W "endif" line-end                                          => ""
+elifs      = *W HASH *W "elif" !name-char rest-of-line chain
+el         = 0x65 0x6C                  ; the `el` of `elif`, which a quoted word would not match inside it
+if-word    = "if" !name-char
 true-guard  = "ifdef" 1*W name in defs | "ifndef" 1*W name not in defs | "if" 1*W "1" !name-char
             | "if" 1*W "defined" *HB ( "(" *HB name in defs *HB ")" | name in defs )
             | "if" 1*W "!" *HB "defined" *HB ( "(" *HB name not in defs *HB ")" | name not in defs )
 false-guard = "ifdef" 1*W name not in defs | "ifndef" 1*W name in defs | "if" 1*W "0" !name-char
             | "if" 1*W "defined" *HB ( "(" *HB name not in defs *HB ")" | name not in defs )
             | "if" 1*W "!" *HB "defined" *HB ( "(" *HB name in defs *HB ")" | name in defs )
-; `#if` and `#elif` with an expression.  The expression is read as text that is expanded as it goes (a macro is a use like any other, and
-; `defined X` and `defined(X)` are made 1 or 0 where they stand), and cpp_pick evaluates what is left; the branches are read raw, so what a
-; branch that is not taken holds (a #define, a stray quote) has no effect, and the branch that is taken is read again as text.  An `#elif`
-; is an `#else` and an `#if` (the groups after it, to the `#endif`, are read as one, `chain`).
-cond-expr = cond-elif | cond-elif-def | cond-else | cond-plain
-cond-plain = HASH *W "if" !name-char expr-text as E line-end skip-group as A *W HASH *W "endif" line-end                                               => cpp_pick1(E, A)
-cond-else  = HASH *W "if" !name-char expr-text as E line-end skip-group as A *W HASH *W "else" line-end skip-group as B *W HASH *W "endif" line-end     => cpp_pick(E, A, B)
-cond-elif  = HASH *W "if" !name-char expr-text as E line-end skip-group as A *W HASH *W "elif" !name-char expr-text as F line-end chain as R *W HASH *W "endif" line-end
-                => "#if " E "\n" A "#else\n#if " F "\n" R "#endif\n#endif\n"
-cond-elif-def = HASH *W ( "ifdef" 1*W name as N line-end skip-group as A *W HASH *W "elif" !name-char expr-text as F line-end chain as R *W HASH *W "endif" line-end
-                => "#if defined(" N ")\n" A "#else\n#if " F "\n" R "#endif\n#endif\n" )
-              | HASH *W "ifndef" 1*W name as N line-end skip-group as A *W HASH *W "elif" !name-char expr-text as F line-end chain as R *W HASH *W "endif" line-end
-                => "#if !defined(" N ")\n" A "#else\n#if " F "\n" R "#endif\n#endif\n"
+; `#if` with an expression.  The expression is read as text that is expanded as it goes (a macro is a use like any other, and
+; `defined X` and `defined(X)` are made 1 or 0 where they stand), and cpp_if evaluates what is left.  The groups after it are
+; still as written: what a branch that is not taken holds (a #define, a stray quote) has no effect.
+cond-if    = HASH *W "if" !name-char !decided expr-text as E &line-end                                                      => cpp_if(E)
+decided    = *W ( "0" | "1" ) line-end
 chain      = skip-group *( *W HASH *W ( "elif" | "else" ) !name-char rest-of-line skip-group )
 expr-text  = *( defined-use | comment | line-comment | string-lit | char-lit | pp-number | special-use | has-use | fun-use | obj-use | name | "\\" newline | ~( CR | LF ) )
 defined-use = "defined" !name-char *HB "(" *HB name in defs *HB ")"       => "1"

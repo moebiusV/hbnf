@@ -63,6 +63,9 @@ bad 2:9 'int x = 1;\nint y = @;\n'
 bad 3:9 '#define V 3\nint a = V;\nint b = @;\n'
 bad 2:9 '#include <stddef.h>\nint b = @;\n'
 bad 4:9 '#define V 1\n#if V\nint a;\nint b = @;\n#endif\n'
+bad 4:9 '#if 0\nint a;\n#elif 1\nint b = @;\n#endif\n'
+bad 6:9 '#define V 3\n#if V == 1\n#elif V == 2\n#elif V == 3\nint a;\nint b = @;\n#else\n#endif\n'
+bad 4:9 '#ifdef NOPE\n#elif 1\nint a;\nint b = @;\n#endif\n'
 # Written back (corpus/c/pp-cpp.c), a program has its own tokens, comments and # lines: nothing is expanded, what a header
 # brought in is not there, and what is written prints the same again
 "$CLI" corpus/c/gnu99-cpp.hbnf --backend=c --writer --ast > "$W/w.c" 2> "$W/err" || { echo "c-cpp: FAIL (generate the writer)"; exit 1; }
@@ -87,7 +90,7 @@ roundtrip() {
 }
 for f in tests/c-cpp/*.c tests/c-pp/*.c corpus/c/tests99/good/*.c languages/rust/items.c; do roundtrip "$f"; done
 roundtrip corpus/c/check.c -D OUT_T=int -DWRITE=write_x
-for t in macros; do
+for t in macros elif; do
 	"$W/pp" tests/c-cpp/layout/$t.c > "$W/out.c" 2> "$W/err" && cmp -s "$W/out.c" tests/c-cpp/layout/$t.expected \
 		|| { echo "c-cpp: FAIL (tests/c-cpp/layout/$t.c is not laid out as expected)"; diff tests/c-cpp/layout/$t.expected "$W/out.c" | head; fail=1; }
 done

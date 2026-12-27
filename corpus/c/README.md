@@ -112,9 +112,9 @@ cc -I runtime -include gnu99.c -o ppcpp corpus/c/pp-cpp.c
 ./ppcpp [-c] [-I dir] [-D name[=value]] [-U name] program.c > pretty.c
 ```
 
-The tree of the expanded program gives the layout (`pp-layout.c`, shared with `pp.c`); the parser says where each token came from (`hbnf_source_span`), so what a header brought in is passed over and a macro's expansion is written as its use.  Branches not taken are kept just as they were.  Unlike `pp.c` it needs the headers, and knows their type names from them.  A conditional with `#elif` is kept whole and not laid out inside.
+The tree of the expanded program gives the layout (`pp-layout.c`, shared with `pp.c`); the parser says where each token came from (`hbnf_source_span`), so what a header brought in is passed over and a macro's expansion is written as its use.  Branches not taken are kept just as they were.  Unlike `pp.c` it needs the headers, and knows their type names from them.
 
-`sh tests/c-cpp.sh`: what the C rules read has the tokens `gcc -E` gives; errors are reported where they are; what is written back has the program's own tokens, comments and `#` lines, and prints the same again.  An error in the group an `#elif` chain keeps is reported at the chain's first line.
+`sh tests/c-cpp.sh`: what the C rules read has the tokens `gcc -E` gives; errors are reported where they are; what is written back has the program's own tokens, comments and `#` lines, and prints the same again.
 
 ## The preprocessor: `cpp.hbnf`
 
