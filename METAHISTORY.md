@@ -751,7 +751,7 @@ was on.
 
 An intelligence that must read what people wrote and act on it needs exactly
 that bridge — a text a person can read, a machine can run, an intention carried
-whole. HyperBNF was not written for AI. That is what will make it useful to AI.
+whole. HyperBNF was written for humans, not AI, but what empowers the human also makes the AI more effective.
 
 *Sources:* the [hbnf repository](https://github.com/moebiusV/hbnf), and [RFC 5234](https://www.rfc-editor.org/rfc/rfc5234) for the ABNF it compiles. For the studies of the brain: Goldstein et al., "Temporal structure of natural language processing in the human brain corresponds to layered hierarchy of large language models", *Nature Communications* (2025; [reported January 2026](https://www.sciencedaily.com/releases/2026/01/260120000308.htm)) · Nielsen and Christiansen, "Evidence for the representation of non-hierarchical structures in language", *Nature Human Behaviour* (online 21 January 2026) · Zou, Ding and Poeppel, "Constituent-constrained word prediction during language comprehension", *Nature Neuroscience* (2026; [doi:10.1038/s41593-026-02272-6](https://doi.org/10.1038/s41593-026-02272-6)).
 

@@ -173,7 +173,7 @@ A *tape* stores a parsed document as one flat array of 64-bit words rather than 
 
 [`METAHISTORY.md`](METAHISTORY.md) documents the lineage: IMP72, CDL, Definite Clause Grammars (DCGs), finite-domain van Wijngaarden hyper-rules, Backus's 1974 critique of PL/I, Mozeson against Chomsky-style BNF, and Jeff Fox.
 
-Counting tokens (`bench/results/notation.md`, `WHY.md`) showed that shorter grammars for human readers also use fewer LLM tokens. As `METAHISTORY.md` states: "HyperBNF was not written for AI. That is what will make it useful to AI."
+Counting tokens (`bench/results/notation.md`, `WHY.md`) showed that shorter grammars for human readers also use fewer LLM tokens. HyperBNF was written for humans, not AI, but what empowers the human also makes the AI more effective.
 
 | Language | Rule reduction | `o200k_base` tokens | Token reduction |
 |---|---:|---:|---:|
