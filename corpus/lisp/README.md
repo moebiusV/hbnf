@@ -133,7 +133,7 @@ which walk scopes and definitions and are not patterns; the LSP.
 
 A rewrite is spliced into the text in place, so the cost of a parse grows with the square of the text when there are
 many rewrites: a 14 MB file of mangled code takes 18 s; a file of the size people write takes milliseconds.  The
-parser reads a text that ends at its first NUL (`parse_text_n` is not built).
+tools read a text that ends at its first NUL (they call `parse_text`, not `parse_text_n`).
 
 ## Things the engine does that are not in the documents
 

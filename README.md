@@ -17,7 +17,8 @@ Parent: [All Projects](https://moebiusv.github.io/) | Git Repo: [github.com/moeb
 > operand.  The code templates are rendered by the project's own Mustache package, `HBNF_Template`,
 > so libhbnf depends on nothing outside the GNAT runtime.  That is today's state, not the design:
 > it is decided that the Mustache templates and the per-language Ada emitters are replaced by layout
-> and language rewrite grammars (`ROADMAP.md`, R708 to R712; not built, details tbd).
+> and language rewrite grammars (`ROADMAP.md`, R708 to R712; partly built: `layouts/` and
+> `languages/rust/`; details tbd).
 > Built since then: the rewrite rules (`=>`, `=>>`, `->`, `->>`), facts, the set-logic operators (`one of`,
 > `all of`, `any of` and the rest) and fixed-format COBOL, in the four backends except where
 > `REFERENCE.md` says C only; and, in C only, COBOL `COPY` and `REPLACE` as rewrites and the C

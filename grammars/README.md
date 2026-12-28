@@ -91,7 +91,7 @@ language C
   Any other name is a directory of `layouts/` (found by `$HBNF_LAYOUTS`, else beside
   the templates; the `--layouts=DIR` option is ignored today, see `REFERENCE.md`): `layout tailq` gives lists the daemons' `TAILQ`, and `layout rb` keeps each list in
   OpenBSD's red-black tree (`RB_*`, the real `sys/tree.h`) in the order of a key the grammar names,
-  `layout_ops { key { HBNF_RB_STR((@e@)->word) } }` (compile with `-Ilayouts/rb`).  These two are C macro tables read by the C backend; it is decided that layouts become rewrite grammars over the generator's intermediate representation (`LANGUAGES.md`, R708 to R712; not built).
+  `layout_ops { key { HBNF_RB_STR((@e@)->word) } }` (compile with `-Ilayouts/rb`).  These two are C macro tables read by the C backend; it is decided that layouts become rewrite grammars over the generator's intermediate representation (`LANGUAGES.md`, R708 to R712; these two are not yet moved).
 
 - **Jets** — a rule whose body is hand-written scanner code instead of a
   token sequence:
