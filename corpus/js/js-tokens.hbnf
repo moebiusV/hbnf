@@ -30,6 +30,9 @@ inl = *( blank | line-comment | inline-comment | html-open )
 ; The white space between two tokens: blanks, line ends and comments.
 ws = blank | lt | line-comment | block-comment | html-open | html-close
 
+; a line end that `eol` does not see: U+2028, U+2029, or a comment with a line end in it (12.4: it counts as one)
+line-end-ahead = 0x2028 | 0x2029 | "/*" *( ~( 0x2A | lt ) | 1*0x2A ~( 0x2A | 0x2F | lt ) ) *0x2A lt
+
 ; what `=>` needs just before it: the name or the `)` on the same line, no line end between (12.9.1: no LineTerminator before `=>`)
 arrow-ahead = *inl "=>"
 arrow-id    = identifier &arrow-ahead
@@ -48,7 +51,9 @@ escape      = BS unicode-esc
 ; a code point is 0 to 10FFFF, with any zeros before it
 code-point  = 1*0x30 | *0x30 ( nonzero-hex 0*4HEXDIG | 0x31 0x30 4HEXDIG )
 nonzero-hex = 0x31..0x39 | 0x41..0x46 | 0x61..0x66
-high        = 0x80..0x10FFFF
+; every code point above ASCII but the blanks and line ends of `blank` and `lt`, which end a word
+high        = 0x80..0x9F | 0xA1..0x167F | 0x1681..0x1FFF | 0x200B..0x2027 | 0x202A..0x202E | 0x2030..0x205E
+            | 0x2060..0x2FFF | 0x3001..0xFEFE | 0xFF00..0x10FFFF
 word-char   = 0x24 | 0x30..0x39 | 0x41..0x5A | 0x5F | 0x61..0x7A | BS | high
 word        = word-char *word-char
 ascii-name  = ascii-start *ascii-part

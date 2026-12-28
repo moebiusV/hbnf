@@ -38,10 +38,17 @@ EARLY = re.compile(
     r"Invalid left-hand|Cannot redeclare|Illegal newline after throw|Unexpected token 'yield'")
 
 
+# V8 (14.4) refuses `f([...a,], [] = 0)`: the comma after a spread in one argument is held against a pattern in a later
+# one.  The standard allows it (tests/good/spread-comma-then-pattern.js), so this shape is counted with the early errors.
+QUIRK = re.compile(r"\.\.\.[\w$]+\s*,.*[\]}]\s*=(?![=>])", re.S)
+
+
 def verdict(src):
     try:
         MiniRacer().eval('throw 0;\n' + src, timeout=2000)
     except JSParseException as e:
+        if 'Rest element must be last' in str(e) and QUIRK.search(src):
+            return 'L'
         return 'L' if EARLY.search(str(e)) else '0'
     except Exception:
         pass            # it ran, and threw, or took too long: it parsed

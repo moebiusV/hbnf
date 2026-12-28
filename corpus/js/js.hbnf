@@ -9,7 +9,8 @@
 ;  - Automatic semicolon insertion (12.10) and the restricted productions.  `ends(X)` is X and a `;`, or X and a `}`, or X and
 ;    the end of the input, or X and a line end.  The last is `eol`, a test that sees the position X ended at before the blanks
 ;    after it are skipped, and the tokens that can end a statement end with `*inl`, the blanks and comments on the same line, so
-;    that the line end is what `eol` finds.  For that position to be X's end, a rule that can end a statement is written
+;    that the line end is what `eol` finds (and `&line-end-ahead` for the line ends
+;    `eol` does not know: U+2028, U+2029 and a comment that runs over a line end).  For that position to be X's end, a rule that can end a statement is written
 ;    `a b | a` and not `a [ b ]`: an optional or repeated last element has skipped the blanks before it.  `return`, `break`,
 ;    `continue`, `yield`, `throw` and `async` are tokens that look at what follows them (`bare`, `nolt`); `x ++` is `x` and a
 ;    lookahead; `=>` has its own lookahead on the name or the `)` before it (`arrow-id`, `arrow-rpar`).
@@ -53,7 +54,7 @@ no-expression-start = "{" | "function" | "class" | "let" "[" | nolt("async") "fu
 
 ; the end of a statement (12.10): a `;`, a line end, a `}` or the end of the input.  What a statement might end with
 ; is written `a b | a`, for the reason in the head of this file.
-ends(X) := X ";" | X rbrace-ahead | X eof | X eol
+ends(X) := X ";" | X rbrace-ahead | X eof | X eol | X &line-end-ahead
 jump(K, OPERAND) := ends(K) | ends(K OPERAND)
 eof = !any
 rbrace-ahead = &"}"
@@ -98,7 +99,7 @@ expression(I in "in" | "no") := assignment(I) 1*( "," assignment(I) ) | assignme
 assignment(I in "in" | "no") := arrow(I) | yield-form(I) | assign(I)
 assign(I in "in" | "no")     := conditional(I) !assign-op | pattern(assign-target) "=" assignment(I) | simple-target assign-op assignment(I)
 assign-op = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "**=" | "<<=" | ">>=" | ">>>=" | "&=" | "^=" | "|=" | "&&=" | "||=" | "??="
-yield-form(I in "in" | "no") := bare("yield") eol | bare("yield") &( ")" | "]" | "}" | "," | ";" | ":" ) | bare("yield") [ "*" ] assignment(I)
+yield-form(I in "in" | "no") := bare("yield") eol | bare("yield") &line-end-ahead | bare("yield") &( ")" | "]" | "}" | "," | ";" | ":" ) | bare("yield") [ "*" ] assignment(I)
 arrow(I in "in" | "no") := ( nolt("async") arrow-params | arrow-params ) "=>" ( "{" function-body rbrace | assignment(I) )
 arrow-params = arrow-id | parameters(arrow-rpar)
 
@@ -124,7 +125,7 @@ unary-bare = unary-op unary-bare | update
 unary      = unary-op unary-bare | exponent
 exponent   = update "**" unary | update
 unary-op   = sign-op | "typeof" | "void" | "delete" | "await"
-update     = incr simple-target | lhs !incr-ahead | lhs eol | simple-target incr
+update     = incr simple-target | lhs !incr-ahead | lhs eol | lhs &line-end-ahead | simple-target incr
 
 lhs       = call-head 1*suffix | call-head
 call-head = new-form | "import" ( "." bare("meta") | "(" assignment("in") [ "," [ assignment("in") [ "," ] ] ] rpar ) | "super" &( "(" | "." | "[" ) | primary
