@@ -44,6 +44,7 @@ HyperBNF is not yacc with prettier syntax. It combines EBNF/ABNF/RFC-readable pr
 
 - **Compiled today:** **C** (target: C99 and C++11+-clean, see Q21), **Rust**, **Zig**, **Ada**, plus **Tree-sitter** (`grammar.js`).
 - **Planned compiled targets:** D, Fortran, Free Pascal, Nim, Odin, Objective-C, ATS, V.
+- **No new backend until the move to `languages/` over the IR ops is finished** (the author, 2026-12-28): 3.3 comes first, then new languages as `languages/<lang>/` directories.  That move also comes before the new wire syntax (`WIRE.md`).
 - **Planned GC / managed targets:** Go, Java (serving Kotlin, Scala, and Clojure via the same JAR), JavaScript, C#, F#, Julia, Common Lisp, newLISP. A separate C++ backend is added only if C++ needs more than `extern "C"` header guards.
 
 ### Compiler-Compiler Completion Criteria
