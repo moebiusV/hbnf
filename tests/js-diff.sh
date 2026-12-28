@@ -9,6 +9,7 @@
 # (3) Every code point above 127 as the first and as a later character of a name, against V8's tables.  (4) The real
 # scripts of this machine (jQuery, highlight.js ...) when there are any under /usr/share: all must be accepted.
 #   HBNF=/path/to/hbnf JS_PYTHON=python3-with-mini-racer sh tests/js-diff.sh [N [SEED]]      (HBNF_FLAGS= adds generator flags)
+# Without JS_PYTHON, bench/cache/venv/bin/python3 is used when python3 has no py_mini_racer.
 set -u
 cd "$(dirname "$0")/.."
 . tests/rt.sh
@@ -16,6 +17,8 @@ export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
 N=${1:-3000}; SEED=${2:-1}
 PY=${JS_PYTHON:-python3}
+[ -n "${JS_PYTHON:-}" ] || "$PY" -c 'import py_mini_racer' 2> /dev/null || [ ! -x bench/cache/venv/bin/python3 ] \
+    || PY=bench/cache/venv/bin/python3
 "$PY" -c 'import py_mini_racer' 2> /dev/null \
     || { echo "js-diff: SKIP ($PY has no py_mini_racer: pip install mini-racer, or set JS_PYTHON)"; exit 0; }
 W=${DIFF_DIR:-$(mktemp -d)}

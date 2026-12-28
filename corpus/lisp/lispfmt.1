@@ -44,6 +44,7 @@ the settings that are not the default with the file or the command-line option e
 Write a git \fIpre-commit\fR hook that runs \fBlispfmt ci .\fR (set \fBLISPFMT\fR to the program it should run).  The hook is written to a file of its own and put in place without
 replacing one that is there: with a hook already there the command refuses (status 2) unless \fB\-\-force\fR is given.  It finds the repository from the current directory, also where
 \fI.git\fR is a file (a linked worktree, a separate git directory; the hook goes in the common directory).
+The search does not go up into a directory named in \fBGIT_CEILING_DIRECTORIES\fR, as git's does not.
 .TP
 .BR indent-rules " [" \-\-dialect=\fINAME\fR "] [" \-\-emacs ]
 The indentation table of the dialect (scheme by default), one \fINAME COLUMNS\fR a line in the order of the names; the forms laid out by their own rule (a \fBcond\fR) are not in it.

@@ -787,6 +787,20 @@ static int cmd_indent_rules(void) {
 }
 
 /* ---- install-hooks: a pre-commit hook that runs `lispfmt ci .'; written to a name of its own and put in place without replacing a hook that is there (unless --force) ---- */
+/* is DIR one of the directories in GIT_CEILING_DIRECTORIES? (git does not go up into one while looking for a repository) */
+static int at_git_ceiling(const char *dir) {
+    const char *c = getenv("GIT_CEILING_DIRECTORIES");
+    size_t len = strlen(dir);
+    while (c && *c) {
+        const char *e = strchr(c, ':');
+        size_t n = e ? (size_t)(e - c) : strlen(c);
+        const char *next = e ? e + 1 : NULL;
+        while (n > 1 && c[n - 1] == '/') n--;
+        if (n == len && c[0] == '/' && strncmp(c, dir, n) == 0) return 1;
+        c = next;
+    }
+    return 0;
+}
 static char *git_hooks_dir(void) {
     char dir[4096], p[8192];
     if (!getcwd(dir, sizeof dir)) return NULL;
@@ -821,6 +835,7 @@ static char *git_hooks_dir(void) {
         }
         if (!(s = strrchr(dir, '/')) || s == dir) return NULL;
         *s = 0;
+        if (at_git_ceiling(dir)) return NULL;
     }
 }
 static int cmd_install_hooks(void) {
