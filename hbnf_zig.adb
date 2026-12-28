@@ -351,6 +351,28 @@ package body HBNF_Zig is
       return False;
    end Tree_Mentions;
 
+   --  Whether a `->` anywhere in the elements (groups too) splices the tag; with Tag "", whether one has a splice alone
+   --  on its line (the parser then has hbnf_ind).
+   function Yield_Mentions
+     (V : HBNF_Grammar.Element_Vectors.Vector; Tag : String) return Boolean is
+   begin
+      for E of V loop
+         if E.Kind = HBNF_Grammar.Block and then E.Op = HBNF_Grammar.B_Yield
+           and then (for some P of E.Parts =>
+                       (if Tag = "" then P.Standalone
+                        else P.Kind = HBNF_Grammar.Part_Tag and then To_String (P.Text) = Tag))
+         then
+            return True;
+         elsif E.Kind = HBNF_Grammar.Group and then Yield_Mentions (E.Items, Tag) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Yield_Mentions;
+
+   function Has_Yield_Top (V : HBNF_Grammar.Element_Vectors.Vector) return Boolean is
+     (for some E of V => E.Kind = HBNF_Grammar.Block and then E.Op = HBNF_Grammar.B_Yield);
+
    --  Whether the rule's own alternatives hold a `->>`.
    function Has_Tree_Top (V : HBNF_Grammar.Element_Vectors.Vector) return Boolean is
      (for some E of V => E.Kind = HBNF_Grammar.Block and then E.Op = HBNF_Grammar.B_Tree);
@@ -619,6 +641,22 @@ package body HBNF_Zig is
       R : constant Rule := Rules (Idx);
       P : constant Element_Vectors.Vector := R.Pattern;
    begin
+      --  a rule with a `->` yields text: always a struct, so that it has the member `str`
+      if (for some E of P => E.Kind = Block and then E.Op = B_Yield) then
+         if Emit_Value_Type (R) /= "" then
+            raise Parse_Error with
+              "rule `" & To_String (R.Name) & "` has a `->`, which is not built for a rule with a value of its own "
+              & "(`::`, %emit)";
+         end if;
+         declare
+            Members : Member_Vectors.Vector;
+            Lits    : String_Vectors.Vector;
+            Has_Alt : Boolean := False;
+         begin
+            HBNF_IR.Collect_Fields (Rules, Idx, P, Members, Lits, Has_Alt);
+            return (Kind => Struct, Members => Members);
+         end;
+      end if;
       if Emit_Value_Type (R) /= "" then
          --  a rule that makes a value (`name :: Type = ...`, or holds an `%emit`) has no node: its type is the value's
          return (Kind        => Scalar,
@@ -3281,7 +3319,8 @@ package body HBNF_Zig is
            ((for some I in First .. Last =>
               (Els (I).Kind = Block and then Els (I).Op = B_Same
                and then To_String (Els (I).Ctx) = Tag))
-           or else Tree_Mentions (Rules (Owner).Pattern, Tag));
+           or else Tree_Mentions (Rules (Owner).Pattern, Tag)
+           or else Yield_Mentions (Rules (Owner).Pattern, Tag));
       begin
          Bref_Seq := Bref_Seq + 1;
          for K in First .. Last loop
@@ -3688,6 +3727,79 @@ package body HBNF_Zig is
                               (To_String (Rules (Owner).Name), To_String (E.Ctx))))
                           & "] = v_; }");
                         Append (Buf, LF);
+                     elsif E.Op = B_Yield then
+                        --  `-> template`: the rule yields the text of the template, made in p.alloc (it lives as long
+                        --  as the allocator does).  Nothing reads it: it is the member `str`, the other members cleared.
+                        --  Bytes above 127 stay as they are in the literals.
+                        declare
+                           RN    : constant String := To_String (Rules (Owner).Name);
+                           Parts : U;
+                           Temps : U;
+                           N_Tmp : Natural := 0;
+                           function Lit (S : String) return String is
+                              R : U;
+                           begin
+                              for C of S loop
+                                 if Character'Pos (C) > 127 then
+                                    Append (R, C);
+                                 else
+                                    Append (R, Zig_Escape ([1 => C]));
+                                 end if;
+                              end loop;
+                              return To_String (R);
+                           end Lit;
+                           function Slice_Of (Tag : String) return String is
+                           begin
+                              for X in reverse 1 .. Natural (Tree_Tag_Name.Length) loop
+                                 if To_String (Tree_Tag_Name (X)) = Tag then
+                                    declare
+                                       Sd : constant String := To_String (Tree_Tag_Sid (X));
+                                       V1 : constant String := "cp_" & Zig_Snake (Tag) & "_" & Sd;
+                                       V2 : constant String := "cl_" & Zig_Snake (Tag) & "_" & Sd;
+                                    begin
+                                       return "p.text[" & V1 & " .. " & V1 & " + " & V2 & "]";
+                                    end;
+                                 end if;
+                              end loop;
+                              raise HBNF_Grammar.Parse_Error with
+                                "rule `" & RN & "` has a `->` whose tag `" & Tag & "` is not kept by an `as` in the same "
+                                & "alternative before it: the Zig backend cannot read it here";
+                           end Slice_Of;
+                        begin
+                           if Dst /= "r." or else Is_Hosted then
+                              raise HBNF_Grammar.Parse_Error with
+                                "rule `" & RN & "` has a `->` and its node is not a struct the Zig backend can give a "
+                                & "text: `->` is not built here for a list entry or a hosted parser";
+                           end if;
+                           for Part of E.Parts loop
+                              if Length (Parts) > 0 then
+                                 Append (Parts, ", ");
+                              end if;
+                              if Part.Kind = HBNF_Grammar.Part_Lit then
+                                 Append (Parts, """" & Lit (To_String (Part.Text)) & """");
+                              elsif Part.Standalone then
+                                 declare
+                                    T : constant String := "ind" & Img (N_Tmp) & "_";
+                                 begin
+                                    Append (Temps, Ind & "    const " & T & " = try hbnf_ind(p.alloc, "
+                                      & Slice_Of (To_String (Part.Text)) & ", """ & Lit (To_String (Part.Indent)) & """, "
+                                      & (if Part.Newline then "true" else "false") & ");" & LF
+                                      & Ind & "    defer p.alloc.free(" & T & ");" & LF);
+                                    Append (Parts, T);
+                                    N_Tmp := N_Tmp + 1;
+                                 end;
+                              else
+                                 Append (Parts, Slice_Of (To_String (Part.Text)));
+                              end if;
+                           end loop;
+                           Append (Buf, Ind & "{" & LF & To_String (Temps)
+                             & Ind & "    const y_ = std.mem.concat(p.alloc, u8, &[_][]const u8{ " & To_String (Parts)
+                             & " }) catch return error.OutOfMemory;" & LF
+                             & Ind & "    deinit_" & Zig_Snake (RN) & "(&r, p.alloc);" & LF
+                             & Ind & "    r = std.mem.zeroes(" & Zig_Type (RN) & ");" & LF
+                             & Ind & "    r." & Zig_Field ("str") & " = y_;" & LF
+                             & Ind & "}" & LF);
+                        end;
                      elsif E.Op = B_Tree then
                         --  `->> template`: the tree of the rule is as if the template, read by the rule itself,
                         --  had matched.  The input is not touched and the position stays after the pattern.  The
@@ -4191,7 +4303,7 @@ package body HBNF_Zig is
          --  boxed is freed one field at a time, the shared beginning stays (it used to be left unfactored, and a nested
          --  construct was then read twice at each level: `§26/52`, 2^depth in JavaScript's `conditional`).
          Pl : constant HBNF_Lookahead.Plan :=
-           HBNF_Lookahead.Factor (Els, Enable => not Has_Tree_Top (Els));
+           HBNF_Lookahead.Factor (Els, Enable => not Has_Tree_Top (Els) and then not Has_Yield_Top (Els));
 
          --  The fields a stretch of elements sets, for putting back what a failed alternative set.
          procedure Add_Fields (R : in out String_Vectors.Vector; V : Element_Vectors.Vector; F, L : Natural) is
@@ -5055,7 +5167,7 @@ package body HBNF_Zig is
          else
             Tree_Tag_Name.Clear;
             Tree_Tag_Sid.Clear;
-            if Has_Name (P) or else Has_Tree_Top (P) then
+            if Has_Name (P) or else Has_Tree_Top (P) or else Has_Yield_Top (P) then
                Append (Buf, "    var r: " & ZT & " = std.mem.zeroes(" & ZT & ");");
                if Owns then
                   Append (Buf, LF);
@@ -6447,6 +6559,24 @@ Append (Res, "fn scan_" & Zig_Snake (NM)
 
       end;
 
+      if (for some R of Rules => Yield_Mentions (R.Pattern, "")) then
+         --  a `->` splice alone on its line: every line that is not empty indented, and the line feed the line had
+         Append (Res,
+           "fn hbnf_ind(alloc: std.mem.Allocator, v: []const u8, ind: []const u8, nl: bool) error{OutOfMemory}![]u8 {" & LF
+           & "    var lines: usize = 0;" & LF
+           & "    for (v, 0..) |c, i| { if (c != '\n' and (i == 0 or v[i - 1] == '\n')) lines += 1; }" & LF
+           & "    const add = nl and v.len > 0 and v[v.len - 1] != '\n';" & LF
+           & "    const out = try alloc.alloc(u8, v.len + lines * ind.len + @intFromBool(add));" & LF
+           & "    var at: usize = 0;" & LF
+           & "    for (v, 0..) |c, i| {" & LF
+           & "        if (c != '\n' and (i == 0 or v[i - 1] == '\n')) { @memcpy(out[at..][0..ind.len], ind); at += ind.len; }" & LF
+           & "        out[at] = c;" & LF
+           & "        at += 1;" & LF
+           & "    }" & LF
+           & "    if (add) out[at] = '\n';" & LF
+           & "    return out;" & LF
+           & "}" & LF & LF);
+      end if;
       Append (Res, Hosted_Code);
       return (if HBNF_Grammar.Uses_Switch
               then HBNF_Grammar.Hook_Restores (To_String (Res), "p.pos = ", "p.set_pos(", ");")

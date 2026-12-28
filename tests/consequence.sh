@@ -274,13 +274,22 @@ if have rustc; then
 	if (cd "$d" && rustc --edition 2021 -A warnings -o mrs m.rs > rcc.txt 2>&1); then yields "$d/mrs" Rust
 	else echo "consequence: FAIL ($n: the Rust does not compile: $(grep -m2 error "$d/rcc.txt" | head -c 300))"; fail=1; fi
 fi
+if have zig; then
+	mkdir -p "$d/zg"
+	"$CLI" tests/consequence/$n.hbnf --backend=zig > "$d/zg/p.zig" 2> "$d/err" || { echo "consequence: FAIL ($n does not generate in Zig: $(head -c 300 "$d/err"))"; fail=1; }
+	cp tests/consequence/yield-driver.zig "$d/zg/m.zig"
+	if (cd "$d/zg" && zig build-exe m.zig -femit-bin=m > zcc.txt 2>&1); then yields "$d/zg/m" Zig
+	else echo "consequence: FAIL ($n: the Zig does not compile: $(grep -m2 error "$d/zg/zcc.txt" | head -c 300))"; fail=1; fi
+fi
 # a function or a fact in the template is C's alone
 printf 'prefix none\nwhitespace none\ndoc = "a" as T -> f(T)\n' > "$d/fn.hbnf"
-total=$((total + 1))
-"$CLI" "$d/fn.hbnf" --backend=rust 2>&1 > /dev/null | grep -q 'rule `doc` has a `->` whose template' \
-	|| { echo "consequence: FAIL (rust does not refuse a function in a -> template, naming the rule)"; fail=1; }
+for b in rust zig; do
+	total=$((total + 1))
+	"$CLI" "$d/fn.hbnf" --backend=$b 2>&1 > /dev/null | grep -q 'rule `doc` has a `->` whose template' \
+		|| { echo "consequence: FAIL ($b does not refuse a function in a -> template, naming the rule)"; fail=1; }
+done
 n=yield
-for o in --backend=zig --backend=ada "--backend=c --layout=tape"; do
+for o in --backend=ada "--backend=c --layout=tape"; do
 	total=$((total + 1))
 	"$CLI" tests/consequence/$n-refused.hbnf $o > "$d/o" 2> "$d/err" && { echo "consequence: FAIL (-> is not refused with $o)"; fail=1; }
 	grep -q 'rule `doc`' "$d/err" || { echo "consequence: FAIL (-> with $o is refused without the rule's name: $(head -c 300 "$d/err"))"; fail=1; }

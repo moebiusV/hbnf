@@ -1462,7 +1462,7 @@ package body HBNF_Compilable is
       begin
          for E of V loop
             --  a `->` is written from its parts by the backends that have it, lines and all
-            if E.Kind = HBNF_Grammar.Block and then not (E.Op = HBNF_Grammar.B_Yield and then Backend in "rust") then
+            if E.Kind = HBNF_Grammar.Block and then not (E.Op = HBNF_Grammar.B_Yield and then Backend in "rust" | "zig") then
                for P of E.Parts loop
                   if P.Standalone
                     or else (P.Kind = HBNF_Grammar.Part_Lit
@@ -1514,7 +1514,7 @@ package body HBNF_Compilable is
             raise Parse_Error with
               "rule `" & To_String (R.Name) & "` has a consequence on a context, a fact or a rewrite (`=> set += tag`, `=> template`), "
               & "which only the C backend generates";
-         elsif Backend in "rust" and then Has_Fancy_Yield (R.Pattern) then
+         elsif Backend in "rust" | "zig" and then Has_Fancy_Yield (R.Pattern) then
             raise Parse_Error with
               "rule `" & To_String (R.Name) & "` has a `->` whose template has a fact or a function, which only the C backend "
               & "generates (this backend: strings and tags)";
@@ -1774,11 +1774,11 @@ package body HBNF_Compilable is
            "`charset """ & HBNF_Grammar.Root_Charset
            & """`: the code page of the input is read by the C backend only (the others read UTF-8)";
       end if;
-      if Backend not in "c" | "rust" then
+      if Backend not in "c" | "rust" | "zig" then
          for R of Rules loop
             if (for some E of R.Pattern => E.Kind = HBNF_Grammar.Block and then E.Op = HBNF_Grammar.B_Yield) then
                raise Parse_Error with
-                 "rule `" & To_String (R.Name) & "` has a `->` (the rule yields a text), which only the C and Rust backends generate; "
+                 "rule `" & To_String (R.Name) & "` has a `->` (the rule yields a text), which only the C, Rust and Zig backends generate; "
                  & "`->>` is the rewrite of the tree";
             end if;
          end loop;

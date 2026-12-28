@@ -8,3 +8,6 @@
 <>	error
 (a,)	error
 ?ab	é→ab
++ab;	semi ab
++ab.	dot ab
++ab	error

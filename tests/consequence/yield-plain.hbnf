@@ -12,5 +12,7 @@ doc  = "<" name as N ">"                 -> "hello \"" N "\"\n"
      | "(" name as A "," name as B ")"   -> B " " A " " B
      | "!"                               -> ""
      | "?" name as N                     -> "é→" N
+     | "+" name as N ";"                 -> "semi " N
+     | "+" name as N "."                 -> "dot " N
 name = 1*0x61..0x7A
 body = *( 0x61..0x7A | 0x0A )
