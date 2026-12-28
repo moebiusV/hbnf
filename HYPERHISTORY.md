@@ -11,7 +11,7 @@ This is the history of HyperBNF told through its ideas: what each one is, when i
 
 **Where I started.** Inside an Ada trading harness, on 2026-09-19, wanting a parser for OpenBSD-style server configuration files (`httpd.conf`, `pf.conf` — "somewhere between C and tcl") broken out "as a standalone bit of kit that noone will suspect comes from the harness".
 
-**Where I am.** At `99bc280` (992 commits, 2026-12-27; documentation commit `234c5ab` adds this page, renames `HISTORY.md` to `METAHISTORY.md`, updates `USENIXSUBMISSION.md`, and adds `USENIXSUBMISSION-v2.md`): 74,788 lines of Ada (`*.adb`/`*.ads`), 23 language corpora, 128 test scripts, five back ends (C, Rust, Zig, Ada, Tree-sitter), four output layouts (`ast`, `tape`, `tailq`, `rb`), bit-level wire rules, contexts and named scopes, set-logic, production rewrites (`=>`, `=>>`, `->`, `->>`), an S-expression Parser IR that dumps 373 grammars, initial self-rewriting passes in `languages/rust`, and use inside six other projects (`filsys`, `9share`, `wincan`, `pdp64`, `biblevoice`, `yt-transcribe`).
+**Where I am.** At `99bc280` (992 commits, 2026-12-27; documentation commit `234c5ab` adds this page, renames `HISTORY.md` to `METAHISTORY.md`, updates `USENIXSUBMISSION.md`, and adds `USENIXSUBMISSION-v2.md`): 74,788 lines of Ada (`*.adb`/`*.ads`), 23 language corpora, 128 test scripts, five back ends (C, Rust, Zig, Ada, Tree-sitter), four output layouts (`ast`, `tape`, `tailq`, `rb`), full text and wire `--writer` round-tripping, C FFI bindings (`bindings/{python,ruby,perl,newlisp}`), a self-generated CLI (`cli/hbnf-cli.c`), `man/` reference pages, `skalibs`-backed checked C memory helpers, bit-level wire rules, contexts and named scopes, set-logic, production rewrites (`=>`, `=>>`, `->`, `->>`), an S-expression Parser IR that dumps 373 grammars, `layouts/` IR rewrites (`ast`, `nocompact`, `nooverlay`), `builders/make`, a self-rewriting `languages/rust` back end, and use inside six other projects (`filsys`, `9share`, `wincan`, `pdp64`, `biblevoice`, `yt-transcribe`).
 
 **What I keep circling.** The name and scope; keeping the grammar as the source of truth against raw host-code blocks; speed against conformance and readability; flat syntax against context-sensitive languages; Mustache templates against rewrite grammars over IR; and C-first drift against parity across all four native back ends. The [last two sections](#what-i-have-circled-around) list these.
 
@@ -86,6 +86,15 @@ Measured results (`bench/results/headline.md`, `pfctl_yacc.md`, `ntpd.md`; AMD R
 | OpenBSD `pfctl` (1M) | 91.86 MB | **1.10 s** (1,123.3 MB RSS) | Native `parse.y` 11.00 s (1,481.9 MB RSS), 10.0× faster in less RAM |
 | OpenBSD `ntpd` binding (100k) | 6.14 MB | 79 ms (9.3 MB RSS) | Native `parse.y` 55 ms (9.1 MB RSS) |
 
+### Recursion to iteration
+
+Recursive-descent parsers normally spend one call-stack frame per recursive step and fail on deep right- or left-recursive inputs. HyperBNF lowers four recursive shapes to iterative loops in the generated code:
+
+* **Direct left recursion (`xs = xs "," x | x`).** Rewritten as a loop in all back ends and represented as an explicit `left-loop` operation in the Parser IR (`8a43448`, emitted by `->` passes in `languages/rust`, `df3d228`).
+* **Tail right recursion (`2740eed`, 2026-12-02).** `Right_Recursion_To_Loops` rewrites three tail-recursive forms (`r = b | t r`, `r = b s r | b`, and `r = t r | b`) into loops across all back ends, handling 100,000-step chains with constant stack depth. On `skydav`'s vCard grammar, throughput moved from 305–315 MB/s recursive to 340–360 MB/s as a loop, matching a hand-written loop.
+* **Indirect left recursion (`4f46317`, 2026-12-14, `R168`).** Recursion through another rule (`expr = term "+" word | word`, `term = expr "-" word`) is substituted into direct left recursion in the reader (up to eight steps), so all four native back ends read it as a loop.
+* **Operator-ladder fast path (`3b1cbc2`, `4f87e95`).** Multi-level binary expression chains compile to one iterative precedence loop (`ladder` op in the Parser IR) instead of nested recursive calls.
+
 ### Grammars as conceptual compression (`gzip -9`)
 
 Raw code expansion (a grammar expanding 11× to 77× into generated C) could simply reflect verbose boilerplate. Compressing the emitted C with `gzip -9` removes repeated byte strings via LZ77 and Huffman coding, giving a statistical lower bound on the generated code.
@@ -110,10 +119,12 @@ Every uncompressed closure is smaller than the `gzip -9` C parser it produces (1
 ### Dialects, literals, and the angle-bracket reversal
 
 * **Input dialects.** ABNF, EBNF, BNF, and YBNF (`parse.y`-style) are accepted as input dialects so existing specs can load directly.
+* **Core engine invariants.** No shift/reduce conflicts by construction; direct left recursion and tail right recursion lowered to loops; a 17-level operator-ladder fast path for C-style expressions; and whole-file `charset`/BOM detection (`UTF-8`, `UTF-16`, `UTF-32`, with byte-preserving handling for legacy codepages such as Latin-1, EUC-JP, and Shift_JIS in `lispfmt`).
+* **Full `--writer` round-tripping and FFI.** Text and mixed text+bit writers with pretty-printer layout hooks (`Layout`: before, replace, enter, leave) work in all four native back ends (`cc70f70`, `4a20c92`), round-tripping JSON, `obconf`, the nine OpenBSD daemons, and ALGOL 60. Thin C FFI bindings expose the C parser to Python, Ruby, Perl, and newLISP (`bindings/`), and the standalone Alpine binary builds statically (`R109`).
 * **C literal syntax (`R204`).** Selected for the "principle of least astonishment" (`"..."`, `'...'`, `\n`, `\xNN`).
 * **The `<name>` reversal (`R268`).** An early rule inverted angle brackets relative to standard BNF/ABNF.
   > "well shit.... stop. im not invertin naur's syntax. take this <> terminal out then"
-* **Mustache templates.** Added early as a code-generation bridge across C, Rust, Zig, and Ada, with HyperBNF parsing its own Mustache template grammar so no external library was required. Later slated for retirement in favor of IR rewrite grammars (`R583`).
+* **Mustache templates.** Added early as a code-generation bridge across C, Rust, Zig, and Ada, with HyperBNF parsing its own Mustache template grammar (`HBNF_Template` via `grammars/template.hbnf`) so no external library was required. Later slated for retirement in favor of IR rewrite grammars (`R583`).
 * **Tree-sitter back end.** Added so the same grammar can emit Tree-sitter grammars for incremental editor trees.
 
 ## 3. Wire protocols, real libraries, and token counts
@@ -143,6 +154,20 @@ The `libs.md` run executed at host load average 9 (best of up to 9 runs), where 
 
 A 34-case XML 1.0 well-formedness conformance (WFC) suite tested whether faster DOM libraries obeyed the standard: `pugixml` rejected 8/34, `RapidXML` 7/34, `TinyXML-2` 9/34, and `fast-xml-parser` 0/34. My criterion (`R578`):
 > "as long as we are the fastest conforming implementation i'm happy"
+
+### Automatic SSE2 SIMD
+
+The grammars contain no SIMD intrinsics. In the C back end (`ce1d973`, `acadd88`, 2026-11-04), unbounded byte-run tables (`rt_`, with at most six stopping-byte ranges) and unbounded character-class repeats emit `#if defined(__SSE2__)` loops using `_mm_loadu_si128`, `_mm_cmpeq_epi8`, `_mm_min_epu8`/`_mm_sub_epi8`, and `_mm_movemask_epi8` to scan 16 bytes at a time before handing the first stopping byte to the scalar table.
+
+On the 2 MB XML catalog, the SSE2 path cut Callgrind instruction counts from 318.2M to 270.9M (−15%), lowered the whole-document `&legal` check from 0.86 ms to 0.20 ms (`acadd88`), and took busy-host XML tree time from 4.98 ms to 4.21 ms and tape time from 3.56 ms to 2.94 ms (`ce1d973`).
+
+### The 64-bit tape, huge pages, and fast scalars
+
+A *tape* stores a parsed document as one flat array of 64-bit words rather than heap-allocated tree structs (`runtime/hbnf_tape.h`). Each value or key occupies one word: the top 8 bits hold the tag (1–255), the next 16 bits hold the length (`0xFFFF` spills the length into the following word), and the low 40 bits hold the byte offset into the input. Container openers store the tape index immediately after their closing element so readers can skip whole subtrees in constant time without pointer chasing (1.6×–2.1× RSS over input).
+
+* **Memory backing and the huge-pages regression (`4044f29`, 2026-11-03).** `tape_reserve` aligns `input_bytes / 4` words on a 2 MiB boundary and populates pages ahead of writes in 256 KiB (32,768-word) windows via `MADV_POPULATE_WRITE`. Requesting `MADV_HUGEPAGE` unconditionally triggered kernel compaction on fragmented hosts and slowed YAML tree parsing from 8.5 ms to 18 ms (3×–8× slower). Making huge pages opt-in (`-DHBNF_HUGEPAGES`) restored quiet-machine results: JSON tape 1.7 ms (matching quiet `simdjson` at 1.7 ms), JSON tree 1.9 ms, TOML tape 4.1 ms / tree 4.2 ms, and YAML tape 6.9 ms / tree 8.5 ms.
+* **Trial-point unwinding and inline rewrites (`acadd88`, `8e8f865`).** Arena mark analysis keeps save marks only at true trial points, dropping marks from 8 to 0 on JSON, 15 to 2 on TOML, 101 to 46 on YAML, and 30 to 10 on XML. The tape supports captures (`as K`/`$K`) and stores `->` rewritten text inline with zero overhead when no rewrite runs.
+* **Fast scalar conversions (`9031246`).** `runtime/hbnf_scalar.h` and `runtime/hbnf_pow5.h` provide number and string conversions matching `fast_float` speed for programs reading a tape.
 
 ### Ancestry and LLM token counts
 
@@ -233,16 +258,26 @@ Verbatim pushbacks recorded in `decision-register.md`:
 
 Commits `675256c`..`0183e61` built `lispfmt`, replacing `sift` (~24,100 non-test lines of Guile) across four Lisp dialects (Scheme, Racket, Emacs Lisp, and Common Lisp), with CLI, YAML configuration, LSP support, and in-memory gzip decompression of `.el.gz` files.
 
-### Parser IR and the first self-rewriting passes
+### Parser IR, `languages/rust`, `layouts/`, and `builders/make`
 
-* **S-expression Parser IR (`a599634`..`c814434`).** Dumps 373 repository grammars.
-* **`ast` layout rewrite (`8b73391`).** First layout expressed as an IR rewrite.
-* **`->` vs `->>` split (`d96cf7e`).** Separated text rewrites (`->`) from tree rewrites (`->>`).
-* **Initial `languages/rust` rewrite passes (`59f3da9`..`9e31320`).** First target back-end passes generated via rewrite grammars.
+* **S-expression Parser IR (`a599634`..`c814434`).** Dumps 373 repository grammars. Manual pages document the IR, languages, and project format (`man/hbnf-ir.5`, `man/hbnf-languages.5`, `man/hbnf-project.5`).
+* **`=>>` proved quadratic, forcing the `->` / `->>` split (`b00535e`, `ddda209`, `d96cf7e`, `973386d`).** Implementing `languages/rust` enums with `=>>` rewind passes turned out quadratic and too slow for `main`. The rewrite operators split cleanly into one-pass text rewrites (`->`) and arena-sized tree rewrites (`->>`).
+* **Block templates (`28357ad`, `4d9724f`, `d223372`).** `"""` and `r"""` template blocks with `%{...}` splices landed across all four rewrite arrows, parsed into typed parts so rewrite passes no longer rely on escaped one-liners.
+* **`layouts/` IR rewrites (`8b73391`, `00a0dbe`).** `ast`, `--no-compact` (`layouts/nocompact`), and `--no-overlay` (`layouts/nooverlay`) run as IR rewrites alongside `tailq` and `rb`.
+* **`builders/make` (`70b9268`).** `builders/project.hbnf` and `builders/make/make.hbnf` rewrite `project.conf` into a `Makefile` through a `->` grammar, and the CLI itself is generated from a grammar (`cli/hbnf-cli.c`).
+* **`languages/rust` (`af57634`..`9e31320`).** The Rust emitter runs its own language via `->` passes covering enums, scalar aliases, structs, lists, unions, visit/fold walks, `%actions`, `--ast`, `--writer`, parser bodies (scanners, literals, lists, choices, sequences, left recursion), rule wrappers, and support methods. Those passes retired `Emit_Seq` (`ac2e8ad`) and the Ada left-recursion lowering (`df3d228`).
 
 ### C99 round-trip pretty-printing
 
-Commits `0dd7989`, `673580f`, and `f99818b` added a C99 pretty-printer that round-trips C99 source with unexpanded `#` preprocessor directives intact.
+Commits `0dd7989`, `673580f`, `2522e43`, `820d4b2`, and `f99818b` added a C99 pretty-printer on the grammar's writer, taking header type names via `-T` and letting whitespace rules name tree rules so comments and unexpanded `#` preprocessor directives round-trip intact.
+
+### Safe C output: `skalibs`, DJB, and OpenBSD discipline
+
+Fast generated C still fails if it carries unchecked allocations, integer wrap on `count * size`, NUL-terminated truncation, or unbounded string copies. In December the C emitter and repository grammars adopted three standard hardening disciplines:
+
+* **Vendored `skalibs` (`4b6a266`, 2026-12-27).** `runtime/hbnf_skalibs.c` and `runtime/hbnf_skalibs.h` vendor `alloc` and `stralloc` from Laurent Bercot's `skalibs` 2.14.3.0 (`src/libstddjb/`, ISC license — D. J. Bernstein's length-tracked allocation and string model) behind overflow-checked wrappers (`hbnf_new`, `hbnf_renew`, `hbnf_grow`, `hbnf_readyplus`) that guard `count * size` (the OpenBSD `reallocarray` discipline) and abort cleanly rather than returning unchecked `NULL`. Only parsers that allocate include the header and link the file.
+* **Removing unchecked C calls (`f7a2333`, `fc23154`, `4b6a266`).** Unchecked `malloc`, `realloc`, `strdup`, `strcpy`, `strcat`, and `sprintf` were removed from `cpp.hbnf`, `cobol-copy.hbnf`, `lisp-fmt.hbnf`, `scheme-scope.hbnf`, the lint includes, `builders/make`, and the `languages/rust` passes, and `"one of ..."` error messages were bounded within their buffers.
+* **Length-bounded input, warnings, and OpenBSD containers (`d5753b7`, `e56c270`, `84ccb0d`, `99a16e2`, `27f74df`).** `parse_text_n` accepts explicit input lengths so embedded NUL bytes act as ordinary data. Emitted C builds clean under `-Wall`, `-std=gnu99`, and `g++ -std=gnu++11`, with a test gate refusing bare `-w`. The `tailq` and `rb` layouts emit OpenBSD's `sys/queue.h` and `sys/tree.h` containers directly.
 
 ### Fixes from the audit
 
@@ -264,11 +299,13 @@ Commits `0dd7989`, `673580f`, and `f99818b` added a C99 pretty-printer that roun
 
 ## Where I am now
 
-**Built (`99bc280`, 992 commits; docs at `234c5ab`).** A 74,788-line Ada metacompiler, 23 language corpora, 128 test scripts, five back ends (C, Rust, Zig, Ada, Tree-sitter), four layouts (`ast`, `tape`, `tailq`, `rb`), wire/bit-level specs and writers, contexts/facts/named scopes, captures, set-logic, value refinements, production rewrites (`=>`, `=>>`, `->`, `->>`), S-expression Parser IR dumping 373 grammars, `lispfmt` across four Lisp dialects, C99 unexpanded-`#` round-tripping, and initial self-rewriting passes in `languages/rust`.
+**Built (`99bc280`, 992 commits; docs at `234c5ab`).** A 74,788-line Ada metacompiler (`libhbnf.gpr`, static binary, self-generated `cli/hbnf-cli.c`, `man/*.5`), 23 language corpora, 128 test scripts, five back ends (C, Rust, Zig, Ada, Tree-sitter), C FFI bindings (`python`, `ruby`, `perl`, `newlisp`), four layouts (`ast`, `tape`, `tailq`, `rb`), full text and wire `--writer` round-tripping with `Layout` hooks, `skalibs`-backed overflow-checked C runtime helpers, contexts/facts/named scopes, captures, set-logic, value refinements, production rewrites (`=>`, `=>>`, `->`, `->>`) with `"""`/`r"""` block templates, S-expression Parser IR dumping 373 grammars, `layouts/{ast,nocompact,nooverlay}`, `builders/make`, a self-rewriting `languages/rust` back end, `lispfmt` across four Lisp dialects, and C99 unexpanded-`#` round-tripping.
+
+**Shipped corpora (23 directories).** Data and markup: JSON, TOML 1.0, YAML 1.2, XML 1.0, HTML, CSS, SGML (ISO 8879), Markdown, Mustache, GraphQL (54 rules vs. the spec's 99, 145 good and 145 bad files in four back ends). Languages and shells: six eras of C (`c79` tested on UNIX/32V itself, `c89`, `c99`, `pcc99`, `gnu99`, `c11`, plus `cpp`/`cpp-gnu`), COBOL, POSIX shell (checked against `dash` on every script on the host), JavaScript, ALGOL 60, and four Lisp dialects (`lispfmt`). Protocols and logs: RFC 3986/5234/5322/9112, Bech32, BIP-39 (ten 2048-word lists), and ZNC logs (`znclog`). `corpus/imp72` was cancelled once IMP72 got its own compiler; `corpus/cpp` and `corpus/algol68` are planned targets.
 
 **Adopted.** Used in six other projects: `filsys` (`badblocks.hbnf`, `opscript.hbnf`), `9share`, `wincan`, `pdp64`, `biblevoice`, and `yt-transcribe`.
 
-**Not built yet.** Retiring the monolithic Ada emitters and Mustache templates (`languages/{c,rust,zig,ada}`, `layouts/`, `builders/`), self-hosted dialect readers, GLR and indirect left recursion (`R168`, `R343`), bounded islands (`guest.rule in $R`) and Switch Phase 2, full C++23 and COBOL 2002/2023 preprocessors, the planned `WIRE.md` revision (`:W`, `:P,W`, `$`/`$-N`, `b`/`B`/`c`/`W` units, `select`), opt-in error recovery with Common Lisp-style restarts (`R450`), and a quiet-machine benchmark rerun with XML entity decoding timed end to end.
+**Not built yet.** Migrating the remaining Ada emitters (`c`, `zig`, `ada`) and Mustache templates onto `languages/` rewrite grammars, additional builders beyond `builders/make`, self-hosted dialect readers, GLR (`R343`), bounded islands (`guest.rule in $R`) and Switch Phase 2, full C++23, ALGOL 68, and COBOL 2002/2023 preprocessors, the planned `WIRE.md` revision (`:W`, `:P,W`, `$`/`$-N`, `b`/`B`/`c`/`W` units, `select`), opt-in error recovery with Common Lisp-style restarts (`R450`), and a quiet-machine benchmark rerun with XML entity decoding timed end to end.
 
 **The finish line.** HyperBNF compiles its own dialects, layouts, language back ends, and builders from rewrite grammars, parses full COBOL and C++23 at native speed, and leaves the grammar as the single source of truth.
 
@@ -299,6 +336,7 @@ Commits `0dd7989`, `673580f`, and `f99818b` added a C99 pretty-printer that roun
 | [Four back ends in 48 hours](#four-back-ends-and-nine-daemons) | 2026-09-20 | | standing |
 | [Nine OpenBSD daemons vs `parse.y`](#nine-parsey-files) | 2026-09-20 | | standing |
 | [Toy `pf` and `pfctl` speed results](#speed-and-the-allocation-storm) | 2026-09-22 | | standing (3.5×–10×) |
+| [Recursion to iteration (left, tail, indirect, ladder)](#recursion-to-iteration) | 2026-09 to 12-14 | | built (4 back ends) |
 | [`gzip -9` conceptual compression](#grammars-as-conceptual-compression-gzip--9) | 2026-09-22 | | measured at `99bc280` |
 | [C literal syntax (`R204`)](#dialects-literals-and-the-angle-bracket-reversal) | 2026-09/10 | | standing |
 | [Inverted `<name>` terminal (`R268`)](#dialects-literals-and-the-angle-bracket-reversal) | early | 2026-10 | rejected |
@@ -308,6 +346,8 @@ Commits `0dd7989`, `673580f`, and `f99818b` added a C99 pretty-printer that roun
 | [Assembly / raw machine hooks (`R301`–`R302`)](#bit-fields-and-wire-protocols) | 2026-10 | | standing |
 | [Native C/C++/Rust library benchmarks](#against-native-c-c-and-rust-libraries) | 2026-10/11 | | standing (quiet rerun pending) |
 | [Fastest conforming XML (`R578`)](#against-native-c-c-and-rust-libraries) | 2026-10 | | standing |
+| [Automatic SSE2 SIMD scanning (`ce1d973`)](#automatic-sse2-simd) | 2026-11-04 | | built (C) |
+| [64-bit tape layout & `hbnf_scalar.h`](#the-64-bit-tape-huge-pages-and-fast-scalars) | 2026-10/11 | | built |
 | [LLM token counts (`o200k_base`)](#ancestry-and-llm-token-counts) | 2026-10 | | standing (28%–64%) |
 | [Grammar as source of truth (`pdp64`)](#grammar-as-source-of-truth) | 2026-11-04 | | standing |
 | [COBOL grammar](#cobol) | 2026-10-31 | | 99.5% core agreement |
@@ -320,8 +360,16 @@ Commits `0dd7989`, `673580f`, and `f99818b` added a C99 pretty-printer that roun
 | [Three-stage pipeline (`R708`–`R724`)](#the-three-stage-pipeline) | 2026-11-14 | | IR + `languages/rust` started |
 | [Two Gemini audits](#5-the-audits) | 2026-11-28, 12-09/10 | | partly fixed in Dec 2026 |
 | [`lispfmt` (4 Lisp dialects)](#lispfmt) | 2026-12 | | built |
-| [S-expression Parser IR (373 grammars)](#parser-ir-and-the-first-self-rewriting-passes) | 2026-12 | | built |
+| [S-expression Parser IR (373 grammars)](#parser-ir-languagesrust-layouts-and-buildersmake) | 2026-12 | | built |
+| [`=>>` quadratic split into `->` and `->>`](#parser-ir-languagesrust-layouts-and-buildersmake) | 2026-12 | | built |
+| [Block templates (`"""`, `r"""`, `%{...}`)](#parser-ir-languagesrust-layouts-and-buildersmake) | 2026-12 | | built |
+| [`layouts/{ast,nocompact,nooverlay}` rewrites](#parser-ir-languagesrust-layouts-and-buildersmake) | 2026-12 | | built |
+| [`builders/make` & generated `cli/hbnf-cli.c`](#parser-ir-languagesrust-layouts-and-buildersmake) | 2026-12 | | built |
+| [`languages/rust` self-rewriting back end](#parser-ir-languagesrust-layouts-and-buildersmake) | 2026-12 | | built |
+| [Full `--writer` & `Layout` hooks (4 back ends)](#dialects-literals-and-the-angle-bracket-reversal) | 2026-10/11 | | built |
+| [C FFI bindings (`python`, `ruby`, `perl`, `newlisp`)](#dialects-literals-and-the-angle-bracket-reversal) | 2026-09/10 | | built |
 | [C99 unexpanded-`#` round-trip](#c99-round-trip-pretty-printing) | 2026-12 | | built |
+| [Safe C output (`skalibs`, DJB, OpenBSD)](#safe-c-output-skalibs-djb-and-openbsd-discipline) | 2026-12 | | standing |
 | [Zig, NUL, `%i`, C99/C++, `-Wall`, `skalibs` fixes](#fixes-from-the-audit) | 2026-12 | | fixed |
 
 ## Sources
