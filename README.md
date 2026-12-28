@@ -42,7 +42,7 @@ RFCs have used for decades, not like a yacc file with embedded C actions.
 It is also a tool for making language models more effective, on one premise: what lessens a
 person's mental load lessens a model's token usage.  A grammar short enough for a person to hold in
 mind is short enough for a model to read and write cheaply, and the same file gives a program its
-parser.  `HISTORY.md` makes the case, `WHY.md` counts the tokens, and [`ROADMAP.md`](ROADMAP.md) (Phase 4) plans
+parser.  `METAHISTORY.md` makes the case, `WHY.md` counts the tokens, and [`ROADMAP.md`](ROADMAP.md) (Phase 4) plans
 the emitter that would hand the same grammar to a model's decoder.
 
 The problem is older than models. In 1974 John Backus, who wrote the first BNF, told IBM that PL/I
@@ -52,7 +52,7 @@ language's framework when they could have been changeable parts.  HyperBNF appli
 one task, describing a language: a small notation in which every feature is a rule, a generator that
 turns the short description into the fast parser, and the numbers below, such as GCC's C grammar in
 80 rules where the published one has 172.  It is a notation for languages and not a replacement for
-programming languages, and `HISTORY.md` (*The second Backus*) says what it takes from Backus and what
+programming languages, and `METAHISTORY.md` (*The second Backus*) says what it takes from Backus and what
 it leaves.
 
 HyperBNF ships with the basic formats ready to use: JSON, TOML, YAML and obconf (the OpenBSD configuration format).  Drop one in and you have a
@@ -97,7 +97,8 @@ This directory holds two things:
    - `REFERENCE.md`: the HyperBNF language and dialect reference (operators, directives, rules, and ABNF/EBNF/BNF/YBNF comparison);
    - `WIRE.md`: octets and bit fields (`ttl:8`, `version@0:4`), enum numbers
      (`"icmp"@1`), and parsers that also write bytes back;
-   - `USENIXSUBMISSION.md`: the design paper, with measurements.
+   - `USENIXSUBMISSION-v2.md`: the updated 12-page USENIX systems paper (`USENIXSUBMISSION.md` is the v1 snapshot);
+   - `HYPERHISTORY.md` and `METAHISTORY.md`: the history of HyperBNF itself, and of parser generators (1943–2014).
 
 ## All the documents
 
@@ -118,8 +119,10 @@ to the OpenBSD configuration files.
 - [`WIRE.md`](WIRE.md): octets and bit fields, enum numbers, text and bit rules together, and parsers that also write bytes back.
 - [`WHY.md`](WHY.md): the grammar and its design choices, for an RFC reader.
 - [`METACOMPILERS.md`](METACOMPILERS.md): hbnf beside META II, IMP72, SNOBOL4 and W-grammars.
-- [`HISTORY.md`](HISTORY.md): a short history of the parser generator, including Backus's 1974 charges against PL/I and what HyperBNF takes from them.
-- [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md): the design paper, with measurements *(documentation; needs refresh against recent features and quiet benchmarks)*.
+- [`HYPERHISTORY.md`](HYPERHISTORY.md): the history of HyperBNF itself — its OpenBSD origins, naming arc, benchmarks, conceptual compression, audits, and evolution.
+- [`METAHISTORY.md`](METAHISTORY.md): a short history of the parser generator (1943–2014), including Backus's 1974 charges against PL/I and what HyperBNF takes from them.
+- [`USENIXSUBMISSION-v2.md`](USENIXSUBMISSION-v2.md): the updated 12-page USENIX systems paper (data formats, XML conformance, C11, COBOL, `lispfmt`, wire layer, and `gzip -9` conceptual compression).
+- [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md): the v1 design paper (historical snapshot of early HyperBNF).
 
 **Grammars, bindings and tests**
 - [`obconf.md`](obconf.md): the OpenBSD configuration file format hbnf started from: its grammar,

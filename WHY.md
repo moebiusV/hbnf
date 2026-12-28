@@ -192,7 +192,7 @@ _The text is the grammar as `notation.sh` counts it.  o200k_base is OpenAI's tok
 
 <!-- /bench:tokens -->
 
-The premise, the reasoning and the evidence outside this repository are in `HISTORY.md`,
+The premise, the reasoning and the evidence outside this repository are in `METAHISTORY.md`,
 *Leverage: a notation for people is a notation for models*.
 
 ## How fast, against whom

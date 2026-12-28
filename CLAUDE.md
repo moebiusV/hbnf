@@ -18,7 +18,7 @@
 - `TUTORIAL.md` — user quickstart tutorial.
 - `REFERENCE.md` — HyperBNF language and dialect reference (descriptive documentation only, never a decision log).
 - `WIRE.md` — wire/octet/bit-field layer manual.
-- `WHY.md`, `HISTORY.md`, `METACOMPILERS.md`, `USENIXSUBMISSION.md` — design rationale, parser-generator history, metacompiler comparisons, and USENIX paper (`bench/update-docs.sh` updates benchmark blocks in `WHY.md`, `README.md`, `HISTORY.md`, `USENIXSUBMISSION.md`, and `corpus/c/README.md`; `USENIXSUBMISSION.md` needs a prose refresh against recent features and quiet benchmarks).
+- `WHY.md`, `HYPERHISTORY.md`, `METAHISTORY.md`, `METACOMPILERS.md`, `USENIXSUBMISSION-v2.md`, `USENIXSUBMISSION.md` (v1 snapshot) — design rationale, HyperBNF evolution history, parser-generator history (1943–2014), metacompiler comparisons, and USENIX systems paper (`bench/update-docs.sh` updates benchmark blocks in `WHY.md`, `README.md`, `METAHISTORY.md`, `USENIXSUBMISSION.md`, and `corpus/c/README.md`; `USENIXSUBMISSION-v2.md` needs quiet benchmark figures).
 - `obconf.md` — OpenBSD configuration format overview and daemon grammar index.
 
 ## Standing Engineering & Workflow Rules

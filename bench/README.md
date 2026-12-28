@@ -2,7 +2,7 @@
 
 One command measures hbnf's generated parsers against the tools it is usually
 compared with, and writes the tables that `WHY.md`, `README.md`,
-`USENIXSUBMISSION.md`, `HISTORY.md` and `corpus/c/README.md` quote.  No figure in those documents is typed by hand.
+`USENIXSUBMISSION.md`, `METAHISTORY.md` and `corpus/c/README.md` quote.  No figure in those documents is typed by hand.
 
     sh bench/run.sh                  # the whole comparison (minutes; memory-hungry at 1,000,000 rules)
     sh bench/run.sh --quick          # 100,000 rules only, best of three

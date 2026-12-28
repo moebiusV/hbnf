@@ -8,8 +8,10 @@ and bit rules side by side (a bit rule can read the numbered words of a text
 rule as its bits: `bitsof`, below).  This is `RFCPLAN.md` step 7b.  **Status:**
 the C, Rust, Zig and Ada backends read and write bit rules (the writing direction is the
 same grammar).  Enum numbers (`"icmp"@1`) work in all four
-backends already.  What is not built is a text element and a bit field in one
-rule (`"GET " len:16 payload:[len]`); see the end of this page.
+backends already.  Text elements and bit fields already work in the same rule (see *Text and bit
+rules together* below); the end of this page records the planned syntax
+revision (`vi`-style ranges, unit suffixes freeing `[]`, clean tag dispatch,
+and sub-buffer framing).
 
     ; IPv4 (RFC 791): one 32-bit word to a line.
     ipv4 = version@0:4 ihl:4 tos:8 total_length:16
@@ -352,8 +354,8 @@ Same output in all four backends (`tests/wire.sh`).
   `Ada.Containers.Vectors` for octets and entries and a record with a variant part for a choice
   (`--package=NAME`).  A `language` line
   in a grammar says which language its code blocks (preamble, epilogue,
-  `%action`, `%emit`) are written in, C unless it says; the Rust backend reads
-  grammars without code until `%action`/`%emit` are done for it.
+  `%action`, `%emit`) are written in, C unless it says (implemented across C,
+  Rust, Zig, and Ada).
 - **Units.**  A field's width is in bits and a string is an array of units, but
   a unit is not always a bit: an octet, a code point and a machine word (9-bit
   bytes, 36-bit words) are different things, and the notation should say which.
@@ -370,3 +372,79 @@ Same output in all four backends (`tests/wire.sh`).
   symbols, so the segwit grammar reads the checksum but does not yet check it.
   The library can (`hbnf_bech32_verify`); the grammar needs a way to bring the
   `bc` in.
+
+## Planned wire syntax revision (PDP-10 / BLISS / IMP72 / C bitfields + `vi`-inspired ends)
+
+*Status: **planned design**, not yet implemented in the compiler.  Everything
+above documents the syntax accepted today.*
+
+To keep the RFC packet-diagram and C-bitfield feel while removing the ad-hoc
+overloads in the first wire slice (`[...]` colliding with ABNF optionality,
+`:( ?(...) )` dispatch noise, and unresolved `Q19` slice order), the target
+syntax revises four pieces:
+
+1. **Width + offset (`:W`, `:P,W`) with `vi`-inspired end anchors (`$`, `$-N`) (`Q19`, `R316`, `R349`, `R350`).**
+   - `name:W` — width `W` from `.` (current cursor), following C bitfields and
+     PL/I `BIT(N)`: `version:4`, `ihl:4`, `options:(ihl*4 - 20)B`.
+   - `name:P,W` — 0-based offset `P` and width `W`, following PDP-10 byte
+     pointers (`POINT S, ADDR, P`), BLISS/IMP72 `<p,s>`, and PL/I
+     `SUBSTR(pos, len)`: `version:0,4`, `ihl:4,4`, `hdr:0B,4B`.  Unifies static
+     RFC offset checks, overlapping register layouts, and bit/string slicing
+     without `@` on fields or `start,end` off-by-one arithmetic (`@` stays
+     exclusively for enum literal numbers like `"tcp"@6`).
+   - `name:P,$` / `name:.,$` / `name:$` and `name:.,$-N` / `name:$-N` — when
+     `$` (or `$-N`) appears as the second argument (or sole argument), it acts
+     as a `vi`-inspired end anchor (`payload:.,$`, `tail:1,$`,
+     `program:.,$-30B`).  Bare `$` is lexically distinct from `$K` captures
+     (`$` followed by an identifier).
+
+   *Note:* Inspired by `vi`'s `.`, `$`, and `$-N`, not bound to `vi`'s 1-based
+   numbering or inclusive `:4,+4` (5-line) quirk — all offsets are 0-based
+   (`R320`), fixed fields always take a width (`:W`, `:P,W`), and `@` is
+   retired from fields.
+
+2. **Explicit unit suffixes (`b`, `B`, `c`, `W`).**
+   With optional `byte N` / `word N` (defaulting to 8-bit octets), suffixes
+   distinguish bits (`b`), bytes (`B`), code points (`c`), and machine words
+   (`W`).  Writing `options:(ihl*4 - 20)B` and `dst:6B` frees `[...]` strictly
+   for ABNF optional elements.
+
+3. **Clean tag dispatch.**
+   Replace `:( ?(protocol == 6) t:tcp | ... )` with TLS/C-style `select`:
+
+       payload:select protocol ( 6: tcp | 17: udp | *: *u8 )
+
+   (or enum-keyed dispatch over `protocol:8 of proto` and parameterized
+   hyper-rules such as `payload_of(protocol)`).
+
+4. **Sub-buffer framing and flat mixed-rule fields.**
+   Bound nested payloads by enclosing lengths (so link-layer padding cannot leak
+   into `tcp`/`udp` rules), and flatten mixed text+bit rules so caller structs
+   do not expose compiler-generated `req_1`/`req_2` wrappers.
+
+### Target examples (planned)
+
+    ; IPv4 (RFC 791) — C bitfield + RFC row feel, no overloaded []
+    ipv4 = version:0,4  ihl:4,4  tos:8  total_length:16
+           id:16  flags:3  frag_offset:13
+           ttl:8  protocol:8  checksum:16
+           src:32
+           dst:32
+           options:(ihl*4 - 20)B
+           payload:select protocol ( 6: tcp | 17: udp | *: *u8 )
+
+    ; BIP-173/350 SegWit — end-relative range replaces (remaining - 30) / 8
+    segwit = words:bitsof(data)
+             version:5  ?(version <= 16)
+             program:.,$-30B
+             pad:bits(align)  ?(pad == 0)
+             checksum:30
+
+*Design lineage:* PDP-10 byte pointers (`POINT S, ADDR, P`, 1964), PL/I
+`BIT(N)`/`SUBSTR` (1964), BLISS/IMP72 `A<p,s>` (1969–1973), C bitfields (1974),
+RFC 791 packet diagrams (1981), Ada representation clauses (offset verification, enum `@`, 1983), TLS
+Presentation Language (`select`, RFC 2246/8446, 1999), Erlang bit syntax
+(`Name:Size/unit`, 1999), PacketTypes/DataScript (2000–2002), Nail
+(`choose`/`transform`, OSDI 2014), GNU Poke (`#b`/`#B` units, 2019),
+EverParse/3D (`switch`/`where`, USENIX Security 2019), and `vi`/`ed`
+`.`/`$`/`$-N` end addressing (1969).

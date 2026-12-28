@@ -5,7 +5,7 @@
 > **Companion Indexes (Kept Strictly Separate):**
 > - **Already Implemented Features:** [`IMPLEMENTED.md`](IMPLEMENTED.md) — grand unified `[x]` checklist of built features, backend parity matrix, and shipped corpora.
 > - **Grammar-Specific Plans:** [`corpus/PLAN.md`](corpus/PLAN.md) (data/markup/RFC/wire grammars), [`corpus/cobol/PLAN.md`](corpus/cobol/PLAN.md), [`corpus/c/PLAN.md`](corpus/c/PLAN.md), [`corpus/cpp/PLAN.md`](corpus/cpp/PLAN.md), [`corpus/algol68/PLAN.md`](corpus/algol68/PLAN.md).
-> - **Documentation (Not Roadmap):** [`README.md`](README.md), [`TUTORIAL.md`](TUTORIAL.md), [`REFERENCE.md`](REFERENCE.md), [`WIRE.md`](WIRE.md), [`WHY.md`](WHY.md), [`HISTORY.md`](HISTORY.md), [`METACOMPILERS.md`](METACOMPILERS.md), [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md) *(documentation — needs refresh against recent features and quiet benchmarks)*, [`obconf.md`](obconf.md).
+> - **Documentation (Not Roadmap):** [`README.md`](README.md), [`TUTORIAL.md`](TUTORIAL.md), [`REFERENCE.md`](REFERENCE.md), [`WIRE.md`](WIRE.md), [`WHY.md`](WHY.md), [`METAHISTORY.md`](METAHISTORY.md), [`HYPERHISTORY.md`](HYPERHISTORY.md), [`METACOMPILERS.md`](METACOMPILERS.md), [`USENIXSUBMISSION-v2.md`](USENIXSUBMISSION-v2.md), [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md) *(v1 snapshot)*, [`obconf.md`](obconf.md).
 >
 > **Status Vocabulary:** A **decided** item stays decided even when details are open (marked *details tbd*). **Proposed** means an implementer suggestion not yet accepted by the author. **Open** means a question waiting for the author's decision.
 
@@ -162,7 +162,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 
 - [ ] Deduplicate `Class_Kind` (declared 5× instead of once in `hbnf_shape.ads`).
 - [ ] Clean up `tests/consequence.sh` unused `MODE r` branch; verify `hbnf_compilable.ads:7-15` bounds comments.
-- [ ] Refresh [`USENIXSUBMISSION.md`](USENIXSUBMISSION.md) (documentation) against current features (rewrites, set-logic, facts, wire layer, decided pipeline) and quiet benchmark figures.
+- [ ] Refresh [`USENIXSUBMISSION-v2.md`](USENIXSUBMISSION-v2.md) against quiet benchmark figures (`USENIXSUBMISSION.md` stays the v1 snapshot).
 - [ ] External / disk housekeeping: remove loose `hbnf-*.tar.gz` tarballs, core dumps, and 14 finished worktrees; archive loose `.txt` notes to an Attic (`R119`); fold or delete untracked `HISTORY.draft.md`, `RESUME-9b.md`, `RESUME-9c.md`; bump Alpine `testing/hbnf/APKBUILD` pin (drop stale `mustache-ada` dep and `libhbnf-sources.patch`) and update `buildabook`.
 
 ### 3.4 Already Closed `§26` Items (Do Not Re-Work)
@@ -286,7 +286,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
    - Dead-rule and unused-token stripping (`R245`); shared per-rule save/backtrack boilerplate; reuse one list type per element type; optional as nullable pointer; variable-size choice nodes; list links in arrays (-25% JSON/TOML, -19% XML); `scan_qname` DFA fast path (4%); fuse `&legal` into scans (4.6%); move C runtime helpers into shared header; remove hidden Linux 5.14+ `MADV_POPULATE_WRITE` dependency.
    - Bench hyperrule compile-time expansion vs. runtime parameters on bounded domains.
 3. [ ] **Constrained-decoding emitter:** Export HBNF grammars for LLM token-masking decoders.
-4. [ ] **Quiet benchmarks, CI & Packaging:** Run `sh bench/tokens.sh` and quiet-machine `bench/libs.sh`, `bench/cspeed.sh`, `bench/scalar.sh`, `bench/run.sh` (probe 8.4–9.6 ms before/after) → `sh bench/update-docs.sh`; update `USENIXSUBMISSION.md`; add granular per-item CI reporting + s390x gdb diagnostics; verify `buildabook` and harness config parsers use current HBNF without `mustache-ada`.
+4. [ ] **Quiet benchmarks, CI & Packaging:** Run `sh bench/tokens.sh` and quiet-machine `bench/libs.sh`, `bench/cspeed.sh`, `bench/scalar.sh`, `bench/run.sh` (probe 8.4–9.6 ms before/after) → `sh bench/update-docs.sh`; update `USENIXSUBMISSION-v2.md`; add granular per-item CI reporting + s390x gdb diagnostics; verify `buildabook` and harness config parsers use current HBNF without `mustache-ada`.
 
 ---
 
