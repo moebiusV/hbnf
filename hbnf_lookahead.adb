@@ -1,5 +1,6 @@
 pragma Ada_2022;
 
+with Ada.Containers.Hashed_Maps;
 with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Environment_Variables;
 with Ada.Strings.Unbounded;
@@ -2141,17 +2142,23 @@ package body HBNF_Lookahead is
 
       --  Sorted lists of states, in order, so the DFA states already made can be
       --  found in a tree.
-      function Before (A, B : Int_Vectors.Vector) return Boolean is
+      --  Element, not V (I), here and in Hash: an indexed reference is a controlled object, and making one for each
+      --  number read was most of the time of reading a grammar with a large token.
+      function Hash (V : Int_Vectors.Vector) return Ada.Containers.Hash_Type is
+         use type Ada.Containers.Hash_Type;
+         H : Ada.Containers.Hash_Type := 2166136261;
       begin
-         for I in 1 .. Natural'Min (Natural (A.Length), Natural (B.Length)) loop
-            if A (I) /= B (I) then
-               return A (I) < B (I);
-            end if;
+         for I in 1 .. Natural (V.Length) loop
+            H := (H xor Ada.Containers.Hash_Type (V.Element (I))) * 16777619;
          end loop;
-         return Natural (A.Length) < Natural (B.Length);
-      end Before;
-      package Set_Maps is new Ada.Containers.Ordered_Maps
-        (Int_Vectors.Vector, Positive, Before);
+         return H;
+      end Hash;
+      function Same (A, B : Int_Vectors.Vector) return Boolean is
+      begin
+         return Natural (A.Length) = Natural (B.Length)
+           and then (for all I in 1 .. Natural (A.Length) => A.Element (I) = B.Element (I));
+      end Same;
+      package Set_Maps is new Ada.Containers.Hashed_Maps (Int_Vectors.Vector, Positive, Hash, Same, "=");
       Seen_Index : Set_Maps.Map;   --  and the other way: a set -> its number
    begin
       D.Clear;
@@ -2309,7 +2316,17 @@ package body HBNF_Lookahead is
                               for V of Active loop
                                  Add_Closure (V.To, Last_T);
                               end loop;
-                              Sorting.Sort (Last_T);
+                              --  in order: a set that is much of the automaton is read off the stamps instead of sorted
+                              if Natural (Last_T.Length) > N / 16 then
+                                 Last_T.Clear;
+                                 for Y in 1 .. N loop
+                                    if Stamp (Y) = Gen then
+                                       Last_T.Append (Y);
+                                    end if;
+                                 end loop;
+                              else
+                                 Sorting.Sort (Last_T);
+                              end if;
                               Last_Id := 0;
                               if not Last_T.Is_Empty then
                                  declare

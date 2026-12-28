@@ -55,7 +55,7 @@ library project Libhbnf is
       --  -gnatwe (warnings-as-errors) is deliberately absent: it is right for
       --  development but brittle in a package rebuilt against each new GNAT.
       for Default_Switches ("Ada") use
-        ("-gnat2022", "-gnatwa", "-gnatVa", "-gnato",
+        ("-O2", "-gnat2022", "-gnatwa", "-gnatVa", "-gnato",
          "-gnaty3abcefhiklmnprt");
    end Compiler;
 
