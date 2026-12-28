@@ -251,8 +251,36 @@ while IFS="$(printf '\t')" read -r input want; do
 		|| { echo "consequence: FAIL ($n $o [$input]: yields [$got] $(head -c 200 "$d/san.txt"))"; fail=1; }
 done < tests/consequence/$n-cases.txt
 done
+# yield-plain.hbnf: `->` with no rewrite inside another: the same cases in C and in each backend that has it
+n=yield-plain; d=$W/$n; mkdir -p "$d"
+# yields DIR-OF-PROGRAM PROGRAM LABEL: each case is a text and what the root yields (`\n` for a line end in both)
+yields() {
+	while IFS="$(printf '\t')" read -r input want; do
+		total=$((total + 1))
+		input=$(printf '%b_' "$input")
+		printf '%b' "$want" > "$d/want"
+		"$1" "${input%_}" > "$d/got"
+		cmp -s "$d/want" "$d/got" || { echo "consequence: FAIL ($n $2 [${input%_}]: yields [$(cat "$d/got")])"; fail=1; }
+	done < tests/consequence/$n-cases.txt
+}
+"$CLI" tests/consequence/$n.hbnf --backend=c > "$d/p.c" 2> "$d/err" || { echo "consequence: FAIL ($n does not generate: $(head -c 300 "$d/err"))"; fail=1; }
+cat "$d/p.c" tests/consequence/yield-driver.c > "$d/m.c"
+if cc $HBNF_RT -DHBNF_VIEWS_DRIVER -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt"; then
+	yields "$d/m" C
+else echo "consequence: FAIL ($n: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
+if have rustc; then
+	"$CLI" tests/consequence/$n.hbnf --backend=rust > "$d/p.rs" 2> "$d/err" || { echo "consequence: FAIL ($n does not generate in Rust: $(head -c 300 "$d/err"))"; fail=1; }
+	cat "$d/p.rs" tests/consequence/yield-driver.rs > "$d/m.rs"
+	if (cd "$d" && rustc --edition 2021 -A warnings -o mrs m.rs > rcc.txt 2>&1); then yields "$d/mrs" Rust
+	else echo "consequence: FAIL ($n: the Rust does not compile: $(grep -m2 error "$d/rcc.txt" | head -c 300))"; fail=1; fi
+fi
+# a function or a fact in the template is C's alone
+printf 'prefix none\nwhitespace none\ndoc = "a" as T -> f(T)\n' > "$d/fn.hbnf"
+total=$((total + 1))
+"$CLI" "$d/fn.hbnf" --backend=rust 2>&1 > /dev/null | grep -q 'rule `doc` has a `->` whose template' \
+	|| { echo "consequence: FAIL (rust does not refuse a function in a -> template, naming the rule)"; fail=1; }
 n=yield
-for o in --backend=rust --backend=zig --backend=ada "--backend=c --layout=tape"; do
+for o in --backend=zig --backend=ada "--backend=c --layout=tape"; do
 	total=$((total + 1))
 	"$CLI" tests/consequence/$n-refused.hbnf $o > "$d/o" 2> "$d/err" && { echo "consequence: FAIL (-> is not refused with $o)"; fail=1; }
 	grep -q 'rule `doc`' "$d/err" || { echo "consequence: FAIL (-> with $o is refused without the rule's name: $(head -c 300 "$d/err"))"; fail=1; }

@@ -1,0 +1,16 @@
+; yield-plain.hbnf: `->` where no rewrite stands inside another, in every backend: strings, tags, and a splice alone on its line,
+; which is indented as a whole and takes its line away when it is empty.
+prefix none
+whitespace none
+
+doc  = "<" name as N ">"                 -> "hello \"" N "\"\n"
+     | "{" name as N ":" body as B "}"   -> """
+         fn %{N} {
+             %{B}
+         }
+         """
+     | "(" name as A "," name as B ")"   -> B " " A " " B
+     | "!"                               -> ""
+     | "?" name as N                     -> "é→" N
+name = 1*0x61..0x7A
+body = *( 0x61..0x7A | 0x0A )

@@ -1461,7 +1461,8 @@ package body HBNF_Compilable is
          use type HBNF_Grammar.Part_Kind;
       begin
          for E of V loop
-            if E.Kind = HBNF_Grammar.Block then
+            --  a `->` is written from its parts by the backends that have it, lines and all
+            if E.Kind = HBNF_Grammar.Block and then not (E.Op = HBNF_Grammar.B_Yield and then Backend in "rust") then
                for P of E.Parts loop
                   if P.Standalone
                     or else (P.Kind = HBNF_Grammar.Part_Lit
@@ -1477,6 +1478,16 @@ package body HBNF_Compilable is
          end loop;
          return 0;
       end C_Block_Line;
+
+      --  A `->` whose template is more than strings and tags
+      function Has_Fancy_Yield (V : HBNF_Grammar.Element_Vectors.Vector) return Boolean is
+         use type HBNF_Grammar.Part_Kind;
+      begin
+         return (for some E of V =>
+                   (E.Kind = HBNF_Grammar.Block and then E.Op = HBNF_Grammar.B_Yield
+                    and then (for some P of E.Parts => P.Kind in HBNF_Grammar.Part_Fact | HBNF_Grammar.Part_Call))
+                   or else (E.Kind = HBNF_Grammar.Group and then Has_Fancy_Yield (E.Items)));
+      end Has_Fancy_Yield;
 
       function Has_Tree (V : HBNF_Grammar.Element_Vectors.Vector) return Boolean is
       begin
@@ -1503,6 +1514,10 @@ package body HBNF_Compilable is
             raise Parse_Error with
               "rule `" & To_String (R.Name) & "` has a consequence on a context, a fact or a rewrite (`=> set += tag`, `=> template`), "
               & "which only the C backend generates";
+         elsif Backend in "rust" and then Has_Fancy_Yield (R.Pattern) then
+            raise Parse_Error with
+              "rule `" & To_String (R.Name) & "` has a `->` whose template has a fact or a function, which only the C backend "
+              & "generates (this backend: strings and tags)";
          elsif Has_Fancy_Tree (R.Pattern) then
             raise Parse_Error with
               "rule `" & To_String (R.Name) & "` has a consequence on a context, a fact or a rewrite: its `->>` template has a "
@@ -1759,11 +1774,11 @@ package body HBNF_Compilable is
            "`charset """ & HBNF_Grammar.Root_Charset
            & """`: the code page of the input is read by the C backend only (the others read UTF-8)";
       end if;
-      if Backend /= "c" then
+      if Backend not in "c" | "rust" then
          for R of Rules loop
             if (for some E of R.Pattern => E.Kind = HBNF_Grammar.Block and then E.Op = HBNF_Grammar.B_Yield) then
                raise Parse_Error with
-                 "rule `" & To_String (R.Name) & "` has a `->` (the rule yields a text), which only the C backend generates; "
+                 "rule `" & To_String (R.Name) & "` has a `->` (the rule yields a text), which only the C and Rust backends generate; "
                  & "`->>` is the rewrite of the tree";
             end if;
          end loop;

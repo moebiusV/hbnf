@@ -92,10 +92,18 @@ package body HBNF_IR is
       return N;
    end Literal_Choice;
 
+   --  A rule with a `->` yields text: its type is always a struct, never an alias, a list, an enum or a union, so that it
+   --  has the member `str`
+   function Yields (R : Rule) return Boolean is
+     (for some E of R.Pattern => E.Kind = Block and then E.Op = B_Yield);
+
    function Make_Enum_Type (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
       Lits : constant Node_Access := Literal_Choice (Rules, Idx);
       N    : Node_Access;
    begin
+      if Yields (Rules (Idx)) then
+         return null;
+      end if;
       if Lits = null or else HBNF_Grammar.Value_Type (To_String (Rules (Idx).Name)) /= "" then
          return null;
       end if;
@@ -122,6 +130,9 @@ package body HBNF_IR is
       R : constant Rule := Rules (Idx);
       P : constant Element_Vectors.Vector := R.Pattern;
    begin
+      if Yields (Rules (Idx)) then
+         return null;
+      end if;
       if HBNF_Grammar.Runs_Emits (R) then
          return null;
       elsif R.Jet_Code /= Null_Unbounded_String or else Is_Char_Rule (Rules, To_String (R.Name)) then
@@ -218,6 +229,9 @@ package body HBNF_IR is
       Refs : constant HBNF_Shape.String_Vectors.Vector := Union_Refs (R.Pattern);
       N : Node_Access;
    begin
+      if Yields (Rules (Idx)) then
+         return null;
+      end if;
       if Refs.Is_Empty or else HBNF_Grammar.Runs_Emits (R) or else R.Jet_Code /= Null_Unbounded_String
         or else Is_Char_Rule (Rules, To_String (R.Name)) or else Natural (R.Pattern.Length) = 1
       then
@@ -255,7 +269,7 @@ package body HBNF_IR is
          end if;
          HBNF_Shape.Collect (P (1).Items, Members, Lits, Has_Alt);
       else
-         if HBNF_Shape.Is_Pure_Literal_Alt (P) or else Names_Only (P) then
+         if not Yields (R) and then (HBNF_Shape.Is_Pure_Literal_Alt (P) or else Names_Only (P)) then
             return null;
          end if;
          HBNF_Shape.Collect (P, Members, Lits, Has_Alt);
@@ -274,6 +288,16 @@ package body HBNF_IR is
             Add (N, F);
          end;
       end loop;
+      --  the text a `->` yields is a member of the node, of the built-in type `str` (Collect_Fields refuses a rule that
+      --  names `str` itself)
+      if Yields (R) and then not HBNF_Shape.Contains (Members, To_Unbounded_String ("str")) then
+         declare
+            F : constant Node_Access := Make ("field");
+         begin
+            Sym (F, "str");
+            Add (N, F);
+         end;
+      end if;
       Add_Alts (N, Alt_Elements (R));
       return N;
    exception
@@ -287,6 +311,9 @@ package body HBNF_IR is
       N : Node_Access;
       Item : Node_Access;
    begin
+      if Yields (Rules (Idx)) then
+         return null;
+      end if;
       if HBNF_Grammar.Runs_Emits (R) or else R.Jet_Code /= Null_Unbounded_String or else Is_Char_Rule (Rules, To_String (R.Name))
         or else Natural (P.Length) /= 1 or else (P (1).Min = 1 and then P (1).Max = 1)
       then
@@ -520,12 +547,21 @@ package body HBNF_IR is
          declare
             Str : constant Unbounded_String := To_Unbounded_String ("str");
          begin
-            if HBNF_Shape.Contains (Members, Str) then
-               raise Parse_Error with
+            declare
+               Named : HBNF_Shape.Member_Vectors.Vector;
+               Lits2 : HBNF_Shape.String_Vectors.Vector;
+               Alt2  : Boolean := False;
+            begin
+               HBNF_Shape.Collect (Els, Named, Lits2, Alt2);
+               if HBNF_Shape.Contains (Named, Str) then
+                  raise Parse_Error with
                  "rule `" & To_String (Rules (Idx).Name) & "` has a `->` and names `str`, which is the member that holds "
-                 & "the text it yields: call that part of the pattern by another rule's name";
+                    & "the text it yields: call that part of the pattern by another rule's name";
+               end if;
+            end;
+            if not HBNF_Shape.Contains (Members, Str) then
+               Members.Append (HBNF_Shape.Member'(Name => Str, Is_List => False, Partial => False));
             end if;
-            Members.Append (HBNF_Shape.Member'(Name => Str, Is_List => False, Partial => False));
          end;
       end if;
    end Collect_Fields;

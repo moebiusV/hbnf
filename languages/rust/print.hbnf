@@ -434,6 +434,12 @@ qpart     = "(" "qpush" string as S ")"               -> "      sb_.push_str(\""
           | "(" "qpushfact" string as C string as L ")"  -> "      if let Some(v_) = p.cx_fact_get(" rs_str(C) ", " rs_str(L) ") { sb_.push_str(&v_); }\n"
           | "(" "qpushslice" string as L ")"          -> "      sb_.push_str(" rs_str(L) ");\n"
           | "(" "qpushcap" string as P string as Q ")" -> "      sb_.push_str(&p.text[" rs_str(P) ".." rs_str(P) " + " rs_str(Q) "]);\n"
+          | "(" "qpushind" string as P string as Q string as I sym as N ")"
+          -> """
+                   { let v_ = &p.text[%{rs_str(P)}..%{rs_str(P)} + %{rs_str(Q)}];
+                     for l_ in v_.split_inclusive('\n') { if l_ != "\n" { sb_.push_str("%{rs_str(I)}"); } sb_.push_str(l_); }
+                     if %{N} && !v_.is_empty() && !v_.ends_with('\n') { sb_.push('\n'); } }
+             """
 qsubstm   = "(" "qnosubst" ")"                        -> ""
           | "(" "qsubst" string as C string as A string as B ")" -> "      if let Some(ps_) = p.cx_fact_get(" rs_str(C) ", " rs_str(A) ") { sb_ = bnf_subst(&sb_, &ps_, " rs_str(B) "); }\n"
 qsgm      = "(" "qsgskip" ")"                         -> "p.pos = sg_\004; p.skip_ws(); let st_ = p.pos"
@@ -521,6 +527,11 @@ qdo       = "(" "qgroup" qrun as S ")"             -> rs_ind(S)
                      Some(g_) => p.push_g(g_),
                      None => { let at_ = p.pos; p.pos = cp_; let e_ = p.fail("a grammar: %{rs_str(W)}"); p.pos = at_; return Err(e_); }
                    } }
+             """
+          | "(" "qyield" string as R qparts as P ")"
+          -> """
+                 { let mut sb_ = String::new();
+             %{P}      %{rs_str(R)} }
              """
           | "(" "qtree" sym as D string as F string as W qparts as P ")"
           -> """

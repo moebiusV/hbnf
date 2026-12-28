@@ -1,0 +1,10 @@
+<ab>	hello "ab"\n
+{f:x}	fn f {\n    x\n}\n
+{f:x\ny}	fn f {\n    x\n    y\n}\n
+{f:x\n\ny\n}	fn f {\n    x\n\n    y\n}\n
+{f:}	fn f {\n}\n
+(a,b)	b a b
+!	
+<>	error
+(a,)	error
+?ab	é→ab

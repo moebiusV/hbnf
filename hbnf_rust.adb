@@ -578,6 +578,22 @@ package body HBNF_Rust is
       R : constant Rule := Rules (Idx);
       P : constant Element_Vectors.Vector := R.Pattern;
    begin
+      --  a rule with a `->` yields text: always a struct, never an alias, a list or an enum, so that it has the member `str`
+      if (for some E of P => E.Kind = Block and then E.Op = B_Yield) then
+         if Emit_Value_Type (R) /= "" then
+            raise Parse_Error with
+              "rule `" & To_String (R.Name) & "` has a `->`, which is not built for a rule with a value of its own "
+              & "(`::`, %emit)";
+         end if;
+         declare
+            Members : Member_Vectors.Vector;
+            Lits    : String_Vectors.Vector;
+            Has_Alt : Boolean := False;
+         begin
+            HBNF_IR.Collect_Fields (Rules, Idx, P, Members, Lits, Has_Alt);
+            return (Kind => Struct, Members => Members);
+         end;
+      end if;
       if Emit_Value_Type (R) /= "" then
          --  a rule that makes a value (`name :: Type = ...`, or holds an `%emit`) has no node: its type is the value's
          return (Kind        => Scalar,
@@ -2130,6 +2146,70 @@ package body HBNF_Rust is
             return V;
          end Tree;
 
+         --  `-> template`: the rule yields the text of the template.  Nothing reads it: it is the member `str` of the node,
+         --  the other members cleared.  Bytes above 127 stay as they are in the literals, which are Rust `str`s.
+         function Yield (E : Element_Access) return HBNF_IR.Node_Access is
+            use type HBNF_Grammar.Part_Kind;
+            V      : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qyield");
+            Parts  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qparts");
+            Resets : U;
+            function Bound (Tag : String) return Boolean is
+              (for some I in First .. Last =>
+                 Els (I).Kind = Block and then Els (I).Op = B_As and then To_String (Els (I).Ctx) = Tag);
+            function Lit (S : String) return String is
+               R : U;
+            begin
+               for C of S loop
+                  if Character'Pos (C) > 127 then
+                     Append (R, C);
+                  else
+                     Append (R, Rust_Escape ([1 => C]));
+                  end if;
+               end loop;
+               return To_String (R);
+            end Lit;
+         begin
+            if Dst /= "r." or else Is_Hosted then
+               raise HBNF_Grammar.Parse_Error with
+                 "rule `" & RN & "` has a `->` and its node is not a struct the Rust backend can give a text: `->` is "
+                 & "not built here for a list entry or a hosted parser";
+            end if;
+            for Part of E.Parts loop
+               declare
+                  W : constant String := To_String (Part.Text);
+               begin
+                  if Part.Kind = HBNF_Grammar.Part_Lit then
+                     HBNF_IR.Add (Parts, Node_With ("qpush", Lit (W)));
+                  elsif not Bound (W) then
+                     raise HBNF_Grammar.Parse_Error with
+                       "rule `" & RN & "` has a `->` whose tag `" & W & "` is not kept by an `as` at the top level of the "
+                       & "same sequence (not inside a group, and not in a part shared with another alternative): the Rust "
+                       & "backend cannot read it here";
+                  elsif Part.Standalone then
+                     declare
+                        N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qpushind");
+                     begin
+                        HBNF_IR.Str (N, Tag_Var ("cp", W));
+                        HBNF_IR.Str (N, Tag_Var ("cl", W));
+                        HBNF_IR.Str (N, Lit (To_String (Part.Indent)));
+                        HBNF_IR.Sym (N, (if Part.Newline then "true" else "false"));
+                        HBNF_IR.Add (Parts, N);
+                     end;
+                  else
+                     HBNF_IR.Add (Parts, Node_With ("qpushcap", Tag_Var ("cp", W), Tag_Var ("cl", W)));
+                  end if;
+               end;
+            end loop;
+            for M of Analyze (Rules, Owner).Members loop
+               if To_String (M.Name) /= "str" then
+                  Append (Resets, "r." & Rust_Field (To_String (M.Name)) & " = Default::default(); ");
+               end if;
+            end loop;
+            HBNF_IR.Add (V, Parts);
+            HBNF_IR.Str (V, To_String (Resets) & "r." & Rust_Field ("str") & " = sb_;");
+            return V;
+         end Yield;
+
          --  `%exit`: the names a `%scope` bound, each tested or given to the author's code.
          function Leave (E : Element_Access) return HBNF_IR.Node_Access is
             V      : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qexit");
@@ -2313,6 +2393,8 @@ package body HBNF_Rust is
                                     Rust_Escape (Switch_Names));
                when B_Tree =>
                   return Tree (E);
+               when B_Yield =>
+                  return Yield (E);
                when B_Scope =>
                   Scopes := Scopes + 1;
                   return HBNF_IR.Make ("qscope");
@@ -2860,6 +2942,8 @@ package body HBNF_Rust is
                return True;
             elsif E.Kind = Block and then E.Op = B_Tree then
                return True;     --  `->> template` replaces the whole of `r`
+            elsif E.Kind = Block and then E.Op = B_Yield then
+               return True;     --  `-> template` sets `str`
             elsif E.Kind = Group and then Assigns (E.Items) then
                return True;
             end if;
