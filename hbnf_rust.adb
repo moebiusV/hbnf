@@ -1816,25 +1816,24 @@ package body HBNF_Rust is
          return N;
       end Flag_Node;
 
-      --  The node of one rule reference.  Idx: the rule; Dst: what takes the fields; Args: the call's arguments as written.
-      function Name_Step (Idx : Positive; Name, Args, Dst : String) return HBNF_IR.Node_Access is
-         NM    : constant String := To_String (Rules (Idx).Name);
-         Check : constant String := (if Can_Be_Empty (Name) then " "
-                                     else " if n == 0 { return Err(p.fail(""" & Name & """)); } ");
-
-         function Call return String is (Rule_Call_Named (NM, Name, Args, "parse_" & Rust_Snake (Name) & "(p)"));
+      --  One reference (the IR's `scan` or `call` step), from the rule Idx.  Dst: what takes the fields.  languages/rust/ir.hbnf
+      --  makes the Rust; what it cannot know goes with the step: the scanner when it is not the rule's own (a grammar
+      --  switch) and the call when it is not (a frame), each else "".
+      function Name_Step (Idx : Positive; Step : HBNF_IR.Node_Access; Dst : String) return HBNF_IR.Node_Access is
+         Name  : constant String := HBNF_IR.Text (Step, 1);
+         N     : constant HBNF_IR.Node_Access := HBNF_IR.Make ("rref");
+         Scan  : constant String := (if HBNF_IR.Op (Step) = "scan" then "" else Scan_Sel (Rules, Name));
+         Plain : constant String := "parse_" & Rust_Snake (Name) & "(p)";
+         Call  : constant String :=
+           (if HBNF_IR.Op (Step) = "scan" then Plain
+            else Rule_Call_Named (To_String (Rules (Idx).Name), Name, HBNF_IR.Quoted_Text (Step), Plain));
       begin
-         if Is_Core (Name) then
-            return Node_With ("qcore", Scan_Call (Name), Scalar_Reject (Name), Core_Desc (Name), Dst & Rust_Field (Name),
-                              Scalar_Value (Name));
-         elsif Is_Hidden (Name) then
-            return (if Is_Char_Rule (Rules, Name) then Node_With ("qhide", Scan_Sel (Rules, Name), Check)
-                    else Node_With ("qdrop", Call));
-         elsif Is_Char_Rule (Rules, Name) then
-            return Node_With ("qtext", Scan_Sel (Rules, Name), Check, Dst & Rust_Field (Name));
-         else
-            return Node_With ((if Is_Back (Backs, Idx, Name) then "qbox" else "qset"), Dst & Rust_Field (Name), Call);
-         end if;
+         HBNF_IR.Sym (N, To_String (Rules (Idx).Name));
+         HBNF_IR.Str (N, Dst);
+         HBNF_IR.Str (N, (if Scan = Scan_Fn (Name) then "" else Scan));
+         HBNF_IR.Str (N, (if Call = Plain then "" else Call));
+         HBNF_IR.Add (N, Step);
+         return N;
       end Name_Step;
 
       --  `!x` / `&x`: the alternatives looked at, each the things it reads, and what a failure calls them.
@@ -2532,7 +2531,7 @@ package body HBNF_Rust is
                      when Literal =>
                         V := Node_With ("qlit", Lit_Fn (Owner, E.No_Case, To_String (E.Lit)), Rust_Escape (To_String (E.Lit)));
                      when Name =>
-                        V := Name_Step (Owner, To_String (E.Name), To_String (E.Args), Dst);
+                        V := Name_Step (Owner, HBNF_IR.Reference_Step (Rules, To_String (E.Name), To_String (E.Args)), Dst);
                      when Group =>
                         V := HBNF_IR.Make ("qgroup");
                         HBNF_IR.Add (V, Element_Run (Owner, E.Items, 1, Natural (E.Items.Length), Dst, Scopes > 0 or else Scoped));
@@ -3052,7 +3051,7 @@ package body HBNF_Rust is
                                            Tag, HBNF_IR.Word_After (Step, "front"), HBNF_IR.Has (Step, "word"), HBNF_IR.Has (Step, "nocase"));
                         end;
                      else
-                        V := Name_Step (Idx, HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Dst);
+                        V := Name_Step (Idx, Step, Dst);
                      end if;
                      HBNF_IR.Add (F, V);
                      HBNF_IR.Add (Into, F);

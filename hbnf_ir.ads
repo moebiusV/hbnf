@@ -123,6 +123,12 @@ package HBNF_IR is
       Lits    : in out HBNF_Shape.String_Vectors.Vector;
       Has_Alt : in out Boolean);
 
+   --  A step that reads the rule or core type Name, with the arguments Args as written ("" for none).  A core type is
+   --  `(scan TYPE into NAME)`.  A rule is `(call NAME YIELDS EMPTY [into NAME] ["ARGS"])`: YIELDS is `text` for a rule
+   --  of characters, whose value is what it matched, and `tree` for any other; EMPTY is `may-be-empty` or `never-empty`;
+   --  no `into` for a rule hidden from the tree, or when Kept is False.
+   function Reference_Step
+     (Rules : HBNF_Grammar.Rule_Vectors.Vector; Name, Args : String; Kept : Boolean := True) return Node_Access;
    --  Rule Idx as a use of one other name, or null when it is not one: `(alias NAME core|rule ["ARGS"] [except OTHER])`.  `core`: a
    --  core type, scanned in place; `rule`: that rule, run with ARGS, and with `except` refused when OTHER matches exactly its text.
    function Alias_Of (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;

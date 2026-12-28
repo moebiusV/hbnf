@@ -7,6 +7,7 @@ pragma Ada_2022;
 --  copyright notice and this permission notice appear in all copies.
 
 with Ada.Characters.Latin_1;
+with Ada.Containers.Indefinite_Holders;
 with Ada.Containers.Vectors;
 with HBNF_Lookahead;
 with HBNF_Compilable;
@@ -363,6 +364,8 @@ package body HBNF_IR is
    Cache_Names : HBNF_Shape.String_Vectors.Vector;
    Cache_Sizes : Count_Vectors.Vector;
    Cache_Types : Type_Vectors.Vector;
+   package Flag_Holders is new Ada.Containers.Indefinite_Holders (HBNF_Lookahead.Flags, HBNF_Lookahead."=");
+   Empties : Flag_Holders.Holder;   --  which rules of the installed program can match nothing
 
    function Cached (Rules : Rule_Vectors.Vector; Idx : Positive) return Boolean is
      (Cache_On and then Natural (Rules.Length) = Natural (Cache_Types.Length)
@@ -470,6 +473,7 @@ package body HBNF_IR is
    procedure Install_Program (Rules : Rule_Vectors.Vector; Types : Node_Access) is
       Found : Type_Vectors.Vector;
    begin
+      Empties.Replace_Element (HBNF_Lookahead.Nullable_Set (Rules));
       Cache_On := False;
       Cache_Names.Clear;
       Cache_Sizes.Clear;
@@ -625,6 +629,35 @@ package body HBNF_IR is
    end Variant_Value;
 
    function Core_Type (Name : String) return Boolean renames HBNF_Grammar.Core_Type_Name;
+
+   function Reference_Step
+     (Rules : Rule_Vectors.Vector; Name, Args : String; Kept : Boolean := True) return Node_Access
+   is
+      Core : constant Boolean := Core_Type (Name);
+      N    : constant Node_Access := Make ((if Core then "scan" else "call"));
+
+      function Empty return Boolean is
+         Flags : constant HBNF_Lookahead.Flags :=
+           (if not Empties.Is_Empty and then Empties.Element'Length = Natural (Rules.Length) then Empties.Element
+            else HBNF_Lookahead.Nullable_Set (Rules));
+      begin
+         return (for some I in 1 .. Natural (Rules.Length) => To_String (Rules (I).Name) = Name and then Flags (I));
+      end Empty;
+   begin
+      Sym (N, Name);
+      if not Core then
+         Sym (N, (if Is_Char_Rule (Rules, Name) then "text" else "tree"));
+         Sym (N, (if Empty then "may-be-empty" else "never-empty"));
+      end if;
+      if Kept and then (Core or else not Is_Hidden (Name)) then
+         Sym (N, "into");
+         Sym (N, Name);
+      end if;
+      if Args /= "" then
+         Str (N, Args);
+      end if;
+      return N;
+   end Reference_Step;
 
    function Alias_Of (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
       R : constant Rule := Rules (Idx);
@@ -966,15 +999,7 @@ package body HBNF_IR is
                   Add (Alt, Step);
                end;
             else
-               declare
-                  Step : constant Node_Access := Make ((if Core_Type (To_String (X.Name)) then "scan" else "call"));
-               begin
-                  Sym (Step, To_String (X.Name));
-                  if X.Args /= Null_Unbounded_String then
-                     Str (Step, To_String (X.Args));
-                  end if;
-                  Add (Alt, Step);
-               end;
+               Add (Alt, Reference_Step (Rules, To_String (X.Name), To_String (X.Args), Kept => False));
             end if;
          end if;
       end loop;
@@ -1079,15 +1104,7 @@ package body HBNF_IR is
                end if;
                Sym (Step, Match_Of (To_String (E.Lit), Phrase));
             else
-               Step := Make ((if Core_Type (To_String (E.Name)) then "scan" else "call"));
-               Sym (Step, To_String (E.Name));
-               if Core_Type (To_String (E.Name)) or else not Is_Hidden (To_String (E.Name)) then
-                  Sym (Step, "into");
-                  Sym (Step, To_String (E.Name));
-               end if;
-               if E.Args /= Null_Unbounded_String then
-                  Str (Step, To_String (E.Args));
-               end if;
+               Step := Reference_Step (Rules, To_String (E.Name), To_String (E.Args));
                if Own then
                   Sym (Step, "skip-back-if-empty");
                end if;
@@ -1421,15 +1438,12 @@ package body HBNF_IR is
       begin
          if E.Kind = Name and then not Is_Hidden (To_String (E.Name)) then
             declare
-               Step : constant Node_Access := Make ((if Core_Type (To_String (E.Name)) then "scan" else "call"));
+               Step : constant Node_Access :=
+                 Reference_Step (Rules, To_String (E.Name), To_String (E.Args), Kept => False);
             begin
                Item := Make ("seq");
                if R.Whitespace /= Null_Unbounded_String then
                   Add (Item, Make ("skip"));
-               end if;
-               Sym (Step, To_String (E.Name));
-               if E.Args /= Null_Unbounded_String then
-                  Str (Step, To_String (E.Args));
                end if;
                Add (Item, Step);
             end;

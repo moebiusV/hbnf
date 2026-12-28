@@ -101,11 +101,23 @@ a rule that is a plain run of literals and references, each exactly once, in ord
 .BI "(lit " """text""" " [nocase] " match ")" ,
 .BI "(scan " type " into " name ")"
 for a core type, or
-.BI "(call " name " [into " name "] [" """args""" "] [skip-back-if-empty])" ,
-whose value is kept when
+.BI "(call " name " " yields " " empty " [into " name "] [" """args""" "] [skip-back-if-empty])" ,
+for a rule.
+.I yields
+is
+.B text
+for a rule of characters, whose value is what it matched, and
+.B tree
+for any other;
+.I empty
+is
+.B may\-be\-empty
+or
+.BR never\-empty .
+The value is kept when
 .B into
 is there; with
-.B skip-back-if-empty
+.B skip\-back\-if\-empty
 the white space passed before it is given back when it matched nothing.
 Two more steps consume nothing:
 .B (bol)

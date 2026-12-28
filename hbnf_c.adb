@@ -6509,11 +6509,13 @@ package body HBNF_C is
       end Put_Core;
 
       --  A reference to the rule NM with the arguments Args, from the rule Owner.
-      procedure Put_Ref (Owner : Natural; NM, Args, Acc : String; Buf : in out U; Fail, Ind : String) is
+      procedure Put_Ref
+        (Owner : Natural; NM, Args, Acc : String; Buf : in out U; Fail, Ind : String; Text_Rule, May_Be_Empty : Boolean)
+      is
          function Call (C : String) return String is
            (Rule_Call_Named (To_String (Rules (Owner).Name), NM, Args, C));
       begin
-         if Is_Hidden (NM) and then Is_Char_Rule (Rules, NM)
+         if Is_Hidden (NM) and then Text_Rule
            and then Find (NM) /= 0
            and then Rules (Find (NM)).Jet_Code = Null_Unbounded_String
            and then Args = ""
@@ -6524,7 +6526,7 @@ package body HBNF_C is
                Opt : constant Boolean :=
                  (Natural (Rules (J).Pattern.Length) = 1
                   and then Rules (J).Pattern (1).Min = 0)
-                 or else Null_Flags (J);
+                 or else May_Be_Empty;
             begin
                Append (Buf, Ind & "{ size_t n_ = " & Rule_Scanner (Rules, NM)
                  & "(p->text, p->pos, p->len);"
@@ -7366,7 +7368,8 @@ package body HBNF_C is
                               Append (Buf, Ind & "}" & LF);
                               Stop := True;
                            else
-                              Put_Ref (Owner, NM, To_String (E.Args), Acc, Buf, Fail, Ind);
+                              Put_Ref (Owner, NM, To_String (E.Args), Acc, Buf, Fail, Ind, Is_Char_Rule (Rules, NM),
+                                       Find (NM) /= 0 and then Null_Flags (Find (NM)));
                            end if;
                         end;
                      end if;
@@ -9793,7 +9796,8 @@ Plain_Scope;
                elsif HBNF_IR.Op (Step) = "scan" then
                   Put_Core (HBNF_IR.Text (Step, 1), Acc, Buf, Fail, Ind);
                else
-                  Put_Ref (Idx, HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Acc, Buf, Fail, Ind);
+                  Put_Ref (Idx, HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Acc, Buf, Fail, Ind,
+                           HBNF_IR.Text (Step, 2) = "text", HBNF_IR.Text (Step, 3) = "may-be-empty");
                end if;
             end if;
             end;

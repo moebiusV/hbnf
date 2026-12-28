@@ -1172,6 +1172,49 @@ static char *rs_expected(const char *s, size_t n) {
     free(base);
     return t.s;
 }
+/* what takes a value: the string D, then the field of the rule N */
+static char *rs_df(const char *d, size_t dn, const char *n, size_t nn) {
+    char *dst = rs_unquote(d, dn), *name = rs_dup(n, nn);
+    rs_text t = { 0, 0, 0 }, q = { 0, 0, 0 };
+    rs_adds(&t, dst);
+    rs_field_name(&t, name);
+    rs_quote(&q, t.s);
+    free(t.s); free(dst); free(name);
+    return q.s;
+}
+/* the string O when it says something, else `before` snake-name `after` for the rule N */
+static char *rs_fn(const char *n, size_t nn, const char *o, size_t on, const char *before, const char *after) {
+    char *name;
+    rs_text t = { 0, 0, 0 }, q = { 0, 0, 0 };
+    if (on > 2) return rs_dup(o, on);
+    name = rs_dup(n, nn);
+    rs_adds(&t, before); rs_snake(&t, name); rs_adds(&t, after);
+    rs_quote(&q, t.s);
+    free(t.s); free(name);
+    return q.s;
+}
+static char *rs_scanfn(const char *n, size_t nn, const char *o, size_t on) { return rs_fn(n, nn, o, on, "scan_", ""); }
+static char *rs_callfn(const char *n, size_t nn, const char *o, size_t on) { return rs_fn(n, nn, o, on, "parse_", "(p)"); }
+/* the test that a scan read something, for a rule that cannot match nothing */
+static char *rs_check(const char *n, size_t nn, const char *e, size_t en) {
+    char *name = rs_dup(n, nn);
+    rs_text t = { 0, 0, 0 }, q = { 0, 0, 0 };
+    if (en == 12 && memcmp(e, "may-be-empty", 12) == 0) rs_adds(&t, " ");
+    else { rs_adds(&t, " if n == 0 { return Err(p.fail(\""); rs_adds(&t, name); rs_adds(&t, "\")); } "); }
+    rs_quote(&q, t.s);
+    free(t.s); free(name);
+    return q.s;
+}
+/* the type of a number: `int` is i64, the others are their own names */
+static char *rs_num(const char *s, size_t n) { return n == 3 && memcmp(s, "int", 3) == 0 ? rs_sdup("i64") : rs_dup(s, n); }
+static char *rs_boxing(const char *o, size_t on, const char *n, size_t nn) {
+    rs_text key = { 0, 0, 0 };
+    char *r;
+    rs_add(&key, o, on); rs_adds(&key, " "); rs_add(&key, n, nn);
+    r = rs_sdup(rs_get(&rs_targets, key.s, 0) ? "qbox" : "qset");
+    free(key.s);
+    return r;
+}
 }
 include "../../grammars/irtokens.hbnf"
 context inlined
@@ -1181,7 +1224,7 @@ context acted
 context alted
 
 top     = form as F                                    -> F
-form    = name | fact | type | walk | writer-fact | writer | scanner-body | literal-body | acts | ast | "(" op *value *form ")"
+form    = rref | name | fact | type | walk | writer-fact | writer | scanner-body | literal-body | acts | ast | "(" op *value *form ")"
 fact    = "(" "flags" *sym %where { return rs_flags(text, len); } ")"
         | "(" "prefix" string %where { return rs_prefix(text, len); } ")"
         | "(" "boxed" sym sym sym %where { return rs_boxed(text, len); } ")"
@@ -1360,4 +1403,25 @@ variant = "(" "variant" string as L sym as N ")"      -> "(v " rs_variant(L) " "
         | "(" "variant" string as L ")"               -> "(v " rs_variant(L) " -)"
 op      = sym
 value   = sym | string
+; a reference (the parser): the rule it is in, what takes the value, the scanner and the call when they are not the rule's
+; own (else ""), and the IR step.  A kept rule that would nest itself without end is boxed (the `boxed` facts).
+rref    = "(" "rref" sym string as D string string "(" "scan" "str" "into" sym as N ")" ")"
+          -> "(qcore \"scan_str(p.text.as_bytes(), p.pos, p.text.len())\" \"\" \"a string\" " rs_df(D, N) " \"str_value(&p.text[p.pos..p.pos + n])\")"
+        | "(" "rref" sym string as D string string "(" "scan" rword "into" sym as N ")" ")"
+          -> "(qcore \"scan_word(p.text.as_bytes(), p.pos, p.text.len())\" \" || is_keyword(&p.text[p.pos..p.pos + n])\" \"a string\" " rs_df(D, N) " \"p.text[p.pos..p.pos + n].to_string()\")"
+        | "(" "rref" sym string as D string string "(" "scan" rflag "into" sym as N ")" ")"
+          -> "(qcore \"scan_word(p.text.as_bytes(), p.pos, p.text.len())\" \"\" \"yes or no\" " rs_df(D, N) " \"matches!(&p.text[p.pos..p.pos + n], \\\"yes\\\" | \\\"on\\\" | \\\"true\\\")\")"
+        | "(" "rref" sym string as D string string "(" "scan" sym as T "into" sym as N ")" ")"
+          -> "(qcore \"scan_int(p.text.as_bytes(), p.pos, p.text.len())\" \" || p.text[p.pos..p.pos + n].parse::<" rs_num(T) ">().is_err()\" \"a number\" " rs_df(D, N) " \"p.text[p.pos..p.pos + n].parse().unwrap()\")"
+        | "(" "rref" sym string string as S string "(" "call" sym as N "text" sym as E *rtail ")" ")"
+          -> "(qhide " rs_scanfn(N, S) " " rs_check(N, E) ")"
+        | "(" "rref" sym string string string as V "(" "call" sym as N "tree" sym *rtail ")" ")"
+          -> "(qdrop " rs_callfn(N, V) ")"
+        | "(" "rref" sym string as D string as S string "(" "call" sym as N "text" sym as E "into" sym *rtail ")" ")"
+          -> "(qtext " rs_scanfn(N, S) " " rs_check(N, E) " " rs_df(D, N) ")"
+        | "(" "rref" sym as O string as D string string as V "(" "call" sym as N "tree" sym "into" sym *rtail ")" ")"
+          -> "(" rs_boxing(O, N) " " rs_df(D, N) " " rs_callfn(N, V) ")"
+rword   = "atom" | "word"
+rflag   = "bool" | "flag"
+rtail   = string | "skip-back-if-empty"
 ws      = *( " " | 0x0A | 0x0D | 0x09 )
