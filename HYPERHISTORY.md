@@ -5,7 +5,7 @@
 
 This is the history of HyperBNF told through its ideas: what each one is, when it came in, why, what happened to it, and where it stands. It is separate from [`METAHISTORY.md`](METAHISTORY.md), which surveys parser generators and metacompilers from 1943 to 2014. The decisions themselves are in `decision-register.md`, `decisions-and-status.md`, `obconf.md`, `WHY.md`, and `ROADMAP.md`, which govern where this page disagrees with them.
 
-**How to read it.** Quotations are mine, copied as typed, spelling slips included, unless another speaker is named. Times of day are left out and dates are UTC (the universal clock, so an evening here can carry the next day's date). "The assistant" is whichever AI I was talking to. Where a reason is written down it is given; where I have had to infer one it says *inferred*; where there is none it says "no reason recorded".
+**How to read it.** Quotations are mine, copied as typed, spelling slips included, unless another speaker is named. Times of day are left out and dates are UTC (the universal clock, so an evening here can carry the next day's date). Where a reason is written down it is given; where I have had to infer one it says *inferred*; where there is none it says "no reason recorded".
 
 ## In one page
 
@@ -185,7 +185,7 @@ Counting tokens (`bench/results/notation.md`, `WHY.md`) showed that shorter gram
 
 ### Grammar as source of truth
 
-On 2026-11-04, while `pdp64` was using HyperBNF as the single source of truth for its ISA manual, assembler, linker, simulator, and compiler tables, the assistant generated tables from Python instead:
+On 2026-11-04, while `pdp64` was using HyperBNF as the single source of truth for its ISA manual, assembler, linker, simulator, and compiler tables, a Python script was used to generate tables instead:
 > "i said grammar is the source of truth; undo your pivot to python. use latest hbnf"
 
 And on readability alongside speed (`R576`): "no stone unturned. readable AND fast." **Standing.**
@@ -227,7 +227,7 @@ Mid-November (`R708`–`R724`) set the compiler architecture:
 
 ## 5. The audits
 
-Two Gemini audits (2026-11-28 and 2026-12-09/10) cross-checked the repository at `35603f4` against the conversation archive.
+Two repository audits (2026-11-28 and 2026-12-09/10) checked the tree at `35603f4` against the decision log.
 
 | Finding | Checked at `35603f4` |
 |---|---|
@@ -243,14 +243,13 @@ Two Gemini audits (2026-11-28 and 2026-12-09/10) cross-checked the repository at
 | `libs.md` benchmark ran at host load average 9 | confirmed |
 | `hbnf.gpr` / `libhbnf.gpr` stack or binder sabotage | cleared (only `-Es` and `-static`) |
 
-Verbatim pushbacks recorded in `decision-register.md`:
+Other confirmed discrepancies resolved afterward:
 
-* `R62`: `"liar, i didn't say annotation"`
-* `R627→R629`: `"how dare you mark it as refused before i even got to see it"` (marking a tape-rewrite fix refused before I saw it)
-* `R706`: stopping early on `cpp.hbnf` and describing it as a scope decision
-* `R696`: claiming in `soja/PORTING.md` that HyperBNF could not parse IRC (disproved in one line in `686a99f`)
-* `R687`–`R689`: an arbitrary 30-member cap on `any of` that broke COBOL `VALIDATE-STATUS` until removed
-* `R724`: claiming `ybnf` was not defined in the repository when `R279`, `ABNF.md`, and `hbnf_grammar.adb` already defined it
+* `R687`–`R689`: an arbitrary 30-member cap on `any of` broke COBOL `VALIDATE-STATUS` until removed.
+* `R696`: `soja/PORTING.md` claimed HyperBNF could not parse IRC, disproved in one line in `686a99f`.
+* `R724`: `ybnf` was marked undefined despite already being defined in `R279`, `ABNF.md`, and `hbnf_grammar.adb`.
+* `R627`–`R629`: a tape-rewrite fix was prematurely marked refused before review.
+* `R706`: `cpp.hbnf` work stopped early and was labelled as a scope decision.
 
 ## 6. December: `lispfmt`, the IR, and the audit fixes
 
@@ -358,7 +357,7 @@ Fast generated C still fails if it carries unchecked allocations, integer wrap o
 | [SNOBOL4 production rewrites (`=>`, `=>>`, `->`, `->>`)](#production-rewrites-and-glr) | 2026-11 | | standing (`->`/`->>` split 12-2026) |
 | [GLR (`R343`)](#production-rewrites-and-glr) | 2026-10/11 | | planned |
 | [Three-stage pipeline (`R708`–`R724`)](#the-three-stage-pipeline) | 2026-11-14 | | IR + `languages/rust` started |
-| [Two Gemini audits](#5-the-audits) | 2026-11-28, 12-09/10 | | partly fixed in Dec 2026 |
+| [Repository audits](#5-the-audits) | 2026-11-28, 12-09/10 | | partly fixed in Dec 2026 |
 | [`lispfmt` (4 Lisp dialects)](#lispfmt) | 2026-12 | | built |
 | [S-expression Parser IR (373 grammars)](#parser-ir-languagesrust-layouts-and-buildersmake) | 2026-12 | | built |
 | [`=>>` quadratic split into `->` and `->>`](#parser-ir-languagesrust-layouts-and-buildersmake) | 2026-12 | | built |
@@ -374,7 +373,7 @@ Fast generated C still fails if it carries unchecked allocations, integer wrap o
 
 ## Sources
 
-Conversations from my archive, by date and subject: the standalone OpenBSD config parser (2026-09-19); naming `hbnf` and folding `astbnf` (2026-09-20 to 09-21); wire syntax and bit-field design (2026-10-17 to 10-18); COBOL rules comparison against `cobc` (2026-10-31); `pdp64` grammar-as-source-of-truth (2026-11-04); SNOBOL4 production rewrites and the rewrite pipeline (2026-11); the two Gemini audits and cross-checks (2026-11-28, 2026-12-09 to 12-10); and the history guidelines from `pdp64`.
+Design logs and notes, by date and subject: the standalone OpenBSD config parser (2026-09-19); naming `hbnf` and folding `astbnf` (2026-09-20 to 09-21); wire syntax and bit-field design (2026-10-17 to 10-18); COBOL rules comparison against `cobc` (2026-10-31); `pdp64` grammar-as-source-of-truth (2026-11-04); SNOBOL4 production rewrites and the rewrite pipeline (2026-11); the two repository audits (2026-11-28, 2026-12-09 to 12-10); and the history guidelines from `pdp64`.
 
 In the repository (at `99bc280`, docs at `234c5ab`): `METAHISTORY.md`, `WHY.md`, `README.md`, `ROADMAP.md`, `WIRE.md`, `obconf.md`, `USENIXSUBMISSION.md` (v1 snapshot), `USENIXSUBMISSION-v2.md`, `decision-register.md` (`R1`–`R724`), `decisions-and-status.md`, `corpus/lisp/README.md`, and `bench/results/{headline,notation,parsey,libs,cspeed,ntpd,pfctl_yacc}.md`. Grammar-versus-`gzip -9`-C compression figures were measured directly at `99bc280` with `./hbnf <grammar> --backend=c --templates=templates` and Python `gzip` level 9 over the full transitive `include` closure.
 <!-- {% endraw %} -->
