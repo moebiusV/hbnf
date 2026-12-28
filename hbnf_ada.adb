@@ -274,6 +274,7 @@ package body HBNF_Ada is
    Ovr_Sid      : array (1 .. 32) of Unbounded_String;
    Ovr_N        : Natural := 0;
    Tree_Emitted : Natural := 0;
+   Yield_Emitted : Natural := 0;   --  the same count for `->`
    Hosted_Types : U;
    Hosted_Spec  : U;
    Hosted_Withs : U;
@@ -532,6 +533,22 @@ package body HBNF_Ada is
       R : constant Rule := Rules (Idx);
       P : constant Element_Vectors.Vector := R.Pattern;
    begin
+      --  a rule with a `->` yields text: always a struct, so that it has the member `str`
+      if (for some E of P => E.Kind = Block and then E.Op = B_Yield) then
+         if Emit_Value_Type (R) /= "" then
+            raise Parse_Error with
+              "rule `" & To_String (R.Name) & "` has a `->`, which is not built for a rule with a value of its own "
+              & "(`::`, %emit)";
+         end if;
+         declare
+            Members : Member_Vectors.Vector;
+            Lits    : String_Vectors.Vector;
+            Has_Alt : Boolean := False;
+         begin
+            HBNF_IR.Collect_Fields (Rules, Idx, P, Members, Lits, Has_Alt);
+            return (Kind => Struct, Members => Members);
+         end;
+      end if;
       if Emit_Value_Type (R) /= "" then
          --  a rule that makes a value (`name :: Type = ...`, or holds an `%emit`) has no node: its type is the value's
          return (Kind        => Scalar,
@@ -2243,6 +2260,33 @@ package body HBNF_Ada is
          return C;
       end Count_Tree;
 
+      --  How many `->` a pattern holds (groups too).
+      function Count_Yield (V : Element_Vectors.Vector) return Natural is
+         C : Natural := 0;
+      begin
+         for E of V loop
+            if E.Kind = Block and then E.Op = B_Yield then
+               C := C + 1;
+            elsif E.Kind = Group then
+               C := C + Count_Yield (E.Items);
+            end if;
+         end loop;
+         return C;
+      end Count_Yield;
+
+      --  True when a `->` has a splice alone on its line (the parser then needs Hbnf_Ind).
+      function Yield_Indents (V : Element_Vectors.Vector) return Boolean is
+      begin
+         for E of V loop
+            if E.Kind = Block and then E.Op = B_Yield and then (for some P of E.Parts => P.Standalone) then
+               return True;
+            elsif E.Kind = Group and then Yield_Indents (E.Items) then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Yield_Indents;
+
       --  True when the segment First .. Last ends in `->> template`.
       function Ends_Tree
         (Els : Element_Vectors.Vector; First, Last : Natural) return Boolean is
@@ -2886,7 +2930,76 @@ package body HBNF_Ada is
                   when Char_Range =>
                      null;
                   when Block =>
-                     if E.Op = B_Tree then
+                     if E.Op = B_Yield then
+                        --  `-> template`: the rule yields the text of the template.  Nothing reads it: it is the
+                        --  member `str`, the other members cleared.
+                        declare
+                           RN   : constant String := To_String (Rules (Owner).Name);
+                           CN   : constant String := Ada_Ident (RN);
+                           Tgt  : constant String := Dst (Dst'First .. Dst'Last - 1);
+                           --  a string as an Ada expression: what is not printable ASCII by its code
+                           function Str_Expr (S : String) return String is
+                              R : U := To_Unbounded_String ("""""");
+                              Open : Boolean := False;
+                           begin
+                              for C of S loop
+                                 if C in ' ' .. '~' then
+                                    if not Open then
+                                       Append (R, " & """);
+                                       Open := True;
+                                    end if;
+                                    Append (R, (if C = '"' then """""" else [1 => C]));
+                                 else
+                                    if Open then
+                                       Append (R, '"');
+                                       Open := False;
+                                    end if;
+                                    Append (R, " & Character'Val (" & Img (Character'Pos (C)) & ")");
+                                 end if;
+                              end loop;
+                              if Open then
+                                 Append (R, '"');
+                              end if;
+                              return To_String (R);
+                           end Str_Expr;
+                           function Slice_Of (Tag : String) return String is
+                              Tg : constant Unbounded_String := To_Unbounded_String (Tag);
+                           begin
+                              if (for all J in 1 .. Ovr_N => Ovr_Tag (J) /= Tg)
+                                and then not (for some X in First .. K =>
+                                               Els (X).Kind = Block and then Els (X).Op = B_As and then Els (X).Ctx = Tg)
+                              then
+                                 raise Parse_Error with
+                                   "rule `" & RN & "` has a `->` whose tag `" & Tag & "` is not kept by an `as` in the "
+                                   & "same alternative before it: the Ada backend cannot read it here";
+                              end if;
+                              return Tag_Slice (Tag);
+                           end Slice_Of;
+                        begin
+                           if Dst = "El." or else Is_Hosted or else Analyze (Rules, Owner).Kind /= Struct then
+                              raise Parse_Error with
+                                "rule `" & RN & "` has a `->` and its node is not a record the Ada backend can give a "
+                                & "text: `->` is not built here for a list entry or a hosted parser";
+                           end if;
+                           Yield_Emitted := Yield_Emitted + 1;
+                           Append (Buf, Ind & "declare" & LF & Ind & "   Sb : Unbounded_String;" & LF
+                             & Ind & "   Nil : " & CN & "_Type;" & LF & Ind & "begin" & LF);
+                           for Part of E.Parts loop
+                              Append (Buf, Ind & "   Append (Sb, "
+                                & (if Part.Kind = HBNF_Grammar.Part_Lit then Str_Expr (To_String (Part.Text))
+                                   elsif Part.Standalone then
+                                     "Hbnf_Ind (" & Slice_Of (To_String (Part.Text)) & ", "
+                                     & Str_Expr (To_String (Part.Indent)) & ", "
+                                     & (if Part.Newline then "True" else "False") & ")"
+                                   else Slice_Of (To_String (Part.Text)))
+                                & ");" & LF);
+                           end loop;
+                           Append (Buf, Ind & "   Free_" & CN & " (" & Tgt & ");" & LF
+                             & Ind & "   " & Tgt & " := Nil;" & LF
+                             & Ind & "   " & Tgt & "." & Ada_Field ("str") & " := Sb;" & LF
+                             & Ind & "end;" & LF);
+                        end;
+                     elsif E.Op = B_Tree then
                         --  `->> template`: the tree is as if the template had matched.  The template is built as text,
                         --  read by the rule itself, and the result is the value of this alternative.
                         declare
@@ -3670,7 +3783,7 @@ package body HBNF_Ada is
          --  Alternatives that begin alike read the shared elements once, then try their own rests in the
          --  order written (HBNF_Lookahead.Factor; a run may hold runs).
          Pl : constant HBNF_Lookahead.Plan := HBNF_Lookahead.Factor
-             (Els, Enable => not (for some E of Els => E.Kind = Block and then E.Op = B_Tree));
+             (Els, Enable => not (for some E of Els => E.Kind = Block and then E.Op in B_Tree | B_Yield));
 
          --  The tail of a leaf: its guard, its number, the return of the record Rec ("R." or "R2_n.").
          procedure Finish (Br : Natural; Rec : String) is
@@ -4082,8 +4195,9 @@ package body HBNF_Ada is
          TN : constant String := Ada_Ident (NM) & "_Type";
          Is_List : constant Boolean := Natural (P.Length) = 1
            and then (P (1).Min /= 1 or else P (1).Max /= 1);
-         Is_Enum : constant Boolean := not Is_List and then Is_Pure_Literal_Alt (P);
-         SU : constant String := (if not Is_List then Scalar_Union_Type (Rules, P) else "");
+         Is_Yield : constant Boolean := (for some E of P => E.Kind = Block and then E.Op = B_Yield);
+         Is_Enum : constant Boolean := not Is_List and then not Is_Yield and then Is_Pure_Literal_Alt (P);
+         SU : constant String := (if not Is_List and then not Is_Yield then Scalar_Union_Type (Rules, P) else "");
          Old_FA : Unbounded_String;
 
          --  The lines that run a scanner at the position and, when it matched,
@@ -6754,6 +6868,24 @@ package body HBNF_Ada is
          --  how many rewrites are being read inside one another (the rewrite that never ends stops at 200)
          Append (Bdy, "   Tree_Depth : Natural := 0;" & LF & LF);
       end if;
+      if (for some I in 1 .. N => Yield_Indents (Rules (I).Pattern)) then
+         --  a `->` splice alone on its line: every line that is not empty indented, and the line feed the line had
+         Append (Bdy,
+           "   function Hbnf_Ind (V, Ind : String; Nl : Boolean) return String is" & LF
+           & "      R : Unbounded_String;" & LF
+           & "   begin" & LF
+           & "      for I in V'Range loop" & LF
+           & "         if V (I) /= ASCII.LF and then (I = V'First or else V (I - 1) = ASCII.LF) then" & LF
+           & "            Append (R, Ind);" & LF
+           & "         end if;" & LF
+           & "         Append (R, V (I));" & LF
+           & "      end loop;" & LF
+           & "      if Nl and then V'Length > 0 and then V (V'Last) /= ASCII.LF then" & LF
+           & "         Append (R, ASCII.LF);" & LF
+           & "      end if;" & LF
+           & "      return To_String (R);" & LF
+           & "   end Hbnf_Ind;" & LF & LF);
+      end if;
       Append (Bdy, Hosted_Code);
       if Length (Act_Decls) > 0 then
          Append (Bdy, To_String (Act_Decls) & LF & To_String (Act_Body));
@@ -6780,7 +6912,13 @@ package body HBNF_Ada is
                   Mark : constant Natural := Length (Bdy);
                begin
                   Tree_Emitted := 0;
+                  Yield_Emitted := 0;
                   Emit_Rule_Parser (I, Bdy);
+                  if Yield_Emitted /= Count_Yield (Rules (I).Pattern) then
+                     raise Parse_Error with
+                       "rule `" & NM & "` has a `->` in a shape the Ada backend does not generate "
+                       & "(it does a record rule whose alternatives are read one by one)";
+                  end if;
                   if Tree_Emitted /= Count_Tree (Rules (I).Pattern) then
                      raise Parse_Error with
                        "rule `" & NM & "` has a `->>` in a shape the Ada backend does not generate "

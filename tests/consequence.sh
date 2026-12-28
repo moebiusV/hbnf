@@ -97,7 +97,7 @@ run() {
 		return
 	fi
 	[ -n "$r" ] || return
-	for b in rust zig; do
+	for b in rust zig ada; do
 		"$CLI" "$g" --backend=$b 2>&1 > /dev/null | grep -q "rule \`$r\` has a consequence on a context, a fact or a rewrite" \
 			|| { echo "consequence: FAIL ($n: $b does not refuse it by rule name)"; fail=1; }
 	done
@@ -289,7 +289,7 @@ for b in rust zig; do
 		|| { echo "consequence: FAIL ($b does not refuse a function in a -> template, naming the rule)"; fail=1; }
 done
 n=yield
-for o in --backend=ada "--backend=c --layout=tape"; do
+for o in "--backend=c --layout=tape"; do
 	total=$((total + 1))
 	"$CLI" tests/consequence/$n-refused.hbnf $o > "$d/o" 2> "$d/err" && { echo "consequence: FAIL (-> is not refused with $o)"; fail=1; }
 	grep -q 'rule `doc`' "$d/err" || { echo "consequence: FAIL (-> with $o is refused without the rule's name: $(head -c 300 "$d/err"))"; fail=1; }
@@ -301,6 +301,7 @@ done
 for b in rust zig ada; do
 	[ -f tests/consequence/tree-$b.sh ] && . tests/consequence/tree-$b.sh
 done
+. tests/consequence/yield-ada.sh
 
 # what is not read is refused with what is
 # `->>` in the tape layout (runtime/hbnf_tape.h, HBNF_TAPE_INLINE): the tapes of the two texts are the same, where the
