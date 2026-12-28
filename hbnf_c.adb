@@ -1879,7 +1879,13 @@ package body HBNF_C is
       --  About how many bytes the node of rule J takes, by value.  Only used to choose: a field of a node
       --  that holds one alternative (a choice, an overlay) is held by value when what it holds is small, as
       --  the alternatives share the space and a pointer would cost eight bytes and a node of its own.
-      function Size_Est (J : Natural; Depth : Natural) return Natural is
+      --  Each answer is kept: a grammar whose rules hold each other was walked once for every path through it, which
+      --  is exponential in the depth.
+      Known : array (1 .. N, 0 .. 6) of Integer := [others => [others => -1]];
+
+      function Size_Est (J : Natural; Depth : Natural) return Natural;
+
+      function Size_Walk (J : Natural; Depth : Natural) return Natural is
          Info : constant Rule_Info := Infos (J);
 
          function Member_Size (M : Member) return Natural is
@@ -1891,9 +1897,7 @@ package body HBNF_C is
             return Size_Est (T, Depth + 1);
          end Member_Size;
       begin
-         if Depth > 6 then
-            return 1000;
-         elsif Info.Kind /= Struct then
+         if Info.Kind /= Struct then
             return 8;
          end if;
          declare
@@ -1934,6 +1938,17 @@ package body HBNF_C is
             end loop;
             return Total;
          end;
+      end Size_Walk;
+
+      function Size_Est (J : Natural; Depth : Natural) return Natural is
+      begin
+         if Depth > 6 then
+            return 1000;
+         end if;
+         if Known (J, Depth) < 0 then
+            Known (J, Depth) := Size_Walk (J, Depth);
+         end if;
+         return Known (J, Depth);
       end Size_Est;
 
       --  Whether every struct a node holds is no bigger than Lim.
