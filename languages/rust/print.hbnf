@@ -355,7 +355,7 @@ lskip     = "(" "skip" "yes" ")"            -> "        p.skip_ws();\n"
 leof      = "(" "eof" "yes" ")"             -> "        if p.pos >= p.text.len() { p.pos = save; break; }\n"
           | "(" "eof" "no" ")"              -> ""
 lcall     = "(" "call" string as C ")"      -> "        match " rs_str(C) " { Ok(v) => r.push(v), Err(_) => { p.pos = save; break; } }\n"
-          | "(" "scan" string as C string as J string as V ")"
+          | "(" "scan" string as C string as J string string string as V ")"
           -> """
                      let n = %{rs_str(C)};
                      if n == 0%{rs_str(J)} { p.pos = save; break; }
@@ -474,7 +474,7 @@ qlitem    = "(" "qlskip" ")"                      -> "    if ok_ { p.skip_ws(); 
           | "(" "qlopen" ")"                      -> "  if !hit_ { let mut ok_ = true; p.pos = h0_;\n"
           | "(" "qlclose" ")"                     -> "    if ok_ { hit_ = true; }\n}\n"
           | "(" "qllit" string as F string as T ")"  -> "    if ok_ { ok_ = " rs_str(F) "(\"" rs_str(T) "\").is_ok(); }\n"
-          | "(" "qlscan" string as S ")"          -> "    if ok_ { let n_ = " rs_str(S) "; if n_ > 0 { p.pos += n_; } else { ok_ = false; } }\n"
+          | "(" "qlscan" string as S *string ")"          -> "    if ok_ { let n_ = " rs_str(S) "; if n_ > 0 { p.pos += n_; } else { ok_ = false; } }\n"
           | "(" "qlcall" string as C ")"          -> "    if ok_ { ok_ = " rs_str(C) ".is_ok(); }\n"
           | "(" "qlctx" string as C ")"           -> "    if ok_ { let cx_ = p.cx_mark(); ok_ = " rs_str(C) ".is_ok(); p.cx_reset(&cx_); }\n"
 qfrom     = "(" "qws" sym as B ")"                -> "p.pos = es_\004_" B "; p.skip_ws(); let st_ = p.pos"
@@ -646,7 +646,7 @@ qdo       = "(" "qgroup" qrun as S ")"             -> rs_ind(S)
           | "(" "qlit" string as F string as T ")"  -> "    " rs_str(F) "(\"" rs_str(T) "\")?;\n"
           | "(" "qbol" ")"  -> "    if !(p.pos == 0 || p.text.as_bytes()[p.pos - 1] == b'\\n') { return Err(p.fail(\"the beginning of a line\")); }\n"
           | "(" "qeol" ")"  -> "    if !(p.pos >= p.text.len() || p.text.as_bytes()[p.pos] == b'\\n' || p.text.as_bytes()[p.pos] == b'\\r') { return Err(p.fail(\"the end of a line\")); }\n"
-          | "(" "qcore" string as S string as J string as D string as F string as V ")"
+          | "(" "qcore" string as F string as S string as J string string as D string as V ")"
             -> "    { let n = " rs_str(S) "; if n == 0" rs_str(J) " { return Err(p.fail(\"" rs_str(D) "\")); } " rs_str(F) " = " rs_str(V) "; p.pos += n; }\n"
           | "(" "qhide" string as S string as W ")"
             -> "    { let n = " rs_str(S) "(p.text.as_bytes(), p.pos, p.text.len());" rs_str(W) "p.pos += n; }\n"
@@ -816,7 +816,7 @@ qfr       = "(" "frames" "yes" ")"
              """
           | "(" "frames" "no" ")"                     -> ""
 
-qacore    = "(" "qacore" sym as N string as S string as J string as D string as V ")"
+qacore    = "(" "qacore" sym as N string as S string as J string string as D string as V ")"
           -> "\001body:" N "\002"
              """
                  let n = %{rs_str(S)};
@@ -848,7 +848,7 @@ qunion    = "(" "qunion" sym as N qubranches as S ")"
           | "(" "qunion" sym as N ")"              -> "\001body:" N "\002    return Err(p.fail(\"a " N "\"));\n\003"
 qubranches = qubranch as X qubranches as R         -> X R
           | qubranch as X                          -> X
-qubranch  = "(" "qucore" string as S string as G string as V ")"
+qubranch  = "(" "qucore" string as S string string as G string string as V ")"
             -> "    { let n = " rs_str(S) "; if n > 0" rs_str(G) " { let r = " rs_str(V) "; p.pos += n; return Ok(r); } }\n"
           | "(" "qucall" string as F ")"           -> "    if let Ok(r) = " rs_str(F) "(p) { return Ok(r); }\n"
 ; a rule with a value of its own.  \016 marks a place the backend fills with the matching of one element, and \020 stands
