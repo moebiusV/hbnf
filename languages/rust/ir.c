@@ -16073,7 +16073,6 @@ static inline bool parse_body_k_acted(parser_t *p, k_acted_t *out) {
     size_t __attribute__((unused)) es113_1;  es113_1 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { free_k_acted_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    size_t __attribute__((unused)) es113_2;  es113_2 = p->pos;
     { size_t k_ = p->pos, st_ = es113_1; p->pos = es113_1; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_inlined, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `inlined`", 0, p->text + st_, 0); p->pos = k_; free_k_acted_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
@@ -18320,7 +18319,6 @@ static inline bool parse_body_k_alted(parser_t *p, k_alted_t *out) {
     size_t __attribute__((unused)) es165_1;  es165_1 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { free_k_alted_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    size_t __attribute__((unused)) es165_2;  es165_2 = p->pos;
     { size_t k_ = p->pos, st_ = es165_1; p->pos = es165_1; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_inlined, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `inlined`", 0, p->text + st_, 0); p->pos = k_; free_k_alted_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
@@ -18352,7 +18350,6 @@ static inline bool parse_body_k_ealted(parser_t *p, k_ealted_t *out) {
     size_t __attribute__((unused)) es166_1;  es166_1 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { free_k_ealted_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    size_t __attribute__((unused)) es166_2;  es166_2 = p->pos;
     { size_t k_ = p->pos, st_ = es166_1; p->pos = es166_1; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_inlined, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `inlined`", 0, p->text + st_, 0); p->pos = k_; free_k_ealted_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }

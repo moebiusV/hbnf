@@ -1801,6 +1801,18 @@ package body HBNF_Rust is
          return Node_With ((if Word then "qword" else "qfront") & NC, Cp, Cl, Rust_Escape (Tag), Rust_Escape (Pre));
       end Same_Step;
 
+      --  `%where` (RN: the rule, named when it fails) and `%bind { }`: the author's Rust, over the text From tells.
+      function Code_Node (Is_Where : Boolean; From : HBNF_IR.Node_Access; Code, RN : String) return HBNF_IR.Node_Access is
+         V : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Is_Where then "qwhere" else "qdocode");
+      begin
+         HBNF_IR.Add (V, From);
+         HBNF_IR.Str (V, One_Line (Code));
+         if Is_Where then
+            HBNF_IR.Str (V, RN);
+         end if;
+         return V;
+      end Code_Node;
+
       --  Where the text of the element Base of the run began: past the white space when Past.
       function From_Node (Past : Boolean; Base : Natural) return HBNF_IR.Node_Access is
          N : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Past then "qws" else "qat");
@@ -2339,17 +2351,7 @@ package body HBNF_Rust is
                   Scopes := Scopes + 1;
                   return HBNF_IR.Make ("qscope");
                when B_Where | B_Bind_Code =>
-                  --  the author's Rust, over the text of the element before
-                  declare
-                     V : constant HBNF_IR.Node_Access := HBNF_IR.Make (if E.Op = B_Where then "qwhere" else "qdocode");
-                  begin
-                     HBNF_IR.Add (V, From (K));
-                     HBNF_IR.Str (V, One_Line (To_String (E.Code)));
-                     if E.Op = B_Where then
-                        HBNF_IR.Str (V, RN);
-                     end if;
-                     return V;
-                  end;
+                  return Code_Node (E.Op = B_Where, From (K), To_String (E.Code), RN);
                when B_Not | B_And =>
                   return Look_Step (Owner, HBNF_IR.Look_Of (Rules, Rules (Owner), E), Skips);
                when B_Same =>
@@ -2934,7 +2936,7 @@ package body HBNF_Rust is
                      V : HBNF_IR.Node_Access;
                   begin
                      K := K + 1;
-                     if Op not in "as" | "in-ctx" | "not-in-ctx" then
+                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" then
                         Base := K;
                         Base_Blanks := Skips and then not Skip;
                         declare
@@ -2943,7 +2945,8 @@ package body HBNF_Rust is
                            if Nxt <= Seq.Kids.Last_Index and then HBNF_IR.Op (Seq.Kids (Nxt)) = "skip" then
                               Nxt := Nxt + 1;
                            end if;
-                           Mark := Nxt <= Seq.Kids.Last_Index and then HBNF_IR.Op (Seq.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx";
+                           Mark := Nxt <= Seq.Kids.Last_Index
+                             and then HBNF_IR.Op (Seq.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "where" | "do";
                         end;
                      end if;
                      Skip := False;
@@ -2960,6 +2963,9 @@ package body HBNF_Rust is
                         V := Node_With ("qlit", Lit_Fn_Of (Step), Rust_Escape (HBNF_IR.Text (Step, 1)));
                      elsif Op in "not" | "ahead" then
                         V := Look_Step (Idx, Step, Skips);
+                     elsif Op in "where" | "do" then
+                        V := Code_Node (Op = "where", From_Node (Skips and then not Base_Blanks, Base), HBNF_IR.Quoted_Text (Step),
+                                        To_String (Rules (Idx).Name));
                      elsif Op = "scope" then
                         V := HBNF_IR.Make ("qscope");
                         Scopes := Scopes + 1;

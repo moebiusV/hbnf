@@ -1154,7 +1154,7 @@ package body HBNF_IR is
    --  An element a plain run may hold: a literal or a name, once, or a test of where the position is (`bol`, `eol`).
    function Plain_Element (E : Element_Access) return Boolean is
      ((E.Kind in Literal | Name and then E.Min = 1 and then E.Max = 1)
-      or else (E.Kind = Block and then E.Op in B_Bol | B_Eol)
+      or else (E.Kind = Block and then E.Op in B_Bol | B_Eol | B_Where | B_Bind_Code)
       or else (E.Kind = Block and then E.Op in B_Test | B_Not_Test and then E.Path = Null_Unbounded_String
                and then To_String (E.Ctx) /= "hidden")
       or else (E.Kind = Block and then E.Op in B_Add | B_Remove and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
@@ -1190,6 +1190,14 @@ package body HBNF_IR is
             end;
          elsif Els (I).Kind = Block and then Els (I).Op = B_Scope then
             Add (N, Make ("scope"));
+         elsif Els (I).Kind = Block and then Els (I).Op in B_Where | B_Bind_Code then
+            declare
+               Step : constant Node_Access := Make ((if Els (I).Op = B_Where then "where" else "do"));
+            begin
+               Num (Step, Els (I).Id);    --  the number of the function C makes of the code
+               Str (Step, To_String (Els (I).Code));
+               Add (N, Step);
+            end;
          elsif Els (I).Kind = Block and then Els (I).Op = B_Bind then
             declare
                Step : constant Node_Access := Make ("bind");
@@ -1234,6 +1242,8 @@ package body HBNF_IR is
             Blanks : constant Boolean := Is_Blanks_Element (R, E);
             Own    : constant Boolean :=
               Phrase and then E.Kind = Name and then not Core_Type (To_String (E.Name))
+              --  a test or code of the author's after it asks where it began: nothing is taken back
+              and then not (I < Last and then Els (I + 1).Kind = Block and then Els (I + 1).Op in B_Where | B_Bind_Code)
               and then Skips_Itself (Rules, To_String (E.Name));
             Step   : Node_Access;
          begin
@@ -1267,7 +1277,7 @@ package body HBNF_IR is
         or else R.Pattern.Is_Empty
         or else Is_Char_Rule (Rules, To_String (R.Name))
         or else not (for all E of R.Pattern => Plain_Element (E))
-        or else (R.Pattern (1).Kind = Block and then R.Pattern (1).Op in B_As | B_Test | B_Not_Test)
+        or else (R.Pattern (1).Kind = Block and then R.Pattern (1).Op in B_As | B_Test | B_Not_Test | B_Where | B_Bind_Code)
         or else (Natural (R.Pattern.Length) = 1 and then R.Pattern (1).Kind = Name)
       then
          return null;
@@ -1541,7 +1551,7 @@ package body HBNF_IR is
          N  : constant Node_Access := Make ("choose");
       begin
          if (for some B of Bs => B.Last < B.First)
-           or else (for some B of Bs => Els (B.First).Kind = Block and then Els (B.First).Op in B_As | B_Test | B_Not_Test)
+           or else (for some B of Bs => Els (B.First).Kind = Block and then Els (B.First).Op in B_As | B_Test | B_Not_Test | B_Where | B_Bind_Code)
          then
             return null;
          end if;

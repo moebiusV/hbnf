@@ -94,6 +94,24 @@ says nothing wants its text.
 a rule whose scanner is written by hand; it fails when it matches nothing.
 The C and Rust backends write both kinds of scanner rule from these nodes.
 .TP
+.BI "(where " "number code" ")"
+The grammar's
+.BR "%where { }" :
+the alternative fails here unless the author's
+.I code
+is true.
+.I code
+is a string in the language of the backend that reads it.
+.I number
+is that of the function the C backend makes of it, 0 where there is none.
+.TP
+.BI "(do " "number code" ")"
+The grammar's
+.BR "%bind { }" :
+the author's
+.I code
+is run here.
+.TP
 .BI "(seq " step "...)"
 a rule that is a plain run of literals and references, each exactly once, in order.  A step is
 .B (skip)

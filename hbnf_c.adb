@@ -6752,6 +6752,28 @@ package body HBNF_C is
       end Put_Ctx_Add;
 
       --  `%bind ctx += field.path`, the IR's `bind`: the value of the field goes into the context.  Acc: `r.` or `nn->`.
+      --  `Acc` is `r.` or `nn->`; the node as a pointer.
+      function Node_Of (Acc : String) return String is
+        (if Acc'Length < 2 then "0"            --  a layout that builds no node: the code may not read it
+         elsif Acc (Acc'Last) = '.'
+         then "&" & Acc (Acc'First .. Acc'Last - 1)
+         else Acc (Acc'First .. Acc'Last - 2));
+
+      --  `%bind { }`: the author's function Id, over the text Span leaves in st_ and k_.
+      procedure Put_Code (Id : Natural; Span, Acc : String; Buf : in out U; Ind : String) is
+      begin
+         Append (Buf, Ind & "{ " & Span & "bindc_" & Ctx_Img (Id) & " (p, p->text + st_, k_ - st_, " & Node_Of (Acc) & "); }" & LF);
+      end Put_Code;
+
+      --  `%where { }`: the same, a test the alternative must pass.
+      procedure Put_Where (Id : Natural; Span, Acc, Rule_Name : String; Buf : in out U; Ind, Fail : String) is
+      begin
+         Append (Buf, Ind & "{ " & Span & LF
+           & Ind & "  if (!where_" & Ctx_Img (Id) & " (p, p->text + st_, k_ - st_, " & Node_Of (Acc) & ")) {" & LF
+           & Ind & "      p->pos = st_; fail(p, ""a valid " & Rule_Name & """, 0, p->text + st_, 0); p->pos = k_; " & Fail
+           & " } }" & LF);
+      end Put_Where;
+
       procedure Put_Bind (Ctx, Path, Acc : String; Buf : in out U; Ind : String) is
          R : U := To_Unbounded_String (Acc);
          B : Natural := Path'First;
@@ -6847,12 +6869,7 @@ package body HBNF_C is
               Els (K).Kind = Block
               and then Els (K).Op in B_Where | B_Bind_Code | B_Reread);
 
-         --  `Acc` is `r.` or `nn->`; the node as a pointer.
-         function Node_Ptr return String is
-           (if Acc'Length < 2 then "0"            --  a layout that builds no node: the code may not read it
-            elsif Acc (Acc'Last) = '.'
-            then "&" & Acc (Acc'First .. Acc'Last - 1)
-            else Acc (Acc'First .. Acc'Last - 2));
+         function Node_Ptr return String is (Node_Of (Acc));
 
          --  A field path `declarators.name` as members of the node.
          function Path_C (Path : String) return String is
@@ -7735,11 +7752,7 @@ Plain_Scope;
                         when B_Bind =>
                            Put_Bind (To_String (E.Ctx), To_String (E.Path), Acc, Buf, Ind);
                         when B_Bind_Code =>
-                           Append (Buf, Ind & "{ " & Span_Of (Seg)
-                             & "bindc_" & Ctx_Img (E.Id)
-                             & " (p, p->text + st_, k_ - st_, " & Node_Ptr
-                             & "); }");
-                           Append (Buf, LF);
+                           Put_Code (E.Id, Span_Of (Seg), Acc, Buf, Ind);
                         when B_Not | B_And =>
                            Put_Look (Owner, E.Op = B_Not, HBNF_IR.Look_Of (Rules, Rules (Owner), E), Ws, Buf, Ind, Fail);
                         when B_Scope =>
@@ -7917,17 +7930,7 @@ Plain_Scope;
                              & To_String (E.Path) & "`"", 0, p->text + st_, 0); p->pos = k_; " & Fail & " } }");
                            Append (Buf, LF);
                         when B_Where =>
-                           Append (Buf, Ind & "{ " & Span_Of (Seg));
-                           Append (Buf, LF);
-                           Append (Buf, Ind & "  if (!where_" & Ctx_Img (E.Id)
-                             & " (p, p->text + st_, k_ - st_, " & Node_Ptr
-                             & ")) {");
-                           Append (Buf, LF);
-                           Append (Buf, Ind & "      p->pos = st_; fail(p, ""a "
-                             & "valid " & To_String (Rules (Owner).Name)
-                             & """, 0, p->text + st_, 0); p->pos = k_; "
-                             & Fail & " } }");
-                           Append (Buf, LF);
+                           Put_Where (E.Id, Span_Of (Seg), Acc, To_String (Rules (Owner).Name), Buf, Ind, Fail);
                      end case;
                   when Bit_Field =>
                      null;     --  a rule with bit fields never reaches here (Split_Wire)
@@ -9593,6 +9596,7 @@ Plain_Scope;
          Scopes : String_Vectors.Vector;   --  the marks of the `scope` steps, ended with the run
          Raw_Es : U;                --  the starts of elements that are the white space rule itself: those blanks are read where they stand
          Base : Natural := 0;       --  the element an `as` is about: the last one that is not itself an `as`
+         Seg  : constant String := "sg" & Sid & "_";   --  where the run began, for the author's code
 
          function Span_Of (Var : String) return String is
            ("size_t k_ = p->pos, st_ = " & Var & "; "
@@ -9610,6 +9614,9 @@ Plain_Scope;
                end;
             end if;
          end loop;
+         if (for some S of Node.Kids => HBNF_IR.Op (S) in "where" | "do") then
+            Append (Buf, Ind & "size_t " & Seg & ";  " & Seg & " = p->pos;" & LF);
+         end if;
          for Pos in Node.Kids.First_Index .. Node.Kids.Last_Index loop
             declare
                Step : constant HBNF_IR.Node_Access := Node.Kids (Pos);
@@ -9676,6 +9683,11 @@ Plain_Scope;
                   begin
                      Put_Ctx_Add (HBNF_IR.Op (Step) = "add", HBNF_IR.Text (Step, 1), "cp_" & T, "cl_" & T, Buf, Ind);
                   end;
+               elsif HBNF_IR.Op (Step) = "do" then
+                  Put_Code (Natural'Value (HBNF_IR.Text (Step, 1)), Span_Of (Seg), Acc, Buf, Ind);
+               elsif HBNF_IR.Op (Step) = "where" then
+                  Put_Where (Natural'Value (HBNF_IR.Text (Step, 1)), Span_Of (Seg), Acc, To_String (Rules (Idx).Name), Buf, Ind,
+                             Fail);
                elsif HBNF_IR.Op (Step) = "bind" then
                   Put_Bind (HBNF_IR.Text (Step, 1), HBNF_IR.Quoted_Text (Step), Acc, Buf, Ind);
                elsif HBNF_IR.Op (Step) = "as" then
