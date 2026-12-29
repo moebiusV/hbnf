@@ -1,0 +1,17 @@
+; yield-deep.hbnf: a `->` template that names a number parameter, in rules that yield over one another (C only).
+prefix none
+whitespace none
+
+doc  = "r" run(1) as R                    -> R
+     | "e" each(1) as E                   -> E
+     | "b" deep(7) as B                   -> B
+run(K in 0..)  := name as N "," run(K+1) as T     -> K ":" N " " T
+                | name as N                       -> K ":" N
+each(K in 1..2) := name as N "," each(K+1) as T   -> K ":" N " " T
+                 | name as N                      -> K ":" N
+each(3)         := name as N                      -> "last " N
+deep(K in 0..) := name as N               -> """
+    %{N}:
+        %{K}
+    """
+name = 1*0x61..0x7A

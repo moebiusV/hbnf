@@ -6906,6 +6906,10 @@ package body HBNF_C is
                               exit when At_B > W'Last;
                            end loop;
                         end;
+                     when HBNF_Grammar.Part_Param =>
+                        Append (R, Ind & "{ char num_[24]; int nn_ = snprintf (num_, sizeof num_, ""%ld"", (long) "
+                          & Guard_Slot (Natural'Value (To_String (Part.Arg))) & "); hbnf_sb_add (&" & Sb
+                          & ", num_, (size_t) nn_); }" & LF);
                      when HBNF_Grammar.Part_Tag =>
                         Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&" & Sb & ", p, " else "hbnf_sb_tag (&" & Sb & ", p->text, ")
                           & Tg (W) & ");" & LF);

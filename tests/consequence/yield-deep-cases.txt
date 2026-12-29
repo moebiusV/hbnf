@@ -1,0 +1,4 @@
+ra,b,c	1:a 2:b 3:c
+ea,b,c	1:a 2:b last c
+ea	1:a
+bz	z:\n    7\n

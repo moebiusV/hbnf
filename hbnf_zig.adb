@@ -3777,6 +3777,18 @@ package body HBNF_Zig is
                               end if;
                               if Part.Kind = HBNF_Grammar.Part_Lit then
                                  Append (Parts, """" & Lit (To_String (Part.Text)) & """");
+                              elsif Part.Kind = HBNF_Grammar.Part_Param then
+                                 declare
+                                    T : constant String := "num" & Img (N_Tmp) & "_";
+                                 begin
+                                    Append (Temps, Ind & "    const " & T & " = try std.fmt.allocPrint(p.alloc, """
+                                      & (if Part.Standalone then Lit (To_String (Part.Indent)) else "") & "{d}"
+                                      & (if Part.Standalone and then Part.Newline then "\n" else "") & """, .{"
+                                      & Guard_Slot (Natural'Value (To_String (Part.Arg))) & "});" & LF
+                                      & Ind & "    defer p.alloc.free(" & T & ");" & LF);
+                                    Append (Parts, T);
+                                    N_Tmp := N_Tmp + 1;
+                                 end;
                               elsif Part.Standalone then
                                  declare
                                     T : constant String := "ind" & Img (N_Tmp) & "_";

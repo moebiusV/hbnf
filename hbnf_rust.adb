@@ -2071,6 +2071,19 @@ package body HBNF_Rust is
                begin
                   if Part.Kind = HBNF_Grammar.Part_Lit then
                      HBNF_IR.Add (Parts, Node_With ("qpush", Lit (W)));
+                  elsif Part.Kind = HBNF_Grammar.Part_Param then
+                     if Part.Standalone then
+                        HBNF_IR.Add (Parts, Node_With ("qpush", Lit (To_String (Part.Indent))));
+                     end if;
+                     declare
+                        N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qpushnum");
+                     begin
+                        HBNF_IR.Sym (N, To_String (Part.Arg));
+                        HBNF_IR.Add (Parts, N);
+                     end;
+                     if Part.Standalone and then Part.Newline then
+                        HBNF_IR.Add (Parts, Node_With ("qpush", Lit ([1 => ASCII.LF])));
+                     end if;
                   elsif not Bound (W) then
                      raise HBNF_Grammar.Parse_Error with
                        "rule `" & RN & "` has a `->` whose tag `" & W & "` is not kept by an `as` at the top level of the "

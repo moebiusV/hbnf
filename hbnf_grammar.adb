@@ -3352,6 +3352,8 @@ package body HBNF_Grammar is
       --  value sets of such fields.
       Wire       : Boolean := False;
       Wire_Names : Path_Sets.Set;
+      --  The names of the parameters of the rule being read, each between spaces: a `->` template may name them.
+      Params     : Unbounded_String;
    end record;
 
    function Cur (P : Parser) return Token is (P.Toks (P.Pos));
@@ -6765,7 +6767,7 @@ package body HBNF_Grammar is
                At_It : constant String := (if Part.Line = 0 then Where else Integer'Image (Part.Line) & ": ");
             begin
             case Part.Kind is
-               when Part_Lit =>
+               when Part_Lit | Part_Param =>
                   null;
                when Part_Tag =>
                   if not Tag_Bound (To_String (Part.Text)) then
@@ -6824,7 +6826,7 @@ package body HBNF_Grammar is
                      end case;
                   end loop;
                   Append (R, '"');
-               when Part_Tag =>
+               when Part_Tag | Part_Param =>
                   Append (R, Part.Text);
                when Part_Fact =>
                   Append (R, To_String (Part.Text) & "." & To_String (Part.Arg));
@@ -6948,7 +6950,17 @@ package body HBNF_Grammar is
             Fail (Where & "`" & Arrow & " " & Item & "`: `" & Arrow & "` stands at the end of a rule's own alternative, "
                   & "not inside a group or an option");
          end if;
-         Parts := Checked_Template (Item, Item);
+         Parts := Parse_Template (Item, Shown_Text (Item), Where);
+         if Yield then
+            for Part of Parts loop
+               if Part.Kind = Part_Tag and then not Tag_Bound (To_String (Part.Text))
+                 and then Index (P.Params, " " & To_String (Part.Text) & " ") > 0
+               then
+                  Part.Kind := Part_Param;
+               end if;
+            end loop;
+         end if;
+         Check_Parts (Parts, Shown_Text (Item));
          Reread_Seen := True;     --  the buffer of a template is the runtime of a rewrite (templates/c_reread.tmpl)
          if Yield then
             Yield_Seen := True;
@@ -9658,6 +9670,29 @@ package body HBNF_Grammar is
                   X : constant Element_Access := new Element'(E.all);
                begin
                   X.Look := Subst (E.Look, B, In_Rule);
+                  if E.Op = B_Yield then
+                     --  a parameter named by the template, in a rule made for one value: the number, as text
+                     for Part of X.Parts loop
+                        if Part.Kind = Part_Param then
+                           declare
+                              Found : Boolean;
+                              V     : constant Value := Lookup (B, To_String (Part.Text), Found);
+                           begin
+                              --  unbound here in a rule that is run: the number is read from its frame
+                              if Found then
+                                 if V.Kind /= V_Int then
+                                    Fail ("rule `" & In_Rule & "`: the `->` template names `" & To_String (Part.Text)
+                                          & "`, which is not a number parameter");
+                                 end if;
+                                 Part := (Kind => Part_Lit,
+                                          Text => Part.Indent & Img (V.Int)
+                                                  & (if Part.Standalone and then Part.Newline then [1 => ASCII.LF] else ""),
+                                          Line => Part.Line, others => <>);
+                              end if;
+                           end;
+                        end if;
+                     end loop;
+                  end if;
                   if E.Op in B_Not | B_And then
                      X.Look := Flat_Look (X.Look);
                   end if;
@@ -10099,6 +10134,20 @@ package body HBNF_Grammar is
                      Pat.Append (new Element'(Kind => Alt, Min => 1, Max => 1,
                                               Guard => 0, Union => False));
                   end if;
+                  --  a parameter named by a `->` template is read from the frame
+                  for E of T.R.Pattern loop
+                     if E.Kind = Block and then E.Op = B_Yield then
+                        for Part of E.Parts loop
+                           if Part.Kind = Part_Param then
+                              for K in 1 .. A loop
+                                 if Names (K) = Part.Text then
+                                    Part.Arg := To_Unbounded_String (Img (Long_Long_Integer (K - 1)));
+                                 end if;
+                              end loop;
+                           end if;
+                        end loop;
+                     end if;
+                  end loop;
                   if Guard = Null_Unbounded_String then
                      for E of T.R.Pattern loop
                         Pat.Append (E);
@@ -15216,6 +15265,35 @@ package body HBNF_Grammar is
             --  `<name> = Rust { code }`: a scanner for one backend.  C, Rust,
             --  Zig and Ada may each be given, as separate lines.
             Jet_Tag := Null_Unbounded_String;
+            --  the parameters of `name(K in 0.., X)`: the first word of each, numbers given as constants left out
+            P.Params := To_Unbounded_String (" ");
+            declare
+               H     : constant String := To_String (Name);
+               Depth : Natural := 0;
+               --  at the start of a parameter, or in its first word
+               Start : Boolean := False;
+               Word  : Unbounded_String;
+            begin
+               for C of H loop
+                  if Start and then C in 'a' .. 'z' | 'A' .. 'Z' | '_' | '0' .. '9' then
+                     Append (Word, C);
+                  elsif not (Start and then Length (Word) = 0 and then C = ' ') then
+                     Start := False;
+                     if Length (Word) > 0 and then Slice (Word, 1, 1) not in "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" then
+                        Append (P.Params, Word & " ");
+                     end if;
+                     Word := Null_Unbounded_String;
+                  end if;
+                  if C = '(' then
+                     Depth := Depth + 1;
+                     Start := Depth = 1;
+                  elsif C = ')' and then Depth > 0 then
+                     Depth := Depth - 1;
+                  elsif C = ',' and then Depth = 1 then
+                     Start := True;
+                  end if;
+               end loop;
+            end;
             declare
                Tag : Unbounded_String := Null_Unbounded_String;
             begin

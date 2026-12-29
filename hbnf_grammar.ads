@@ -319,7 +319,8 @@ package HBNF_Grammar is
      (Part_Lit,    --  Text: the bytes
       Part_Tag,    --  Text: a tag kept with `as`
       Part_Fact,   --  Text: the tag; Arg: the attribute
-      Part_Call);  --  Text: a function of the grammar's code; Arg: its tags, with commas
+      Part_Call,   --  Text: a function of the grammar's code; Arg: its tags, with commas
+      Part_Param); --  `->` only.  Text: a number parameter of the rule; Arg: its place in the frame, when the rule is run
 
    type Template_Part is record
       Kind   : Part_Kind := Part_Lit;

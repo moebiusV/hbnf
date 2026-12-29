@@ -1,0 +1,12 @@
+; yield-param.hbnf: a `->` template names a number parameter of its rule, run (the number is in the rule's frame), also
+; alone on the line of a block, in every backend.
+prefix none
+whitespace none
+
+doc  = run(7)
+run(K in 0..) := name as N               -> K ":" N
+               | "{" name as N "}"       -> """
+    %{N}:
+        %{K}
+    """
+name = 1*0x61..0x7A

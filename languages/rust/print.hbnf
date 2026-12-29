@@ -431,6 +431,7 @@ qparts    = "(" "qparts" qpartl as L ")"              -> L
 qpartl    = qpart as X qpartl as R                    -> X R
           | qpart as X                                -> X
 qpart     = "(" "qpush" string as S ")"               -> "      sb_.push_str(\"" rs_str(S) "\");\n"
+          | "(" "qpushnum" sym as K ")"               -> "      sb_.push_str(&p.fs[p.fb + " K "].to_string());\n"
           | "(" "qpushfact" string as C string as L ")"  -> "      if let Some(v_) = p.cx_fact_get(" rs_str(C) ", " rs_str(L) ") { sb_.push_str(&v_); }\n"
           | "(" "qpushslice" string as L ")"          -> "      sb_.push_str(" rs_str(L) ");\n"
           | "(" "qpushcap" string as P string as Q ")" -> "      sb_.push_str(&p.text[" rs_str(P) ".." rs_str(P) " + " rs_str(Q) "]);\n"

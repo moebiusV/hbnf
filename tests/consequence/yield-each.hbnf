@@ -1,0 +1,7 @@
+; yield-each.hbnf: the same in a rule made once for each value, in every backend.
+prefix none
+whitespace none
+
+doc  = each(2)
+each(K in 1..2) := name as N            -> K ":" N
+name = 1*0x61..0x7A

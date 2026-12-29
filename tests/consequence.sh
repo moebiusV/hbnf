@@ -251,8 +251,8 @@ while IFS="$(printf '\t')" read -r input want; do
 		|| { echo "consequence: FAIL ($n $o [$input]: yields [$got] $(head -c 200 "$d/san.txt"))"; fail=1; }
 done < tests/consequence/$n-cases.txt
 done
-# yield-plain.hbnf: `->` with no rewrite inside another: the same cases in C and in each backend that has it
-n=yield-plain; d=$W/$n; mkdir -p "$d"
+# yield-plain.hbnf (`->` with no rewrite inside another) and yield-param.hbnf (a template that names a number parameter):
+# the same cases in C and in each backend that has it
 # yields DIR-OF-PROGRAM PROGRAM LABEL: each case is a text and what the root yields (`\n` for a line end in both)
 yields() {
 	while IFS="$(printf '\t')" read -r input want; do
@@ -263,6 +263,8 @@ yields() {
 		cmp -s "$d/want" "$d/got" || { echo "consequence: FAIL ($n $2 [${input%_}]: yields [$(cat "$d/got")])"; fail=1; }
 	done < tests/consequence/$n-cases.txt
 }
+for n in yield-plain yield-param yield-each; do
+d=$W/$n; mkdir -p "$d"
 "$CLI" tests/consequence/$n.hbnf --backend=c > "$d/p.c" 2> "$d/err" || { echo "consequence: FAIL ($n does not generate: $(head -c 300 "$d/err"))"; fail=1; }
 cat "$d/p.c" tests/consequence/yield-driver.c > "$d/m.c"
 if cc $HBNF_RT -DHBNF_VIEWS_DRIVER -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt"; then
@@ -281,6 +283,16 @@ if have zig; then
 	if (cd "$d/zg" && zig build-exe m.zig -femit-bin=m > zcc.txt 2>&1); then yields "$d/zg/m" Zig
 	else echo "consequence: FAIL ($n: the Zig does not compile: $(grep -m2 error "$d/zg/zcc.txt" | head -c 300))"; fail=1; fi
 fi
+done
+# yield-deep.hbnf: rules with a number parameter that yield over one another, run and made for each value
+n=yield-deep; d=$W/$n; mkdir -p "$d"
+for m in --run-params ""; do      # --expand-params is refused: a range has no end
+	"$CLI" tests/consequence/$n.hbnf --backend=c $m > "$d/p.c" 2> "$d/err" || { echo "consequence: FAIL ($n $m does not generate: $(head -c 300 "$d/err"))"; fail=1; }
+	cat "$d/p.c" tests/consequence/yield-driver.c > "$d/m.c"
+	if cc $HBNF_RT -DHBNF_VIEWS_DRIVER -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -I runtime "$d/m.c" -o "$d/m" 2> "$d/cc.txt"; then
+		yields "$d/m" "C $m"
+	else echo "consequence: FAIL ($n $m: the C does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
+done
 # a function or a fact in the template is C's alone
 printf 'prefix none\nwhitespace none\ndoc = "a" as T -> f(T)\n' > "$d/fn.hbnf"
 for b in rust zig; do

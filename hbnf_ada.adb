@@ -2985,6 +2985,19 @@ package body HBNF_Ada is
                            Append (Buf, Ind & "declare" & LF & Ind & "   Sb : Unbounded_String;" & LF
                              & Ind & "   Nil : " & CN & "_Type;" & LF & Ind & "begin" & LF);
                            for Part of E.Parts loop
+                              if Part.Kind = HBNF_Grammar.Part_Param then
+                                 if Part.Standalone then
+                                    Append (Buf, Ind & "   Append (Sb, " & Str_Expr (To_String (Part.Indent)) & ");" & LF);
+                                 end if;
+                                 Append (Buf, Ind & "   declare" & LF & Ind & "      Num : constant String := "
+                                   & Guard_Slot (Natural'Value (To_String (Part.Arg))) & "'Image;" & LF
+                                   & Ind & "   begin" & LF
+                                   & Ind & "      Append (Sb, (if Num (Num'First) = ' ' then Num (Num'First + 1 .. Num'Last) else Num));"
+                                   & LF & Ind & "   end;" & LF);
+                                 if Part.Standalone and then Part.Newline then
+                                    Append (Buf, Ind & "   Append (Sb, " & Str_Expr ([1 => ASCII.LF]) & ");" & LF);
+                                 end if;
+                              else
                               Append (Buf, Ind & "   Append (Sb, "
                                 & (if Part.Kind = HBNF_Grammar.Part_Lit then Str_Expr (To_String (Part.Text))
                                    elsif Part.Standalone then
@@ -2993,6 +3006,7 @@ package body HBNF_Ada is
                                      & (if Part.Newline then "True" else "False") & ")"
                                    else Slice_Of (To_String (Part.Text)))
                                 & ");" & LF);
+                              end if;
                            end loop;
                            Append (Buf, Ind & "   Free_" & CN & " (" & Tgt & ");" & LF
                              & Ind & "   " & Tgt & " := Nil;" & LF
