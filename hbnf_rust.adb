@@ -1533,83 +1533,6 @@ package body HBNF_Rust is
       end Rust_Type_Of;
 
       --  A human-readable description of a core scalar.
-      function Core_Desc (Name : String) return String is
-      begin
-         if Name = "str" or else Name = "atom" or else Name = "word" then
-            return "a string";
-         elsif Name = "bool" or else Name = "flag" then
-            return "yes or no";
-         else
-            return "a number";
-         end if;
-      end Core_Desc;
-
-      --  The token kind a core scalar reads.
-      --  The core scanner a core scalar reads: `word`/`atom`/`bool`/`flag`
-      --  read the `word` rule, `int`/`uN`/`iN` the `int` rule, `str` the `str`
-      --  rule.  The rule is the grammar's own char rule when it defines one,
-      --  else the built-in scanner of the same name.
-      function Core_Base (Name : String) return String is
-      begin
-         if Name = "str" then
-            return "str";
-         elsif Name = "int" then
-            return "int";
-         elsif Name'Length >= 2
-           and then (Name (Name'First) = 'u' or else Name (Name'First) = 'i')
-           and then (for all C of Name (Name'First + 1 .. Name'Last)
-                     => C in '0' .. '9')
-         then
-            return "int";
-         end if;
-         return "word";
-      end Core_Base;
-
-      --  The call that scans a core scalar at the parser's position.
-      function Scan_Call (Name : String) return String is
-        ("scan_" & Rust_Snake (Core_Base (Name))
-         & "(p.text.as_bytes(), p.pos, p.text.len())");
-
-      --  The type a number of a core scalar (int / uN / iN) is read as, or
-      --  "" for another scalar.
-      function Number_Type (Name : String) return String is
-        (if Name = "int" then "i64"
-         elsif Core_Base (Name) = "int" then Name
-         else "");
-
-      --  The extra condition that rejects a matched bareword that is a
-      --  keyword (`word` must not swallow a directive's keyword), or a number
-      --  that does not fit its type, and its positive form.  n is the matched
-      --  length, the text starts at p.pos.
-      function Scalar_Reject (Name : String) return String is
-        (if Name = "atom" or else Name = "word"
-         then " || is_keyword(&p.text[p.pos..p.pos + n])"
-         elsif Number_Type (Name) /= ""
-         then " || p.text[p.pos..p.pos + n].parse::<" & Number_Type (Name) & ">().is_err()"
-         else "");
-
-      function Scalar_Guard (Name : String) return String is
-        (if Name = "atom" or else Name = "word"
-         then " && !is_keyword(&p.text[p.pos..p.pos + n])"
-         elsif Number_Type (Name) /= ""
-         then " && p.text[p.pos..p.pos + n].parse::<" & Number_Type (Name) & ">().is_ok()"
-         else "");
-
-      --  The Rust expression that converts the matched text into a core value.
-      function Scalar_Value (Name : String) return String is
-         Raw : constant String := "p.text[p.pos..p.pos + n]";
-      begin
-         if Name = "str" then
-            return "str_value(&" & Raw & ")";
-         elsif Name = "atom" or else Name = "word" then
-            return Raw & ".to_string()";
-         elsif Name = "bool" or else Name = "flag" then
-            return "matches!(&" & Raw & ", ""yes"" | ""on"" | ""true"")";
-         else
-            return Raw & ".parse().unwrap()";
-         end if;
-      end Scalar_Value;
-
       --  A letter-led literal is a keyword: matched by the `word` scanner, so
       --  `in` never matches the front of `input`.  Any other literal compares
       --  bytes.  (Same rule as the C backend's.)
@@ -1868,12 +1791,19 @@ package body HBNF_Rust is
                         declare
                            Name : constant String := HBNF_IR.Text (X, 1);
                            Scan : constant String :=
-                             (if HBNF_IR.Op (X) = "scan" then Scan_Call (Name)
+                             (if HBNF_IR.Op (X) = "scan" then ""
                               elsif Is_Char_Rule (Rules, Name) then Scan_Sel (Rules, Name) & "(p.text.as_bytes(), p.pos, p.text.len())"
                               else "");
                         begin
                            Append (Desc, Name);
-                           if Scan /= "" then
+                           if HBNF_IR.Op (X) = "scan" then
+                              declare
+                                 C : constant HBNF_IR.Node_Access := HBNF_IR.Make ("rlscan");
+                              begin
+                                 HBNF_IR.Add (C, X);
+                                 HBNF_IR.Add (A, C);
+                              end;
+                           elsif Scan /= "" then
                               HBNF_IR.Add (A, Node_With ("qlscan", Scan));
                            elsif Find (Rules, Name) = 0 then
                               raise Parse_Error with
@@ -3292,16 +3222,14 @@ package body HBNF_Rust is
             declare
                F        : constant HBNF_IR.Node_Access := Node ("list-body");
                One_Name : constant String := (if One /= null then HBNF_IR.Text (One, 1) else To_String (E.Name));
-               Step     : constant HBNF_IR.Node_Access := HBNF_IR.Make ((if Is_Core (One_Name) then "scan" else "call"));
+               Step     : constant HBNF_IR.Node_Access := HBNF_IR.Make ((if Is_Core (One_Name) then "rlist" else "call"));
             begin
                Bound (F);
                Flag (F, "skip", (if One /= null then HBNF_IR.Op (Item.Kids (1)) = "skip"
                                  else R.Whitespace /= Null_Unbounded_String));
                Flag (F, "eof", not Empty_Ok);
                if Is_Core (One_Name) then
-                  HBNF_IR.Str (Step, Scan_Call (One_Name));
-                  HBNF_IR.Str (Step, Scalar_Reject (One_Name));
-                  HBNF_IR.Str (Step, Scalar_Value (One_Name));
+                  HBNF_IR.Add (Step, HBNF_IR.Reference_Step (Rules, One_Name, "", Kept => False));
                else
                   HBNF_IR.Str (Step,
                     (if One = null then Rule_Call (NM, E, Rule_Fn (Rust_Snake (One_Name)) & "(p)")
@@ -3377,14 +3305,11 @@ package body HBNF_Rust is
          Target : constant String := HBNF_IR.Text (Node, 1);
          Except : constant String := HBNF_IR.Word_After (Node, "except");
          F      : constant HBNF_IR.Node_Access :=
-           HBNF_IR.Make (if HBNF_IR.Has (Node, "core") then "qacore" elsif Except /= "" then "qaexcept" else "qacall");
+           HBNF_IR.Make (if HBNF_IR.Has (Node, "core") then "ralias" elsif Except /= "" then "qaexcept" else "qacall");
       begin
          HBNF_IR.Sym (F, NM);
          if HBNF_IR.Has (Node, "core") then
-            HBNF_IR.Str (F, Scan_Call (Target));
-            HBNF_IR.Str (F, Scalar_Reject (Target));
-            HBNF_IR.Str (F, Core_Desc (Target));
-            HBNF_IR.Str (F, Scalar_Value (Target));
+            HBNF_IR.Add (F, HBNF_IR.Reference_Step (Rules, Target, "", Kept => False));
          elsif Except /= "" then
             HBNF_IR.Str (F, Rule_Fn (Rust_Snake (Target)));
             HBNF_IR.Str (F, Rule_Fn (Rust_Snake (Except)));
@@ -3408,12 +3333,10 @@ package body HBNF_Rust is
          F    : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qunion");
 
          procedure Branch (Core : Boolean; Name : String) is
-            B : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Core then "qucore" else "qucall");
+            B : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Core then "runion" else "qucall");
          begin
             if Core then
-               HBNF_IR.Str (B, Scan_Call (Name));
-               HBNF_IR.Str (B, Scalar_Guard (Name));
-               HBNF_IR.Str (B, Scalar_Value (Name));
+               HBNF_IR.Add (B, HBNF_IR.Reference_Step (Rules, Name, "", Kept => False));
             else
                HBNF_IR.Str (B, "parse_" & Rust_Snake (Name));
             end if;

@@ -123,10 +123,14 @@ package HBNF_IR is
       Lits    : in out HBNF_Shape.String_Vectors.Vector;
       Has_Alt : in out Boolean);
 
+   --  What the core type Name reads: `string` (str), `bareword` (atom, word: not a keyword), `boolean` (bool, flag), or
+   --  `signed N` / `unsigned N` for a number of N bits (int is `signed 64`).  "" for a name that is no core type.
+   function Core_Kind (Name : String) return String;
+
    --  A step that reads the rule or core type Name, with the arguments Args as written ("" for none).  A core type is
-   --  `(scan TYPE into NAME)`.  A rule is `(call NAME YIELDS EMPTY [into NAME] ["ARGS"])`: YIELDS is `text` for a rule
-   --  of characters, whose value is what it matched, and `tree` for any other; EMPTY is `may-be-empty` or `never-empty`;
-   --  no `into` for a rule hidden from the tree, or when Kept is False.
+   --  `(scan TYPE KIND into NAME)`, KIND as Core_Kind has it.  A rule is `(call NAME YIELDS EMPTY [into NAME] ["ARGS"])`:
+   --  YIELDS is `text` for a rule of characters, whose value is what it matched, and `tree` for any other; EMPTY is
+   --  `may-be-empty` or `never-empty`; no `into` for a rule hidden from the tree, or when Kept is False.
    function Reference_Step
      (Rules : HBNF_Grammar.Rule_Vectors.Vector; Name, Args : String; Kept : Boolean := True) return Node_Access;
    --  Rule Idx as a use of one other name, or null when it is not one: `(alias NAME core|rule ["ARGS"] [except OTHER])`.  `core`: a

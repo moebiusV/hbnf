@@ -1172,6 +1172,47 @@ static char *rs_expected(const char *s, size_t n) {
     free(base);
     return t.s;
 }
+/* The core types, from what the IR says each reads: "string", "bareword", "boolean", "signed N", "unsigned N". */
+static int rs_kind(const char *k, size_t n, const char *w) { return n >= strlen(w) && memcmp(k, w, strlen(w)) == 0; }
+static char *rs_qsdup(const char *s) {
+    rs_text q = { 0, 0, 0 };
+    rs_quote(&q, s);
+    return q.s;
+}
+static char *rs_cscan(const char *k, size_t n) {
+    return rs_qsdup(rs_kind(k, n, "string") ? "scan_str(p.text.as_bytes(), p.pos, p.text.len())"
+                    : rs_kind(k, n, "bare") || rs_kind(k, n, "bool") ? "scan_word(p.text.as_bytes(), p.pos, p.text.len())"
+                    : "scan_int(p.text.as_bytes(), p.pos, p.text.len())");
+}
+/* the test added to a matched length: a bareword is no keyword, a number fits its type */
+static char *rs_ctest(const char *k, size_t n, int guard) {
+    rs_text t = { 0, 0, 0 };
+    char *r;
+    size_t sp = 0;
+    if (rs_kind(k, n, "string") || rs_kind(k, n, "bool")) return rs_qsdup("");
+    if (rs_kind(k, n, "bare"))
+        return rs_qsdup(guard ? " && !is_keyword(&p.text[p.pos..p.pos + n])" : " || is_keyword(&p.text[p.pos..p.pos + n])");
+    while (sp < n && k[sp] != ' ') sp++;
+    rs_adds(&t, guard ? " && p.text[p.pos..p.pos + n].parse::<" : " || p.text[p.pos..p.pos + n].parse::<");
+    rs_add(&t, k, 1);                                   /* i or u */
+    if (rs_kind(k, n, "signed")) t.s[t.n - 1] = 'i';
+    rs_add(&t, k + sp + 1, n - sp - 1);
+    rs_adds(&t, guard ? ">().is_ok()" : ">().is_err()");
+    r = rs_qsdup(t.s);
+    free(t.s);
+    return r;
+}
+static char *rs_creject(const char *k, size_t n) { return rs_ctest(k, n, 0); }
+static char *rs_cguard(const char *k, size_t n) { return rs_ctest(k, n, 1); }
+static char *rs_cdesc(const char *k, size_t n) {
+    return rs_qsdup(rs_kind(k, n, "string") || rs_kind(k, n, "bare") ? "a string" : rs_kind(k, n, "bool") ? "yes or no" : "a number");
+}
+static char *rs_cvalue(const char *k, size_t n) {
+    return rs_qsdup(rs_kind(k, n, "string") ? "str_value(&p.text[p.pos..p.pos + n])"
+                    : rs_kind(k, n, "bare") ? "p.text[p.pos..p.pos + n].to_string()"
+                    : rs_kind(k, n, "bool") ? "matches!(&p.text[p.pos..p.pos + n], \"yes\" | \"on\" | \"true\")"
+                    : "p.text[p.pos..p.pos + n].parse().unwrap()");
+}
 /* what takes a value: the string D, then the field of the rule N */
 static char *rs_df(const char *d, size_t dn, const char *n, size_t nn) {
     char *dst = rs_unquote(d, dn), *name = rs_dup(n, nn);
@@ -1205,8 +1246,6 @@ static char *rs_check(const char *n, size_t nn, const char *e, size_t en) {
     free(t.s); free(name);
     return q.s;
 }
-/* the type of a number: `int` is i64, the others are their own names */
-static char *rs_num(const char *s, size_t n) { return n == 3 && memcmp(s, "int", 3) == 0 ? rs_sdup("i64") : rs_dup(s, n); }
 static char *rs_boxing(const char *o, size_t on, const char *n, size_t nn) {
     rs_text key = { 0, 0, 0 };
     char *r;
@@ -1224,7 +1263,7 @@ context acted
 context alted
 
 top     = form as F                                    -> F
-form    = rref | name | fact | type | walk | writer-fact | writer | scanner-body | literal-body | acts | ast | "(" op *value *form ")"
+form    = rref | ralias | runion | rlist | rlscan | name | fact | type | walk | writer-fact | writer | scanner-body | literal-body | acts | ast | "(" op *value *form ")"
 fact    = "(" "flags" *sym %where { return rs_flags(text, len); } ")"
         | "(" "prefix" string %where { return rs_prefix(text, len); } ")"
         | "(" "boxed" sym sym sym %where { return rs_boxed(text, len); } ")"
@@ -1403,16 +1442,21 @@ variant = "(" "variant" string as L sym as N ")"      -> "(v " rs_variant(L) " "
         | "(" "variant" string as L ")"               -> "(v " rs_variant(L) " -)"
 op      = sym
 value   = sym | string
+; a core type read, from what it reads (the IR's kind): an alias of it, a branch of a union, the item of a list and one
+; looked ahead for.  The Rust for each is made by the rs_c* functions below.
+ckind   = "string" | "bareword" | "boolean" | "signed" sym | "unsigned" sym
+ralias  = "(" "ralias" sym as N "(" "scan" sym ckind as K ")" ")"
+          -> "(qacore " N " " rs_cscan(K) " " rs_creject(K) " " rs_cdesc(K) " " rs_cvalue(K) ")"
+runion  = "(" "runion" "(" "scan" sym ckind as K ")" ")"
+          -> "(qucore " rs_cscan(K) " " rs_cguard(K) " " rs_cvalue(K) ")"
+rlist   = "(" "rlist" "(" "scan" sym ckind as K ")" ")"
+          -> "(scan " rs_cscan(K) " " rs_creject(K) " " rs_cvalue(K) ")"
+rlscan  = "(" "rlscan" "(" "scan" sym ckind as K ")" ")"
+          -> "(qlscan " rs_cscan(K) ")"
 ; a reference (the parser): the rule it is in, what takes the value, the scanner and the call when they are not the rule's
 ; own (else ""), and the IR step.  A kept rule that would nest itself without end is boxed (the `boxed` facts).
-rref    = "(" "rref" sym string as D string string "(" "scan" "str" "into" sym as N ")" ")"
-          -> "(qcore \"scan_str(p.text.as_bytes(), p.pos, p.text.len())\" \"\" \"a string\" " rs_df(D, N) " \"str_value(&p.text[p.pos..p.pos + n])\")"
-        | "(" "rref" sym string as D string string "(" "scan" rword "into" sym as N ")" ")"
-          -> "(qcore \"scan_word(p.text.as_bytes(), p.pos, p.text.len())\" \" || is_keyword(&p.text[p.pos..p.pos + n])\" \"a string\" " rs_df(D, N) " \"p.text[p.pos..p.pos + n].to_string()\")"
-        | "(" "rref" sym string as D string string "(" "scan" rflag "into" sym as N ")" ")"
-          -> "(qcore \"scan_word(p.text.as_bytes(), p.pos, p.text.len())\" \"\" \"yes or no\" " rs_df(D, N) " \"matches!(&p.text[p.pos..p.pos + n], \\\"yes\\\" | \\\"on\\\" | \\\"true\\\")\")"
-        | "(" "rref" sym string as D string string "(" "scan" sym as T "into" sym as N ")" ")"
-          -> "(qcore \"scan_int(p.text.as_bytes(), p.pos, p.text.len())\" \" || p.text[p.pos..p.pos + n].parse::<" rs_num(T) ">().is_err()\" \"a number\" " rs_df(D, N) " \"p.text[p.pos..p.pos + n].parse().unwrap()\")"
+rref    = "(" "rref" sym string as D string string "(" "scan" sym ckind as K "into" sym as N ")" ")"
+          -> "(qcore " rs_cscan(K) " " rs_creject(K) " " rs_cdesc(K) " " rs_df(D, N) " " rs_cvalue(K) ")"
         | "(" "rref" sym string string as S string "(" "call" sym as N "text" sym as E *rtail ")" ")"
           -> "(qhide " rs_scanfn(N, S) " " rs_check(N, E) ")"
         | "(" "rref" sym string string string as V "(" "call" sym as N "tree" sym *rtail ")" ")"
@@ -1421,7 +1465,5 @@ rref    = "(" "rref" sym string as D string string "(" "scan" "str" "into" sym a
           -> "(qtext " rs_scanfn(N, S) " " rs_check(N, E) " " rs_df(D, N) ")"
         | "(" "rref" sym as O string as D string string as V "(" "call" sym as N "tree" sym "into" sym *rtail ")" ")"
           -> "(" rs_boxing(O, N) " " rs_df(D, N) " " rs_callfn(N, V) ")"
-rword   = "atom" | "word"
-rflag   = "bool" | "flag"
 rtail   = string | "skip-back-if-empty"
 ws      = *( " " | 0x0A | 0x0D | 0x09 )

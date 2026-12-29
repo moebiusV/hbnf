@@ -99,8 +99,18 @@ a rule that is a plain run of literals and references, each exactly once, in ord
 .B (skip)
 (white space passed over),
 .BI "(lit " """text""" " [nocase] " match ")" ,
-.BI "(scan " type " into " name ")"
-for a core type, or
+.BI "(scan " type " " kind " into " name ")"
+for a core type, where
+.I kind
+is what it reads:
+.BR string ,
+.BR bareword
+(not a keyword),
+.BR boolean ,
+.BI "signed " bits
+or
+.BI "unsigned " bits ;
+or
 .BI "(call " name " " yields " " empty " [into " name "] [" """args""" "] [skip-back-if-empty])" ,
 for a rule.
 .I yields

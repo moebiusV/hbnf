@@ -5268,6 +5268,12 @@ package body HBNF_C is
    --  consumes a token stream and allocates/populates the structs above.
    --  =====================================================================
 
+   function Is_Number (Name : String) return Boolean is
+      Kind : constant String := HBNF_IR.Core_Kind (Name);
+   begin
+      return Kind'Length > 0 and then Kind (Kind'First) in 's' | 'u' and then Kind /= "string";
+   end Is_Number;
+
    --  The scanner a core scalar runs: `word`/`atom`/`bool`/`flag` read the
    --  `word` rule, `int`/`uN`/`iN` the `int` rule, `str` the `str` rule.  The
    --  core rule is a hand-written scanner action (`jet_*`) when the grammar does not
@@ -5275,15 +5281,9 @@ package body HBNF_C is
    function Scalar_Scan_Fn (Rules : Rule_Vectors.Vector; Name : String)
       return String
    is
+      Kind : constant String := HBNF_IR.Core_Kind (Name);
       Core : constant String :=
-        (if Name = "str" then "str"
-         elsif Name = "int" then "int"
-         elsif Name'Length >= 2
-           and then (Name (Name'First) = 'u' or else Name (Name'First) = 'i')
-           and then (for all K in Name'First + 1 .. Name'Last
-                     => Name (K) in '0' .. '9')
-         then "int"
-         else "word");
+        (if Kind = "string" then "str" elsif Is_Number (Name) then "int" else "word");
       J : constant Natural := Find (Rules, Core);
    begin
       if J /= 0 and then Rules (J).Jet_Code /= Null_Unbounded_String then
@@ -5305,14 +5305,9 @@ package body HBNF_C is
 
    --  A human-readable description of a core scalar (for error messages).
    function Core_Desc (Name : String) return String is
+      Kind : constant String := HBNF_IR.Core_Kind (Name);
    begin
-      if Name = "str" or else Name = "atom" or else Name = "word" then
-         return "a string";
-      elsif Name = "bool" or else Name = "flag" then
-         return "yes or no";
-      else
-         return "a number";  --  int / uN / iN
-      end if;
+      return (if Kind in "string" | "bareword" then "a string" elsif Kind = "boolean" then "yes or no" else "a number");
    end Core_Desc;
 
    --  The C call that says whether the number matched at p->pos fits the type
@@ -5404,22 +5399,6 @@ package body HBNF_C is
    --  True for the numeric core scalars (int / uN / iN), whose strtoll
    --  conversion is deferred to the branch's commit point instead of running
    --  on every speculative branch.
-   function Is_Number (Name : String) return Boolean is
-   begin
-      if Name = "int" then
-         return True;
-      end if;
-      if Name'Length >= 2
-        and then (Name (Name'First) = 'u' or else Name (Name'First) = 'i')
-      then
-         declare
-            R : constant String := Name (Name'First + 1 .. Name'Last);
-         begin
-            return (for all C of R => C in '0' .. '9');
-         end;
-      end if;
-      return False;
-   end Is_Number;
 
    --  The conversion applied to a deferred number's text pointer.
    function Scalar_Convert (Name : String; Ref : String) return String is

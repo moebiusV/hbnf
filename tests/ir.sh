@@ -43,7 +43,7 @@ want=' (token (token (token may-be-empty'
 # a plain run of literals and references: every step, the white space between them included
 printf 'item = "new" name u8 ";"\nname = 1*0x61..0x7A\n' > "$W/sq.hbnf"
 got=$("$CLI" "$W/sq.hbnf" --backend=ir 2> /dev/null | grep '^      (' | head -8 | tr -d '\n' | tr -s ' ')
-want=' (skip) (lit "new" boundary) (skip) (call name text never-empty into name) (skip) (scan u8 into u8) (skip) (lit ";" bytes)))'
+want=' (skip) (lit "new" boundary) (skip) (call name text never-empty into name) (skip) (scan u8 unsigned 8 into u8) (skip) (lit ";" bytes)))'
 [ "$got" = "$want" ] || { echo "ir: FAIL (a plain sequence dumps as:$got)"; fail=1; }
 # an ordered choice of plain runs, with the bytes each branch can begin with
 printf 'item = "<" name ";" | "n" u8\nname = 1*0x61..0x7A\n' > "$W/ch.hbnf"

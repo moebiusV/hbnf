@@ -630,6 +630,22 @@ package body HBNF_IR is
 
    function Core_Type (Name : String) return Boolean renames HBNF_Grammar.Core_Type_Name;
 
+   function Core_Kind (Name : String) return String is
+   begin
+      if not Core_Type (Name) then
+         return "";
+      elsif Name = "str" then
+         return "string";
+      elsif Name in "atom" | "word" then
+         return "bareword";
+      elsif Name in "bool" | "flag" then
+         return "boolean";
+      elsif Name = "int" then
+         return "signed 64";
+      end if;
+      return (if Name (Name'First) = 'u' then "unsigned " else "signed ") & Name (Name'First + 1 .. Name'Last);
+   end Core_Kind;
+
    function Reference_Step
      (Rules : Rule_Vectors.Vector; Name, Args : String; Kept : Boolean := True) return Node_Access
    is
@@ -645,7 +661,20 @@ package body HBNF_IR is
       end Empty;
    begin
       Sym (N, Name);
-      if not Core then
+      if Core then
+         declare
+            Kind  : constant String := Core_Kind (Name);
+            Space : Natural := Kind'First;
+         begin
+            while Space <= Kind'Last and then Kind (Space) /= ' ' loop
+               Space := Space + 1;
+            end loop;
+            Sym (N, Kind (Kind'First .. Space - 1));
+            if Space < Kind'Last then
+               Sym (N, Kind (Space + 1 .. Kind'Last));
+            end if;
+         end;
+      else
          Sym (N, (if Is_Char_Rule (Rules, Name) then "text" else "tree"));
          Sym (N, (if Empty then "may-be-empty" else "never-empty"));
       end if;
