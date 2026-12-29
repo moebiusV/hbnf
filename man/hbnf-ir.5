@@ -133,6 +133,18 @@ as its last part: while grammar
 is in force,
 .I rule
 scans in its place.
+A rule that runs in a frame of numbers has
+.BI "(frame " slots " " arity " (arg " part "...)...)"
+after the atoms:
+.I slots
+numbers,
+.I arity
+of them parameters, and each argument as written, in parts:
+.BI "(text " """...""" )
+or
+.BI "(var " k )
+for the caller's number
+.IR k .
 The value is kept when
 .B into
 is there; with

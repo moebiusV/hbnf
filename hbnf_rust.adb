@@ -371,49 +371,27 @@ package body HBNF_Rust is
    --  runs in a frame the reference makes from its arguments, worked out in the
    --  frame it stands in.
    function Rule_Call_Named (Owner, Name, Arguments, Call : String) return String is
-      Callee : constant HBNF_Grammar.Frame_Info :=
-        HBNF_Grammar.Frame_Of (Name);
-      Args   : Unbounded_String;
-      Set    : Unbounded_String;
-      N      : Natural := 0;
-      Text   : constant String := Arguments;
-      Start  : Natural := Text'First;
-      Depth  : Natural := 0;
-
-      procedure One (A : String) is
-      begin
-         Append (Args, "let a" & Img (N) & "_: i64 = " & Frame_Expr (Owner, A) & "; ");
-         Append (Set, " p.fs[p.fb + " & Img (N) & "] = a" & Img (N) & "_;");
-         N := N + 1;
-      end One;
+      use type HBNF_IR.Node_Access;
+      Frame : constant HBNF_IR.Node_Access := HBNF_IR.Frame_Call (Owner, Name, Arguments);
+      Args  : Unbounded_String;
+      Set   : Unbounded_String;
+      N     : Natural := 0;
    begin
-      if Length (Callee.Slots) = 0 or else Callee.Shares then
+      if Frame = null then
          return Call;
       end if;
-      for I in Text'Range loop
-         if Text (I) = '(' then
-            Depth := Depth + 1;
-         elsif Text (I) = ')' then
-            Depth := Depth - 1;
-         elsif Text (I) = ',' and then Depth = 0 then
-            One (Text (Start .. I - 1));
-            Start := I + 1;
-         end if;
-      end loop;
-      if Text'Length > 0 then
-         One (Text (Start .. Text'Last));
-      end if;
-      declare
-         Slots : Natural := 1;
-      begin
-         for C of To_String (Callee.Slots) loop
-            if C = ' ' then
-               Slots := Slots + 1;
-            end if;
+      for Arg of Frame.Kids loop
+         Append (Args, "let a" & Img (N) & "_: i64 = ");
+         for Part of Arg.Kids loop
+            Append (Args, (if HBNF_IR.Op (Part) = "var" then "p.fs[p.fb + " & HBNF_IR.Text (Part, 1) & "]"
+                           else HBNF_IR.Text (Part, 1)));
          end loop;
-         return "{ " & To_String (Args) & "let ob_ = p.fpush(" & Img (Slots) & ");"
-           & To_String (Set) & " let r_ = " & Call & "; p.fpop(ob_); r_ }";
-      end;
+         Append (Args, "; ");
+         Append (Set, " p.fs[p.fb + " & Img (N) & "] = a" & Img (N) & "_;");
+         N := N + 1;
+      end loop;
+      return "{ " & To_String (Args) & "let ob_ = p.fpush(" & HBNF_IR.Text (Frame, 1) & ");"
+        & To_String (Set) & " let r_ = " & Call & "; p.fpop(ob_); r_ }";
    end Rule_Call_Named;
 
    function Rule_Call (Owner : String; E : Element_Access; Call : String) return String is
@@ -1738,18 +1716,12 @@ package body HBNF_Rust is
       end Flag_Node;
 
       --  One reference (the IR's `scan` or `call` step), from the rule Idx.  Dst: what takes the fields.  languages/rust/ir.hbnf
-      --  makes the Rust; what it cannot know goes with the step: the call when it is not the plain one (a frame), else "".
+      --  makes the Rust.
       function Name_Step (Idx : Positive; Step : HBNF_IR.Node_Access; Dst : String) return HBNF_IR.Node_Access is
-         Name  : constant String := HBNF_IR.Text (Step, 1);
-         N     : constant HBNF_IR.Node_Access := HBNF_IR.Make ("rref");
-         Plain : constant String := "parse_" & Rust_Snake (Name) & "(p)";
-         Call  : constant String :=
-           (if HBNF_IR.Op (Step) = "scan" then Plain
-            else Rule_Call_Named (To_String (Rules (Idx).Name), Name, HBNF_IR.Quoted_Text (Step), Plain));
+         N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("rref");
       begin
          HBNF_IR.Sym (N, To_String (Rules (Idx).Name));
          HBNF_IR.Str (N, Dst);
-         HBNF_IR.Str (N, (if Call = Plain then "" else Call));
          HBNF_IR.Add (N, Step);
          return N;
       end Name_Step;
@@ -2451,7 +2423,8 @@ package body HBNF_Rust is
                      when Literal =>
                         V := Node_With ("qlit", Lit_Fn (Owner, E.No_Case, To_String (E.Lit)), Rust_Escape (To_String (E.Lit)));
                      when Name =>
-                        V := Name_Step (Owner, HBNF_IR.Reference_Step (Rules, To_String (E.Name), To_String (E.Args)), Dst);
+                        V := Name_Step (Owner, HBNF_IR.Reference_Step
+                                        (Rules, To_String (Rules (Owner).Name), To_String (E.Name), To_String (E.Args)), Dst);
                      when Group =>
                         V := HBNF_IR.Make ("qgroup");
                         HBNF_IR.Add (V, Element_Run (Owner, E.Items, 1, Natural (E.Items.Length), Dst, Scopes > 0 or else Scoped));
@@ -3219,7 +3192,7 @@ package body HBNF_Rust is
                                  else R.Whitespace /= Null_Unbounded_String));
                Flag (F, "eof", not Empty_Ok);
                if Is_Core (One_Name) then
-                  HBNF_IR.Add (Step, HBNF_IR.Reference_Step (Rules, One_Name, "", Kept => False));
+                  HBNF_IR.Add (Step, HBNF_IR.Reference_Step (Rules, NM, One_Name, "", Kept => False));
                else
                   HBNF_IR.Str (Step,
                     (if One = null then Rule_Call (NM, E, Rule_Fn (Rust_Snake (One_Name)) & "(p)")
@@ -3299,7 +3272,7 @@ package body HBNF_Rust is
       begin
          HBNF_IR.Sym (F, NM);
          if HBNF_IR.Has (Node, "core") then
-            HBNF_IR.Add (F, HBNF_IR.Reference_Step (Rules, Target, "", Kept => False));
+            HBNF_IR.Add (F, HBNF_IR.Reference_Step (Rules, NM, Target, "", Kept => False));
          elsif Except /= "" then
             HBNF_IR.Str (F, Rule_Fn (Rust_Snake (Target)));
             HBNF_IR.Str (F, Rule_Fn (Rust_Snake (Except)));
@@ -3326,7 +3299,7 @@ package body HBNF_Rust is
             B : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Core then "runion" else "qucall");
          begin
             if Core then
-               HBNF_IR.Add (B, HBNF_IR.Reference_Step (Rules, Name, "", Kept => False));
+               HBNF_IR.Add (B, HBNF_IR.Reference_Step (Rules, NM, Name, "", Kept => False));
             else
                HBNF_IR.Str (B, "parse_" & Rust_Snake (Name));
             end if;

@@ -48,6 +48,9 @@ want=' (skip) (lit "new" boundary) (skip) (call name text never-empty into name)
 # a token rule that a grammar switch replaces says which rule scans while that grammar is in force
 "$CLI" tests/switch/tok-hid.hbnf --backend=ir 2> /dev/null | grep -qF '(switched 1 dec--number)' ||
 	{ echo "ir: FAIL (a switched token rule does not say so)"; fail=1; }
+# a call of a rule that runs in a frame of numbers says what the frame is given
+"$CLI" tests/params/ok_named.hbnf --backend=ir 2> /dev/null | grep -qF '(frame 1 1' ||
+	{ echo "ir: FAIL (a framed call does not say its frame)"; fail=1; }
 # an ordered choice of plain runs, with the bytes each branch can begin with
 printf 'item = "<" name ";" | "n" u8\nname = 1*0x61..0x7A\n' > "$W/ch.hbnf"
 got=$("$CLI" "$W/ch.hbnf" --backend=ir 2> /dev/null | grep '^      (branch' | tr -d '\n' | tr -s ' ')

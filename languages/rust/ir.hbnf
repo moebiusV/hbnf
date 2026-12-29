@@ -1223,17 +1223,6 @@ static char *rs_df(const char *d, size_t dn, const char *n, size_t nn) {
     free(t.s); free(dst); free(name);
     return q.s;
 }
-/* the string O when it says something, else `before` snake-name `after` for the rule N */
-static char *rs_fn(const char *n, size_t nn, const char *o, size_t on, const char *before, const char *after) {
-    char *name;
-    rs_text t = { 0, 0, 0 }, q = { 0, 0, 0 };
-    if (on > 2) return rs_dup(o, on);
-    name = rs_dup(n, nn);
-    rs_adds(&t, before); rs_snake(&t, name); rs_adds(&t, after);
-    rs_quote(&q, t.s);
-    free(t.s); free(name);
-    return q.s;
-}
 /* the scanner of the token rule N, chosen by the grammar in force where `sw` is `(switched K RULE ...)` */
 static void rs_scan_sel(rs_text *t, const char *n, size_t nn, const char *sw, size_t sn) {
     const char *p = sw, *end = sw + sn, *w;
@@ -1274,7 +1263,55 @@ static char *rs_lscan(const char *n, size_t nn, const char *sw, size_t sn) {   /
     free(t.s);
     return q.s;
 }
-static char *rs_callfn(const char *n, size_t nn, const char *o, size_t on) { return rs_fn(n, nn, o, on, "parse_", "(p)"); }
+/* `parse_N(p)`, in a new frame when `fr` is `(frame SLOTS ARITY (arg PART...)...)` */
+static char *rs_callfn(const char *n, size_t nn, const char *fr, size_t fn) {
+    const char *p = fr, *end = fr + fn, *w;
+    char *name = rs_dup(n, nn), *slots = 0;
+    size_t wn;
+    int k = 0, depth = 0;
+    char num[32];
+    rs_text call = { 0, 0, 0 }, args = { 0, 0, 0 }, set = { 0, 0, 0 }, t = { 0, 0, 0 }, q = { 0, 0, 0 };
+    rs_adds(&call, "parse_"); rs_snake(&call, name); rs_adds(&call, "(p)");
+    free(name);
+    while (p < end) {
+        while (p < end && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++;
+        if (p >= end) break;
+        if (*p == ')') {
+            p++;
+            if (--depth == 1) rs_adds(&args, "; ");              /* an argument ends */
+            continue;
+        }
+        if (*p != '(') break;
+        p++; depth++;
+        rs_word(&p, end, &w, &wn);
+        if (wn == 5 && memcmp(w, "frame", 5) == 0) {
+            rs_word(&p, end, &w, &wn); slots = rs_dup(w, wn);
+            rs_word(&p, end, &w, &wn);                             /* the arity is C's */
+        } else if (wn == 3 && memcmp(w, "arg", 3) == 0) {
+            snprintf(num, sizeof num, "%d", k++);
+            rs_adds(&args, "let a"); rs_adds(&args, num); rs_adds(&args, "_: i64 = ");
+            rs_adds(&set, " p.fs[p.fb + "); rs_adds(&set, num); rs_adds(&set, "] = a"); rs_adds(&set, num); rs_adds(&set, "_;");
+        } else if (wn == 3 && memcmp(w, "var", 3) == 0) {
+            rs_word(&p, end, &w, &wn);
+            rs_adds(&args, "p.fs[p.fb + "); rs_add(&args, w, wn); rs_adds(&args, "]");
+        } else {                                                   /* text */
+            char *part;
+            rs_word(&p, end, &w, &wn);
+            part = rs_unquote(w, wn);
+            rs_adds(&args, part);
+            free(part);
+        }
+    }
+    if (slots) {
+        rs_adds(&t, "{ "); rs_adds(&t, args.s ? args.s : ""); rs_adds(&t, "let ob_ = p.fpush("); rs_adds(&t, slots);
+        rs_adds(&t, ");"); rs_adds(&t, set.s ? set.s : ""); rs_adds(&t, " let r_ = "); rs_adds(&t, call.s);
+        rs_adds(&t, "; p.fpop(ob_); r_ }");
+    } else
+        rs_adds(&t, call.s);
+    rs_quote(&q, t.s);
+    free(t.s); free(call.s); free(args.s); free(set.s); free(slots);
+    return q.s;
+}
 /* the test that a scan read something, for a rule that cannot match nothing */
 static char *rs_check(const char *n, size_t nn, const char *e, size_t en) {
     char *name = rs_dup(n, nn);
@@ -1492,21 +1529,25 @@ rlist   = "(" "rlist" "(" "scan" sym ckind as K ")" ")"
           -> "(scan " rs_cscan(K) " " rs_creject(K) " " rs_cvalue(K) ")"
 rlscan  = "(" "rlscan" "(" "scan" sym ckind as K ")" ")"
           -> "(qlscan " rs_cscan(K) ")"
-        | "(" "rlscan" "(" "call" sym as N "text" sym swopt as W ")" ")"
+        | "(" "rlscan" "(" "call" sym as N "text" sym fropt swopt as W ")" ")"
           -> "(qlscan " rs_lscan(N, W) ")"
 ; the scanners a grammar switch puts in a token rule's place
 swopt   = [ "(" "switched" *sym ")" ]
-; a reference (the parser): the rule it is in, what takes the value, the call when it is not the plain one (a frame, else
-; ""), and the IR step.  A kept rule that would nest itself without end is boxed (the `boxed` facts).
-rref    = "(" "rref" sym string as D string "(" "scan" sym ckind as K "into" sym as N ")" ")"
+; a reference (the parser): the rule it is in, what takes the value, and the IR step.  A kept rule that would nest itself
+; without end is boxed (the `boxed` facts).
+rref    = "(" "rref" sym string as D "(" "scan" sym ckind as K "into" sym as N ")" ")"
           -> "(qcore " rs_cscan(K) " " rs_creject(K) " " rs_cdesc(K) " " rs_df(D, N) " " rs_cvalue(K) ")"
-        | "(" "rref" sym string string "(" "call" sym as N "text" sym as E *rtail swopt as W ")" ")"
+        | "(" "rref" sym string "(" "call" sym as N "text" sym as E *rtail fropt swopt as W ")" ")"
           -> "(qhide " rs_scanfn(N, W) " " rs_check(N, E) ")"
-        | "(" "rref" sym string string as V "(" "call" sym as N "tree" sym *rtail ")" ")"
-          -> "(qdrop " rs_callfn(N, V) ")"
-        | "(" "rref" sym string as D string "(" "call" sym as N "text" sym as E "into" sym *rtail swopt as W ")" ")"
+        | "(" "rref" sym string "(" "call" sym as N "tree" sym *rtail fropt as F ")" ")"
+          -> "(qdrop " rs_callfn(N, F) ")"
+        | "(" "rref" sym string as D "(" "call" sym as N "text" sym as E "into" sym *rtail fropt swopt as W ")" ")"
           -> "(qtext " rs_scanfn(N, W) " " rs_check(N, E) " " rs_df(D, N) ")"
-        | "(" "rref" sym as O string as D string as V "(" "call" sym as N "tree" sym "into" sym *rtail ")" ")"
-          -> "(" rs_boxing(O, N) " " rs_df(D, N) " " rs_callfn(N, V) ")"
+        | "(" "rref" sym as O string as D "(" "call" sym as N "tree" sym "into" sym *rtail fropt as F ")" ")"
+          -> "(" rs_boxing(O, N) " " rs_df(D, N) " " rs_callfn(N, F) ")"
+; the frame of numbers a call makes for its rule: SLOTS, ARITY, and each argument in parts
+fropt   = [ "(" "frame" sym sym *farg ")" ]
+farg    = "(" "arg" *fpart ")"
+fpart   = "(" "text" string ")" | "(" "var" sym ")"
 rtail   = string | "skip-back-if-empty"
 ws      = *( " " | 0x0A | 0x0D | 0x09 )

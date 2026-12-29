@@ -671,8 +671,81 @@ package body HBNF_IR is
       return N;
    end Switched;
 
+   function Frame_Call (Owner, Name, Args : String) return Node_Access is
+      Callee : constant HBNF_Grammar.Frame_Info := HBNF_Grammar.Frame_Of (Name);
+      N      : constant Node_Access := Make ("frame");
+      Slots  : Natural := 1;
+      Start  : Natural := Args'First;
+      Depth  : Natural := 0;
+
+      procedure One (A : String) is
+         Arg   : constant Node_Access := Make ("arg");
+         I     : Natural := A'First;
+         Plain : Natural := A'First;   --  where the text not yet added begins
+
+         procedure Text_Up_To (Last : Natural) is
+         begin
+            if Last >= Plain then
+               declare
+                  T : constant Node_Access := Make ("text");
+               begin
+                  Str (T, A (Plain .. Last));
+                  Add (Arg, T);
+               end;
+            end if;
+         end Text_Up_To;
+      begin
+         while I <= A'Last loop
+            if A (I) in 'a' .. 'z' | 'A' .. 'Z' | '_' then
+               declare
+                  J : Natural := I;
+                  V : constant Node_Access := Make ("var");
+               begin
+                  while J <= A'Last and then A (J) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' loop
+                     J := J + 1;
+                  end loop;
+                  Text_Up_To (I - 1);
+                  Num (V, Natural'Max (0, HBNF_Grammar.Slot_Of (Owner, A (I .. J - 1))));
+                  Add (Arg, V);
+                  I := J;
+                  Plain := J;
+               end;
+            else
+               I := I + 1;
+            end if;
+         end loop;
+         Text_Up_To (A'Last);
+         Add (N, Arg);
+      end One;
+   begin
+      if Length (Callee.Slots) = 0 or else Callee.Shares then
+         return null;
+      end if;
+      for C of To_String (Callee.Slots) loop
+         if C = ' ' then
+            Slots := Slots + 1;
+         end if;
+      end loop;
+      Num (N, Slots);
+      Num (N, Callee.Arity);
+      for I in Args'Range loop
+         if Args (I) = '(' then
+            Depth := Depth + 1;
+         elsif Args (I) = ')' then
+            Depth := Depth - 1;
+         elsif Args (I) = ',' and then Depth = 0 then
+            One (Args (Start .. I - 1));
+            Start := I + 1;
+         end if;
+      end loop;
+      if Args'Length > 0 then
+         One (Args (Start .. Args'Last));
+      end if;
+      return N;
+   end Frame_Call;
+
    function Reference_Step
-     (Rules : Rule_Vectors.Vector; Name, Args : String; Kept : Boolean := True) return Node_Access
+     (Rules : Rule_Vectors.Vector; Owner, Name, Args : String; Kept : Boolean := True) return Node_Access
    is
       Core : constant Boolean := Core_Type (Name);
       N    : constant Node_Access := Make ((if Core then "scan" else "call"));
@@ -702,6 +775,13 @@ package body HBNF_IR is
       else
          Sym (N, (if Is_Char_Rule (Rules, Name) then "text" else "tree"));
          Sym (N, (if Empty then "may-be-empty" else "never-empty"));
+         declare
+            Framed : constant Node_Access := Frame_Call (Owner, Name, Args);
+         begin
+            if Framed /= null then
+               Add (N, Framed);
+            end if;
+         end;
          if Is_Char_Rule (Rules, Name) then
             declare
                Others_In_Force : constant Node_Access := Switched (Rules, Name);
@@ -1062,7 +1142,8 @@ package body HBNF_IR is
                   Add (Alt, Step);
                end;
             else
-               Add (Alt, Reference_Step (Rules, To_String (X.Name), To_String (X.Args), Kept => False));
+               Add (Alt, Reference_Step
+                             (Rules, To_String (R.Name), To_String (X.Name), To_String (X.Args), Kept => False));
             end if;
          end if;
       end loop;
@@ -1167,7 +1248,7 @@ package body HBNF_IR is
                end if;
                Sym (Step, Match_Of (To_String (E.Lit), Phrase));
             else
-               Step := Reference_Step (Rules, To_String (E.Name), To_String (E.Args));
+               Step := Reference_Step (Rules, To_String (R.Name), To_String (E.Name), To_String (E.Args));
                if Own then
                   Sym (Step, "skip-back-if-empty");
                end if;
@@ -1502,7 +1583,7 @@ package body HBNF_IR is
          if E.Kind = Name and then not Is_Hidden (To_String (E.Name)) then
             declare
                Step : constant Node_Access :=
-                 Reference_Step (Rules, To_String (E.Name), To_String (E.Args), Kept => False);
+                 Reference_Step (Rules, To_String (R.Name), To_String (E.Name), To_String (E.Args), Kept => False);
             begin
                Item := Make ("seq");
                if R.Whitespace /= Null_Unbounded_String then

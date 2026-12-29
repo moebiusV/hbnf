@@ -131,12 +131,18 @@ package HBNF_IR is
    --  `(switched K RULE ...)`, the grammar's number and its rule, in ascending order of K; null when there are none.
    function Switched (Rules : HBNF_Grammar.Rule_Vectors.Vector; Name : String) return Node_Access;
 
+   --  The frame a call from the rule Owner to the rule Name with the arguments Args gets: `(frame SLOTS ARITY (arg
+   --  PART...)...)`, how many numbers Name's frame holds, how many of them are parameters, and each argument as written,
+   --  in parts: `(text "...")`, or `(var K)` for the Owner's number K.  null when Name has no frame of its own.
+   function Frame_Call (Owner, Name, Args : String) return Node_Access;
+
    --  A step that reads the rule or core type Name, with the arguments Args as written ("" for none).  A core type is
    --  `(scan TYPE KIND into NAME)`, KIND as Core_Kind has it.  A rule is `(call NAME YIELDS EMPTY [into NAME] ["ARGS"])`:
    --  YIELDS is `text` for a rule of characters, whose value is what it matched, and `tree` for any other; EMPTY is
-   --  `may-be-empty` or `never-empty`; no `into` for a rule hidden from the tree, or when Kept is False.  A `text` rule that a switch replaces has its Switched list last.
+   --  `may-be-empty` or `never-empty`; no `into` for a rule hidden from the tree, or when Kept is False.  A rule with a frame has its Frame_Call, from the rule Owner,
+   --  and a `text` rule that a switch replaces its Switched list, last.
    function Reference_Step
-     (Rules : HBNF_Grammar.Rule_Vectors.Vector; Name, Args : String; Kept : Boolean := True) return Node_Access;
+     (Rules : HBNF_Grammar.Rule_Vectors.Vector; Owner, Name, Args : String; Kept : Boolean := True) return Node_Access;
    --  Rule Idx as a use of one other name, or null when it is not one: `(alias NAME core|rule ["ARGS"] [except OTHER])`.  `core`: a
    --  core type, scanned in place; `rule`: that rule, run with ARGS, and with `except` refused when OTHER matches exactly its text.
    function Alias_Of (Rules : HBNF_Grammar.Rule_Vectors.Vector; Idx : Positive) return Node_Access;

@@ -1063,119 +1063,64 @@ package body HBNF_C is
    --  a frame the reference makes from its arguments, worked out in the frame
    --  it stands in.
    function Rule_Call_Named (Owner, Name, Arguments, Call : String) return String is
-      Callee : constant HBNF_Grammar.Frame_Info :=
-        HBNF_Grammar.Frame_Of (Name);
+      use type HBNF_IR.Node_Access;
+      Frame  : constant HBNF_IR.Node_Access := HBNF_IR.Frame_Call (Owner, Name, Arguments);
       Args   : U;
       Set    : U;
       N      : Natural := 0;
-      Text   : constant String := Arguments;
-      Start  : Natural := Text'First;
-      Depth  : Natural := 0;
 
-      procedure One (A : String) is
+      --  Is argument K (from 0) the caller's own number K and nothing else?
+      function Own (Arg : HBNF_IR.Node_Access; K : Natural) return Boolean is
+         Seen : Boolean := False;
       begin
-         Append (Args, "long a" & Ctx_Img (N) & "_ = "
-                 & Frame_Expr (Owner, A) & "; ");
-         Append (Set, " HF(" & Ctx_Img (N) & ") = a" & Ctx_Img (N) & "_;");
-         N := N + 1;
-      end One;
+         for Part of Arg.Kids loop
+            if HBNF_IR.Op (Part) = "var" then
+               if Seen or else HBNF_IR.Text (Part, 1) /= Ctx_Img (K) then
+                  return False;
+               end if;
+               Seen := True;
+            elsif (for some C of HBNF_IR.Text (Part, 1) => C /= ' ') then
+               return False;
+            end if;
+         end loop;
+         return Seen;
+      end Own;
    begin
-      if Length (Callee.Slots) = 0 or else Callee.Shares then
+      if Frame = null then
          return Call;
       end if;
       --  The callee is given the caller's own numbers, in the same places, and keeps nothing of
       --  its own in a frame (a rule only reads its parameters): it runs in the caller's frame,
       --  and no new one is made for it.
       declare
-         Caller : constant HBNF_Grammar.Frame_Info := HBNF_Grammar.Frame_Of (Owner);
-
-         function Names (S : String) return String_Vectors.Vector is
-            V     : String_Vectors.Vector;
-            First : Natural := S'First;
-         begin
-            if S'Length = 0 then
-               return V;
-            end if;
-            for K in S'Range loop
-               if S (K) = ' ' then
-                  V.Append (To_Unbounded_String (S (First .. K - 1)));
-                  First := K + 1;
-               end if;
-            end loop;
-            V.Append (To_Unbounded_String (S (First .. S'Last)));
-            return V;
-         end Names;
-
-         function Trim_Both (S : String) return String is
-            F : Natural := S'First;
-            L : Natural := S'Last;
-         begin
-            while F <= L and then S (F) = ' ' loop
-               F := F + 1;
-            end loop;
-            while L >= F and then S (L) = ' ' loop
-               L := L - 1;
-            end loop;
-            return S (F .. L);
-         end Trim_Both;
-
-         Mine   : constant String_Vectors.Vector := Names (To_String (Caller.Slots));
-         Theirs : constant String_Vectors.Vector := Names (To_String (Callee.Slots));
-         Given  : String_Vectors.Vector;
+         Arity : constant Natural := Natural'Value (HBNF_IR.Text (Frame, 2));
       begin
-         if Callee.Arity > 0 and then Natural (Theirs.Length) = Callee.Arity
-           and then Natural (Mine.Length) >= Callee.Arity
+         if Arity > 0 and then Natural'Value (HBNF_IR.Text (Frame, 1)) = Arity
+           and then Natural (Frame.Kids.Length) = Arity
+           and then (for all K in 1 .. Arity => Own (Frame.Kids (K), K - 1))
          then
-            declare
-               D : Natural := 0;
-               F : Natural := Text'First;
-            begin
-               for K in Text'Range loop
-                  if Text (K) = '(' then
-                     D := D + 1;
-                  elsif Text (K) = ')' then
-                     D := D - 1;
-                  elsif Text (K) = ',' and then D = 0 then
-                     Given.Append (To_Unbounded_String (Trim_Both (Text (F .. K - 1))));
-                     F := K + 1;
-                  end if;
-               end loop;
-               if Text'Length > 0 then
-                  Given.Append (To_Unbounded_String (Trim_Both (Text (F .. Text'Last))));
+            return Call;
+         end if;
+      end;
+      for Arg of Frame.Kids loop
+         declare
+            Expr : U;
+         begin
+            for Part of Arg.Kids loop
+               if HBNF_IR.Op (Part) = "var" then
+                  Append (Expr, "HF(" & HBNF_IR.Text (Part, 1) & ")");
+               else
+                  Append (Expr, HBNF_IR.Text (Part, 1));
                end if;
-            end;
-            if Natural (Given.Length) = Callee.Arity
-              and then (for all K in 1 .. Callee.Arity => Given (K) = Mine (K))
-            then
-               return Call;
-            end if;
-         end if;
-      end;
-      for I in Text'Range loop
-         if Text (I) = '(' then
-            Depth := Depth + 1;
-         elsif Text (I) = ')' then
-            Depth := Depth - 1;
-         elsif Text (I) = ',' and then Depth = 0 then
-            One (Text (Start .. I - 1));
-            Start := I + 1;
-         end if;
+            end loop;
+            Append (Args, "long a" & Ctx_Img (N) & "_ = (" & To_String (Expr) & "); ");
+            Append (Set, " HF(" & Ctx_Img (N) & ") = a" & Ctx_Img (N) & "_;");
+            N := N + 1;
+         end;
       end loop;
-      if Text'Length > 0 then
-         One (Text (Start .. Text'Last));
-      end if;
-      declare
-         Slots : Natural := 1;
-      begin
-         for C of To_String (Callee.Slots) loop
-            if C = ' ' then
-               Slots := Slots + 1;
-            end if;
-         end loop;
-         return "({ " & To_String (Args) & "size_t ob_ = hbnf_fpush ("
-           & Ctx_Img (Slots) & ");" & To_String (Set) & " bool r_ = " & Call
-           & "; hbnf_fpop (ob_); r_; })";
-      end;
+      return "({ " & To_String (Args) & "size_t ob_ = hbnf_fpush ("
+        & HBNF_IR.Text (Frame, 1) & ");" & To_String (Set) & " bool r_ = " & Call
+        & "; hbnf_fpop (ob_); r_; })";
    end Rule_Call_Named;
 
    function Rule_Call (Owner : String; E : Element_Access; Call : String) return String is
