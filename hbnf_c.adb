@@ -6795,6 +6795,147 @@ package body HBNF_C is
          Append (Buf, LF);
       end Put_Bind;
 
+      function Template_Stmts 
+        (Parts : HBNF_Grammar.Part_Vectors.Vector; Tsid, Ind : String; Rewritten : Boolean := False) return String
+      is
+         R : U;
+         function Tg (Name : String) return String is
+           ("p->text + cp_" & C_Ident_Lower (Name) & "_" & Tsid & ", cl_" & C_Ident_Lower (Name) & "_" & Tsid);
+      begin
+         for Part of Parts loop
+            declare
+               W  : constant String := To_String (Part.Text);
+               Sb : constant String := (if Part.Standalone then "v_" else "sb_");   --  where the value goes
+               In_B : constant String := To_String (Part.Indent);
+            begin
+               if Part.Standalone then
+                  Append (R, Ind & "{ hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();" & LF);
+               end if;
+               case Part.Kind is
+                  when HBNF_Grammar.Part_Lit =>
+                     --  by length, so no strlen when the parser runs, and in pieces, so that no string literal
+                     --  comes near the 4095 bytes a C compiler need take
+                     declare
+                        At_B : Natural := W'First;
+                     begin
+                        loop
+                           declare
+                              Last : constant Natural := Natural'Min (W'Last, At_B + 1023);
+                           begin
+                              Append (R, Ind & "hbnf_sb_add (&sb_, """ & C_Escape (W (At_B .. Last)) & """, "
+                                & Img (Last - At_B + 1) & ");" & LF);
+                              At_B := Last + 1;
+                           end;
+                           exit when At_B > W'Last;
+                        end loop;
+                     end;
+                  when HBNF_Grammar.Part_Param =>
+                     Append (R, Ind & "{ char num_[24]; int nn_ = snprintf (num_, sizeof num_, ""%ld"", (long) "
+                       & Guard_Slot (Natural'Value (To_String (Part.Arg))) & "); hbnf_sb_add (&" & Sb
+                       & ", num_, (size_t) nn_); }" & LF);
+                  when HBNF_Grammar.Part_Tag =>
+                     Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&" & Sb & ", p, " else "hbnf_sb_tag (&" & Sb & ", p->text, ")
+                       & Tg (W) & ");" & LF);
+                  when HBNF_Grammar.Part_Fact =>
+                     Append (R, Ind & "{ const char *fv_; size_t vn_; if (hbnf_fact_get (CTX_"
+                       & C_Ident_Lower (To_String (Part.Arg)) & ", " & Tg (W)
+                       & ", &fv_, &vn_)) hbnf_sb_add (&" & Sb & ", fv_, vn_); }" & LF);
+                  when HBNF_Grammar.Part_Call =>
+                     declare
+                        Arg   : constant String := To_String (Part.Arg);
+                        Args  : Unbounded_String;
+                        B     : Natural := Arg'First;
+                        Made, Unmake : Unbounded_String;     --  the rewritten texts of the tags, when Rewritten
+                        N_Arg : Natural := 0;
+                     begin
+                        --  one tag, or several (`f(N, R)`): each is a pointer and a length
+                        for Q in Arg'First .. Arg'Last + 1 loop
+                           if Q > Arg'Last or else Arg (Q) = ',' then
+                              if Length (Args) > 0 then
+                                 Append (Args, ", ");
+                              end if;
+                              declare
+                                 Tag : constant String := Tg (Arg (B .. Q - 1));
+                                 A   : constant String := "a" & Img (N_Arg) & "_";
+                              begin
+                                 if Rewritten then
+                                    Append (Made, "hbnf_sb " & A & " = { 0, 0, 0 }; hbnf_sb_rw (&" & A & ", p, " & Tag & "); ");
+                                    Append (Args, A & ".s ? " & A & ".s : """", " & A & ".n");
+                                    Append (Unmake, " free (" & A & ".s);");
+                                    N_Arg := N_Arg + 1;
+                                 else
+                                    Append (Args, Tag);
+                                 end if;
+                              end;
+                              B := Q + 1;
+                           end if;
+                        end loop;
+                        Append (R, Ind & "{ " & To_String (Made) & "hbnf_tpl_base = " & Sb & ".n; hbnf_tpl_text = p->text; char *r_ = "
+                          & W & " (" & To_String (Args)
+                          & "); if (r_) { hbnf_sb_add (&" & Sb & ", r_, strlen (r_)); free (r_); }" & To_String (Unmake) & " }" & LF);
+                     end;
+               end case;
+               if Part.Standalone then
+                  Append (R, Ind & "  hbnf_sb_add_ind (&sb_, &v_, &a_, """ & C_Escape (In_B) & """, " & Img (In_B'Length)
+                    & ", " & (if Part.Newline then "1" else "0") & "); }" & LF);
+               end if;
+            end;
+         end loop;
+         --  a template that is one tag and nothing else copies a slice of the match: places in it stay known
+         if not Rewritten and then Natural (Parts.Length) = 1 and then Parts.First_Element.Kind = HBNF_Grammar.Part_Tag
+           and then not Parts.First_Element.Standalone and then HBNF_Grammar.Uses_Reread
+         then
+            Append (R, Ind & "hbnf_slice_of (p->text + cp_" & C_Ident_Lower (To_String (Parts.First_Element.Text)) & "_" & Tsid & ");" & LF);
+         end if;
+         return To_String (R);
+      end Template_Stmts;
+
+      --  `=> template [with tag.attr = tag2]`, the IR's `(reread ...)`: the match is replaced by the template, and the parse
+      --  starts again on the new text (hbnf_reread, and parse_text).  Span leaves the text matched in st_ and k_.
+      procedure Put_Reread (Step : HBNF_IR.Node_Access; Rule_Name, Span, Tsid : String; Buf : in out U; Ind, Fail : String) is
+         Parts : HBNF_Grammar.Part_Vectors.Vector;
+         Hide, Subst : U;
+
+         function Span_Tag (Tag : String) return String is
+           ("cp_" & C_Ident_Lower (Tag) & "_" & Tsid & ", cl_" & C_Ident_Lower (Tag) & "_" & Tsid);
+      begin
+         for N of Step.Kids loop
+            if HBNF_IR.Op (N) = "with" then
+               Subst := To_Unbounded_String
+                 (Ind & "  { const char *ps_; size_t pn_; if (hbnf_fact_get (CTX_" & C_Ident_Lower (HBNF_IR.Text (N, 2))
+                  & ", p->text + " & Span_Tag (HBNF_IR.Text (N, 1)) & ", &ps_, &pn_)) hbnf_subst (&sb_, ps_, pn_, p->text + "
+                  & Span_Tag (HBNF_IR.Text (N, 3)) & ", p->text, st_, k_); }" & LF);
+            elsif HBNF_IR.Op (N) = "hiding" then
+               Hide := To_Unbounded_String
+                 (Ind & "  if (!hbnf_rr) hbnf_rr_hide (p->text + " & Span_Tag (HBNF_IR.Text (N, 1)) & ");" & LF);
+            else
+               declare
+                  Kind : constant String := HBNF_IR.Op (N);
+                  Own  : constant Boolean := HBNF_IR.Has (N, "own-line");
+               begin
+                  Parts.Append
+                    (HBNF_Grammar.Template_Part'
+                       (Kind => (if Kind = "text" then HBNF_Grammar.Part_Lit elsif Kind = "tag" then HBNF_Grammar.Part_Tag
+                                 elsif Kind = "fact" then HBNF_Grammar.Part_Fact
+                                 elsif Kind = "param" then HBNF_Grammar.Part_Param else HBNF_Grammar.Part_Call),
+                        Text => To_Unbounded_String (HBNF_IR.Text (N, 1)), Arg => To_Unbounded_String (HBNF_IR.Text (N, 2)),
+                        Indent => To_Unbounded_String (if Own then HBNF_IR.Text (N, 4) else ""),
+                        Standalone => Own, Newline => not HBNF_IR.Has (N, "no-newline"), Line => 0));
+               end;
+            end if;
+         end loop;
+         Append (Buf, Ind & "{ " & Span & "hbnf_sb sb_ = { 0, 0, 0 };" & LF
+           & Ind & "  if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)"
+           & ") { fail(p, ""a rewrite that ends"", 0, p->text + st_, 0); " & Fail & " }" & LF
+           & Template_Stmts (Parts, Tsid, Ind) & To_String (Subst) & To_String (Hide)
+           & Ind & "  if (!hbnf_rr) hbnf_rr_len0 = p->len;" & LF
+           & Ind & "  hbnf_reread (st_, k_, &sb_, """ & C_Escape (Rule_Name) & """, "
+           & (if HBNF_IR.Text (Step, 1) = "restart" then "0" else "1") & ");  p->len = p->pos;   /* nothing more can match: "
+           & (if HBNF_IR.Text (Step, 1) = "restart" then "the parse is read again from its start"
+              else "the rule that began here reads it again") & " */" & LF
+           & Ind & "  " & Fail & " }" & LF);
+      end Put_Reread;
+
       --  Emit matching + building for segment Els(First..Last), writing fields
       --  through the accessor Acc ("r." or "nn->").  On failure emits the
       --  `Fail` statement ("goto ..." or "p->pos = save; return false;").
@@ -6891,99 +7032,6 @@ package body HBNF_C is
          --  fact the context `attr` holds for that text, `function(tag)` as what the grammar's own
          --  function makes of it.
          --  Rewritten: a tag holds what the `->>`s inside its text made of it (a `->>` template where rewrites nest).
-         function Template_Stmts (Parts : HBNF_Grammar.Part_Vectors.Vector; Rewritten : Boolean := False) return String is
-            R : U;
-            function Tg (Name : String) return String is
-              ("p->text + cp_" & C_Ident_Lower (Name) & "_" & Tsid & ", cl_" & C_Ident_Lower (Name) & "_" & Tsid);
-         begin
-            for Part of Parts loop
-               declare
-                  W  : constant String := To_String (Part.Text);
-                  Sb : constant String := (if Part.Standalone then "v_" else "sb_");   --  where the value goes
-                  In_B : constant String := To_String (Part.Indent);
-               begin
-                  if Part.Standalone then
-                     Append (R, Ind & "{ hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();" & LF);
-                  end if;
-                  case Part.Kind is
-                     when HBNF_Grammar.Part_Lit =>
-                        --  by length, so no strlen when the parser runs, and in pieces, so that no string literal
-                        --  comes near the 4095 bytes a C compiler need take
-                        declare
-                           At_B : Natural := W'First;
-                        begin
-                           loop
-                              declare
-                                 Last : constant Natural := Natural'Min (W'Last, At_B + 1023);
-                              begin
-                                 Append (R, Ind & "hbnf_sb_add (&sb_, """ & C_Escape (W (At_B .. Last)) & """, "
-                                   & Img (Last - At_B + 1) & ");" & LF);
-                                 At_B := Last + 1;
-                              end;
-                              exit when At_B > W'Last;
-                           end loop;
-                        end;
-                     when HBNF_Grammar.Part_Param =>
-                        Append (R, Ind & "{ char num_[24]; int nn_ = snprintf (num_, sizeof num_, ""%ld"", (long) "
-                          & Guard_Slot (Natural'Value (To_String (Part.Arg))) & "); hbnf_sb_add (&" & Sb
-                          & ", num_, (size_t) nn_); }" & LF);
-                     when HBNF_Grammar.Part_Tag =>
-                        Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&" & Sb & ", p, " else "hbnf_sb_tag (&" & Sb & ", p->text, ")
-                          & Tg (W) & ");" & LF);
-                     when HBNF_Grammar.Part_Fact =>
-                        Append (R, Ind & "{ const char *fv_; size_t vn_; if (hbnf_fact_get (CTX_"
-                          & C_Ident_Lower (To_String (Part.Arg)) & ", " & Tg (W)
-                          & ", &fv_, &vn_)) hbnf_sb_add (&" & Sb & ", fv_, vn_); }" & LF);
-                     when HBNF_Grammar.Part_Call =>
-                        declare
-                           Arg   : constant String := To_String (Part.Arg);
-                           Args  : Unbounded_String;
-                           B     : Natural := Arg'First;
-                           Made, Unmake : Unbounded_String;     --  the rewritten texts of the tags, when Rewritten
-                           N_Arg : Natural := 0;
-                        begin
-                           --  one tag, or several (`f(N, R)`): each is a pointer and a length
-                           for Q in Arg'First .. Arg'Last + 1 loop
-                              if Q > Arg'Last or else Arg (Q) = ',' then
-                                 if Length (Args) > 0 then
-                                    Append (Args, ", ");
-                                 end if;
-                                 declare
-                                    Tag : constant String := Tg (Arg (B .. Q - 1));
-                                    A   : constant String := "a" & Img (N_Arg) & "_";
-                                 begin
-                                    if Rewritten then
-                                       Append (Made, "hbnf_sb " & A & " = { 0, 0, 0 }; hbnf_sb_rw (&" & A & ", p, " & Tag & "); ");
-                                       Append (Args, A & ".s ? " & A & ".s : """", " & A & ".n");
-                                       Append (Unmake, " free (" & A & ".s);");
-                                       N_Arg := N_Arg + 1;
-                                    else
-                                       Append (Args, Tag);
-                                    end if;
-                                 end;
-                                 B := Q + 1;
-                              end if;
-                           end loop;
-                           Append (R, Ind & "{ " & To_String (Made) & "hbnf_tpl_base = " & Sb & ".n; hbnf_tpl_text = p->text; char *r_ = "
-                             & W & " (" & To_String (Args)
-                             & "); if (r_) { hbnf_sb_add (&" & Sb & ", r_, strlen (r_)); free (r_); }" & To_String (Unmake) & " }" & LF);
-                        end;
-                  end case;
-                  if Part.Standalone then
-                     Append (R, Ind & "  hbnf_sb_add_ind (&sb_, &v_, &a_, """ & C_Escape (In_B) & """, " & Img (In_B'Length)
-                       & ", " & (if Part.Newline then "1" else "0") & "); }" & LF);
-                  end if;
-               end;
-            end loop;
-            --  a template that is one tag and nothing else copies a slice of the match: places in it stay known
-            if not Rewritten and then Natural (Parts.Length) = 1 and then Parts.First_Element.Kind = HBNF_Grammar.Part_Tag
-              and then not Parts.First_Element.Standalone and then HBNF_Grammar.Uses_Reread
-            then
-               Append (R, Ind & "hbnf_slice_of (p->text + cp_" & C_Ident_Lower (To_String (Parts.First_Element.Text)) & "_" & Tsid & ");" & LF);
-            end if;
-            return To_String (R);
-         end Template_Stmts;
-
          --  The statements that find where the text matched since Var starts,
          --  after the blanks, as `st_`, with the end in `k_`.
          --  The `es` variables of elements that are the whitespace rule itself:
@@ -7429,58 +7477,7 @@ Plain_Scope;
                               Append (Buf, LF);
                            end;
                         when B_Reread =>
-                           --  `=> template [with tag.attr = tag2]`: the match is replaced by the template, and
-                           --  the parse starts again on the new text (hbnf_reread, and parse_text)
-                           declare
-                              W  : constant String := To_String (E.Path);
-                              Eq : Natural := 0;
-                           begin
-                              Append (Buf, Ind & "{ " & Span_Of (Seg) & "hbnf_sb sb_ = { 0, 0, 0 };");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)"
-                                & ") { fail(p, ""a rewrite that ends"", 0, p->text + st_, 0); "
-                                & Fail & " }");
-                              Append (Buf, LF);
-                              Append (Buf, Template_Stmts (E.Parts));
-                              if W /= "" then
-                                 for I in W'Range loop
-                                    if W (I) = '=' and then Eq = 0 then
-                                       Eq := I;
-                                    end if;
-                                 end loop;
-                                 declare
-                                    L : constant String := Ada.Strings.Fixed.Trim (W (W'First .. Eq - 1), Ada.Strings.Both);
-                                    A : constant String := Ada.Strings.Fixed.Trim (W (Eq + 1 .. W'Last), Ada.Strings.Both);
-                                    D : Natural := 0;
-                                 begin
-                                    for I in L'Range loop
-                                       if L (I) = '.' then
-                                          D := I;
-                                       end if;
-                                    end loop;
-                                    Append (Buf, Ind & "  { const char *ps_; size_t pn_; if (hbnf_fact_get (CTX_"
-                                      & C_Ident_Lower (L (D + 1 .. L'Last)) & ", p->text + cp_"
-                                      & C_Ident_Lower (L (L'First .. D - 1)) & "_" & Tsid & ", cl_"
-                                      & C_Ident_Lower (L (L'First .. D - 1)) & "_" & Tsid & ", &ps_, &pn_))"
-                                      & " hbnf_subst (&sb_, ps_, pn_, p->text + cp_" & C_Ident_Lower (A) & "_" & Tsid
-                                      & ", cl_" & C_Ident_Lower (A) & "_" & Tsid & ", p->text, st_, k_); }");
-                                    Append (Buf, LF);
-                                 end;
-                              end if;
-                              if E.Ctx /= Null_Unbounded_String then
-                                 --  `hiding N`: where this text stands, the name kept as N is not read again by `x not in hidden`
-                                 Append (Buf, Ind & "  if (!hbnf_rr) hbnf_rr_hide (p->text + cp_" & C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid
-                                   & ", cl_" & C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid & ");");
-                                 Append (Buf, LF);
-                              end if;
-                              Append (Buf, Ind & "  if (!hbnf_rr) hbnf_rr_len0 = p->len;" & LF
-                                & Ind & "  hbnf_reread (st_, k_, &sb_, """ & C_Escape (To_String (Rules (Owner).Name)) & """, "
-                                & (if E.Id = 1 then "0" else "1") & ");  p->len = p->pos;   /* nothing more can match: "
-                                & (if E.Id = 1 then "the parse is read again from its start" else "the rule that began here reads it again") & " */");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  " & Fail & " }");
-                              Append (Buf, LF);
-                           end;
+                           Put_Reread (HBNF_IR.Reread_Step (E), To_String (Rules (Owner).Name), Span_Of (Seg), Tsid, Buf, Ind, Fail);
                         when B_Tree =>
                            --  `->> template`: the tree of the rule is as if the template, parsed by the rule itself,
                            --  had matched.  The input is not touched and the position stays after the pattern.  The
@@ -7555,7 +7552,7 @@ Plain_Scope;
                               else
                                  Append (Buf, Ind & "{ " & (if Nested then Span_Of ("save") else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
                                  Append (Buf, LF);
-                                 Append (Buf, Template_Stmts (E.Parts, Rewritten => Nested));
+                                 Append (Buf, Template_Stmts (E.Parts, Tsid, Ind, Rewritten => Nested));
                                  Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);");
                                  Append (Buf, LF);
                                  Append (Buf, Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
@@ -7611,7 +7608,7 @@ Plain_Scope;
                                    & "the tree: `->` is not built for `layout tape`, `layout tailq` or `layout rb`";
                               end if;
                               Append (Buf, Ind & "{ " & (if Nested then Span_Of ("save") else "") & "hbnf_sb sb_ = { 0, 0, 0 };" & LF);
-                              Append (Buf, Template_Stmts (E.Parts, Rewritten => Nested));
+                              Append (Buf, Template_Stmts (E.Parts, Tsid, Ind, Rewritten => Nested));
                               Append (Buf, Ind & "  { char *t_ = (char *)hbnf_alloc (sb_.n + 1);" & LF
                                 & Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
                                 & Ind & "    t_[sb_.n] = 0;  free (sb_.s);" & LF);
@@ -9614,7 +9611,7 @@ Plain_Scope;
                end;
             end if;
          end loop;
-         if (for some S of Node.Kids => HBNF_IR.Op (S) in "where" | "do") then
+         if (for some S of Node.Kids => HBNF_IR.Op (S) in "where" | "do" | "reread") then
             Append (Buf, Ind & "size_t " & Seg & ";  " & Seg & " = p->pos;" & LF);
          end if;
          for Pos in Node.Kids.First_Index .. Node.Kids.Last_Index loop
@@ -9643,7 +9640,8 @@ Plain_Scope;
                         Append (Buf, Ind & "size_t __attribute__((unused)) es" & Sid & "_" & Ctx_Img (K) & ";  es" & Sid & "_"
                           & Ctx_Img (K) & " = p->pos;");
                         Append (Buf, LF);
-                        if Ws and then not Skip then
+                        --  only a reference can be the white space rule: a lookahead has no skip before it either
+                        if Ws and then not Skip and then HBNF_IR.Op (Step) not in "not" | "ahead" | "bol" | "eol" then
                            Append (Raw_Es, " es" & Sid & "_" & Ctx_Img (K) & " ");
                         end if;
                      end if;
@@ -9683,6 +9681,8 @@ Plain_Scope;
                   begin
                      Put_Ctx_Add (HBNF_IR.Op (Step) = "add", HBNF_IR.Text (Step, 1), "cp_" & T, "cl_" & T, Buf, Ind);
                   end;
+               elsif HBNF_IR.Op (Step) = "reread" then
+                  Put_Reread (Step, To_String (Rules (Idx).Name), Span_Of (Seg), Tsid, Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) = "do" then
                   Put_Code (Natural'Value (HBNF_IR.Text (Step, 1)), Span_Of (Seg), Acc, Buf, Ind);
                elsif HBNF_IR.Op (Step) = "where" then

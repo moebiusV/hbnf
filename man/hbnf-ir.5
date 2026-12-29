@@ -94,6 +94,41 @@ says nothing wants its text.
 a rule whose scanner is written by hand; it fails when it matches nothing.
 The C and Rust backends write both kinds of scanner rule from these nodes.
 .TP
+.BI "(reread restart|continue " "part" "... [(with " "tag attr tag2" ")] [(hiding " tag ")])"
+A rewrite
+.RB ( =>
+is
+.BR continue ,
+.B =>>
+is
+.BR restart ):
+the text the sequence matched is replaced by the parts, and read again.
+A part is
+.BR (text ),
+.BR (tag ),
+.BR (fact ),
+.B (param)
+or
+.BR (call ),
+followed by two strings: its text (the bytes, the tag, or the function) and its argument (the attribute, the number's slot, or
+the tags).
+A part alone on its line has also
+.BI "own-line " indent
+and, where no newline follows,
+.BR no-newline .
+.B with
+puts, in the new text,
+.I tag2
+for what the
+.I attr
+of
+.I tag
+holds.
+.B hiding
+hides the name kept as
+.I tag
+where the new text stands.
+.TP
 .BI "(where " "number code" ")"
 The grammar's
 .BR "%where { }" :

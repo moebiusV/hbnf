@@ -213,6 +213,9 @@ package HBNF_IR is
 
    --  Reading a node: its operation, its atom I ("" past the end) and whether one of its atoms is the symbol S.
    function Op (N : Node_Access) return String;
+   --  `=> template`, `=>> template`: (reread restart|continue PART... [(with TAG ATTR TAG2)] [(hiding TAG)])
+   function Reread_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
+
    function Text (N : Node_Access; I : Positive) return String;
    function Has (N : Node_Access; S : String) return Boolean;
 

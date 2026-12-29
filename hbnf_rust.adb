@@ -1801,6 +1801,44 @@ package body HBNF_Rust is
          return Node_With ((if Word then "qword" else "qfront") & NC, Cp, Cl, Rust_Escape (Tag), Rust_Escape (Pre));
       end Same_Step;
 
+      function Tag_Var (Pfx : String; Tag : String) return String is (Pfx & "_" & Rust_Snake (Tag) & "_" & ASCII.EOT);
+      function Tag_Slice (Tag : String) return String is
+        ("&full_[" & Tag_Var ("cp", Tag) & " .. " & Tag_Var ("cp", Tag) & " + " & Tag_Var ("cl", Tag) & "]");
+
+      --  `(reread ...)`: the template as the parts put, one after the other, in the string `sb_`: a string as written, a tag as
+      --  the text it kept, `tag.attr` as the fact the context `attr` holds for that text.  A function of a tag (`f(tag)`) is
+      --  not generated here.
+      function Reread_Node (Step : HBNF_IR.Node_Access; Skips : Boolean; RN : String) return HBNF_IR.Node_Access is
+         V     : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qreread");
+         Parts : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qparts");
+         Subst : HBNF_IR.Node_Access := HBNF_IR.Make ("qnosubst");
+      begin
+         HBNF_IR.Add (V, HBNF_IR.Make (if Skips then "qsgskip" else "qsgat"));
+         for N of Step.Kids loop
+            declare
+               Kind : constant String := HBNF_IR.Op (N);
+            begin
+               if Kind = "text" then
+                  HBNF_IR.Add (Parts, Node_With ("qpush", Rust_Escape (HBNF_IR.Text (N, 1))));
+               elsif Kind in "tag" | "param" then
+                  HBNF_IR.Add (Parts, Node_With ("qpushslice", Tag_Slice (HBNF_IR.Text (N, 1))));
+               elsif Kind = "fact" then
+                  HBNF_IR.Add (Parts, Node_With ("qpushfact", Ctx_Const (HBNF_IR.Text (N, 2)), Tag_Slice (HBNF_IR.Text (N, 1))));
+               elsif Kind = "call" then
+                  raise Parse_Error with
+                    "rule `" & RN & "` has a rewrite whose template calls a function (`"
+                    & HBNF_IR.Text (N, 1) & "(...)`), which only the C backend generates";
+               elsif Kind = "with" then
+                  Subst := Node_With ("qsubst", Ctx_Const (HBNF_IR.Text (N, 2)), Tag_Slice (HBNF_IR.Text (N, 1)),
+                                      Tag_Slice (HBNF_IR.Text (N, 3)));
+               end if;
+            end;
+         end loop;
+         HBNF_IR.Add (V, Parts);
+         HBNF_IR.Add (V, Subst);
+         return V;
+      end Reread_Node;
+
       --  `%where` (RN: the rule, named when it fails) and `%bind { }`: the author's Rust, over the text From tells.
       function Code_Node (Is_Where : Boolean; From : HBNF_IR.Node_Access; Code, RN : String) return HBNF_IR.Node_Access is
          V : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Is_Where then "qwhere" else "qdocode");
@@ -1871,7 +1909,6 @@ package body HBNF_Rust is
          end Self_Skipping;
 
          --  Where a tag's text is kept: the run's own variables (the mark takes the run's number).
-         function Tag_Var (Pfx : String; Tag : String) return String is (Pfx & "_" & Rust_Snake (Tag) & "_" & ASCII.EOT);
          --  A capture read through the frame (`$K^`): the number of the frame.
          function Up_Slot_Img (E : Element_Access; Part : Character) return String is
            ("p.fs[p.fb + " & Img (Natural'Max (0, HBNF_Grammar.Slot_Of
@@ -1881,8 +1918,6 @@ package body HBNF_Rust is
             then "(" & Up_Slot_Img (E, (if Pfx = "cp" then 'p' else 'l')) & " as usize)"
             else Tag_Var (Pfx, To_String (E.Ctx)));
          --  The text a tag kept, as a slice of the text `full_`
-         function Tag_Slice (Tag : String) return String is
-           ("&full_[" & Tag_Var ("cp", Tag) & " .. " & Tag_Var ("cp", Tag) & " + " & Tag_Var ("cl", Tag) & "]");
          function Local_Reader (Tag : String) return Boolean is
            (for some I in First .. Last =>
               Els (I).Kind = Block and then Els (I).Op = B_Same and then To_String (Els (I).Ctx) = Tag);
@@ -1913,92 +1948,6 @@ package body HBNF_Rust is
          --  A rewrite's template (CONTEXTS.md section 30) as the parts put, one after the other, in the string `sb_`: a string
          --  as written, a tag as the text it kept, `tag.attr` as the fact the context `attr` holds for that text.  A function of
          --  a tag (`f(tag)`) is not generated here.
-         procedure Reread_Parts (T : String; Into : HBNF_IR.Node_Access) is
-            K : Natural := T'First;
-         begin
-            while K <= T'Last loop
-               if T (K) in ' ' | ASCII.HT then
-                  K := K + 1;
-               elsif T (K) = '"' then
-                  declare
-                     S0 : constant Natural := K + 1;
-                  begin
-                     K := S0;
-                     while K <= T'Last and then T (K) /= '"' loop
-                        if T (K) = '\' then
-                           K := K + 1;
-                        end if;
-                        K := K + 1;
-                     end loop;
-                     HBNF_IR.Add (Into, Node_With ("qpush", One_Line (T (S0 .. K - 1))));
-                     K := K + 1;
-                  end;
-               else
-                  declare
-                     S0 : constant Natural := K;
-                  begin
-                     while K <= T'Last and then T (K) not in ' ' | ASCII.HT | '(' loop
-                        K := K + 1;
-                     end loop;
-                     if K <= T'Last and then T (K) = '(' then
-                        raise Parse_Error with
-                          "rule `" & RN & "` has a rewrite whose template calls a function (`"
-                          & T (S0 .. K - 1) & "(...)`), which only the C backend generates";
-                     end if;
-                     declare
-                        W : constant String := T (S0 .. K - 1);
-                        D : Natural := 0;
-                     begin
-                        for I in W'Range loop
-                           if W (I) = '.' then
-                              D := I;
-                           end if;
-                        end loop;
-                        if D > 0 then
-                           HBNF_IR.Add (Into, Node_With ("qpushfact", Ctx_Const (W (D + 1 .. W'Last)), Tag_Slice (W (W'First .. D - 1))));
-                        else
-                           HBNF_IR.Add (Into, Node_With ("qpushslice", Tag_Slice (W)));
-                        end if;
-                     end;
-                  end;
-               end if;
-            end loop;
-         end Reread_Parts;
-
-         function Reread (E : Element_Access) return HBNF_IR.Node_Access is
-            V     : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qreread");
-            Parts : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qparts");
-            W     : constant String := To_String (E.Path);
-            Eq    : Natural := 0;
-         begin
-            HBNF_IR.Add (V, HBNF_IR.Make (if Skips then "qsgskip" else "qsgat"));
-            Reread_Parts (To_String (E.Code), Parts);
-            HBNF_IR.Add (V, Parts);
-            if W = "" then
-               HBNF_IR.Add (V, HBNF_IR.Make ("qnosubst"));
-            else
-               for I in W'Range loop
-                  if W (I) = '=' and then Eq = 0 then
-                     Eq := I;
-                  end if;
-               end loop;
-               declare
-                  L : constant String := Ada.Strings.Fixed.Trim (W (W'First .. Eq - 1), Ada.Strings.Both);
-                  A : constant String := Ada.Strings.Fixed.Trim (W (Eq + 1 .. W'Last), Ada.Strings.Both);
-                  D : Natural := 0;
-               begin
-                  for I in L'Range loop
-                     if L (I) = '.' then
-                        D := I;
-                     end if;
-                  end loop;
-                  HBNF_IR.Add (V, Node_With ("qsubst", Ctx_Const (L (D + 1 .. L'Last)), Tag_Slice (L (L'First .. D - 1)),
-                                             Tag_Slice (A)));
-               end;
-            end if;
-            return V;
-         end Reread;
-
          --  `->> template`: the tree of the rule is as if the template, parsed by the rule itself, had matched.
          function Tree (E : Element_Access) return HBNF_IR.Node_Access is
             V     : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qtree");
@@ -2313,7 +2262,7 @@ package body HBNF_Rust is
                when B_Exit =>
                   return Leave (E);
                when B_Reread =>
-                  return Reread (E);
+                  return Reread_Node (HBNF_IR.Reread_Step (E), Skips, RN);
                when B_Add | B_Remove =>
                   return Node_With ("qctxop", (if E.Op = B_Add then "add" else "del"), Ctx_Const (To_String (E.Path)),
                                     Rust_Snake (To_String (E.Ctx)));
@@ -2916,6 +2865,9 @@ package body HBNF_Rust is
                HBNF_IR.Add (Into, Node_With ("qdecl", Rust_Snake (HBNF_IR.Text (Step, 1))));
             end if;
          end loop;
+         if (for some Step of Seq.Kids => HBNF_IR.Op (Step) = "reread") then
+            HBNF_IR.Add (Into, HBNF_IR.Make ("qsg"));   --  where this sequence began: a rewrite replaces what it matched
+         end if;
          for Pos in Seq.Kids.First_Index .. Seq.Kids.Last_Index loop
             declare
                Step : constant HBNF_IR.Node_Access := Seq.Kids (Pos);
@@ -2936,9 +2888,10 @@ package body HBNF_Rust is
                      V : HBNF_IR.Node_Access;
                   begin
                      K := K + 1;
-                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" then
+                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "reread" then
                         Base := K;
-                        Base_Blanks := Skips and then not Skip;
+                        --  only a reference can be the white space rule: a lookahead has no skip before it either
+                        Base_Blanks := Skips and then not Skip and then Op not in "not" | "ahead" | "bol" | "eol";
                         declare
                            Nxt : Natural := Pos + 1;
                         begin
@@ -2966,6 +2919,8 @@ package body HBNF_Rust is
                      elsif Op in "where" | "do" then
                         V := Code_Node (Op = "where", From_Node (Skips and then not Base_Blanks, Base), HBNF_IR.Quoted_Text (Step),
                                         To_String (Rules (Idx).Name));
+                     elsif Op = "reread" then
+                        V := Reread_Node (Step, Skips, To_String (Rules (Idx).Name));
                      elsif Op = "scope" then
                         V := HBNF_IR.Make ("qscope");
                         Scopes := Scopes + 1;

@@ -6,6 +6,7 @@ pragma Ada_2022;
 --  purpose with or without fee is hereby granted, provided that the above
 --  copyright notice and this permission notice appear in all copies.
 
+with Ada.Strings.Fixed;
 with Ada.Characters.Latin_1;
 with Ada.Containers.Indefinite_Holders;
 with Ada.Containers.Vectors;
@@ -1154,7 +1155,7 @@ package body HBNF_IR is
    --  An element a plain run may hold: a literal or a name, once, or a test of where the position is (`bol`, `eol`).
    function Plain_Element (E : Element_Access) return Boolean is
      ((E.Kind in Literal | Name and then E.Min = 1 and then E.Max = 1)
-      or else (E.Kind = Block and then E.Op in B_Bol | B_Eol | B_Where | B_Bind_Code)
+      or else (E.Kind = Block and then E.Op in B_Bol | B_Eol | B_Where | B_Bind_Code | B_Reread)
       or else (E.Kind = Block and then E.Op in B_Test | B_Not_Test and then E.Path = Null_Unbounded_String
                and then To_String (E.Ctx) /= "hidden")
       or else (E.Kind = Block and then E.Op in B_Add | B_Remove and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
@@ -1166,6 +1167,55 @@ package body HBNF_IR is
                and then (for all X of E.Look => X.Kind in Literal | Name | HBNF_Grammar.Alt)));
 
    --  The steps of the elements First .. Last of Els, in rule R: literals and names, each once.
+   function Reread_Step (E : HBNF_Grammar.Element_Access) return Node_Access is
+      N : constant Node_Access := Make ("reread");
+      W : constant String := To_String (E.Path);    --  `tag.attr = tag2`
+   begin
+      Sym (N, (if E.Id = 1 then "restart" else "continue"));
+      for P of E.Parts loop
+         declare
+            K : constant Node_Access :=
+              Make (case P.Kind is
+                      when HBNF_Grammar.Part_Lit => "text", when HBNF_Grammar.Part_Tag => "tag",
+                      when HBNF_Grammar.Part_Fact => "fact", when HBNF_Grammar.Part_Param => "param",
+                      when HBNF_Grammar.Part_Call => "call");
+         begin
+            Str (K, To_String (P.Text));
+            Str (K, To_String (P.Arg));
+            if P.Standalone then
+               Sym (K, "own-line");
+               Str (K, To_String (P.Indent));
+               if not P.Newline then
+                  Sym (K, "no-newline");
+               end if;
+            end if;
+            Add (N, K);
+         end;
+      end loop;
+      if W /= "" then
+         declare
+            Eq : constant Natural := Ada.Strings.Fixed.Index (W, "=");
+            L  : constant String := Ada.Strings.Fixed.Trim (W (W'First .. Eq - 1), Ada.Strings.Both);
+            D  : constant Natural := Ada.Strings.Fixed.Index (L, ".", Ada.Strings.Backward);
+            K  : constant Node_Access := Make ("with");
+         begin
+            Str (K, L (L'First .. D - 1));
+            Str (K, L (D + 1 .. L'Last));
+            Str (K, Ada.Strings.Fixed.Trim (W (Eq + 1 .. W'Last), Ada.Strings.Both));
+            Add (N, K);
+         end;
+      end if;
+      if E.Ctx /= Null_Unbounded_String then
+         declare
+            K : constant Node_Access := Make ("hiding");
+         begin
+            Str (K, To_String (E.Ctx));
+            Add (N, K);
+         end;
+      end if;
+      return N;
+   end Reread_Step;
+
    function Steps
      (Rules : Rule_Vectors.Vector; R : Rule; Els : Element_Vectors.Vector; First, Last : Natural) return Node_Access
    is
@@ -1198,6 +1248,8 @@ package body HBNF_IR is
                Str (Step, To_String (Els (I).Code));
                Add (N, Step);
             end;
+         elsif Els (I).Kind = Block and then Els (I).Op = B_Reread then
+            Add (N, Reread_Step (Els (I)));
          elsif Els (I).Kind = Block and then Els (I).Op = B_Bind then
             declare
                Step : constant Node_Access := Make ("bind");
