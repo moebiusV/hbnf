@@ -273,6 +273,17 @@ its effects are the author's.
 What hbnf can take: the per-rule choice of `token` against `rule` (ratchet and white space set for one rule, where hbnf sets
 white space per file), and the slang, a change of the language for a scope, which is the model for `=> grammar(x)`.
 
+## Tree parsing and unification: Prolog, newLISP, BURG and TXL
+
+There is no seam between parsing text and parsing trees: a string is a flat one-dimensional tree of characters (as `WIRE.md` treats octets and bits as flat one-dimensional streams), and parsing an AST or IR tree is the same operation with child descent as well as sibling advance.  HyperBNF's `layout tape` already linearizes trees into flat tagged streams.  Separating "parser generator" from "tree-rewriting engine" is a historical artifact of tools that could only read a flat token stream.
+
+Four prior traditions inform HyperBNF's unified tree parsing and rewriting (`ROADMAP.md`, 3.9):
+
+- **Prolog** — J. A. Robinson's unification algorithm, structured term matching, and Definite Clause Grammars (DCGs) over terms.  A repeated variable in a pattern (`sub(X, X)`) requires structural equality across both subtrees rather than merely binding twice.  HyperBNF carries that directly into its existing back-reference `$X` over trees, while keeping rule evaluation compiled and deterministic rather than running full Horn-clause search.
+- **newLISP (Lutz Mueller)** — Mueller's compact C runtime pairs two S-expression tree-matching primitives directly suited to IR and AST transforms: `match`, which provides structural list matching with single-node (`?`) and zero-or-more-sibling (`*`) wildcards over nested lists, and `unify`, which adapts Prolog's unification (with occurs check and substitution association lists), paired with `bind` (template instantiation) and `ref-all` / `set-ref-all` (locating and replacing matching subtrees across a tree).
+- **BURG / iburg and ANTLR tree grammars** — compiled tree grammars that walk and select over already-parsed trees with the same recursive-descent discipline as text grammars.
+- **TXL and Stratego** — concrete-syntax rewriting (`ROADMAP.md`, 3.8), where replacement patterns stay in the object language's own syntax and the compiler lowers them statically into direct AST construction and moves.
+
 ## What HyperBNF could learn
 
 In order of how much it would change hbnf.
@@ -324,7 +335,9 @@ In order of how much it would change hbnf.
    for code generation, and it is why a language implemented this way could
    generate good code for special cases without touching the syntax.  hbnf has a
    typed tree and `kind` tags; an `%action` (or `%emit`) written as *cases on
-   node shapes* would give constant folding and peephole rules a home.  IMP72's
+   node shapes* would give constant folding and peephole rules a home, and
+   `ROADMAP.md` 3.9 generalizes this to full unified tree parsing and rewriting
+   following Prolog and Lutz Mueller's newLISP.  IMP72's
    own warning applies: an inner node must already be reduced to one object for a
    case to see it (§2.3.5), so the order in which actions run is part of the
    contract.
