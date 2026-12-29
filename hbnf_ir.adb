@@ -646,6 +646,31 @@ package body HBNF_IR is
       return (if Name (Name'First) = 'u' then "unsigned " else "signed ") & Name (Name'First + 1 .. Name'Last);
    end Core_Kind;
 
+   function Switched (Rules : Rule_Vectors.Vector; Name : String) return Node_Access is
+      N : Node_Access;
+   begin
+      if not HBNF_Grammar.Uses_Switch or else HBNF_Grammar.Grammar_Of (Name) /= 0 then
+         return null;
+      end if;
+      for K in 1 .. HBNF_Grammar.Switch_Count loop
+         if HBNF_Grammar.Is_Switch_Target (K) then
+            declare
+               Full : constant String := HBNF_Grammar.Switch_Prefix (K) & "--" & Name;
+               Img  : constant String := Natural'Image (K);
+            begin
+               if HBNF_Grammar.Is_Token_Override (Rules, Full) then
+                  if N = null then
+                     N := Make ("switched");
+                  end if;
+                  Sym (N, Img (Img'First + 1 .. Img'Last));
+                  Sym (N, Full);
+               end if;
+            end;
+         end if;
+      end loop;
+      return N;
+   end Switched;
+
    function Reference_Step
      (Rules : Rule_Vectors.Vector; Name, Args : String; Kept : Boolean := True) return Node_Access
    is
@@ -677,6 +702,15 @@ package body HBNF_IR is
       else
          Sym (N, (if Is_Char_Rule (Rules, Name) then "text" else "tree"));
          Sym (N, (if Empty then "may-be-empty" else "never-empty"));
+         if Is_Char_Rule (Rules, Name) then
+            declare
+               Others_In_Force : constant Node_Access := Switched (Rules, Name);
+            begin
+               if Others_In_Force /= null then
+                  Add (N, Others_In_Force);
+               end if;
+            end;
+         end if;
       end if;
       if Kept and then (Core or else not Is_Hidden (Name)) then
          Sym (N, "into");

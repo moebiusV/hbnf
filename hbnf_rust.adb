@@ -430,20 +430,18 @@ package body HBNF_Rust is
    function Scan_Sel (Rules : HBNF_Grammar.Rule_Vectors.Vector; Rule : String) return String is
       Res : Unbounded_String := To_Unbounded_String (Scan_Fn (Rule));
    begin
-      if HBNF_Grammar.Uses_Switch and then HBNF_Grammar.Grammar_Of (Rule) = 0 then
-         for K in 1 .. HBNF_Grammar.Switch_Count loop
-            if HBNF_Grammar.Is_Switch_Target (K) then
-               declare
-                  Full : constant String := HBNF_Grammar.Switch_Prefix (K) & "--" & Rule;
-               begin
-                  if HBNF_Grammar.Is_Token_Override (Rules, Full) then
-                     Res := To_Unbounded_String
-                       ("(if p.g == " & Img (K) & " { " & Scan_Fn (Full) & " } else { " & To_String (Res) & " })");
-                  end if;
-               end;
-            end if;
-         end loop;
-      end if;
+      declare
+         use type HBNF_IR.Node_Access;
+         Sw : constant HBNF_IR.Node_Access := HBNF_IR.Switched (Rules, Rule);
+      begin
+         if Sw /= null then
+            for I in 0 .. Natural (Sw.Atoms.Length) / 2 - 1 loop
+               Res := To_Unbounded_String
+                 ("(if p.g == " & HBNF_IR.Text (Sw, 2 * I + 1) & " { " & Scan_Fn (HBNF_IR.Text (Sw, 2 * I + 2))
+                  & " } else { " & To_String (Res) & " })");
+            end loop;
+         end if;
+      end;
       return To_String (Res);
    end Scan_Sel;
 
@@ -1740,12 +1738,10 @@ package body HBNF_Rust is
       end Flag_Node;
 
       --  One reference (the IR's `scan` or `call` step), from the rule Idx.  Dst: what takes the fields.  languages/rust/ir.hbnf
-      --  makes the Rust; what it cannot know goes with the step: the scanner when it is not the rule's own (a grammar
-      --  switch) and the call when it is not (a frame), each else "".
+      --  makes the Rust; what it cannot know goes with the step: the call when it is not the plain one (a frame), else "".
       function Name_Step (Idx : Positive; Step : HBNF_IR.Node_Access; Dst : String) return HBNF_IR.Node_Access is
          Name  : constant String := HBNF_IR.Text (Step, 1);
          N     : constant HBNF_IR.Node_Access := HBNF_IR.Make ("rref");
-         Scan  : constant String := (if HBNF_IR.Op (Step) = "scan" then "" else Scan_Sel (Rules, Name));
          Plain : constant String := "parse_" & Rust_Snake (Name) & "(p)";
          Call  : constant String :=
            (if HBNF_IR.Op (Step) = "scan" then Plain
@@ -1753,7 +1749,6 @@ package body HBNF_Rust is
       begin
          HBNF_IR.Sym (N, To_String (Rules (Idx).Name));
          HBNF_IR.Str (N, Dst);
-         HBNF_IR.Str (N, (if Scan = Scan_Fn (Name) then "" else Scan));
          HBNF_IR.Str (N, (if Call = Plain then "" else Call));
          HBNF_IR.Add (N, Step);
          return N;
@@ -1790,21 +1785,16 @@ package body HBNF_Rust is
                      else
                         declare
                            Name : constant String := HBNF_IR.Text (X, 1);
-                           Scan : constant String :=
-                             (if HBNF_IR.Op (X) = "scan" then ""
-                              elsif Is_Char_Rule (Rules, Name) then Scan_Sel (Rules, Name) & "(p.text.as_bytes(), p.pos, p.text.len())"
-                              else "");
+                           Scanned : constant Boolean := HBNF_IR.Op (X) = "scan" or else Is_Char_Rule (Rules, Name);
                         begin
                            Append (Desc, Name);
-                           if HBNF_IR.Op (X) = "scan" then
+                           if Scanned then
                               declare
                                  C : constant HBNF_IR.Node_Access := HBNF_IR.Make ("rlscan");
                               begin
                                  HBNF_IR.Add (C, X);
                                  HBNF_IR.Add (A, C);
                               end;
-                           elsif Scan /= "" then
-                              HBNF_IR.Add (A, Node_With ("qlscan", Scan));
                            elsif Find (Rules, Name) = 0 then
                               raise Parse_Error with
                                 "a lookahead (`!` or `&`) looks at a literal, a rule or "

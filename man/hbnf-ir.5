@@ -124,6 +124,15 @@ is
 .B may\-be\-empty
 or
 .BR never\-empty .
+A
+.B text
+rule that a grammar switch replaces has
+.BI "(switched " k " " rule " ...)"
+as its last part: while grammar
+.I k
+is in force,
+.I rule
+scans in its place.
 The value is kept when
 .B into
 is there; with

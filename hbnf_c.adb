@@ -1202,20 +1202,18 @@ package body HBNF_C is
       declare
          Res : Unbounded_String := To_Unbounded_String ("scan_" & C_Name (Name));
       begin
-         if HBNF_Grammar.Uses_Switch and then HBNF_Grammar.Grammar_Of (Name) = 0 then
-            for K in 1 .. HBNF_Grammar.Switch_Count loop
-               if HBNF_Grammar.Is_Switch_Target (K) then
-                  declare
-                     Full : constant String := HBNF_Grammar.Switch_Prefix (K) & "--" & Name;
-                  begin
-                     if HBNF_Grammar.Is_Token_Override (Rules, Full) then
-                        Res := To_Unbounded_String
-                          ("(p->g == " & Sw_Img (K) & " ? scan_" & C_Name (Full) & " : " & To_String (Res) & ")");
-                     end if;
-                  end;
-               end if;
-            end loop;
-         end if;
+         declare
+            use type HBNF_IR.Node_Access;
+            Sw : constant HBNF_IR.Node_Access := HBNF_IR.Switched (Rules, Name);
+         begin
+            if Sw /= null then
+               for I in 0 .. Natural (Sw.Atoms.Length) / 2 - 1 loop
+                  Res := To_Unbounded_String
+                    ("(p->g == " & HBNF_IR.Text (Sw, 2 * I + 1) & " ? scan_" & C_Name (HBNF_IR.Text (Sw, 2 * I + 2))
+                     & " : " & To_String (Res) & ")");
+               end loop;
+            end if;
+         end;
          return To_String (Res);
       end;
    end Rule_Scanner;

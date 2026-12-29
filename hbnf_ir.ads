@@ -127,10 +127,14 @@ package HBNF_IR is
    --  `signed N` / `unsigned N` for a number of N bits (int is `signed 64`).  "" for a name that is no core type.
    function Core_Kind (Name : String) return String;
 
+   --  The scanners that take the place of the token rule Name while a grammar the parser switches to is in force:
+   --  `(switched K RULE ...)`, the grammar's number and its rule, in ascending order of K; null when there are none.
+   function Switched (Rules : HBNF_Grammar.Rule_Vectors.Vector; Name : String) return Node_Access;
+
    --  A step that reads the rule or core type Name, with the arguments Args as written ("" for none).  A core type is
    --  `(scan TYPE KIND into NAME)`, KIND as Core_Kind has it.  A rule is `(call NAME YIELDS EMPTY [into NAME] ["ARGS"])`:
    --  YIELDS is `text` for a rule of characters, whose value is what it matched, and `tree` for any other; EMPTY is
-   --  `may-be-empty` or `never-empty`; no `into` for a rule hidden from the tree, or when Kept is False.
+   --  `may-be-empty` or `never-empty`; no `into` for a rule hidden from the tree, or when Kept is False.  A `text` rule that a switch replaces has its Switched list last.
    function Reference_Step
      (Rules : HBNF_Grammar.Rule_Vectors.Vector; Name, Args : String; Kept : Boolean := True) return Node_Access;
    --  Rule Idx as a use of one other name, or null when it is not one: `(alias NAME core|rule ["ARGS"] [except OTHER])`.  `core`: a

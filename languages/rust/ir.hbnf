@@ -1234,7 +1234,46 @@ static char *rs_fn(const char *n, size_t nn, const char *o, size_t on, const cha
     free(t.s); free(name);
     return q.s;
 }
-static char *rs_scanfn(const char *n, size_t nn, const char *o, size_t on) { return rs_fn(n, nn, o, on, "scan_", ""); }
+/* the scanner of the token rule N, chosen by the grammar in force where `sw` is `(switched K RULE ...)` */
+static void rs_scan_sel(rs_text *t, const char *n, size_t nn, const char *sw, size_t sn) {
+    const char *p = sw, *end = sw + sn, *w;
+    char *name = rs_dup(n, nn), *k, *full;
+    size_t wn;
+    rs_text r = { 0, 0, 0 };
+    rs_adds(&r, "scan_"); rs_snake(&r, name);
+    free(name);
+    if (sn) {
+        while (p < end && *p != '(') p++;
+        p++;
+        rs_word(&p, end, &w, &wn);                       /* switched */
+        while (rs_word(&p, end, &w, &wn) && wn) {
+            rs_text outer = { 0, 0, 0 };
+            k = rs_dup(w, wn);
+            rs_word(&p, end, &w, &wn); full = rs_dup(w, wn);
+            rs_adds(&outer, "(if p.g == "); rs_adds(&outer, k); rs_adds(&outer, " { scan_"); rs_snake(&outer, full);
+            rs_adds(&outer, " } else { "); rs_adds(&outer, r.s); rs_adds(&outer, " })");
+            free(r.s); r = outer;
+            free(k); free(full);
+        }
+    }
+    rs_adds(t, r.s);
+    free(r.s);
+}
+static char *rs_scanfn(const char *n, size_t nn, const char *sw, size_t sn) {
+    rs_text t = { 0, 0, 0 }, q = { 0, 0, 0 };
+    rs_scan_sel(&t, n, nn, sw, sn);
+    rs_quote(&q, t.s);
+    free(t.s);
+    return q.s;
+}
+static char *rs_lscan(const char *n, size_t nn, const char *sw, size_t sn) {   /* and the call that looks ahead with it */
+    rs_text t = { 0, 0, 0 }, q = { 0, 0, 0 };
+    rs_scan_sel(&t, n, nn, sw, sn);
+    rs_adds(&t, "(p.text.as_bytes(), p.pos, p.text.len())");
+    rs_quote(&q, t.s);
+    free(t.s);
+    return q.s;
+}
 static char *rs_callfn(const char *n, size_t nn, const char *o, size_t on) { return rs_fn(n, nn, o, on, "parse_", "(p)"); }
 /* the test that a scan read something, for a rule that cannot match nothing */
 static char *rs_check(const char *n, size_t nn, const char *e, size_t en) {
@@ -1453,17 +1492,21 @@ rlist   = "(" "rlist" "(" "scan" sym ckind as K ")" ")"
           -> "(scan " rs_cscan(K) " " rs_creject(K) " " rs_cvalue(K) ")"
 rlscan  = "(" "rlscan" "(" "scan" sym ckind as K ")" ")"
           -> "(qlscan " rs_cscan(K) ")"
-; a reference (the parser): the rule it is in, what takes the value, the scanner and the call when they are not the rule's
-; own (else ""), and the IR step.  A kept rule that would nest itself without end is boxed (the `boxed` facts).
-rref    = "(" "rref" sym string as D string string "(" "scan" sym ckind as K "into" sym as N ")" ")"
+        | "(" "rlscan" "(" "call" sym as N "text" sym swopt as W ")" ")"
+          -> "(qlscan " rs_lscan(N, W) ")"
+; the scanners a grammar switch puts in a token rule's place
+swopt   = [ "(" "switched" *sym ")" ]
+; a reference (the parser): the rule it is in, what takes the value, the call when it is not the plain one (a frame, else
+; ""), and the IR step.  A kept rule that would nest itself without end is boxed (the `boxed` facts).
+rref    = "(" "rref" sym string as D string "(" "scan" sym ckind as K "into" sym as N ")" ")"
           -> "(qcore " rs_cscan(K) " " rs_creject(K) " " rs_cdesc(K) " " rs_df(D, N) " " rs_cvalue(K) ")"
-        | "(" "rref" sym string string as S string "(" "call" sym as N "text" sym as E *rtail ")" ")"
-          -> "(qhide " rs_scanfn(N, S) " " rs_check(N, E) ")"
-        | "(" "rref" sym string string string as V "(" "call" sym as N "tree" sym *rtail ")" ")"
+        | "(" "rref" sym string string "(" "call" sym as N "text" sym as E *rtail swopt as W ")" ")"
+          -> "(qhide " rs_scanfn(N, W) " " rs_check(N, E) ")"
+        | "(" "rref" sym string string as V "(" "call" sym as N "tree" sym *rtail ")" ")"
           -> "(qdrop " rs_callfn(N, V) ")"
-        | "(" "rref" sym string as D string as S string "(" "call" sym as N "text" sym as E "into" sym *rtail ")" ")"
-          -> "(qtext " rs_scanfn(N, S) " " rs_check(N, E) " " rs_df(D, N) ")"
-        | "(" "rref" sym as O string as D string string as V "(" "call" sym as N "tree" sym "into" sym *rtail ")" ")"
+        | "(" "rref" sym string as D string "(" "call" sym as N "text" sym as E "into" sym *rtail swopt as W ")" ")"
+          -> "(qtext " rs_scanfn(N, W) " " rs_check(N, E) " " rs_df(D, N) ")"
+        | "(" "rref" sym as O string as D string as V "(" "call" sym as N "tree" sym "into" sym *rtail ")" ")"
           -> "(" rs_boxing(O, N) " " rs_df(D, N) " " rs_callfn(N, V) ")"
 rtail   = string | "skip-back-if-empty"
 ws      = *( " " | 0x0A | 0x0D | 0x09 )
