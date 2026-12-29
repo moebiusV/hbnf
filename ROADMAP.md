@@ -1,6 +1,6 @@
 # HyperBNF — Unified Engine Architecture & Implementation Roadmap
 
-> **Baseline:** `main` (`6132ea4`) · **Scope:** This document is the single authoritative roadmap for **HyperBNF the language and generator** (`libhbnf`, `hbnf`, IR, layouts, backends, builders, and engine defects).
+> **Baseline:** `main` (`050c076`) · **Scope:** This document is the single authoritative roadmap for **HyperBNF the language and generator** (`libhbnf`, `hbnf`, IR, layouts, backends, builders, and engine defects).
 >
 > **Companion Indexes (Kept Strictly Separate):**
 > - **Already Implemented Features:** [`IMPLEMENTED.md`](IMPLEMENTED.md) — grand unified `[x]` checklist of built features, backend parity matrix, and shipped corpora.
