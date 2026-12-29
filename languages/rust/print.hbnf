@@ -375,7 +375,8 @@ qseq      = "(" "qseq" sym as N string as L string as T qrun as S ")"
           -> "\001seq:" N "\002    " rs_str(L) " r = " rs_str(T) "::default();\n" S "    Ok(r)\n\003"
 qsteps    = qstep as S qsteps as R                -> S R
           | qstep as S                            -> S
-qstep     = "(" "qstep" qesm as E "(" "qback" sym as K ")" qdo as S ")"
+qstep     = "(" "qrwat" ")"                             -> "    let rw_\004 = p.pos;\n"
+          | "(" "qstep" qesm as E "(" "qback" sym as K ")" qdo as S ")"
           -> E "    let sb_\004_" K " = p.pos; p.skip_ws(); let sa_\004_" K " = p.pos;\n" S "    if p.pos == sa_\004_" K " { p.pos = sb_\004_" K "; }\n"
           | "(" "qstep" qesm as E "(" "qskip" sym ")" qdo as S ")"     -> E "    p.skip_ws();\n" S
           | "(" "qstep" qesm as E "(" "qnone" sym ")" qdo as S ")"     -> E S
@@ -543,6 +544,17 @@ qdo       = "(" "qgroup" qrun as S ")"             -> rs_ind(S)
                    let sub_ = %{rs_str(F)}(p); let whole_ = p.pos == p.text.len(); p.td -= 1;
                    p.text = full_; p.pos = sv_.0; p.err_pos = sv_.1; p.err = sv_.2; p.ex = sv_.3;
                    match sub_ { Ok(v_) if whole_ => { r = v_; } _ => { return Err(p.fail("a tree that is as `%{rs_str(W)}`")); } } }
+             """
+          | "(" "qtreen" sym as D string as F string as W string as K qparts as P ")"
+          -> """
+                 { let mut sb_ = String::new();
+             %{P}      if p.td >= %{D} { return Err(p.fail("a rewrite that ends")); }
+                   let sv_ = (p.pos, p.err_pos, p.err.take(), p.ex.clone()); let full_ = p.text;
+                   p.text = unsafe { &*(sb_.as_str() as *const str) }; p.pos = 0; p.err_pos = 0; p.td += 1;
+                   let m_ = p.cx_mark(); let sub_ = %{rs_str(F)}(p); let whole_ = p.pos == p.text.len(); p.td -= 1; p.cx_rw_drop(m_, p.td);
+                   p.text = full_; p.pos = sv_.0; p.err_pos = sv_.1; p.err = sv_.2; p.ex = sv_.3;
+                   match sub_ { Ok(v_) if whole_ => { r = v_; } _ => { return Err(p.fail("a tree that is as `%{rs_str(W)}`")); } }
+                   %{rs_str(K)} }
              """
           | "(" "qwhere" string as C string as W qfrom as P ")"
           -> """

@@ -1833,6 +1833,55 @@ package body HBNF_Ada is
         & "      end if;" & LF
         & "   end Cx_Put;" & LF
         & "   pragma Unreferenced (Cx_Put);" & LF & LF
+        & (if HBNF_Grammar.Nested_Rewrite_Rule = "" then "" else
+             "   --  what a rewrite made of the Len characters at At_P, at this depth of rewrites: an entry, undone with the match" & LF
+           & "   procedure Cx_Rw_Put (P : in out Parser; At_P, Len : Natural; V : String; Depth : Natural) is" & LF
+           & "   begin" & LF
+           & "      Cx_Log.Set_Length (Ada.Containers.Count_Type (P.Ncx));" & LF
+           & "      Cx_Log.Append (Cx_Entry'(Kind => 4, Ctx => Natural'Last - Depth, Del => False, Shadow => False, Name => Null_Unbounded_String, Val => To_Unbounded_String (V), Has_Val => False, Delta_V => Long_Long_Integer (At_P) * 2 ** 32 + Long_Long_Integer (Len)));" & LF
+           & "      P.Ncx := P.Ncx + 1;" & LF
+           & "   end Cx_Rw_Put;" & LF & LF
+           & "   --  the text of those characters, with what the rewrites inside them made in place of what they matched" & LF
+           & "   function Cx_Rw (P : Parser; At_P, Len, Depth : Natural) return String is" & LF
+           & "      Last  : constant Natural := At_P + Len;" & LF
+           & "      Low   : Natural := Last;" & LF
+           & "      Inner : Cx_Vectors.Vector;" & LF
+           & "      Out_S : Unbounded_String;" & LF
+           & "      Done  : Natural := At_P;" & LF
+           & "      function Start (E : Cx_Entry) return Natural is (Natural (E.Delta_V / 2 ** 32));" & LF
+           & "      function Stop (E : Cx_Entry) return Natural is (Start (E) + Natural (E.Delta_V mod 2 ** 32));" & LF
+           & "   begin" & LF
+           & "      for I in reverse 1 .. P.Ncx loop" & LF
+           & "         if Cx_Log (I).Kind = 4 and then Cx_Log (I).Ctx = Natural'Last - Depth then" & LF
+           & "            exit when Stop (Cx_Log (I)) <= At_P and then Stop (Cx_Log (I)) /= Start (Cx_Log (I));" & LF
+           & "            if Start (Cx_Log (I)) >= At_P and then Stop (Cx_Log (I)) <= Low then" & LF
+           & "               Inner.Append (Cx_Log (I));" & LF
+           & "               Low := Start (Cx_Log (I));" & LF
+           & "            end if;" & LF
+           & "         end if;" & LF
+           & "      end loop;" & LF
+           & "      for K in reverse 1 .. Natural (Inner.Length) loop" & LF
+           & "         Append (Out_S, P.Text (Done .. Start (Inner (K)) - 1));" & LF
+           & "         Append (Out_S, Inner (K).Val);" & LF
+           & "         Done := Stop (Inner (K));" & LF
+           & "      end loop;" & LF
+           & "      return To_String (Out_S) & P.Text (Done .. Last - 1);" & LF
+           & "   end Cx_Rw;" & LF & LF
+           & (if not HBNF_Grammar.Uses_Tree then "" else
+                "   --  a text a `->>` made is finished with: what was recorded of it goes" & LF
+              & "   procedure Cx_Rw_Drop (P : in out Parser; Mark, Depth : Natural) is" & LF
+              & "      I : Natural := Mark + 1;" & LF
+              & "   begin" & LF
+              & "      Cx_Log.Set_Length (Ada.Containers.Count_Type (P.Ncx));" & LF
+              & "      while I <= P.Ncx loop" & LF
+              & "         if Cx_Log (I).Kind = 4 and then Cx_Log (I).Ctx < Natural'Last - Depth then" & LF
+              & "            Cx_Log.Delete (I);" & LF
+              & "            P.Ncx := P.Ncx - 1;" & LF
+              & "         else" & LF
+              & "            I := I + 1;" & LF
+              & "         end if;" & LF
+              & "      end loop;" & LF
+              & "   end Cx_Rw_Drop;" & LF & LF))
         & "   procedure Cx_Scope_End (P : in out Parser; Mark : Natural) is" & LF
         & "   begin" & LF
         & "      if P.Ncx <= Mark then return; end if;" & LF
@@ -1843,6 +1892,8 @@ package body HBNF_Ada is
         & "         for K in 1 .. Cnt loop Tmp (K) := Cx_Log (Mark + K); end loop;" & LF
         & "         P.Ncx := Mark;" & LF
         & "         for K in 1 .. Cnt loop" & LF
+        & (if HBNF_Grammar.Nested_Rewrite_Rule = "" then "" else
+             "            if Tmp (K).Kind = 4 then Cx_Log.Set_Length (Ada.Containers.Count_Type (P.Ncx)); Cx_Log.Append (Tmp (K)); P.Ncx := P.Ncx + 1; end if;" & LF)
         & "            if Tmp (K).Kind in 2 | 3 then" & LF
         & "               declare Nm : constant String := To_String (Tmp (K).Name); Local : Boolean := False; begin" & LF
         & "                  for J in 1 .. K - 1 loop" & LF
@@ -2327,6 +2378,8 @@ package body HBNF_Ada is
               and then Analyze (Rules, J).Kind = List;
          end Self_Skipping;
          Wrapped : constant Boolean := Tree_Here
+           or else (HBNF_Grammar.Nested_Rewrite_Rule /= ""
+                    and then (for some K in First .. Last => Els (K).Kind = Block and then Els (K).Op in B_Tree | B_Yield))
            or else (for some K in First .. Last => Self_Skipping (Els (K), K)) or else
            (for some K in First .. Last =>
               Els (K).Kind = Block and then Els (K).Op in B_As | B_Num | B_Val_Test | B_Both | B_Test | B_Not_Test | B_Scope | B_Reread | B_Where | B_Bind_Code);
@@ -2350,6 +2403,19 @@ package body HBNF_Ada is
          function Tag_Slice (Tag : String) return String is
            ("P.Text (" & Tag_Var ("Cp", To_Unbounded_String (Tag)) & " .. " & Tag_Var ("Cp", To_Unbounded_String (Tag))
             & " + " & Tag_Var ("Cl", To_Unbounded_String (Tag)) & " - 1)");
+         --  what a template puts for a tag: where rewrites nest, with what those inside it made
+         Nests : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
+         Depth : constant String := (if HBNF_Grammar.Uses_Tree then "Tree_Depth" else "0");
+         function Tag_Text (Tag : String) return String is
+           (if Nests then "Cx_Rw (P, " & Tag_Var ("Cp", To_Unbounded_String (Tag)) & ", "
+              & Tag_Var ("Cl", To_Unbounded_String (Tag)) & ", " & Depth & ")"
+            else Tag_Slice (Tag));
+         function Keep_Rewrite (Text, Ind : String) return String is
+           (Ind & "declare" & LF & Ind & "   Kr : constant Natural := P.Pos;" & LF
+            & Ind & "   Sr : Natural;" & LF & Ind & "begin" & LF
+            & Ind & "   P.Pos := Rw_" & Sid & ";" & (if Skips then " Skip_Ws (P);" else "") & " Sr := P.Pos; P.Pos := Kr;" & LF
+            & Ind & "   Cx_Rw_Put (P, Sr, Kr - Sr, " & Text & ", " & Depth & ");" & LF
+            & Ind & "end;" & LF);
          --  A string of a template (C's escapes: \n, \t, \", \\) as an Ada expression
          function Tmpl_Lit (S : String) return String is
             R   : Unbounded_String;
@@ -2540,8 +2606,7 @@ package body HBNF_Ada is
                              "rule `" & To_String (Rules (Owner).Name) & "`: `->>` reads `" & T (S0 .. K - 1)
                              & "`, which is no `as` tag of its alternative";
                         end if;
-                        Append (R, Ind & "Append (Sb, P.Text (" & Tag_Var ("Cp", Tg) & " .. "
-                          & Tag_Var ("Cp", Tg) & " + " & Tag_Var ("Cl", Tg) & " - 1));" & LF);
+                        Append (R, Ind & "Append (Sb, " & Tag_Text (To_String (Tg)) & ");" & LF);
                      end;
                   end;
                end if;
@@ -2608,6 +2673,9 @@ package body HBNF_Ada is
                   Append (Buf, LF);
                end if;
             end loop;
+            if Nests and then (for some K in First .. Last => Els (K).Kind = Block and then Els (K).Op in B_Tree | B_Yield) then
+               Append (Buf, Ind & "   Rw_" & Sid & " : Natural := 1;" & LF);
+            end if;
             if (for some K in First .. Last => Els (K).Kind = Block and then Els (K).Op = B_Reread) then
                Append (Buf, Ind & "   Sg_" & Sid & " : Natural := 1;   --  where this sequence began: a rewrite replaces what it matched");
                Append (Buf, LF);
@@ -2617,6 +2685,9 @@ package body HBNF_Ada is
             if (for some K in First .. Last => Els (K).Kind = Block and then Els (K).Op = B_Reread) then
                Append (Buf, Ind & "Sg_" & Sid & " := P.Pos;");
                Append (Buf, LF);
+            end if;
+            if Nests and then (for some K in First .. Last => Els (K).Kind = Block and then Els (K).Op in B_Tree | B_Yield) then
+               Append (Buf, Ind & "Rw_" & Sid & " := P.Pos;" & LF);
             end if;
          end if;
          for K in First .. Last loop
@@ -2973,7 +3044,7 @@ package body HBNF_Ada is
                                    "rule `" & RN & "` has a `->` whose tag `" & Tag & "` is not kept by an `as` in the "
                                    & "same alternative before it: the Ada backend cannot read it here";
                               end if;
-                              return Tag_Slice (Tag);
+                              return Tag_Text (Tag);
                            end Slice_Of;
                         begin
                            if Dst = "El." or else Is_Hosted or else Analyze (Rules, Owner).Kind /= Struct then
@@ -3011,6 +3082,7 @@ package body HBNF_Ada is
                            Append (Buf, Ind & "   Free_" & CN & " (" & Tgt & ");" & LF
                              & Ind & "   " & Tgt & " := Nil;" & LF
                              & Ind & "   " & Tgt & "." & Ada_Field ("str") & " := Sb;" & LF
+                             & (if Nests then Keep_Rewrite ("To_String (Sb)", Ind & "   ") else "")
                              & Ind & "end;" & LF);
                         end;
                      elsif E.Op = B_Tree then
@@ -3043,7 +3115,8 @@ package body HBNF_Ada is
                            Append (Buf, Ind & "      Tx : aliased constant String := To_String (Sb);");
                            Append (Buf, LF);
                            Append (Buf, Ind & "      Sp : Parser := (Text => Tx'Unchecked_Access, Pos => 1, "
-                             & "Last => Natural'Last, others => <>);");
+                             & "Last => Natural'Last, " & (if HBNF_Grammar.Context_Count > 0 then "Ncx => P.Ncx, " else "")
+                             & "others => <>);");
                            Append (Buf, LF);
                            Append (Buf, Ind & "      V  : " & Ty & ";");
                            Append (Buf, LF);
@@ -3066,6 +3139,14 @@ package body HBNF_Ada is
                            Append (Buf, Ind & "      " & Tgt & " := "
                              & (if Lst then "V.First_Element" else "V") & ";");
                            Append (Buf, LF);
+                           if HBNF_Grammar.Context_Count > 0 then
+                              --  what was put while reading stays; what was recorded of the text made here goes with it
+                              Append (Buf, (if Nests then Ind & "      Cx_Rw_Drop (Sp, P.Ncx, " & Depth & ");" & LF else "")
+                                & Ind & "      P.Ncx := Sp.Ncx;" & LF);
+                           end if;
+                           if Nests then
+                              Append (Buf, Keep_Rewrite ("To_String (Sb)", Ind & "      "));
+                           end if;
                            Append (Buf, Ind & "   end;");
                            Append (Buf, LF);
                            Append (Buf, Ind & "end;");

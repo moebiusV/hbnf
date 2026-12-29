@@ -1,0 +1,12 @@
+; yield-kept.hbnf: reading a `->>` template shares the contexts, in every backend: a name put before it is still in, and one
+; put while reading it stays.
+prefix none
+whitespace none
+context names
+
+doc  = "=" def bang *use as U  -> U
+def  = "<" name as N ">"       => names += N
+bang = "!" name as A           ->> "?" A
+     | "?" name as B           => names += B
+use  = "." name in names
+name = 0x61..0x7A

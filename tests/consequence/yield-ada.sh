@@ -1,8 +1,8 @@
 # `->` in the Ada backend: sourced by tests/consequence.sh after tree-ada.sh, whose ada_in and ada_ok it uses.
-# yield-plain.hbnf, yield-param.hbnf and yield-each.hbnf are generated as Ada, built with tests/consequence/yield-driver.adb, and every case of
+# the grammars below are generated as Ada, built with tests/consequence/yield-driver.adb, and every case of
 # their cases is run.  The inputs are files, as the compile may be in a container.
 if [ -n "$ada_ok" ]; then
-  for yn in yield-plain yield-param yield-each; do
+  for yn in yield-plain yield-param yield-each yield-deep yield-nest yield-reread yield-kept yield-free mixed; do
 	d=$W/$yn-ada; mkdir -p "$d"
 	"$CLI" tests/consequence/$yn.hbnf --backend=ada --package=Yp > "$d/yp.ada" 2> "$d/err" \
 		|| { echo "consequence: FAIL ($yn does not generate for Ada: $(head -c 300 "$d/err"))"; fail=1; }

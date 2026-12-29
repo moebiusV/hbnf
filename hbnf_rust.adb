@@ -1877,6 +1877,27 @@ package body HBNF_Rust is
          function Slot_Img (Slot : String) return String is
            (Img (Natural'Max (0, HBNF_Grammar.Slot_Of (RN, Slot))));
 
+         --  Where rewrites nest, a rewrite records the text it made for the span the run matched (`cx_rw` splices it in).
+         Nests : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
+         --  Where the alternative of the run begins in Els.  A run that begins later is the tail of one that shares its
+         --  first elements with others: the alternative began where the rule did (`save`).
+         function Alt_First return Positive is
+            J : Positive := First;
+         begin
+            while J > Els.First_Index and then Els (J - 1).Kind /= Alt loop
+               J := J - 1;
+            end loop;
+            return J;
+         end Alt_First;
+         function Keep_Rewrite return String is
+           ("{ let k_ = p.pos; p.pos = " & (if Alt_First = First then "rw_" & ASCII.EOT else "save") & ";"
+            & (if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), Els (Alt_First)) then " p.skip_ws();" else "")
+            & " let st_ = p.pos; p.pos = k_; p.cx_rw_put(st_, k_ - st_, &sb_); } ");
+         --  what a tag holds, as a template puts it
+         function Push_Tag (Tag : String) return HBNF_IR.Node_Access is
+           (if Nests then Node_With ("qpushslice", "&p.cx_rw(" & Tag_Var ("cp", Tag) & ", " & Tag_Var ("cl", Tag) & ")")
+            else Node_With ("qpushcap", Tag_Var ("cp", Tag), Tag_Var ("cl", Tag)));
+
          --  A rewrite's template (CONTEXTS.md section 30) as the parts put, one after the other, in the string `sb_`: a string
          --  as written, a tag as the text it kept, `tag.attr` as the fact the context `attr` holds for that text.  A function of
          --  a tag (`f(tag)`) is not generated here.
@@ -2025,7 +2046,7 @@ package body HBNF_Rust is
                              & "(not inside a group, and not in a part shared with another alternative): "
                              & "the Rust backend cannot read it here";
                         end if;
-                        HBNF_IR.Add (Parts, Node_With ("qpushcap", Tag_Var ("cp", Tag), Tag_Var ("cl", Tag)));
+                        HBNF_IR.Add (Parts, Push_Tag (Tag));
                      end;
                   end;
                end if;
@@ -2034,7 +2055,19 @@ package body HBNF_Rust is
             HBNF_IR.Str (V, Rule_Fn (Rust_Snake (RN)));
             HBNF_IR.Str (V, RN);
             HBNF_IR.Add (V, Parts);
-            return V;
+            if not Nests then
+               return V;
+            end if;
+            declare
+               N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qtreen");
+            begin
+               HBNF_IR.Sym (N, Img (Max_Tree_Depth));
+               HBNF_IR.Str (N, Rule_Fn (Rust_Snake (RN)));
+               HBNF_IR.Str (N, RN);
+               HBNF_IR.Add (N, Parts);
+               HBNF_IR.Str (N, Keep_Rewrite);
+               return N;
+            end;
          end Tree;
 
          --  `-> template`: the rule yields the text of the template.  Nothing reads it: it is the member `str` of the node,
@@ -2089,6 +2122,9 @@ package body HBNF_Rust is
                        "rule `" & RN & "` has a `->` whose tag `" & W & "` is not kept by an `as` at the top level of the "
                        & "same sequence (not inside a group, and not in a part shared with another alternative): the Rust "
                        & "backend cannot read it here";
+                  elsif Part.Standalone and then Nests then
+                     HBNF_IR.Add (Parts, Node_With ("qpushslice", "&p.cx_rw_ind(" & Tag_Var ("cp", W) & ", " & Tag_Var ("cl", W)
+                       & ", """ & Lit (To_String (Part.Indent)) & """, " & (if Part.Newline then "true" else "false") & ")"));
                   elsif Part.Standalone then
                      declare
                         N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qpushind");
@@ -2100,7 +2136,7 @@ package body HBNF_Rust is
                         HBNF_IR.Add (Parts, N);
                      end;
                   else
-                     HBNF_IR.Add (Parts, Node_With ("qpushcap", Tag_Var ("cp", W), Tag_Var ("cl", W)));
+                     HBNF_IR.Add (Parts, Push_Tag (W));
                   end if;
                end;
             end loop;
@@ -2110,7 +2146,7 @@ package body HBNF_Rust is
                end if;
             end loop;
             HBNF_IR.Add (V, Parts);
-            HBNF_IR.Str (V, To_String (Resets) & "r." & Rust_Field ("str") & " = sb_;");
+            HBNF_IR.Str (V, (if Nests then Keep_Rewrite else "") & To_String (Resets) & "r." & Rust_Field ("str") & " = sb_;");
             return V;
          end Yield;
 
@@ -2400,6 +2436,11 @@ package body HBNF_Rust is
          end loop;
          if (for some K in First .. Last => Els (K).Kind = Block and then Els (K).Op = B_Reread) then
             HBNF_IR.Add (Run, HBNF_IR.Make ("qsg"));   --  where this sequence began: a rewrite replaces what it matched
+         end if;
+         if Nests and then Alt_First = First
+           and then (for some K in First .. Last => Els (K).Kind = Block and then Els (K).Op in B_Tree | B_Yield)
+         then
+            HBNF_IR.Add (Run, HBNF_IR.Make ("qrwat"));
          end if;
          for K in First .. Last loop
             if K <= Skip_To then
@@ -3838,6 +3879,7 @@ package body HBNF_Rust is
                  & "    fn cx_reset(&mut self, m: &usize) {" & LF
                  & "        while self.cx_log.len() > *m {" & LF
                  & "            let e = self.cx_log.pop().unwrap();" & LF
+                 & (if HBNF_Grammar.Nested_Rewrite_Rule /= "" then "            if e.kind == 4 { continue; }" & LF else "")
                  & "            if e.kind == 2 {" & LF
                  & "                match e.prev_val { Some(v) => { self.cx[e.c].vals.insert(e.name.clone(), v); } None => { self.cx[e.c].vals.remove(&e.name); } }" & LF
                  & "                self.cx[e.c].map.insert(e.name, e.was);" & LF
@@ -3884,6 +3926,52 @@ package body HBNF_Rust is
                  & "        self.cx[c].map.insert(s.to_string(), was + 1);" & LF
                  & "        self.cx[c].vals.insert(s.to_string(), v.to_string());" & LF
                  & "    }" & LF
+                 & (if HBNF_Grammar.Nested_Rewrite_Rule = "" then "" else
+                      "    // what a rewrite made of the bytes at..at+n, at this depth of rewrites: an entry, undone with the match" & LF
+                    & "    fn cx_rw_put(&mut self, at: usize, n: usize, v: &str) {" & LF
+                    & "        self.cx_log.push(CxEntry { c: " & (if Any_Tree (Rules) then "self.td" else "0")
+                    & ", kind: 4, name: v.to_string(), was: n as u32, prev_val: None, new_val: None, delta: at as i64, shadow: false });" & LF
+                    & "    }" & LF
+                    & "    // the text of at..at+n, with what the rewrites inside it made in place of what they matched" & LF
+                    & "    fn cx_rw(&self, at: usize, n: usize) -> String {" & LF
+                    & "        let end = at + n;" & LF
+                    & "        let mut low = end;" & LF
+                    & "        let mut inner: Vec<&CxEntry> = Vec::new();" & LF
+                    & "        for e in self.cx_log.iter().rev() {" & LF
+                    & "            if e.kind != 4 || e.c != " & (if Any_Tree (Rules) then "self.td" else "0") & " { continue; }" & LF
+                    & "            let (es, ee) = (e.delta as usize, e.delta as usize + e.was as usize);" & LF
+                    & "            if ee <= at && e.was != 0 { break; }" & LF
+                    & "            if es < at || ee > low { continue; }" & LF
+                    & "            inner.push(e);" & LF
+                    & "            low = es;" & LF
+                    & "        }" & LF
+                    & "        let mut out = String::new();" & LF
+                    & "        let mut done = at;" & LF
+                    & "        for e in inner.iter().rev() {" & LF
+                    & "            out.push_str(&self.text[done..e.delta as usize]);" & LF
+                    & "            out.push_str(&e.name);" & LF
+                    & "            done = e.delta as usize + e.was as usize;" & LF
+                    & "        }" & LF
+                    & "        out.push_str(&self.text[done..end]);" & LF
+                    & "        out" & LF
+                    & "    }" & LF
+                    & "    // the same, indented line by line, for a splice alone on its line" & LF
+                    & "    #[allow(dead_code)]" & LF
+                    & "    fn cx_rw_ind(&self, at: usize, n: usize, indent: &str, newline: bool) -> String {" & LF
+                    & "        let v = self.cx_rw(at, n);" & LF
+                    & "        let mut out = String::new();" & LF
+                    & "        for l in v.split_inclusive('\n') { if l != ""\n"" { out.push_str(indent); } out.push_str(l); }" & LF
+                    & "        if newline && !v.is_empty() && !v.ends_with('\n') { out.push('\n'); }" & LF
+                    & "        out" & LF
+                    & "    }" & LF
+                    & (if not Any_Tree (Rules) then "" else
+                         "    // a text a `->>` made is gone: what was recorded of it goes too" & LF
+                       & "    fn cx_rw_drop(&mut self, m: usize, depth: usize) {" & LF
+                       & "        let mut i = m;" & LF
+                       & "        while i < self.cx_log.len() {" & LF
+                       & "            if self.cx_log[i].kind == 4 && self.cx_log[i].c > depth { self.cx_log.remove(i); } else { i += 1; }" & LF
+                       & "        }" & LF
+                       & "    }" & LF))
                  & "    #[allow(dead_code)]" & LF
                  & "    fn cx_fact_get(&self, c: usize, s: &str) -> Option<String> {" & LF
                  & "        if self.cx_has(c, s) { self.cx[c].vals.get(s).cloned() } else { None }" & LF
@@ -3912,6 +4000,8 @@ package body HBNF_Rust is
                  & "        let tmp: Vec<CxEntry> = self.cx_log[*m..].to_vec();" & LF
                  & "        self.cx_reset(m);" & LF
                  & "        for k in 0..tmp.len() {" & LF
+                 & (if HBNF_Grammar.Nested_Rewrite_Rule /= ""
+                    then "            if tmp[k].kind == 4 { self.cx_log.push(tmp[k].clone()); continue; }" & LF else "")
                  & "            if tmp[k].kind != 2 && tmp[k].kind != 3 { continue; }" & LF
                  & "            let local = (0..k).any(|j| tmp[j].kind == 0 && tmp[j].name == tmp[k].name" & LF
                  & "                && (tmp[j].shadow || !self.cx_has_any(&tmp[k].name)));" & LF

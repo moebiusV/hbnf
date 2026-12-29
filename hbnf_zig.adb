@@ -3192,6 +3192,11 @@ package body HBNF_Zig is
          then "(" & Range_Cond (Lo, Hi) & " or " & Range_Cond (Lo2, Hi2) & ")"
          else Range_Cond (Lo, Hi));
 
+      --  Where rewrites nest, a rewrite records the text it made for the span its run matched (`cx_rw` splices it in).
+      function Keep_Rewrite (Text, Sid : String; Skips : Boolean) return String is
+        ("    { const kr_ = p.pos; p.pos = rw_" & Sid & ";" & (if Skips then " p.skip_ws();" else "")
+         & " const sr_ = p.pos; p.pos = kr_; try p.cx_rw_put(sr_, kr_ - sr_, " & Text & "); }" & ASCII.LF);
+
       procedure Emit_Seq
         (Owner : Natural;
          Els : Element_Vectors.Vector; First, Last : Natural;
@@ -3341,6 +3346,11 @@ package body HBNF_Zig is
          if (for some K in First .. Last => Els (K).Kind = Block and then Els (K).Op = B_Reread) then
             Append (Buf, Ind & "const sg_" & Sid & " = p.pos;");   --  where this sequence began: a rewrite replaces what it matched
             Append (Buf, LF);
+         end if;
+         if HBNF_Grammar.Nested_Rewrite_Rule /= ""
+           and then (for some K in First .. Last => Els (K).Kind = Block and then Els (K).Op in B_Tree | B_Yield)
+         then
+            Append (Buf, Ind & "const rw_" & Sid & " = p.pos;" & LF);
          end if;
          for K in First .. Last loop
             if Length (Pend) > 0 then
@@ -3748,6 +3758,7 @@ package body HBNF_Zig is
                               end loop;
                               return To_String (R);
                            end Lit;
+                           Nests : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
                            function Slice_Of (Tag : String) return String is
                            begin
                               for X in reverse 1 .. Natural (Tree_Tag_Name.Length) loop
@@ -3757,7 +3768,17 @@ package body HBNF_Zig is
                                        V1 : constant String := "cp_" & Zig_Snake (Tag) & "_" & Sd;
                                        V2 : constant String := "cl_" & Zig_Snake (Tag) & "_" & Sd;
                                     begin
-                                       return "p.text[" & V1 & " .. " & V1 & " + " & V2 & "]";
+                                       if not Nests then
+                                          return "p.text[" & V1 & " .. " & V1 & " + " & V2 & "]";
+                                       end if;
+                                       declare
+                                          T : constant String := "rw" & Img (N_Tmp) & "_";
+                                       begin
+                                          N_Tmp := N_Tmp + 1;
+                                          Append (Temps, Ind & "    const " & T & " = try p.cx_rw(" & V1 & ", " & V2 & ");" & LF
+                                            & Ind & "    defer p.alloc.free(" & T & ");" & LF);
+                                          return T;
+                                       end;
                                     end;
                                  end if;
                               end loop;
@@ -3791,10 +3812,11 @@ package body HBNF_Zig is
                                  end;
                               elsif Part.Standalone then
                                  declare
+                                    V : constant String := Slice_Of (To_String (Part.Text));
                                     T : constant String := "ind" & Img (N_Tmp) & "_";
                                  begin
                                     Append (Temps, Ind & "    const " & T & " = try hbnf_ind(p.alloc, "
-                                      & Slice_Of (To_String (Part.Text)) & ", """ & Lit (To_String (Part.Indent)) & """, "
+                                      & V & ", """ & Lit (To_String (Part.Indent)) & """, "
                                       & (if Part.Newline then "true" else "false") & ");" & LF
                                       & Ind & "    defer p.alloc.free(" & T & ");" & LF);
                                     Append (Parts, T);
@@ -3810,6 +3832,7 @@ package body HBNF_Zig is
                              & Ind & "    deinit_" & Zig_Snake (RN) & "(&r, p.alloc);" & LF
                              & Ind & "    r = std.mem.zeroes(" & Zig_Type (RN) & ");" & LF
                              & Ind & "    r." & Zig_Field ("str") & " = y_;" & LF
+                             & (if Nests then Keep_Rewrite ("y_", Sid, Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), Els (First))) else "")
                              & Ind & "}" & LF);
                         end;
                      elsif E.Op = B_Tree then
@@ -3824,6 +3847,8 @@ package body HBNF_Zig is
                            Parts : U;
                            Q     : Natural := T'First;
                            Rel   : constant String := Zig_Snake (RN);
+                           Temps : U;
+                           N_Tmp : Natural := 0;
                            function Fl (Msg : String) return String is
                              (Pref & "p.fail(""" & Msg & """)" & Cat & ";");
                         begin
@@ -3883,7 +3908,18 @@ package body HBNF_Zig is
                                           if Length (Parts) > 0 then
                                              Append (Parts, ", ");
                                           end if;
-                                          Append (Parts, "p.text[" & V1 & " .. " & V1 & " + " & V2 & "]");
+                                          if HBNF_Grammar.Nested_Rewrite_Rule = "" then
+                                             Append (Parts, "p.text[" & V1 & " .. " & V1 & " + " & V2 & "]");
+                                          else
+                                             declare
+                                                W : constant String := "rw" & Img (N_Tmp) & "_";
+                                             begin
+                                                N_Tmp := N_Tmp + 1;
+                                                Append (Temps, Ind & "    const " & W & " = try p.cx_rw(" & V1 & ", " & V2 & ");"
+                                                  & LF & Ind & "    defer p.alloc.free(" & W & ");" & LF);
+                                                Append (Parts, W);
+                                             end;
+                                          end if;
                                        end;
                                     end;
                                  end;
@@ -3893,11 +3929,17 @@ package body HBNF_Zig is
                            Append (Buf, LF);
                            Append (Buf, Ind & "    if (p.td >= 200) { " & Fl ("a rewrite that ends") & " }");
                            Append (Buf, LF);
+                           Append (Buf, To_String (Temps));
                            Append (Buf, Ind & "    const t_ = std.mem.concat(p.alloc, u8, &[_][]const u8{ "
                              & To_String (Parts) & " }) catch return error.OutOfMemory;");
                            Append (Buf, LF);
                            Append (Buf, Ind & "    var sp_ = p.*;");
                            Append (Buf, LF);
+                           if Ctx_On then
+                              --  the contexts are the same ones, inside and out: what was put while reading stays, unless
+                              --  the reading fails; what was recorded of the text made here goes with it
+                              Append (Buf, Ind & "    const m_ = p.cx_mark();" & LF);
+                           end if;
                            Append (Buf, Ind & "    sp_.text = t_; sp_.pos = 0; sp_.e = .{}; sp_.td = p.td + 1;");
                            Append (Buf, LF);
                            Append (Buf, Ind & "    var sub_: " & Zig_Type (RN) & " = std.mem.zeroes(" & Zig_Type (RN) & ");");
@@ -3908,12 +3950,22 @@ package body HBNF_Zig is
                            Append (Buf, LF);
                            Append (Buf, Ind & "    if (ok_ and sp_.pos != t_.len) { deinit_" & Rel & "(&sub_, p.alloc); ok_ = false; }");
                            Append (Buf, LF);
+                           if Ctx_On then
+                              Append (Buf, Ind & "    p.cx = sp_.cx; p.cx_log = sp_.cx_log;" & LF
+                                & Ind & "    if (!ok_) p.cx_reset(&m_);" & LF);
+                              if HBNF_Grammar.Nested_Rewrite_Rule /= "" then
+                                 Append (Buf, Ind & "    p.cx_rw_drop(m_, p.td);" & LF);
+                              end if;
+                           end if;
                            Append (Buf, Ind & "    if (!ok_) { p.alloc.free(t_); " & Fl ("a tree that is as `" & RN & "`") & " }");
                            Append (Buf, LF);
                            Append (Buf, Ind & "    deinit_" & Rel & "(&r, p.alloc);");
                            Append (Buf, LF);
                            Append (Buf, Ind & "    r = sub_;");
                            Append (Buf, LF);
+                           if HBNF_Grammar.Nested_Rewrite_Rule /= "" then
+                              Append (Buf, Keep_Rewrite ("t_", Sid, Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), Els (First))));
+                           end if;
                            Append (Buf, Ind & "}");
                            Append (Buf, LF);
                         end;
@@ -4713,9 +4765,9 @@ package body HBNF_Zig is
                raise HBNF_Grammar.Parse_Error with
                  "rule `" & NM & "` has a `->>` and is not a struct (a scanner, a list, an enum or a scalar): "
                  & "this backend builds `->>` for a rule of fields and alternatives";
-            elsif Ctx_On or else HBNF_Grammar.Uses_Frames or else HBNF_Grammar.Uses_Switch or else Is_Hosted then
+            elsif HBNF_Grammar.Uses_Frames or else HBNF_Grammar.Uses_Switch or else Is_Hosted then
                raise HBNF_Grammar.Parse_Error with
-                 "rule `" & NM & "` has a `->>` in a grammar with contexts, frames, grammar switches or bit rules: "
+                 "rule `" & NM & "` has a `->>` in a grammar with frames, grammar switches or bit rules: "
                  & "this backend reads the template with a copy of the parser's state and does not build that";
             end if;
          end if;
@@ -5688,6 +5740,9 @@ package body HBNF_Zig is
             Put ("    fn cx_reset(self: *P, m: *const usize) void {");
             Put ("        while (self.cx_log.items.len > m.*) {");
             Put ("            const e = self.cx_log.pop().?;");
+            if HBNF_Grammar.Nested_Rewrite_Rule /= "" then
+               Put ("            if (e.kind == 4) continue;");
+            end if;
             Put ("            if (e.kind == 2) {");
             Put ("                if (e.has_pv) { self.cx[e.c].vals.putAssumeCapacity(e.name, e.pv); } else { _ = self.cx[e.c].vals.remove(e.name); }");
             Put ("                if (self.cx[e.c].map.getPtr(e.name)) |n| n.* = e.was;");
@@ -5741,6 +5796,65 @@ package body HBNF_Zig is
             Put ("        self.cx[c].vals.putAssumeCapacity(name, v);");
             Put ("    }");
             Put ("");
+            if HBNF_Grammar.Nested_Rewrite_Rule /= "" then
+               declare
+                  D : constant String := (if HBNF_Grammar.Uses_Tree then "self.td" else "0");
+               begin
+                  Put ("    // what a rewrite made of the bytes at..at+n, at this depth of rewrites: an entry, undone with the match");
+                  Put ("    fn cx_rw_put(self: *P, at: usize, n: usize, v: []const u8) ParseError!void {");
+                  Put ("        const kept = try self.alloc.dupe(u8, v);");
+                  Put ("        try self.cx_log.append(self.alloc, .{ .c = " & D
+                       & ", .kind = 4, .name = kept, .was = @intCast(n), .delta = @intCast(at) });");
+                  Put ("    }");
+                  Put ("");
+                  Put ("    // the text of at..at+n, with what the rewrites inside it made in place of what they matched");
+                  Put ("    fn cx_rw(self: *P, at: usize, n: usize) ParseError![]u8 {");
+                  Put ("        const end = at + n;");
+                  Put ("        var low = end;");
+                  Put ("        var inner: std.ArrayList(usize) = .empty;");
+                  Put ("        defer inner.deinit(self.alloc);");
+                  Put ("        var i = self.cx_log.items.len;");
+                  Put ("        while (i > 0) {");
+                  Put ("            i -= 1;");
+                  Put ("            const e = self.cx_log.items[i];");
+                  Put ("            if (e.kind != 4 or e.c != " & D & ") continue;");
+                  Put ("            const es: usize = @intCast(e.delta);");
+                  Put ("            const ee = es + e.was;");
+                  Put ("            if (ee <= at and e.was != 0) break;");
+                  Put ("            if (es < at or ee > low) continue;");
+                  Put ("            try inner.append(self.alloc, i);");
+                  Put ("            low = es;");
+                  Put ("        }");
+                  Put ("        var out: std.ArrayList(u8) = .empty;");
+                  Put ("        errdefer out.deinit(self.alloc);");
+                  Put ("        var done = at;");
+                  Put ("        var k = inner.items.len;");
+                  Put ("        while (k > 0) {");
+                  Put ("            k -= 1;");
+                  Put ("            const e = self.cx_log.items[inner.items[k]];");
+                  Put ("            const es: usize = @intCast(e.delta);");
+                  Put ("            try out.appendSlice(self.alloc, self.text[done..es]);");
+                  Put ("            try out.appendSlice(self.alloc, e.name);");
+                  Put ("            done = es + e.was;");
+                  Put ("        }");
+                  Put ("        try out.appendSlice(self.alloc, self.text[done..end]);");
+                  Put ("        return out.toOwnedSlice(self.alloc);");
+                  Put ("    }");
+                  Put ("");
+                  if HBNF_Grammar.Uses_Tree then
+                     Put ("    // a text a `->>` made is finished with: what was recorded of it goes");
+                     Put ("    fn cx_rw_drop(self: *P, m: usize, depth: usize) void {");
+                     Put ("        var i = m;");
+                     Put ("        while (i < self.cx_log.items.len) {");
+                     Put ("            if (self.cx_log.items[i].kind == 4 and self.cx_log.items[i].c > depth) {");
+                     Put ("                _ = self.cx_log.orderedRemove(i);");
+                     Put ("            } else i += 1;");
+                     Put ("        }");
+                     Put ("    }");
+                     Put ("");
+                  end if;
+               end;
+            end if;
             Put ("    fn cx_fact_get(self: *P, c: usize, name: []const u8) ?[]const u8 {");
             Put ("        return if (self.cx_has(c, name)) self.cx[c].vals.get(name) else null;");
             Put ("    }");
@@ -5774,6 +5888,9 @@ package body HBNF_Zig is
             Put ("        try tmp.appendSlice(self.alloc, self.cx_log.items[m.*..]);");
             Put ("        self.cx_reset(m);");
             Put ("        for (tmp.items, 0..) |e, k| {");
+            if HBNF_Grammar.Nested_Rewrite_Rule /= "" then
+               Put ("            if (e.kind == 4) { try self.cx_log.append(self.alloc, e); continue; }");
+            end if;
             Put ("            if (e.kind != 2 and e.kind != 3) continue;");
             Put ("            var local = false;");
             Put ("            for (tmp.items[0..k]) |p_| {");

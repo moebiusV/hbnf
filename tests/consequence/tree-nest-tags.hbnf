@@ -1,4 +1,4 @@
-; `->>` over `->>` with tags only: the backends without the rewritten text of a tag refuse it, by rule name
+; `->>` over `->>` with tags only: every backend gives the outer tag the rewritten text
 prefix none
 whitespace none
 doc  = "(" *item as V ")"  ->> "[" V "]"

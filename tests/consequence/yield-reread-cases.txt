@@ -1,0 +1,6 @@
+=(aba)	[bbb]
+=({a}{{a}}b)	[bbb]
+=(a?a)	[bb]
+=()	[]
+=[b]	ok b
+=(a!)	error

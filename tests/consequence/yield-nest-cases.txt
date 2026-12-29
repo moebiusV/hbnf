@@ -1,0 +1,7 @@
+<(A;B;)>	pub {\nenum { v:A, v:B, };}\n
+<>	pub {\n}\n
+{%A;%B;}	begin\n    v:A, \n    v:B, \nend\n
+[-(A;)(B;)-]	<-enum { v:A, };enum { v:B, };->
+<^@Z(A;)$>	pub {\n^@Zenum { v:A, };$}\n
+<'a?>	pub {\n'a?}\n
+<'a!>	pub {\n'La!}\n

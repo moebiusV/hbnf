@@ -1783,12 +1783,6 @@ package body HBNF_Compilable is
             end if;
          end loop;
       end if;
-      if Backend /= "c" and then HBNF_Grammar.Nested_Rewrite_Rule /= "" then
-         raise Parse_Error with
-           "rule `" & HBNF_Grammar.Nested_Rewrite_Rule
-           & "`: its rewrite tags something that another rewrite changes; a tag holding the rewritten text is built in the "
-           & "C backend only";
-      end if;
       Check_Intersections (Rules, Backend);
       Check_Emits (Rules, Backend);
       Check_Code_Language (Rules);

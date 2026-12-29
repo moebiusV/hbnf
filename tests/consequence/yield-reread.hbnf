@@ -1,0 +1,17 @@
+; yield-reread.hbnf: a tag over a `->>` holds the text it read, in every backend; a `->` over the result shows it.
+;   top    reads `(..)` again as `[..]`, where only `b` may stand: every `a` must have come through as `b`
+;   item   rewrites, one level and two; a rewrite that is given up (`low "!"`) leaves the letter as it was
+prefix none
+whitespace none
+
+doc  = "=" top as T                 -> T
+top  = "(" *item as V ")"           ->> "[" V "]"
+     | "[" *only as W "]"           -> "ok " W
+only = "b"
+item = "{" item as V "}"            ->> V
+     | low "!"
+     | "a" "?"                      ->> "b"
+     | "b"
+     | low
+low  = "a"                          ->> "b"
+     | "b"

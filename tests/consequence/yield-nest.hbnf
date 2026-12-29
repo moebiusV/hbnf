@@ -1,0 +1,26 @@
+; yield-nest.hbnf: a tag over a `->` holds what it yielded, in every backend: lists of rewrites inside a rewrite, a splice
+; alone on its line, a scope that closes over one, and a rewrite that is given up.
+prefix none
+whitespace none
+context names
+
+doc     = "<" *item as V ">"                 -> "pub {\n" V "}\n"
+        | "{" *item as V "}"                 -> """
+          begin
+              %{V}
+          end
+          """
+        | "[" mid as M "]"                   -> "<" M ">"
+mid     = "-" *item "-"
+item    = "(" *variant as V ")"              -> "enum { " V "};"
+        | "'" q
+        | "^" %scope *inner "$"
+        | "%" variant as V                   -> V "\n"
+variant = name as N ";"                      -> "v:" N ", "
+inner   = "@" name as N                      => names += N
+        | item
+q       = low "!"
+        | raw "?"
+low     = 0x61..0x7a as L                    -> "L" L
+raw     = 0x61..0x7a
+name    = 1*0x41..0x5A

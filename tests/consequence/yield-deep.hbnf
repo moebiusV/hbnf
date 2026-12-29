@@ -1,4 +1,4 @@
-; yield-deep.hbnf: a `->` template that names a number parameter, in rules that yield over one another (C only).
+; yield-deep.hbnf: a `->` template that names a number parameter, in rules that yield over one another.
 prefix none
 whitespace none
 
