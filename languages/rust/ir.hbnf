@@ -1263,54 +1263,28 @@ static char *rs_lscan(const char *n, size_t nn, const char *sw, size_t sn) {   /
     free(t.s);
     return q.s;
 }
-/* `parse_N(p)`, in a new frame when `fr` is `(frame SLOTS ARITY (arg PART...)...)` */
-static char *rs_callfn(const char *n, size_t nn, const char *fr, size_t fn) {
-    const char *p = fr, *end = fr + fn, *w;
-    char *name = rs_dup(n, nn), *slots = 0;
-    size_t wn;
-    int k = 0, depth = 0;
-    char num[32];
-    rs_text call = { 0, 0, 0 }, args = { 0, 0, 0 }, set = { 0, 0, 0 }, t = { 0, 0, 0 }, q = { 0, 0, 0 };
-    rs_adds(&call, "parse_"); rs_snake(&call, name); rs_adds(&call, "(p)");
+/* what is between the quotes of a string, still escaped */
+static char *rs_inner(const char *s, size_t n) { return rs_dup(s + 1, n > 1 ? n - 2 : 0); }
+/* the parameters of a new frame, set from the values its arguments had */
+static char *rs_sets(const char *s, size_t n) {
+    rs_text t = { 0, 0, 0 };
+    char *count = rs_dup(s, n), num[64];
+    int k, arity = atoi(count);
+    free(count);
+    rs_adds(&t, "");
+    for (k = 0; k < arity; k++) { snprintf(num, sizeof num, " p.fs[p.fb + %d] = a%d_;", k, k); rs_adds(&t, num); }
+    return t.s;
+}
+/* `parse_N(p)`, after `head` and before the end of its frame when the call has one */
+static char *rs_callfn(const char *n, size_t nn, const char *head, size_t hn) {
+    char *name = rs_dup(n, nn);
+    rs_text t = { 0, 0, 0 };
+    rs_adds(&t, " \"");
+    rs_add(&t, head, hn);
+    rs_adds(&t, "parse_"); rs_snake(&t, name); rs_adds(&t, "(p)");
+    rs_adds(&t, hn ? "; p.fpop(ob_); r_ }\"" : "\"");
     free(name);
-    while (p < end) {
-        while (p < end && (*p == ' ' || *p == '\n' || *p == '\r' || *p == '\t')) p++;
-        if (p >= end) break;
-        if (*p == ')') {
-            p++;
-            if (--depth == 1) rs_adds(&args, "; ");              /* an argument ends */
-            continue;
-        }
-        if (*p != '(') break;
-        p++; depth++;
-        rs_word(&p, end, &w, &wn);
-        if (wn == 5 && memcmp(w, "frame", 5) == 0) {
-            rs_word(&p, end, &w, &wn); slots = rs_dup(w, wn);
-            rs_word(&p, end, &w, &wn);                             /* the arity is C's */
-        } else if (wn == 3 && memcmp(w, "arg", 3) == 0) {
-            snprintf(num, sizeof num, "%d", k++);
-            rs_adds(&args, "let a"); rs_adds(&args, num); rs_adds(&args, "_: i64 = ");
-            rs_adds(&set, " p.fs[p.fb + "); rs_adds(&set, num); rs_adds(&set, "] = a"); rs_adds(&set, num); rs_adds(&set, "_;");
-        } else if (wn == 3 && memcmp(w, "var", 3) == 0) {
-            rs_word(&p, end, &w, &wn);
-            rs_adds(&args, "p.fs[p.fb + "); rs_add(&args, w, wn); rs_adds(&args, "]");
-        } else {                                                   /* text */
-            char *part;
-            rs_word(&p, end, &w, &wn);
-            part = rs_unquote(w, wn);
-            rs_adds(&args, part);
-            free(part);
-        }
-    }
-    if (slots) {
-        rs_adds(&t, "{ "); rs_adds(&t, args.s ? args.s : ""); rs_adds(&t, "let ob_ = p.fpush("); rs_adds(&t, slots);
-        rs_adds(&t, ");"); rs_adds(&t, set.s ? set.s : ""); rs_adds(&t, " let r_ = "); rs_adds(&t, call.s);
-        rs_adds(&t, "; p.fpop(ob_); r_ }");
-    } else
-        rs_adds(&t, call.s);
-    rs_quote(&q, t.s);
-    free(t.s); free(call.s); free(args.s); free(set.s); free(slots);
-    return q.s;
+    return t.s;
 }
 /* the test that a scan read something, for a rule that cannot match nothing */
 static char *rs_check(const char *n, size_t nn, const char *e, size_t en) {
@@ -1546,8 +1520,15 @@ rref    = "(" "rref" sym string as D "(" "scan" sym ckind as K "into" sym as N "
         | "(" "rref" sym as O string as D "(" "call" sym as N "tree" sym "into" sym *rtail fropt as F ")" ")"
           -> "(" rs_boxing(O, N) " " rs_df(D, N) " " rs_callfn(N, F) ")"
 ; the frame of numbers a call makes for its rule: SLOTS, ARITY, and each argument in parts
-fropt   = [ "(" "frame" sym sym *farg ")" ]
-farg    = "(" "arg" *fpart ")"
-fpart   = "(" "text" string ")" | "(" "var" sym ")"
+; a framed call: a `let` for each argument, the new frame, then its parameters; `rs_callfn` ends it
+fropt   = *fhead as H                                           -> H
+fhead   = "(" "frame" sym as S sym as A *fargs(0) as L ")"       -> "{ " L "let ob_ = p.fpush(" S ");" rs_sets(A) " let r_ = "
+fargs(K in 0..) := farg(K) as A fargs(K+1) as R                 -> A R
+                 | farg(K) as A                                 -> A
+farg(K in 0..)  := "(" "arg" *fparts as P ")"                     -> "let a" K "_: i64 = " P "; "
+fparts  = fpart as X fparts as R                                -> X R
+        | fpart as X                                            -> X
+fpart   = "(" "text" string as T ")"                            -> rs_inner(T)
+        | "(" "var" sym as V ")"                                -> "p.fs[p.fb + " V "]"
 rtail   = string | "skip-back-if-empty"
 ws      = *( " " | 0x0A | 0x0D | 0x09 )
