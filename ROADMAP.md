@@ -1,6 +1,6 @@
 # HyperBNF — Unified Engine Architecture & Implementation Roadmap
 
-> **Baseline:** `main` (`0390be6`) · **Scope:** This document is the single authoritative roadmap for **HyperBNF the language and generator** (`libhbnf`, `hbnf`, IR, layouts, backends, builders, and engine defects).
+> **Baseline:** `main` (`6132ea4`) · **Scope:** This document is the single authoritative roadmap for **HyperBNF the language and generator** (`libhbnf`, `hbnf`, IR, layouts, backends, builders, and engine defects).
 >
 > **Companion Indexes (Kept Strictly Separate):**
 > - **Already Implemented Features:** [`IMPLEMENTED.md`](IMPLEMENTED.md) — grand unified `[x]` checklist of built features, backend parity matrix, and shipped corpora.
@@ -64,7 +64,7 @@ HyperBNF is not yacc with prettier syntax. It combines EBNF/ABNF/RFC-readable pr
 
 ## 2. Target Architecture: The 3-Stage + Builder Rewrite Pipeline (R708–R724)
 
-**Status:** **Decided** (`R583`, `R608`, `R610`–`R618`, `R634`, `R703`, `R704`, `R708`–`R724`; **2026-12-10 refinement:** keep Core C4 as a sister language until `layouts/` and `languages/` are built over the flexible Parser IR, then insert Core C4 between them as Tier-2 AST and default jet language); **not yet built**; **details tbd**.
+**Status:** **Decided** (`R583`, `R608`, `R610`–`R618`, `R634`, `R703`, `R704`, `R708`–`R724`; **2026-12-10 refinement:** keep Core C4 as a sister language until `layouts/` and `languages/` are built over the flexible Parser IR, then insert Core C4 between them as Tier-2 AST and default jet language); **in progress** (Tier-1 IR dumps 373 grammars; `layouts/ast/`, `languages/rust/`, and `builders/make/` are built; parser-shaper migration into `languages/rust/` is underway); **details tbd**.
 
 Today, `hbnf` runs ~32,000 lines of hand-written Ada emitters (`hbnf_c.adb` 13,122 LOC, `hbnf_ada.adb` 7,149, `hbnf_zig.adb` 6,224, `hbnf_rust.adb` 5,446, plus four wire emitters and 71 Mustache `.tmpl` files rendered by `HBNF_Template`). Every new language feature must currently be coded four separate times, and raw C jets (`cpp.hbnf`, `xml.hbnf`, `cobol-copy.hbnf`, `corpus/lisp/*.hbnf`) stay C-only. The decided target architecture replaces that monolith with a uniform pipeline of **HBNF grammars with epilogues, compiled to `.o` files and linked into `hbnf`** (`R712`, `R714`, `R721`):
 
@@ -233,7 +233,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
      - [x] left recursion (`left-loop` in a `list`).
      - [x] unions: a choice of single names is a `choose` of one-step branches; a backend reads it as a value or as fields.
      - [x] context operations, first families: `bol`, `eol`, `ahead`, `not`, `as`, `same`.
-     - [x] contexts: `in-ctx`, `not-in-ctx`, `add`, `remove`, `bind`, `scope` (not yet `within`, `hidden`, `%scope(N)`, facts, `%exit`).
+     - [x] contexts: `in-ctx`, `not-in-ctx`, `add`, `remove`, `bind`, `scope` (not yet in the neutral IR: `within`, `hidden`, `%scope(N)`, facts, `%exit`).
      - [ ] valued rules (`name :: Type = ...`, `%emit`): **no longer held back for Core C4** (the author, 2026-12-23: "we won't wait for C4; for now, everything we planned for C4, we will use C for"): done with C as the jet language.  The type is written in the target's own syntax (`uint64_t`) and `%emit` is the author's raw C or Rust, both of which the charter keeps out of the IR; the pieces that are neither (`%scope(N)`, facts, `%exit`, `within`, `hidden`) wait for the same reason or because only C has them.
      - Ladders, forks and the quiet pass are not in the IR on purpose (C-only, derivable), so this list is complete for what C and Rust share without raw code.
    - **Nodes for sequences and choices (approved by the author 2026-12-21; `seq` is built, the rest follows in the order below).**  For `item = "new" name ";" | "new" num ";"`:

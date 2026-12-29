@@ -159,7 +159,7 @@ Maintaining four monolithic Ada emitters and dozens of templates creates parity 
 1. **Dialect front ends** (`ebnf`, `abnf`, `ybnf`, `hbnf`) → a compact **~40-operation S-expression Parser IR**. *(Built: the IR dumps 373 repository grammars cleanly.)*
 2. **`layouts/` rewrite grammars** transforming the IR for `ast`, `tape`, `tailq`, and `rb`. *(In progress: the `ast` layout rewrite has landed.)*
 3. **`languages/` rewrite grammars** transforming laid-out IR into C, Rust, Zig, and Ada source code, retiring the hand-written emitters and Mustache templates. *(In progress: initial self-rewriting passes have landed in `languages/rust`.)*
-4. **`builders/` rewrite grammars** and project configuration compiled to object files linked directly into the compiler. *(Planned.)*
+4. **`builders/` rewrite grammars** and project configuration compiled to object files linked directly into the compiler. *(In progress: `builders/make/` is built; additional build systems are planned.)*
 
 Throughout this paper, all performance and conformance measurements reflect the current C backend; the self-rewriting pipeline is reported strictly according to what is already executing versus planned.
 
@@ -279,7 +279,7 @@ Table 4 summarizes HyperBNF beyond microbenchmarks, showing that the same notati
 
 **Host-language escapes and remaining bindings.** Not every grammar in the repository is purely declarative yet: the C preprocessor grammar (`cpp.hbnf`) still embeds substantial raw C logic (~85% of lines) that belongs in native rewrite passes, and while `ntpd` and `unwind` have full OpenBSD daemon action bindings, `pfctl` is measured building HyperBNF's compact tree rather than `struct pf_rule`.
 
-**Planned compiler and language extensions.** Five capabilities remain on the roadmap rather than in the evaluated artifact: (1) **Generalized ambiguity / GLR parsing** ("pay only for what you use"), required for C++23 declarators and the Most Vexing Parse; (2) **bounded islands** (`guest.rule in $R`) and **Switch Phase 2** (token/scalar overrides with host return) for COBOL `>>SOURCE FORMAT`, `EXEC SQL`, and delayed C++ class-body parsing; (3) **completing the self-rewriting pipeline** (§4.3) to retire all monolithic Ada emitters and Mustache templates across C, Rust, Zig, and Ada; (4) **opt-in error recovery** modeled on Common Lisp restarts; and (5) a **constrained-decoding grammar emitter** for LLM serving stacks [28].
+**Planned compiler and language extensions.** Five capabilities remain on the roadmap rather than in the evaluated artifact: (1) **Generalized ambiguity / GLR parsing** ("pay only for what you use"), required for C++23 declarators and the Most Vexing Parse; (2) **non-C parity for bounded islands** (`guest.rule in $R`, built in C) and **Switch Phase 2** (token/scalar overrides with host return) for COBOL `>>SOURCE FORMAT`, `EXEC SQL`, and delayed C++ class-body parsing; (3) **completing the self-rewriting pipeline** (§4.3) to retire all monolithic Ada emitters and Mustache templates across C, Rust, Zig, and Ada; (4) **opt-in error recovery** modeled on Common Lisp restarts; and (5) a **constrained-decoding grammar emitter** for LLM serving stacks [28].
 
 ## 7. Related Work
 
