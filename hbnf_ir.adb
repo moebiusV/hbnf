@@ -1158,6 +1158,8 @@ package body HBNF_IR is
       or else (E.Kind = Block and then E.Op in B_Bol | B_Eol | B_Where | B_Bind_Code | B_Reread)
       --  a nested rewrite needs where its alternative began, which these steps do not say
       or else (E.Kind = Block and then E.Op in B_Tree | B_Yield and then HBNF_Grammar.Nested_Rewrite_Rule = "")
+      --  `with replacement` counts what each member's rule made: not said here
+      or else (E.Kind = Block and then E.Op = B_Any_Order and then HBNF_Grammar.Pick_Kind (E) /= 'S')
       or else (E.Kind = Block and then E.Op in B_Test | B_Not_Test and then E.Path = Null_Unbounded_String
                and then To_String (E.Ctx) /= "hidden")
       or else (E.Kind = Block and then E.Op in B_Add | B_Remove and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
@@ -1169,6 +1171,22 @@ package body HBNF_IR is
                and then (for all X of E.Look => X.Kind in Literal | Name | HBNF_Grammar.Alt)));
 
    --  The steps of the elements First .. Last of Els, in rule R: literals and names, each once.
+   function Elements (Seq : Node_Access) return Node_Vectors.Vector is
+      V : Node_Vectors.Vector;
+   begin
+      for S of Seq.Kids loop
+         if Op (S) /= "skip" then
+            V.Append (S);
+            if Op (S) = "any-order" then
+               for M of S.Kids loop
+                  V.Append_Vector (Elements (M.Kids (1)));
+               end loop;
+            end if;
+         end if;
+      end loop;
+      return V;
+   end Elements;
+
    --  The parts of a template, as the kids of N.
    procedure Add_Parts (N : Node_Access; E : HBNF_Grammar.Element_Access) is
    begin
@@ -1237,9 +1255,12 @@ package body HBNF_IR is
       Phrase : constant Boolean := R.Whitespace /= Null_Unbounded_String;
       N      : constant Node_Access := Make ("seq");
       Rewrites : constant Boolean := (for some X of R.Pattern => X.Kind = Block and then X.Op in B_Tree | B_Yield);
+      Done_To : Natural := 0;   --  the members of an any-order group are read with its marker
    begin
       for I in First .. Last loop
-         if Els (I).Kind = Block and then Els (I).Op in B_Test | B_Not_Test then
+         if I <= Done_To then
+            null;
+         elsif Els (I).Kind = Block and then Els (I).Op in B_Test | B_Not_Test then
             declare
                Step : constant Node_Access := Make ((if Els (I).Op = B_Test then "in-ctx" else "not-in-ctx"));
             begin
@@ -1263,6 +1284,28 @@ package body HBNF_IR is
                Num (Step, Els (I).Id);    --  the number of the function C makes of the code
                Str (Step, To_String (Els (I).Code));
                Add (N, Step);
+            end;
+         elsif Els (I).Kind = Block and then Els (I).Op = B_Any_Order then
+            declare
+               Mark : constant Element_Access := Els (I);
+               Pk   : constant Character := HBNF_Grammar.Pick_Kind (Mark);
+               Step : constant Node_Access := Make ("any-order");
+            begin
+               Sym (Step, (if Pk = 'C' then "choose" elsif Pk = 'P' then "permute" elsif Mark.Code /= Null_Unbounded_String
+                           then "some" else "each"));
+               Num (Step, HBNF_Grammar.Pick_Min (Mark));
+               Num (Step, HBNF_Grammar.Pick_Max (Mark));
+               for J in 1 .. Mark.Id loop
+                  declare
+                     M : constant Node_Access := Make ("member");
+                  begin
+                     Sym (M, (if Ada.Strings.Unbounded.Element (Mark.Path, J) = '1' then "required" else "optional"));
+                     Add (M, Steps (Rules, R, Els, I + J, I + J));
+                     Add (Step, M);
+                  end;
+               end loop;
+               Add (N, Step);
+               Done_To := I + Mark.Id;
             end;
          elsif Els (I).Kind = Block and then Els (I).Op in B_Tree | B_Yield then
             Add (N, Template_Step (Els (I)));

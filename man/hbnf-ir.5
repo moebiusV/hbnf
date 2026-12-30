@@ -139,6 +139,31 @@ The parts are those of
 .BR reread .
 A grammar in which rewrites nest does not have these steps yet.
 .TP
+.BI "(any-order " "kind min max " "(member required|optional (seq ...))...)"
+.BR "all of ( )" ,
+.B some of
+and
+.B any of
+(kind
+.B each
+or
+.BR some ),
+.B choose
+and
+.BR permute :
+each member at most once.
+.B some
+wants at least one member;
+.I min
+and
+.I max
+are the counts of
+.B choose
+and
+.BR permute .
+.B choose ... with replacement
+has no step yet.
+.TP
 .BI "(where " "number code" ")"
 The grammar's
 .BR "%where { }" :

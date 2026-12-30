@@ -7096,6 +7096,60 @@ package body HBNF_C is
             Append (Buf, Ind & "  }" & LF & Ind & "}" & LF);
       end Put_Yield;
 
+      --  `all of ( a [b] c )`, the IR's `(any-order ...)`: each member at most once, in any order.  A pass tries the members not
+      --  yet taken, in the order written, each as the sequence would write it (Member); one that matches is marked and the pass
+      --  starts again, and when none matches the group is over.  The members that may not be left out (`1` in Mask) must all
+      --  have been taken.  Pk: `choose` (C: the order written, one pass), `permute` (P) or ' '.
+      procedure Put_Any_Order
+        (Gid : String; N : Natural; Pk : Character; PMin, PMax : Natural; Mask : String; Some_Of : Boolean; Node_Ptr : String;
+         Member : access procedure (J : Positive; Failed, Within : String); Buf : in out U; Ind, Fail : String)
+      is
+         Cmb   : constant Boolean := Pk = 'C';
+         Req   : Natural := 0;
+         Req_C : Unbounded_String;   --  the test that the members that may not be left out were all taken
+      begin
+         Append (Buf, Ind & "{ unsigned char __attribute__((unused)) ao" & Gid & "[" & Img (N) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
+      if not Cmb then
+         Append (Buf, Ind & "  for (;;) {" & LF);
+         if Pk /= ' ' then
+            Append (Buf, Ind & "    if (an" & Gid & " >= " & Img (PMax) & ") break;" & LF);
+         end if;
+      end if;
+      for J in 1 .. N loop
+         declare
+            Sj   : constant String := Gid & "_" & Img (J);
+            Snap : constant Boolean := Node_Ptr /= "0";   --  a node to give back when the member does not match
+         begin
+            if Mask (Mask'First + J - 1) = '1' then
+               Req := Req + 1;
+               Append (Req_C, (if Length (Req_C) = 0 then "" else " && ") & "ao" & Gid & "[" & Img (J - 1) & "]");
+            end if;
+            Append (Buf, Ind & "    if (" & (if Cmb then "an" & Gid & " < " & Img (PMax) else "!ao" & Gid & "[" & Img (J - 1) & "]")
+              & ") { size_t sv" & Sj & " = p->pos;"
+              & (if Snap then "  unsigned char rb" & Sj & "[sizeof *(" & Node_Ptr & ")];  memcpy (rb" & Sj & ", "
+                              & Node_Ptr & ", sizeof rb" & Sj & ");" else "") & LF);
+            Member (J, "{ p->pos = sv" & Sj & ";" & (if Snap then " memcpy (" & Node_Ptr & ", rb" & Sj & ", sizeof rb" & Sj & ");" else "")
+                       & " goto no" & Sj & "; }", Ind & "      ");
+            --  a member that matched nothing (one that may be empty) is not taken: it would shut out a later one
+            Append (Buf, Ind & "      if (p->pos > sv" & Sj & ") { ao" & Gid & "[" & Img (J - 1) & "] = 1; an" & Gid & "++;"
+              & (if Cmb then "" else "  continue;") & " } }" & LF & Ind & "    no" & Sj & ": ;" & LF);
+         end;
+      end loop;
+      if not Cmb then
+         Append (Buf, Ind & "    break;" & LF & Ind & "  }" & LF);
+      end if;
+      if Pk /= ' ' then
+         if PMin > 0 then
+            Append (Buf, Ind & "  if (an" & Gid & " < " & Img (PMin) & ") { " & Fail & " }" & LF);
+         end if;
+      elsif Req > 0 then
+         Append (Buf, Ind & "  if (!(" & To_String (Req_C) & ")) { " & Fail & " }" & LF);
+      elsif Some_Of then
+         Append (Buf, Ind & "  if (!an" & Gid & ") { " & Fail & " }" & LF);   --  `any of`: not none
+      end if;
+      Append (Buf, Ind & "}" & LF);
+      end Put_Any_Order;
+
       --  Emit matching + building for segment Els(First..Last), writing fields
       --  through the accessor Acc ("r." or "nn->").  On failure emits the
       --  `Fail` statement ("goto ..." or "p->pos = save; return false;").
@@ -7320,67 +7374,19 @@ package body HBNF_C is
                   At_First := False;
                end;
             elsif Els (K).Kind = Block and then Els (K).Op = B_Any_Order then
-               --  `all of ( a [b] c )`: each member at most once, in any order.  A pass tries the members not yet taken,
-               --  in the order written, each as the sequence would write it; one that matches is marked and the pass
-               --  starts again, and when none matches the group is over.  The members that may not be left out must
-               --  all have been taken.
                declare
-                  N    : constant Natural := Els (K).Id;
-                  Gid  : constant String := Sid & "_" & Ctx_Img (K);
-                  Req  : Natural := 0;
-                  Req_C : Unbounded_String;   --  the test that the members that may not be left out were all taken
-                  Pk   : constant Character := HBNF_Grammar.Pick_Kind (Els (K));   --  `choose` (C), `permute` (P), or ' '
-                  Cmb  : constant Boolean := Pk = 'C';   --  the members taken in the order written: one pass, no restart
-                  PMin : constant Natural := HBNF_Grammar.Pick_Min (Els (K));
-                  PMax : constant Natural := HBNF_Grammar.Pick_Max (Els (K));
+                  N  : constant Natural := Els (K).Id;
+                  Pk : constant Character := HBNF_Grammar.Pick_Kind (Els (K));
+
+                  procedure Member (J : Positive; Failed, Within : String) is
+                  begin
+                     Emit_Seq (Owner, Element_Vectors.To_Vector (Els (K + J), 1), 1, 1, Acc, Buf, Failed, Within, Ws,
+                               Seg_Var => Seg_Var, Alt_Tape => Alt_Tape, Active_Scope => Plain_Scope);
+                  end Member;
                begin
-                  Append (Buf, Ind & "{ unsigned char __attribute__((unused)) ao" & Gid & "[" & Img (N) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
-                  if not Cmb then
-                     Append (Buf, Ind & "  for (;;) {" & LF);
-                     if Pk /= ' ' then
-                        Append (Buf, Ind & "    if (an" & Gid & " >= " & Img (PMax) & ") break;" & LF);
-                     end if;
-                  end if;
-                  for J in 1 .. N loop
-                     declare
-                        Mem : constant Element_Access := new HBNF_Grammar.Element'(Els (K + J).all);
-                        Sj  : constant String := Gid & "_" & Img (J);
-                        Snap : constant Boolean := Node_Ptr /= "0";   --  a node to give back when the member does not match
-                     begin
-                        if Ada.Strings.Unbounded.Element (Els (K).Path, J) = '1' then
-                           Req := Req + 1;
-                           Append (Req_C, (if Length (Req_C) = 0 then "" else " && ") & "ao" & Gid & "[" & Img (J - 1) & "]");
-                        end if;
-                        Append (Buf, Ind & "    if (" & (if Cmb then "an" & Gid & " < " & Img (PMax)
-                                                   else "!ao" & Gid & "[" & Img (J - 1) & "]")
-                          & ") { size_t sv" & Sj & " = p->pos;"
-                          & (if Snap then "  unsigned char rb" & Sj & "[sizeof *(" & Node_Ptr & ")];  memcpy (rb" & Sj & ", "
-                                          & Node_Ptr & ", sizeof rb" & Sj & ");" else "") & LF);
-                        Emit_Seq (Owner, Element_Vectors.To_Vector (Mem, 1), 1, 1, Acc, Buf,
-                                  "{ p->pos = sv" & Sj & ";"
-                                  & (if Snap then " memcpy (" & Node_Ptr & ", rb" & Sj & ", sizeof rb" & Sj & ");" else "")
-                                  & " goto no" & Sj & "; }",
-                                  Ind & "      ", Ws, Seg_Var => Seg_Var, Alt_Tape => Alt_Tape,
-                                  Active_Scope => Plain_Scope);
-                        --  a member that matched nothing (one that may be empty) is not taken: it would shut out a later one
-                        Append (Buf, Ind & "      if (p->pos > sv" & Sj & ") { ao" & Gid & "[" & Img (J - 1) & "] = 1; an" & Gid & "++;"
-                          & (if Cmb then "" else "  continue;") & " } }" & LF
-                          & Ind & "    no" & Sj & ": ;" & LF);
-                     end;
-                  end loop;
-                  if not Cmb then
-                     Append (Buf, Ind & "    break;" & LF & Ind & "  }" & LF);
-                  end if;
-                  if Pk /= ' ' then
-                     if PMin > 0 then
-                        Append (Buf, Ind & "  if (an" & Gid & " < " & Img (PMin) & ") { " & Fail & " }" & LF);
-                     end if;
-                  elsif Req > 0 then
-                     Append (Buf, Ind & "  if (!(" & To_String (Req_C) & ")) { " & Fail & " }" & LF);
-                  elsif Els (K).Code /= Null_Unbounded_String then
-                     Append (Buf, Ind & "  if (!an" & Gid & ") { " & Fail & " }" & LF);   --  `any of`: not none
-                  end if;
-                  Append (Buf, Ind & "}" & LF);
+                  Put_Any_Order (Sid & "_" & Ctx_Img (K), N, Pk, HBNF_Grammar.Pick_Min (Els (K)), HBNF_Grammar.Pick_Max (Els (K)),
+                                 To_String (Els (K).Path), Pk = ' ' and then Els (K).Code /= Null_Unbounded_String, Node_Ptr,
+                                 Member'Access, Buf, Ind, Fail);
                   Skip_To := K + N;
                   At_First := False;
                end;
@@ -9702,6 +9708,25 @@ Plain_Scope;
                   end;
                elsif HBNF_IR.Op (Step) = "reread" then
                   Put_Reread (Step, To_String (Rules (Idx).Name), Span_Of (Seg), Tsid, Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) = "any-order" then
+                  declare
+                     N    : constant Natural := Natural (Step.Kids.Length);
+                     Word : constant String := HBNF_IR.Text (Step, 1);
+                     Mask : String (1 .. N);
+
+                     procedure Member (J : Positive; Failed, Within : String) is
+                     begin
+                        Lower_Sequence (Idx, Step.Kids (J).Kids (1), Acc, Buf, Failed, Ind => Within);
+                     end Member;
+                  begin
+                     for J in 1 .. N loop
+                        Mask (J) := (if HBNF_IR.Has (Step.Kids (J), "required") then '1' else '0');
+                     end loop;
+                     Put_Any_Order (Sid & "_" & Ctx_Img (K), N, (if Word = "choose" then 'C' elsif Word = "permute" then 'P' else ' '),
+                                    Natural'Value (HBNF_IR.Text (Step, 2)), Natural'Value (HBNF_IR.Text (Step, 3)), Mask,
+                                    Word = "some", Node_Of (Acc), Member'Access, Buf, Ind, Fail);
+                     K := K + N;
+                  end;
                elsif HBNF_IR.Op (Step) = "tree" then
                   Put_Tree (Parts_Of (Step), Idx, Acc, "", Tsid, "", Buf, Ind, Fail);   --  no nested rewrite comes this way
                elsif HBNF_IR.Op (Step) = "yield" then
@@ -9799,13 +9824,9 @@ Plain_Scope;
 
          --  The steps of branch X that read something.
          function Count (X : Positive) return Natural is
-            N : Natural := 0;
+            N : Natural;
          begin
-            for S of Flat.Kids (X).Kids (1).Kids loop
-               if HBNF_IR.Op (S) /= "skip" then
-                  N := N + 1;
-               end if;
-            end loop;
+            N := Natural (HBNF_IR.Elements (Flat.Kids (X).Kids (1)).Length);
             return N;
          end Count;
 
@@ -9848,7 +9869,7 @@ Plain_Scope;
          procedure Fields_Of (Item : HBNF_IR.Node_Access; Done : in out String_Vectors.Vector) is
          begin
             if HBNF_IR.Op (Item) = "seq" then
-               for S of Item.Kids loop
+               for S of HBNF_IR.Elements (Item) loop
                   declare
                      F : constant String := HBNF_IR.Word_After (S, "into");
                   begin
@@ -9909,11 +9930,7 @@ Plain_Scope;
                Next   : Positive := X;
                Last_K : constant Natural := Natural (Item.Kids.Length);
             begin
-               for S of Item.Kids (1).Kids loop
-                  if HBNF_IR.Op (S) /= "skip" then
-                     Read := Read + 1;
-                  end if;
-               end loop;
+               Read := Read + Natural (HBNF_IR.Elements (Item.Kids (1)).Length);
                Append (Buf, Ind & "size_t pf_" & Id & "_;  pf_" & Id & "_ = 0;");
                Append (Buf, LF);
                if Unwind then
@@ -9980,7 +9997,7 @@ Plain_Scope;
                Append (Buf, LF);
             end if;
             Append (Buf, Ind & "p->pos = save; " & (if Lits then "" else Free));
-            for S of Flat.Kids (X).Kids (1).Kids loop
+            for S of HBNF_IR.Elements (Flat.Kids (X).Kids (1)) loop
                if HBNF_IR.Word_After (S, "into") /= "" and then not Is_Number (HBNF_IR.Word_After (S, "into")) then
                   Clear (C_Field (HBNF_IR.Word_After (S, "into")));
                end if;

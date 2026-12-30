@@ -1916,6 +1916,56 @@ package body HBNF_Rust is
          end;
       end Template_Node;
 
+      --  `all of ( a [b] c )`, `some of`, `any of`, `choose`, `permute`: each member at most once (CONTEXTS section 29).
+      --  Mems: what each member reads; Resets: the statements that empty what a failed one set; `1` in Mask: not to be left out.
+      function Any_Order_Node
+        (Gid : String; Pk : Character; PMin, PMax : Natural; Mask : String; Some_Of : Boolean;
+         Mems : HBNF_IR.Node_Vectors.Vector; Resets : String_Vectors.Vector) return HBNF_IR.Node_Access
+      is
+         N     : constant Natural := Natural (Mems.Length);
+         Cmb   : constant Boolean := Pk = 'C';
+         Req   : Natural := 0;
+         Req_C : Unbounded_String;   --  the test that the members that may not be left out were all taken
+         V     : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Cmb then "qcombine" else "qanyorder");
+         Members : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qmembers");
+      begin
+         HBNF_IR.Str (V, Gid);
+         HBNF_IR.Sym (V, Img (N));
+         if not Cmb then
+            HBNF_IR.Add (V, (if Pk /= ' ' then Node_With ("qatmost", Gid, Img (PMax)) else HBNF_IR.Make ("qnomost")));
+         end if;
+         for J in 1 .. N loop
+            declare
+               M : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qmember");
+            begin
+               if Mask (Mask'First + J - 1) = '1' then
+                  Req := Req + 1;
+                  Append (Req_C, (if Length (Req_C) = 0 then "" else " && ") & "ao" & Gid & "[" & Img (J - 1) & "]");
+               end if;
+               HBNF_IR.Str (M, Gid & "_" & Img (J));
+               HBNF_IR.Sym (M, Img (J - 1));
+               HBNF_IR.Str (M, To_String (Resets (J)));
+               HBNF_IR.Add (M, (if Cmb then Node_With ("qupto", Gid, Img (PMax)) else Node_With ("qunused", Gid, Img (J - 1))));
+               HBNF_IR.Add (M, (if Ctx_On then Node_With ("qcpsave", Gid & "_" & Img (J)) else HBNF_IR.Make ("qnocp")));
+               HBNF_IR.Add (M, (if Ctx_On then Node_With ("qcpback", Gid & "_" & Img (J)) else HBNF_IR.Make ("qnocp")));
+               HBNF_IR.Add (M, Flag_Node ("qagain", not Cmb));
+               HBNF_IR.Add (M, Mems (J));
+               HBNF_IR.Add (Members, M);
+            end;
+         end loop;
+         HBNF_IR.Add (V, Members);
+         if Pk /= ' ' then
+            HBNF_IR.Add (V, (if PMin > 0 then Node_With ("qatleast", Gid, Img (PMin)) else HBNF_IR.Make ("qanynumber")));
+         elsif Req > 0 then
+            HBNF_IR.Add (V, Node_With ("qneeds", To_String (Req_C)));
+         elsif Some_Of then
+            HBNF_IR.Add (V, Node_With ("qsome", Gid));
+         else
+            HBNF_IR.Add (V, HBNF_IR.Make ("qanynumber"));
+         end if;
+         return V;
+      end Any_Order_Node;
+
       --  `(reread ...)`: the template as the parts put, one after the other, in the string `sb_`: a string as written, a tag as
       --  the text it kept, `tag.attr` as the fact the context `attr` holds for that text.  A function of a tag (`f(tag)`) is
       --  not generated here.
@@ -2262,72 +2312,6 @@ package body HBNF_Rust is
             end case;
          end Operation;
 
-         --  `all of ( a [b] c )`, `some of`, `any of`, `choose`, `permute` (CONTEXTS section 29): each member at most once.
-         function Any_Order (K : Natural) return HBNF_IR.Node_Access is
-            N     : constant Natural := Els (K).Id;
-            Gid   : constant String := ASCII.EOT & "_" & Img (K);
-            Pk    : constant Character := HBNF_Grammar.Pick_Kind (Els (K));
-            Cmb   : constant Boolean := Pk = 'C';
-            PMin  : constant Natural := HBNF_Grammar.Pick_Min (Els (K));
-            PMax  : constant Natural := HBNF_Grammar.Pick_Max (Els (K));
-            Req   : Natural := 0;
-            Req_C : Unbounded_String;   --  the test that the members that may not be left out were all taken
-            V     : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Cmb then "qcombine" else "qanyorder");
-            Members : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qmembers");
-
-            procedure Reset_Fields (M : Element_Vectors.Vector; Text : in out U) is
-            begin
-               for X of M loop
-                  if X.Kind = Name then
-                     if not Is_Hidden (To_String (X.Name)) then
-                        Append (Text, " " & Dst & Rust_Field (To_String (X.Name)) & " = Default::default();");
-                     end if;
-                  elsif X.Kind = Group then
-                     Reset_Fields (X.Items, Text);
-                  end if;
-               end loop;
-            end Reset_Fields;
-         begin
-            HBNF_IR.Str (V, Gid);
-            HBNF_IR.Sym (V, Img (N));
-            if not Cmb then
-               HBNF_IR.Add (V, (if Pk /= ' ' then Node_With ("qatmost", Gid, Img (PMax)) else HBNF_IR.Make ("qnomost")));
-            end if;
-            for J in 1 .. N loop
-               declare
-                  Mem : constant Element_Access := new HBNF_Grammar.Element'(Els (K + J).all);
-                  M   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qmember");
-                  Resets : U;
-               begin
-                  if Ada.Strings.Unbounded.Element (Els (K).Path, J) = '1' then
-                     Req := Req + 1;
-                     Append (Req_C, (if Length (Req_C) = 0 then "" else " && ") & "ao" & Gid & "[" & Img (J - 1) & "]");
-                  end if;
-                  Reset_Fields (Element_Vectors.To_Vector (Mem, 1), Resets);
-                  HBNF_IR.Str (M, Gid & "_" & Img (J));
-                  HBNF_IR.Sym (M, Img (J - 1));
-                  HBNF_IR.Str (M, To_String (Resets));
-                  HBNF_IR.Add (M, (if Cmb then Node_With ("qupto", Gid, Img (PMax)) else Node_With ("qunused", Gid, Img (J - 1))));
-                  HBNF_IR.Add (M, (if Ctx_On then Node_With ("qcpsave", Gid & "_" & Img (J)) else HBNF_IR.Make ("qnocp")));
-                  HBNF_IR.Add (M, (if Ctx_On then Node_With ("qcpback", Gid & "_" & Img (J)) else HBNF_IR.Make ("qnocp")));
-                  HBNF_IR.Add (M, Flag_Node ("qagain", not Cmb));
-                  HBNF_IR.Add (M, Element_Run (Owner, Element_Vectors.To_Vector (Mem, 1), 1, 1, Dst, Scopes > 0 or else Scoped));
-                  HBNF_IR.Add (Members, M);
-               end;
-            end loop;
-            HBNF_IR.Add (V, Members);
-            if Pk /= ' ' then
-               HBNF_IR.Add (V, (if PMin > 0 then Node_With ("qatleast", Gid, Img (PMin)) else HBNF_IR.Make ("qanynumber")));
-            elsif Req > 0 then
-               HBNF_IR.Add (V, Node_With ("qneeds", To_String (Req_C)));
-            elsif Els (K).Code /= Null_Unbounded_String then
-               HBNF_IR.Add (V, Node_With ("qsome", Gid));
-            else
-               HBNF_IR.Add (V, HBNF_IR.Make ("qanynumber"));
-            end if;
-            Skip_To := K + N;
-            return V;
-         end Any_Order;
       begin
          for K in First .. Last loop
             if Els (K).Kind = Block and then Els (K).Op = B_As
@@ -2352,7 +2336,39 @@ package body HBNF_Rust is
                   raise Parse_Error with
                     "rule `" & RN & "` has `choose ... with replacement`, which only the C backend generates";
                end if;
-               HBNF_IR.Add (Run, Any_Order (K));
+               declare
+                  N    : constant Natural := Els (K).Id;
+                  Pk   : constant Character := HBNF_Grammar.Pick_Kind (Els (K));
+                  Mems : constant HBNF_IR.Node_Vectors.Vector := [for J in 1 .. N => Element_Run
+                    (Owner, Element_Vectors.To_Vector (Els (K + J), 1), 1, 1, Dst, Scopes > 0 or else Scoped)];
+                  Resets : String_Vectors.Vector;
+
+                  procedure Reset_Fields (M : Element_Vectors.Vector; Text : in out U) is
+                  begin
+                     for X of M loop
+                        if X.Kind = Name then
+                           if not Is_Hidden (To_String (X.Name)) then
+                              Append (Text, " " & Dst & Rust_Field (To_String (X.Name)) & " = Default::default();");
+                           end if;
+                        elsif X.Kind = Group then
+                           Reset_Fields (X.Items, Text);
+                        end if;
+                     end loop;
+                  end Reset_Fields;
+               begin
+                  for J in 1 .. N loop
+                     declare
+                        Text : U;
+                     begin
+                        Reset_Fields (Element_Vectors.To_Vector (Els (K + J), 1), Text);
+                        Resets.Append (Text);
+                     end;
+                  end loop;
+                  HBNF_IR.Add (Run, Any_Order_Node (ASCII.EOT & "_" & Img (K), Pk, HBNF_Grammar.Pick_Min (Els (K)),
+                                                    HBNF_Grammar.Pick_Max (Els (K)), To_String (Els (K).Path),
+                                                    Pk = ' ' and then Els (K).Code /= Null_Unbounded_String, Mems, Resets));
+                  Skip_To := K + N;
+               end;
             else
                declare
                   E    : constant Element_Access := Els (K);
@@ -2870,6 +2886,38 @@ package body HBNF_Rust is
                      elsif Op in "where" | "do" then
                         V := Code_Node (Op = "where", From_Node (Skips and then not Base_Blanks, Base), HBNF_IR.Quoted_Text (Step),
                                         To_String (Rules (Idx).Name));
+                     elsif Op = "any-order" then
+                        declare
+                           N      : constant Natural := Natural (Step.Kids.Length);
+                           Word   : constant String := HBNF_IR.Text (Step, 1);
+                           Mask   : String (1 .. N);
+                           Mems   : HBNF_IR.Node_Vectors.Vector;
+                           Resets : String_Vectors.Vector;
+                        begin
+                           for J in 1 .. N loop
+                              declare
+                                 Inner : constant HBNF_IR.Node_Access := Step.Kids (J).Kids (1);
+                                 Sub   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qrun");
+                                 Text  : U;
+                              begin
+                                 Mask (J) := (if HBNF_IR.Has (Step.Kids (J), "required") then '1' else '0');
+                                 Add_Steps (Idx, Inner, Dst, 0, Sub);
+                                 Mems.Append (Sub);
+                                 for S of Inner.Kids loop
+                                    if HBNF_IR.Word_After (S, "into") /= "" then
+                                       Append (Text, " " & Dst & Rust_Field (HBNF_IR.Word_After (S, "into")) & " = Default::default();");
+                                    end if;
+                                 end loop;
+                                 Resets.Append (Text);
+                              end;
+                           end loop;
+                           V := Any_Order_Node (ASCII.EOT & "_" & Img (K), (if Word = "choose" then 'C' elsif Word = "permute" then 'P' else ' '),
+                                                Natural'Value (HBNF_IR.Text (Step, 2)), Natural'Value (HBNF_IR.Text (Step, 3)), Mask,
+                                                Word = "some", Mems, Resets);
+                           --  an any-order group is the step itself, not a step holding it
+                           HBNF_IR.Add (Into, V);
+                           K := K + N;
+                        end;
                      elsif Op in "tree" | "yield" then
                         declare
                            Kept : String_Vectors.Vector;
@@ -2923,8 +2971,10 @@ package body HBNF_Rust is
                      else
                         V := Name_Step (Idx, Step, Dst);
                      end if;
-                     HBNF_IR.Add (F, V);
-                     HBNF_IR.Add (Into, F);
+                     if Op /= "any-order" then
+                        HBNF_IR.Add (F, V);
+                        HBNF_IR.Add (Into, F);
+                     end if;
                   end;
                end if;
             end;
@@ -2973,16 +3023,7 @@ package body HBNF_Rust is
                      else Entry_Alt (Rules (Idx), Analyze (Rules, Idx)));
          Next       : Positive := 1;    --  the number of the next branch in the order written
 
-         function Reads (Seq : HBNF_IR.Node_Access) return Natural is
-            N : Natural := 0;
-         begin
-            for S of Seq.Kids loop
-               if HBNF_IR.Op (S) /= "skip" then
-                  N := N + 1;
-               end if;
-            end loop;
-            return N;
-         end Reads;
+         function Reads (Seq : HBNF_IR.Node_Access) return Natural is (Natural (HBNF_IR.Elements (Seq).Length));
 
          function Offset (X : Positive) return Natural is
             N : Natural := 0;
@@ -2996,7 +3037,7 @@ package body HBNF_Rust is
          procedure Fields_Of (Item : HBNF_IR.Node_Access; Done : in out String_Vectors.Vector) is
          begin
             if HBNF_IR.Op (Item) = "seq" then
-               for S of Item.Kids loop
+               for S of HBNF_IR.Elements (Item) loop
                   declare
                      F : constant String := HBNF_IR.Word_After (S, "into");
                   begin

@@ -219,6 +219,10 @@ package HBNF_IR is
    --  `->> template` is (tree PART...), `-> template` (yield PART...), the parts as in a `reread`
    function Template_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
 
+   --  The steps of a `seq` that read or test something, an any-order group followed by what its members read: one for each
+   --  element of the rule the sequence came from.
+   function Elements (Seq : Node_Access) return Node_Vectors.Vector;
+
    function Text (N : Node_Access; I : Positive) return String;
    function Has (N : Node_Access; S : String) return Boolean;
 
