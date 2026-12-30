@@ -7224,6 +7224,90 @@ package body HBNF_C is
       function Up_Slot (Rule_Name, Tag : String; Part : Character) return String is
         ("HF(" & Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of (Rule_Name, HBNF_Grammar.Up_Slot_Of (Tag, Part)))) & ")");
 
+      --  `=> grammar(x)`, the grammar in force: (switch "name") or (switch-tag "tag") make it current, (grammar-is [not] "names")
+      --  asks which it is; nothing is consumed and nothing is recorded as expected.
+      procedure Put_Switch (Step : HBNF_IR.Node_Access; Tsid : String; Buf : in out U; Ind, Fail : String) is
+         Kind : constant String := HBNF_IR.Op (Step);
+         Name : constant String := HBNF_IR.Quoted_Text (Step);
+      begin
+         if Kind = "switch" then
+            Append (Buf, Ind & "hbnf_push(p, " & Img (HBNF_Grammar.Switch_Index (Name)) & ");" & LF);
+         elsif Kind = "switch-tag" then
+            declare
+               T : constant String := C_Ident_Lower (Name) & "_" & Tsid;
+            begin
+               Append (Buf, Ind & "{ int g_ = hbnf_grammar_named(p->text + cp_" & T & ", cl_" & T & ");" & LF
+                 & Ind & "  if (g_ < 0) { size_t at_ = p->pos; p->pos = cp_" & T & "; fail(p, ""a grammar: "
+                 & C_Escape (Switch_Names) & """, 0, p->text + cp_" & T & ", cl_" & T & "); p->pos = at_; " & Fail & " }" & LF
+                 & Ind & "  hbnf_push(p, g_); }" & LF);
+            end;
+         else
+            declare
+               Cond : Unbounded_String;
+               Fst  : Positive := Name'First;
+            begin
+               for I in Name'Range loop
+                  if Name (I) = ',' or else I = Name'Last then
+                     if Cond /= Null_Unbounded_String then
+                        Append (Cond, " || ");
+                     end if;
+                     Append (Cond, "p->g == "
+                       & Sw_Img (HBNF_Grammar.Switch_Index (Name (Fst .. (if Name (I) = ',' then I - 1 else I)))));
+                     Fst := I + 1;
+                  end if;
+               end loop;
+               Append (Buf, Ind & "if (" & (if HBNF_IR.Has (Step, "not") then "(" else "!(") & To_String (Cond) & ")) { " & Fail
+                 & " }" & LF);
+            end;
+         end if;
+      end Put_Switch;
+
+      --  `a intersect b` (CONTEXTS section 29, Q2): b, a rule, is read over exactly the text a matched and must end where a ended.
+      --  (one-of ...), `x in ( "a" "b" )`: that text is one of the literals, or is read whole by one of the rules.  Span leaves
+      --  the text in st_ and k_.
+      procedure Put_Both (Step : HBNF_IR.Node_Access; Rule_Name, Span : String; Buf : in out U; Ind, Fail : String) is
+         function Out_Of (NM : String) return String is
+            T : constant String := Out_Type (Find (NM));
+         begin
+            return T (T'First .. T'Last - 5);
+         end Out_Of;
+         function Call (X : HBNF_IR.Node_Access) return String is
+           (Rule_Call_Named (Rule_Name, HBNF_IR.Text (X, 1), HBNF_IR.Text (X, 2),
+                             "parse_rule_" & C_Name (HBNF_IR.Text (X, 1)) & "(&sb_, &h_)"));
+      begin
+         if HBNF_IR.Op (Step) = "one-of" then
+            Append (Buf, Ind & "{ " & Span & "  int in_ = 0;" & LF);
+            for X of Step.Kids loop
+               if HBNF_IR.Op (X) = "lit" then
+                  declare
+                     Lit : constant String := HBNF_IR.Text (X, 1);
+                  begin
+                     Append (Buf, Ind & "  if (!in_ && k_ - st_ == " & Img (Lit'Length) & " && "
+                       & (if HBNF_IR.Has (X, "nocase") then "strncasecmp (p->text + st_, """ else "memcmp (p->text + st_, """)
+                       & C_Escape (Lit) & """, " & Img (Lit'Length) & ") == 0) in_ = 1;" & LF);
+                  end;
+               else
+                  Append (Buf, Ind & "  if (!in_) { " & Out_Of (HBNF_IR.Text (X, 1)) & " h_;  parser_t sb_ = *p;"
+                    & "  memset(&h_, 0, sizeof h_);  sb_.pos = st_;  sb_.len = k_;" & LF
+                    & Ind & "    if (" & Call (X) & " && sb_.pos == k_) in_ = 1; }" & LF);
+               end if;
+            end loop;
+            Append (Buf, Ind & "  if (!in_) { p->pos = st_; fail(p, ""one of the words written"", 0, p->text + st_, 0); p->pos = k_; "
+              & Fail & " } }" & LF);
+         else
+            declare
+               X  : constant HBNF_IR.Node_Access := Step.Kids.First_Element;
+               NM : constant String := HBNF_IR.Text (X, 1);
+            begin
+               Append (Buf, Ind & "{ " & Span & LF
+                 & Ind & "  " & Out_Of (NM) & " h_;  parser_t sb_ = *p;  memset(&h_, 0, sizeof h_);  sb_.pos = st_;  sb_.len = k_;" & LF
+                 & Ind & "  if (!" & Call (X) & " || sb_.pos != k_) {" & LF
+                 & Ind & "      p->pos = st_; fail(p, ""text that is also `" & NM & "`"", 0, p->text + st_, 0); p->pos = k_; " & Fail
+                 & " } }" & LF);
+            end;
+         end if;
+      end Put_Both;
+
       --  Emit matching + building for segment Els(First..Last), writing fields
       --  through the accessor Acc ("r." or "nn->").  On failure emits the
       --  `Fail` statement ("goto ..." or "p->pos = save; return false;").
@@ -7687,25 +7771,7 @@ Plain_Scope;
                         when B_Yield =>
                            Put_Yield (E.Parts, Owner, Acc, Tsid, Span_Of ("save"), Buf, Ind);
                         when B_Switch =>
-                           if E.Path = Null_Unbounded_String then
-                              Append (Buf, Ind & "hbnf_push(p, "
-                                & Img (HBNF_Grammar.Switch_Index (To_String (E.Ctx))) & ");");
-                           else
-                              declare
-                                 T : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
-                              begin
-                                 Append (Buf, Ind & "{ int g_ = hbnf_grammar_named(p->text + cp_" & T
-                                   & ", cl_" & T & ");");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  if (g_ < 0) { size_t at_ = p->pos; p->pos = cp_" & T
-                                   & "; fail(p, ""a grammar: " & C_Escape (Switch_Names)
-                                   & """, 0, p->text + cp_" & T & ", cl_" & T
-                                   & "); p->pos = at_; " & Fail & " }");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "  hbnf_push(p, g_); }");
-                              end;
-                           end if;
-                           Append (Buf, LF);
+                           Put_Switch (HBNF_IR.Switch_Step (E), Tsid, Buf, Ind, Fail);
                         when B_Action =>
                            null;  --  lifted to a rule of its own before emission
                         when B_Test | B_Not_Test =>
@@ -7714,57 +7780,8 @@ Plain_Scope;
                                          To_String (E.Path),
                                          Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), Buf, Ind, Fail);
                         when B_Both =>
-                           --  `a intersect b` (CONTEXTS section 29, Q2): b, a rule, is read over exactly the text a matched
-                           --  and must end where a ended
-                           if E.Look.First_Element.Kind = Group then
-                              --  `x in ( "a" "b" )`: the text x matched is one of the written literals, or is read whole by
-                              --  one of the written rules
-                              Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))) & "  int in_ = 0;");
-                              Append (Buf, LF);
-                              for X of E.Look.First_Element.Items loop
-                                 if X.Kind = Literal then
-                                    Append (Buf, Ind & "  if (!in_ && k_ - st_ == " & Img (Length (X.Lit)) & " && "
-                                      & (if X.No_Case then "strncasecmp (p->text + st_, """ else "memcmp (p->text + st_, """)
-                                      & C_Escape (To_String (X.Lit)) & """, " & Img (Length (X.Lit)) & ") == 0) in_ = 1;");
-                                    Append (Buf, LF);
-                                 elsif X.Kind = Name then
-                                    declare
-                                       NM : constant String := To_String (X.Name);
-                                       T  : constant String := Out_Type (Find (NM));
-                                    begin
-                                       Append (Buf, Ind & "  if (!in_) { " & T (T'First .. T'Last - 5) & " h_;  parser_t sb_ = *p;"
-                                         & "  memset(&h_, 0, sizeof h_);  sb_.pos = st_;  sb_.len = k_;");
-                                       Append (Buf, LF);
-                                       Append (Buf, Ind & "    if (" & Rule_Call (To_String (Rules (Owner).Name), X,
-                                                                                 "parse_rule_" & C_Name (NM) & "(&sb_, &h_)")
-                                         & " && sb_.pos == k_) in_ = 1; }");
-                                       Append (Buf, LF);
-                                    end;
-                                 end if;
-                              end loop;
-                              Append (Buf, Ind & "  if (!in_) { p->pos = st_; fail(p, ""one of the words written"", 0, p->text + st_, 0); p->pos = k_; "
-                                & Fail & " } }");
-                              Append (Buf, LF);
-                           else
-                           declare
-                              X  : constant Element_Access := E.Look.First_Element;
-                              NM : constant String := To_String (X.Name);
-                              T  : constant String := Out_Type (Find (NM));
-                           begin
-                              Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))));
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  " & T (T'First .. T'Last - 5) & " h_;  parser_t sb_ = *p;"
-                                & "  memset(&h_, 0, sizeof h_);  sb_.pos = st_;  sb_.len = k_;");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  if (!" & Rule_Call (To_String (Rules (Owner).Name), X,
-                                                                        "parse_rule_" & C_Name (NM) & "(&sb_, &h_)")
-                                & " || sb_.pos != k_) {");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "      p->pos = st_; fail(p, ""text that is also `" & NM & "`"", 0, p->text + st_, 0); p->pos = k_; "
-                                & Fail & " } }");
-                              Append (Buf, LF);
-                           end;
-                           end if;
+                           Put_Both (HBNF_IR.Switch_Step (E), To_String (Rules (Owner).Name),
+                                     Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), Buf, Ind, Fail);
                         when B_Inside =>
                            --  `g.rule in $R`: the rule reads the text kept as R, all of it, over the same buffer (so a position
                            --  inside is a position of the host); nothing is consumed.  An error inside is the host's error.
@@ -7902,30 +7919,7 @@ Plain_Scope;
                              & Fail & " }");
                            Append (Buf, LF);
                         when B_Grammar_Is =>
-                           --  a phrase rule the grammar in force replaces (or does not): the alternative is read only for the
-                           --  grammars it is written for; nothing is consumed and nothing is recorded as expected
-                           declare
-                              Cond : Unbounded_String;
-                              Txt  : constant String := To_String (E.Ctx);
-                              Fst  : Positive := Txt'First;
-                           begin
-                              for I in Txt'Range loop
-                                 if Txt (I) = ',' or else I = Txt'Last then
-                                    declare
-                                       Pre : constant String := Txt (Fst .. (if Txt (I) = ',' then I - 1 else I));
-                                    begin
-                                       if Cond /= Null_Unbounded_String then
-                                          Append (Cond, " || ");
-                                       end if;
-                                       Append (Cond, "p->g == " & Sw_Img (HBNF_Grammar.Switch_Index (Pre)));
-                                       Fst := I + 1;
-                                    end;
-                                 end if;
-                              end loop;
-                              Append (Buf, Ind & "if (" & (if E.Path = Null_Unbounded_String then "!(" else "(")
-                                & To_String (Cond) & ")) { " & Fail & " }");
-                              Append (Buf, LF);
-                           end;
+                           Put_Switch (HBNF_IR.Switch_Step (E), Tsid, Buf, Ind, Fail);
                         when B_Eol =>
                            --  a line feed, a carriage return or the end of the input follows
                            Append (Buf, Ind & "if (!(p->pos >= p->len || p->text[p->pos] == '\n' "
@@ -9647,7 +9641,7 @@ Plain_Scope;
                   Append (Buf, LF);
                   Pend := Null_Unbounded_String;
                end if;
-               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" | "value-test" | "number" | "spaces" | "guard" | "column" | "column-test" then
+               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" | "value-test" | "number" | "intersect" | "one-of" | "spaces" | "guard" | "column" | "column-test" | "switch" | "switch-tag" | "grammar-is" then
                   Base := K;
                   --  an `as` or a test of a context after this step asks where it began
                   declare
@@ -9656,7 +9650,7 @@ Plain_Scope;
                      if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "skip" then
                         Nxt := Nxt + 1;
                      end if;
-                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "value-test" | "number" then
+                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "value-test" | "number" | "intersect" | "one-of" then
                         Append (Buf, Ind & "size_t __attribute__((unused)) es" & Sid & "_" & Ctx_Img (K) & ";  es" & Sid & "_"
                           & Ctx_Img (K) & " = p->pos;");
                         Append (Buf, LF);
@@ -9707,6 +9701,10 @@ Plain_Scope;
                   Put_Fact (Step, Tsid, To_String (Rules (Idx).Name), "", Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) in "spaces" | "guard" | "column" | "column-test" then
                   Put_Frame (Step, To_String (Rules (Idx).Name), "", Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) in "switch" | "switch-tag" | "grammar-is" then
+                  Put_Switch (Step, Tsid, Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) in "intersect" | "one-of" then
+                  Put_Both (Step, To_String (Rules (Idx).Name), Span_Of ("es" & Sid & "_" & Ctx_Img (Base)), Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) = "number" then
                   Put_Frame (Step, To_String (Rules (Idx).Name), Span_Of ("es" & Sid & "_" & Ctx_Img (Base)), Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) = "value-test" then

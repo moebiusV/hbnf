@@ -196,6 +196,20 @@ is read by a rule below as well, and a same-as marked
 .B up
 reads what a rule above kept.
 .TP
+.BI "(switch " name ")  (switch-tag " tag ")  (grammar-is [not] " names ")"
+.BR "=> grammar(x)" :
+the grammar named, or the one the text kept as
+.I tag
+names, is the current one from here;
+.B grammar-is
+asks which it is.
+.TP
+.BI "(intersect (call " "rule args" "))  (one-of (lit " "text" " [nocase])... (call " "rule args" ")...)"
+.B "a intersect b"
+and
+.BR "x in ( )" :
+the text the step before matched is read whole by the rule, or is one of the literals or is read by one of the rules.
+.TP
 .BI "(where " "number code" ")"
 The grammar's
 .BR "%where { }" :

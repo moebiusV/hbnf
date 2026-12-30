@@ -1966,6 +1966,58 @@ package body HBNF_Rust is
          return V;
       end Any_Order_Node;
 
+      --  `(switch ...)`, `(switch-tag ...)`, `(grammar-is ...)`, and `(intersect ...)` or `(one-of ...)` over the text that
+      --  From says begins (RN: the rule they are in).
+      function Switch_Node (Step, From : HBNF_IR.Node_Access; RN : String) return HBNF_IR.Node_Access is
+         Kind : constant String := HBNF_IR.Op (Step);
+         Name : constant String := HBNF_IR.Quoted_Text (Step);
+         V    : HBNF_IR.Node_Access;
+
+         function Call (X : HBNF_IR.Node_Access) return String is
+           (Rule_Call_Named (RN, HBNF_IR.Text (X, 1), HBNF_IR.Text (X, 2), "parse_" & Rust_Snake (HBNF_IR.Text (X, 1)) & "(p)"));
+      begin
+         if Kind = "switch" then
+            V := HBNF_IR.Make ("qswitch");
+            HBNF_IR.Sym (V, Img (HBNF_Grammar.Switch_Index (Name)));
+         elsif Kind = "switch-tag" then
+            V := Node_With ("qswitchtag", Tag_Var ("cp", Name), Tag_Var ("cl", Name), Rust_Escape (Switch_Names));
+         elsif Kind = "grammar-is" then
+            declare
+               Cond : Unbounded_String;
+               Fst  : Positive := Name'First;
+            begin
+               for I in Name'Range loop
+                  if Name (I) = ',' or else I = Name'Last then
+                     if Cond /= Null_Unbounded_String then
+                        Append (Cond, " || ");
+                     end if;
+                     Append (Cond, "p.g == "
+                       & Img (HBNF_Grammar.Switch_Index (Name (Fst .. (if Name (I) = ',' then I - 1 else I)))));
+                     Fst := I + 1;
+                  end if;
+               end loop;
+               V := Node_With ("qgrammar", (if HBNF_IR.Has (Step, "not") then "(" else "!("), To_String (Cond));
+            end;
+         else
+            V := HBNF_IR.Make (if Kind = "one-of" then "qanyof" else "qalso");
+            HBNF_IR.Add (V, From);
+            if Kind = "one-of" then
+               for X of Step.Kids loop
+                  if HBNF_IR.Op (X) = "lit" then
+                     HBNF_IR.Add (V, Node_With ((if HBNF_IR.Has (X, "nocase") then "qinlit_i" else "qinlit"),
+                                                Rust_Escape (HBNF_IR.Text (X, 1))));
+                  else
+                     HBNF_IR.Add (V, Node_With ("qincall", Call (X)));
+                  end if;
+               end loop;
+            else
+               HBNF_IR.Str (V, Call (Step.Kids.First_Element));
+               HBNF_IR.Str (V, HBNF_IR.Text (Step.Kids.First_Element, 1));
+            end if;
+         end if;
+         return V;
+      end Switch_Node;
+
       --  A capture that crosses rules is kept in the frame: its offset ('p') and length ('l').
       function Up_Slot (RN, Tag : String; Part : Character) return String is
         ("p.fs[p.fb + " & Img (Natural'Max (0, HBNF_Grammar.Slot_Of (RN, HBNF_Grammar.Up_Slot_Of (Tag, Part)))) & "]");
@@ -2191,28 +2243,6 @@ package body HBNF_Rust is
          end Leave;
 
          --  The text the element before matched, read again by the rule (or one of the things) written.
-         function Both (E : Element_Access; K : Natural) return HBNF_IR.Node_Access is
-            V : constant HBNF_IR.Node_Access := HBNF_IR.Make (if E.Look.First_Element.Kind = Group then "qanyof" else "qalso");
-
-            function Call (X : Element_Access) return String is
-              (Rule_Call (RN, X, "parse_" & Rust_Snake (To_String (X.Name)) & "(p)"));
-         begin
-            HBNF_IR.Add (V, From (K));
-            if E.Look.First_Element.Kind = Group then
-               for X of E.Look.First_Element.Items loop
-                  if X.Kind = Literal then
-                     HBNF_IR.Add (V, Node_With ((if X.No_Case then "qinlit_i" else "qinlit"), Rust_Escape (To_String (X.Lit))));
-                  elsif X.Kind = Name then
-                     HBNF_IR.Add (V, Node_With ("qincall", Call (X)));
-                  end if;
-               end loop;
-            else
-               HBNF_IR.Str (V, Call (E.Look.First_Element));
-               HBNF_IR.Str (V, To_String (E.Look.First_Element.Name));
-            end if;
-            return V;
-         end Both;
-
          function Operation (E : Element_Access; K : Natural) return HBNF_IR.Node_Access is
          begin
             case E.Op is
@@ -2233,27 +2263,7 @@ package body HBNF_Rust is
                when B_Bol =>
                   return HBNF_IR.Make ("qbol");
                when B_Grammar_Is =>
-                  --  a phrase rule that the grammar in force replaces, or does not
-                  declare
-                     Cond : Unbounded_String;
-                     Txt  : constant String := To_String (E.Ctx);
-                     Fst  : Positive := Txt'First;
-                  begin
-                     for I in Txt'Range loop
-                        if Txt (I) = ',' or else I = Txt'Last then
-                           declare
-                              Pre : constant String := Txt (Fst .. (if Txt (I) = ',' then I - 1 else I));
-                           begin
-                              if Cond /= Null_Unbounded_String then
-                                 Append (Cond, " || ");
-                              end if;
-                              Append (Cond, "p.g == " & Img (HBNF_Grammar.Switch_Index (Pre)));
-                              Fst := I + 1;
-                           end;
-                        end if;
-                     end loop;
-                     return Node_With ("qgrammar", (if E.Path = Null_Unbounded_String then "!(" else "("), To_String (Cond));
-                  end;
+                  return Switch_Node (HBNF_IR.Switch_Step (E), HBNF_IR.Make ("qnothing"), RN);
                when B_Eol =>
                   return HBNF_IR.Make ("qeol");
                when B_Col_Test | B_Col =>
@@ -2263,7 +2273,7 @@ package body HBNF_Rust is
                when B_Val_Test =>
                   return Fact_Node (HBNF_IR.Fact_Step (E), From (K), RN);
                when B_Both =>
-                  return Both (E, K);
+                  return Switch_Node (HBNF_IR.Switch_Step (E), From (K), RN);
                when B_Test | B_Not_Test =>
                   declare
                      V : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qtest");
@@ -2299,16 +2309,7 @@ package body HBNF_Rust is
                      return Node_With ("qbind", To_String (R), Ctx_Const (To_String (E.Ctx)));
                   end;
                when B_Switch =>
-                  if E.Path = Null_Unbounded_String then
-                     declare
-                        V : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qswitch");
-                     begin
-                        HBNF_IR.Sym (V, Img (HBNF_Grammar.Switch_Index (To_String (E.Ctx))));
-                        return V;
-                     end;
-                  end if;
-                  return Node_With ("qswitchtag", Tag_Var ("cp", To_String (E.Ctx)), Tag_Var ("cl", To_String (E.Ctx)),
-                                    Rust_Escape (Switch_Names));
+                  return Switch_Node (HBNF_IR.Switch_Step (E), HBNF_IR.Make ("qnothing"), RN);
                when B_Scope =>
                   Scopes := Scopes + 1;
                   return HBNF_IR.Make ("qscope");
@@ -2882,7 +2883,8 @@ package body HBNF_Rust is
                      V : HBNF_IR.Node_Access;
                   begin
                      K := K + 1;
-                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "reread" | "tree" | "yield" | "value-test" | "number" | "spaces" | "guard" | "column" | "column-test" then
+                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "reread" | "tree" | "yield" | "value-test" | "number" | "spaces" | "guard" | "column" | "column-test" | "intersect" | "one-of" | "switch" | "switch-tag"
+                       | "grammar-is" then
                         Base := K;
                         --  only a reference can be the white space rule: a lookahead has no skip before it either
                         Base_Blanks := Skips and then not Skip and then Op not in "not" | "ahead" | "bol" | "eol";
@@ -2893,7 +2895,7 @@ package body HBNF_Rust is
                               Nxt := Nxt + 1;
                            end if;
                            Mark := Nxt <= Seq.Kids.Last_Index
-                             and then HBNF_IR.Op (Seq.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "value-test" | "number";
+                             and then HBNF_IR.Op (Seq.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "value-test" | "number" | "intersect" | "one-of";
                         end;
                      end if;
                      Skip := False;
@@ -2917,6 +2919,10 @@ package body HBNF_Rust is
                         V := Fact_Node (Step, HBNF_IR.Make ("qnothing"), To_String (Rules (Idx).Name));
                      elsif Op in "spaces" | "guard" | "column" | "column-test" then
                         V := Frame_Node (Step, To_String (Rules (Idx).Name), 0);
+                     elsif Op in "switch" | "switch-tag" | "grammar-is" then
+                        V := Switch_Node (Step, HBNF_IR.Make ("qnothing"), To_String (Rules (Idx).Name));
+                     elsif Op in "intersect" | "one-of" then
+                        V := Switch_Node (Step, From_Node (Skips and then not Base_Blanks, Base), To_String (Rules (Idx).Name));
                      elsif Op = "number" then
                         V := Frame_Node (Step, To_String (Rules (Idx).Name), Base);
                      elsif Op = "value-test" then

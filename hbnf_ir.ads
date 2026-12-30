@@ -230,6 +230,10 @@ package HBNF_IR is
    --  (column-test "condition")
    function Frame_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
 
+   --  (switch "grammar"), (switch-tag "tag"), (grammar-is [not] "names"), (intersect (call ...)) or
+   --  (one-of (lit "text" [nocase]) (call "rule" "args")...)
+   function Switch_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
+
    function Text (N : Node_Access; I : Positive) return String;
    function Has (N : Node_Access; S : String) return Boolean;
 

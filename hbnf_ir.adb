@@ -1170,7 +1170,8 @@ package body HBNF_IR is
                and then (E.Op /= B_Fact or else HBNF_Grammar.Up_Level (To_String (E.Code)) < 0))
       or else (E.Kind = Block and then E.Op = B_Scope and then E.Path = Null_Unbounded_String)
       or else (E.Kind = Block and then E.Op = B_As and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
-      or else (E.Kind = Block and then E.Op in B_Same | B_Spaces | B_Guard | B_Col | B_Num | B_Col_Test)
+      or else (E.Kind = Block and then E.Op in B_Same | B_Spaces | B_Guard | B_Col | B_Num | B_Col_Test
+                                           | B_Switch | B_Grammar_Is | B_Both)
       or else (E.Kind = Block and then E.Op in B_Not | B_And
                and then (for all X of E.Look => X.Kind in Literal | Name | HBNF_Grammar.Alt)));
 
@@ -1213,6 +1214,49 @@ package body HBNF_IR is
       Str (N, To_String (if E.Op = B_Col_Test then E.Path else E.Ctx));
       return N;
    end Frame_Step;
+
+   function Switch_Step (E : HBNF_Grammar.Element_Access) return Node_Access is
+      function Call (X : Element_Access) return Node_Access is
+         C : constant Node_Access := Make ("call");
+      begin
+         Str (C, To_String (X.Name));
+         Str (C, To_String (X.Args));
+         return C;
+      end Call;
+      N : Node_Access;
+   begin
+      if E.Op = B_Switch then
+         N := Make (if E.Path = Null_Unbounded_String then "switch" else "switch-tag");
+         Str (N, To_String (E.Ctx));
+      elsif E.Op = B_Grammar_Is then
+         N := Make ("grammar-is");
+         if E.Path /= Null_Unbounded_String then
+            Sym (N, "not");
+         end if;
+         Str (N, To_String (E.Ctx));
+      elsif E.Look.First_Element.Kind = Group then
+         N := Make ("one-of");
+         for X of E.Look.First_Element.Items loop
+            if X.Kind = Literal then
+               declare
+                  L : constant Node_Access := Make ("lit");
+               begin
+                  Str (L, To_String (X.Lit));
+                  if X.No_Case then
+                     Sym (L, "nocase");
+                  end if;
+                  Add (N, L);
+               end;
+            elsif X.Kind = Name then
+               Add (N, Call (X));
+            end if;
+         end loop;
+      else
+         N := Make ("intersect");
+         Add (N, Call (E.Look.First_Element));
+      end if;
+      return N;
+   end Switch_Step;
 
    --  The parts of a template, as the kids of N.
    procedure Add_Parts (N : Node_Access; E : HBNF_Grammar.Element_Access) is
@@ -1316,6 +1360,8 @@ package body HBNF_IR is
             Add (N, Fact_Step (Els (I)));
          elsif Els (I).Kind = Block and then Els (I).Op in B_Spaces | B_Guard | B_Col | B_Num | B_Col_Test then
             Add (N, Frame_Step (Els (I)));
+         elsif Els (I).Kind = Block and then Els (I).Op in B_Switch | B_Grammar_Is | B_Both then
+            Add (N, Switch_Step (Els (I)));
          elsif Els (I).Kind = Block and then Els (I).Op = B_Any_Order then
             declare
                Mark : constant Element_Access := Els (I);
@@ -1394,7 +1440,7 @@ package body HBNF_IR is
               Phrase and then E.Kind = Name and then not Core_Type (To_String (E.Name))
               --  a test or code of the author's after it asks where it began: nothing is taken back
               and then not (I < Last and then Els (I + 1).Kind = Block
-                            and then Els (I + 1).Op in B_Where | B_Bind_Code | B_Val_Test | B_Num)
+                            and then Els (I + 1).Op in B_Where | B_Bind_Code | B_Val_Test | B_Num | B_Both)
               and then Skips_Itself (Rules, To_String (E.Name))
               --  where a `->` or `->>` follows, only a list takes its skip back, as the rewrite's own path has it
               and then (not Rewrites
