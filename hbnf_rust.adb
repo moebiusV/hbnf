@@ -1966,6 +1966,28 @@ package body HBNF_Rust is
          return V;
       end Any_Order_Node;
 
+      --  `(fact ...)`, `(fact-inc ...)`, `(fact-test ...)` (RN: the rule, named when the test fails) and `(value-test ...)`
+      --  (From: where the text tested began).
+      function Fact_Node (Step, From : HBNF_IR.Node_Access; RN : String) return HBNF_IR.Node_Access is
+         Kind : constant String := HBNF_IR.Op (Step);
+         function T (I : Positive) return String is (HBNF_IR.Text (Step, I));
+      begin
+         if Kind = "value-test" then
+            declare
+               V : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvaltest");
+            begin
+               HBNF_IR.Add (V, From);
+               HBNF_IR.Add (V, Node_With ("qcond", One_Line (HBNF_Grammar.Col_Condition_Text (T (1), "rust")), One_Line (T (1))));
+               return V;
+            end;
+         elsif Kind = "fact" then
+            return Node_With ("qfact", Ctx_Const (T (1)), Tag_Slice (T (2)), Tag_Slice (T (3)));
+         elsif Kind = "fact-inc" then
+            return Node_With ("qfactinc", Ctx_Const (T (1)), Tag_Slice (T (2)), T (3));
+         end if;
+         return Node_With ("qfacttest", Ctx_Const (T (1)), Tag_Slice (T (2)), T (3), T (4), RN);
+      end Fact_Node;
+
       --  `(reread ...)`: the template as the parts put, one after the other, in the string `sb_`: a string as written, a tag as
       --  the text it kept, `tag.attr` as the fact the context `attr` holds for that text.  A function of a tag (`f(tag)`) is
       --  not generated here.
@@ -2224,14 +2246,7 @@ package body HBNF_Rust is
                      return V;
                   end;
                when B_Val_Test =>
-                  declare
-                     V : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvaltest");
-                  begin
-                     HBNF_IR.Add (V, From (K));
-                     HBNF_IR.Add (V, Node_With ("qcond", One_Line (HBNF_Grammar.Col_Condition_Text (To_String (E.Path), "rust")),
-                                                One_Line (To_String (E.Path))));
-                     return V;
-                  end;
+                  return Fact_Node (HBNF_IR.Fact_Step (E), From (K), RN);
                when B_Both =>
                   return Both (E, K);
                when B_Test | B_Not_Test =>
@@ -2244,15 +2259,8 @@ package body HBNF_Rust is
                                                 (if Is_Test then "in `" else "not in `"), To_String (E.Ctx)));
                      return V;
                   end;
-               when B_Fact =>
-                  return Node_With ("qfact", Ctx_Const (To_String (E.Path)), Tag_Slice (To_String (E.Ctx)), Tag_Slice (To_String (E.Code)));
-               when B_Fact_Inc =>
-                  return Node_With ("qfactinc", Ctx_Const (To_String (E.Path)), Tag_Slice (To_String (E.Ctx)), To_String (E.Code));
-               when B_Fact_Test =>
-                  return Node_With ("qfacttest", Ctx_Const (To_String (E.Path)), Tag_Slice (To_String (E.Ctx)),
-                                    (case E.Id is when 0 => "==", when 1 => "!=", when 2 => "<", when 3 => "<=", when 4 => ">",
-                                                  when others => ">="),
-                                    To_String (E.Code), RN);
+               when B_Fact | B_Fact_Inc | B_Fact_Test =>
+                  return Fact_Node (HBNF_IR.Fact_Step (E), HBNF_IR.Make ("qnothing"), RN);
                when B_Exit =>
                   return Leave (E);
                when B_Reread =>
@@ -2855,7 +2863,7 @@ package body HBNF_Rust is
                      V : HBNF_IR.Node_Access;
                   begin
                      K := K + 1;
-                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "reread" | "tree" | "yield" then
+                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "reread" | "tree" | "yield" | "value-test" then
                         Base := K;
                         --  only a reference can be the white space rule: a lookahead has no skip before it either
                         Base_Blanks := Skips and then not Skip and then Op not in "not" | "ahead" | "bol" | "eol";
@@ -2866,7 +2874,7 @@ package body HBNF_Rust is
                               Nxt := Nxt + 1;
                            end if;
                            Mark := Nxt <= Seq.Kids.Last_Index
-                             and then HBNF_IR.Op (Seq.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "where" | "do";
+                             and then HBNF_IR.Op (Seq.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "value-test";
                         end;
                      end if;
                      Skip := False;
@@ -2886,6 +2894,10 @@ package body HBNF_Rust is
                      elsif Op in "where" | "do" then
                         V := Code_Node (Op = "where", From_Node (Skips and then not Base_Blanks, Base), HBNF_IR.Quoted_Text (Step),
                                         To_String (Rules (Idx).Name));
+                     elsif Op in "fact" | "fact-inc" | "fact-test" then
+                        V := Fact_Node (Step, HBNF_IR.Make ("qnothing"), To_String (Rules (Idx).Name));
+                     elsif Op = "value-test" then
+                        V := Fact_Node (Step, From_Node (Skips and then not Base_Blanks, Base), To_String (Rules (Idx).Name));
                      elsif Op = "any-order" then
                         declare
                            N      : constant Natural := Natural (Step.Kids.Length);

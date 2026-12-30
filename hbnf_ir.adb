@@ -1164,6 +1164,10 @@ package body HBNF_IR is
                and then To_String (E.Ctx) /= "hidden")
       or else (E.Kind = Block and then E.Op in B_Add | B_Remove and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
       or else (E.Kind = Block and then E.Op = B_Bind)
+      or else (E.Kind = Block and then E.Op = B_Val_Test)
+      or else (E.Kind = Block and then E.Op in B_Fact | B_Fact_Inc | B_Fact_Test
+               and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0
+               and then (E.Op /= B_Fact or else HBNF_Grammar.Up_Level (To_String (E.Code)) < 0))
       or else (E.Kind = Block and then E.Op = B_Scope and then E.Path = Null_Unbounded_String)
       or else (E.Kind = Block and then E.Op = B_As and then E.Id /= 1 and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
       or else (E.Kind = Block and then E.Op = B_Same and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
@@ -1186,6 +1190,21 @@ package body HBNF_IR is
       end loop;
       return V;
    end Elements;
+
+   function Fact_Step (E : HBNF_Grammar.Element_Access) return Node_Access is
+      N : constant Node_Access := Make (case E.Op is when B_Fact => "fact", when B_Fact_Inc => "fact-inc",
+                                                     when B_Fact_Test => "fact-test", when others => "value-test");
+   begin
+      if E.Op /= B_Val_Test then
+         Str (N, To_String (E.Path));
+         Str (N, To_String (E.Ctx));
+      end if;
+      if E.Op = B_Fact_Test then
+         Str (N, (case E.Id is when 0 => "==", when 1 => "!=", when 2 => "<", when 3 => "<=", when 4 => ">", when others => ">="));
+      end if;
+      Str (N, To_String (if E.Op = B_Val_Test then E.Path else E.Code));
+      return N;
+   end Fact_Step;
 
    --  The parts of a template, as the kids of N.
    procedure Add_Parts (N : Node_Access; E : HBNF_Grammar.Element_Access) is
@@ -1285,6 +1304,8 @@ package body HBNF_IR is
                Str (Step, To_String (Els (I).Code));
                Add (N, Step);
             end;
+         elsif Els (I).Kind = Block and then Els (I).Op in B_Fact | B_Fact_Inc | B_Fact_Test | B_Val_Test then
+            Add (N, Fact_Step (Els (I)));
          elsif Els (I).Kind = Block and then Els (I).Op = B_Any_Order then
             declare
                Mark : constant Element_Access := Els (I);
@@ -1356,7 +1377,8 @@ package body HBNF_IR is
             Own    : constant Boolean :=
               Phrase and then E.Kind = Name and then not Core_Type (To_String (E.Name))
               --  a test or code of the author's after it asks where it began: nothing is taken back
-              and then not (I < Last and then Els (I + 1).Kind = Block and then Els (I + 1).Op in B_Where | B_Bind_Code)
+              and then not (I < Last and then Els (I + 1).Kind = Block
+                            and then Els (I + 1).Op in B_Where | B_Bind_Code | B_Val_Test)
               and then Skips_Itself (Rules, To_String (E.Name))
               --  where a `->` or `->>` follows, only a list takes its skip back, as the rewrite's own path has it
               and then (not Rewrites

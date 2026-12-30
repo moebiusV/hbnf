@@ -32884,7 +32884,6 @@ static inline bool parse_body_wseq(parser_t *p, wseq_t *out) {
     size_t __attribute__((unused)) es541_5;  es541_5 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym_114(p, &r.sym_114)) { goto sfail_r1_1; }
-    size_t __attribute__((unused)) es541_6;  es541_6 = p->pos;
     { size_t k_ = p->pos, st_ = es541_5; p->pos = es541_5; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (!hbnf_ctx_has (CTX_walked, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name in `walked`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r1_1; } }

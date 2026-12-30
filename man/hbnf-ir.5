@@ -164,6 +164,22 @@ and
 .B choose ... with replacement
 has no step yet.
 .TP
+.BI "(fact " "attr tag tag2" ")  (fact-inc " "attr tag K" ")  (fact-test " "attr tag op K" ")"
+The attribute
+.I attr
+of the name kept as
+.IR tag :
+set to the text kept as
+.IR tag2 ,
+counted up or down by
+.IR K ,
+or compared with
+.IR K .
+.TP
+.BI "(value-test " condition ")"
+.BR "x where (v <= 65535)" :
+the number the step before matched, and the column it began in, tested.
+.TP
 .BI "(where " "number code" ")"
 The grammar's
 .BR "%where { }" :

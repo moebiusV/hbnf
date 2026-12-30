@@ -7150,6 +7150,45 @@ package body HBNF_C is
       Append (Buf, Ind & "}" & LF);
       end Put_Any_Order;
 
+      --  The IR's `fact`, `fact-inc`, `fact-test` and `value-test`.  `=> tag.attr = tag2`: the text kept as tag2 is the attribute
+      --  `attr` of the name kept as tag.  `x where (v <= 65535)`: the number the element before matched (a sign and digits), and
+      --  the column it starts in, tested (Span leaves them in st_ and k_); a failed test fails where the element began.
+      procedure Put_Fact (Step : HBNF_IR.Node_Access; Tsid, Rule_Name, Span : String; Buf : in out U; Ind, Fail : String) is
+         Kind : constant String := HBNF_IR.Op (Step);
+         function Name (I : Positive) return String is
+           ("p->text + cp_" & C_Ident_Lower (HBNF_IR.Text (Step, I)) & "_" & Tsid & ", cl_" & C_Ident_Lower (HBNF_IR.Text (Step, I))
+            & "_" & Tsid);
+      begin
+         if Kind = "value-test" then
+            declare
+               Cond : constant String := HBNF_IR.Text (Step, 1);
+            begin
+               Append (Buf, Ind & "{ " & Span & "long v_ = 0, c_ = 0; size_t q_ = st_, b_ = st_; int n_ = 0; "
+                 & "if (q_ < k_ && p->text[q_] == '-') { n_ = 1; q_++; } "
+                 & "for (; q_ < k_ && p->text[q_] >= '0' && p->text[q_] <= '9'; q_++) v_ = v_ * 10 + (p->text[q_] - '0'); "
+                 & "if (n_) v_ = -v_; "
+                 & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
+                 & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } (void) v_; (void) c_; "
+                 & "if (!(" & HBNF_Grammar.Col_Condition_Text (Cond, "c") & ")) { p->pos = st_; fail(p, ""a value where `"
+                 & Cond & "`"", 0, p->text + st_, 0); p->pos = k_; " & Fail & " } }" & LF);
+            end;
+            return;
+         end if;
+         declare
+            Attr : constant String := "CTX_" & C_Ident_Lower (HBNF_IR.Text (Step, 1));
+         begin
+            if Kind = "fact" then
+               Append (Buf, Ind & "hbnf_fact_put (" & Attr & ", " & Name (2) & ", " & Name (3) & ");" & LF);
+            elsif Kind = "fact-inc" then
+               Append (Buf, Ind & "hbnf_fact_inc (" & Attr & ", " & Name (2) & ", " & HBNF_IR.Text (Step, 3) & "LL);" & LF);
+            else
+               Append (Buf, Ind & "if (!(hbnf_fact_count (" & Attr & ", " & Name (2) & ") " & HBNF_IR.Text (Step, 3) & " "
+                 & HBNF_IR.Text (Step, 4) & "LL)) { fail(p, ""a valid " & Rule_Name & """, 0, p->text + p->pos, 0); " & Fail
+                 & " }" & LF);
+            end if;
+         end;
+      end Put_Fact;
+
       --  Emit matching + building for segment Els(First..Last), writing fields
       --  through the accessor Acc ("r." or "nn->").  On failure emits the
       --  `Fail` statement ("goto ..." or "p->pos = save; return false;").
@@ -7551,42 +7590,8 @@ package body HBNF_C is
                            begin
                               Put_Ctx_Add (E.Op = B_Add, To_String (E.Path), "cp_" & T, "cl_" & T, Buf, Ind);
                            end;
-                        when B_Fact =>
-                           --  `=> tag.attr = tag2`: the text kept as tag2 is the attribute `attr` of the name kept as tag
-                           declare
-                              T1 : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
-                              T2 : constant String := C_Ident_Lower (To_String (E.Code)) & "_" & Tsid;
-                           begin
-                              Append (Buf, Ind & "hbnf_fact_put (CTX_" & C_Ident_Lower (To_String (E.Path))
-                                & ", p->text + cp_" & T1 & ", cl_" & T1 & ", p->text + cp_" & T2 & ", cl_" & T2 & ");");
-                              Append (Buf, LF);
-                           end;
-                        when B_Fact_Inc =>
-                           declare
-                              T1 : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
-                           begin
-                              Append (Buf, Ind & "hbnf_fact_inc (CTX_" & C_Ident_Lower (To_String (E.Path))
-                                & ", p->text + cp_" & T1 & ", cl_" & T1 & ", " & To_String (E.Code) & "LL);");
-                              Append (Buf, LF);
-                           end;
-                        when B_Fact_Test =>
-                           declare
-                              T1  : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
-                              OpS : constant String :=
-                                (case E.Id is
-                                    when 0 => "==",
-                                    when 1 => "!=",
-                                    when 2 => "<",
-                                    when 3 => "<=",
-                                    when 4 => ">",
-                                    when others => ">=");
-                           begin
-                              Append (Buf, Ind & "if (!(hbnf_fact_count (CTX_" & C_Ident_Lower (To_String (E.Path))
-                                & ", p->text + cp_" & T1 & ", cl_" & T1 & ") " & OpS & " " & To_String (E.Code)
-                                & "LL)) { fail(p, ""a valid " & To_String (Rules (Owner).Name)
-                                & """, 0, p->text + p->pos, 0); " & Fail & " }");
-                              Append (Buf, LF);
-                           end;
+                        when B_Fact | B_Fact_Inc | B_Fact_Test =>
+                           Put_Fact (HBNF_IR.Fact_Step (E), Tsid, To_String (Rules (Owner).Name), "", Buf, Ind, Fail);
                         when B_Exit =>
                            declare
                               Mode   : constant Natural := E.Id mod 4;
@@ -7939,18 +7944,8 @@ Plain_Scope;
                              & ") = v_; }");
                            Append (Buf, LF);
                         when B_Val_Test =>
-                           --  `x where (v <= 65535)`: the number the element before matched (a sign and digits), and the column it
-                           --  starts in, tested; a value that does not satisfy it fails where the element began
-                           Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K)))
-                             & "long v_ = 0, c_ = 0; size_t q_ = st_, b_ = st_; int n_ = 0; "
-                             & "if (q_ < k_ && p->text[q_] == '-') { n_ = 1; q_++; } "
-                             & "for (; q_ < k_ && p->text[q_] >= '0' && p->text[q_] <= '9'; q_++) v_ = v_ * 10 + (p->text[q_] - '0'); "
-                             & "if (n_) v_ = -v_; "
-                             & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
-                             & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } (void) v_; (void) c_; "
-                             & "if (!(" & To_String (E.Code) & ")) { p->pos = st_; fail(p, ""a value where `"
-                             & To_String (E.Path) & "`"", 0, p->text + st_, 0); p->pos = k_; " & Fail & " } }");
-                           Append (Buf, LF);
+                           Put_Fact (HBNF_IR.Fact_Step (E), Tsid, To_String (Rules (Owner).Name),
+                                     Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), Buf, Ind, Fail);
                         when B_Where =>
                            Put_Where (E.Id, Span_Of (Seg), Acc, To_String (Rules (Owner).Name), Buf, Ind, Fail);
                      end case;
@@ -9652,7 +9647,7 @@ Plain_Scope;
                   Append (Buf, LF);
                   Pend := Null_Unbounded_String;
                end if;
-               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" then
+               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" | "value-test" then
                   Base := K;
                   --  an `as` or a test of a context after this step asks where it began
                   declare
@@ -9661,7 +9656,7 @@ Plain_Scope;
                      if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "skip" then
                         Nxt := Nxt + 1;
                      end if;
-                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" then
+                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "value-test" then
                         Append (Buf, Ind & "size_t __attribute__((unused)) es" & Sid & "_" & Ctx_Img (K) & ";  es" & Sid & "_"
                           & Ctx_Img (K) & " = p->pos;");
                         Append (Buf, LF);
@@ -9708,6 +9703,10 @@ Plain_Scope;
                   end;
                elsif HBNF_IR.Op (Step) = "reread" then
                   Put_Reread (Step, To_String (Rules (Idx).Name), Span_Of (Seg), Tsid, Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) in "fact" | "fact-inc" | "fact-test" then
+                  Put_Fact (Step, Tsid, To_String (Rules (Idx).Name), "", Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) = "value-test" then
+                  Put_Fact (Step, Tsid, To_String (Rules (Idx).Name), Span_Of ("es" & Sid & "_" & Ctx_Img (Base)), Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) = "any-order" then
                   declare
                      N    : constant Natural := Natural (Step.Kids.Length);
