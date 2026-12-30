@@ -9869,7 +9869,10 @@ Plain_Scope;
          procedure Matched (Br : HBNF_IR.Node_Access; X : Positive) is
             N : constant Positive := Positive'Value (HBNF_IR.Text (Br, 1)) - Earlier;
          begin
-            if (Ast_On or else Is_Choice (R) or else Overlay_Of (Owner)) and then Natural (Alts.Length) >= N then
+            --  a branch that ends in `->>` has the choice of the tree it became
+            if (Ast_On or else Is_Choice (R) or else Overlay_Of (Owner)) and then Natural (Alts.Length) >= N
+              and then (Br.Kids (1).Kids.Is_Empty or else HBNF_IR.Op (Br.Kids (1).Kids.Last_Element) /= "tree")
+            then
                Append (Buf, Ind & Acc & "_alt = " & To_String (Alts (N)) & ";");
                Append (Buf, LF);
             end if;

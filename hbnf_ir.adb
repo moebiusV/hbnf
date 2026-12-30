@@ -1236,6 +1236,7 @@ package body HBNF_IR is
    is
       Phrase : constant Boolean := R.Whitespace /= Null_Unbounded_String;
       N      : constant Node_Access := Make ("seq");
+      Rewrites : constant Boolean := (for some X of R.Pattern => X.Kind = Block and then X.Op in B_Tree | B_Yield);
    begin
       for I in First .. Last loop
          if Els (I).Kind = Block and then Els (I).Op in B_Test | B_Not_Test then
@@ -1313,7 +1314,12 @@ package body HBNF_IR is
               Phrase and then E.Kind = Name and then not Core_Type (To_String (E.Name))
               --  a test or code of the author's after it asks where it began: nothing is taken back
               and then not (I < Last and then Els (I + 1).Kind = Block and then Els (I + 1).Op in B_Where | B_Bind_Code)
-              and then Skips_Itself (Rules, To_String (E.Name));
+              and then Skips_Itself (Rules, To_String (E.Name))
+              --  where a `->` or `->>` follows, only a list takes its skip back, as the rewrite's own path has it
+              and then (not Rewrites
+                        or else ((for some Q of Rules => To_String (Q.Name) = To_String (E.Name) and then Q.Pattern (1).Max /= 1)
+                                 and then not (I < Last and then Els (I + 1).Kind = Block
+                                               and then Els (I + 1).Op in B_As | B_Test | B_Not_Test | B_Num | B_Val_Test | B_Both)));
             Step   : Node_Access;
          begin
             if Phrase and then (Own or else not Blanks) then
@@ -1610,8 +1616,6 @@ package body HBNF_IR is
    begin
       if (for some E of Els =>
             (E.Kind = Alt and then E.Guard /= 0)
-            --  a rewritten alternative records its choice itself: these steps do not say that yet
-            or else (E.Kind = Block and then E.Op in B_Tree | B_Yield)
             or else (E.Kind /= Alt and then not Plain_Element (E)))
       then
          return null;

@@ -3039,7 +3039,9 @@ package body HBNF_Rust is
                declare
                   T : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qtag");
                begin
-                  if Tagged_Alt then
+                  --  a branch that ends in `->>` has the choice of the tree it became
+                  if Tagged_Alt and then (Item.Kids (1).Kids.Is_Empty or else HBNF_IR.Op (Item.Kids (1).Kids.Last_Element) /= "tree")
+                  then
                      HBNF_IR.Str (T, Acc);
                      HBNF_IR.Sym (T, HBNF_IR.Text (Item, 1));
                   end if;
