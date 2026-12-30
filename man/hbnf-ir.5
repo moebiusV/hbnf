@@ -129,6 +129,16 @@ hides the name kept as
 .I tag
 where the new text stands.
 .TP
+.BI "(tree " "part" "...)  (yield " "part" "...)"
+The rewrites
+.B \->>
+and
+.BR \-> :
+the rule's tree is the one it would make of the parts as text, or the rule yields that text.
+The parts are those of
+.BR reread .
+A grammar in which rewrites nest does not have these steps yet.
+.TP
 .BI "(where " "number code" ")"
 The grammar's
 .BR "%where { }" :

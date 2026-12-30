@@ -1156,6 +1156,8 @@ package body HBNF_IR is
    function Plain_Element (E : Element_Access) return Boolean is
      ((E.Kind in Literal | Name and then E.Min = 1 and then E.Max = 1)
       or else (E.Kind = Block and then E.Op in B_Bol | B_Eol | B_Where | B_Bind_Code | B_Reread)
+      --  a nested rewrite needs where its alternative began, which these steps do not say
+      or else (E.Kind = Block and then E.Op in B_Tree | B_Yield and then HBNF_Grammar.Nested_Rewrite_Rule = "")
       or else (E.Kind = Block and then E.Op in B_Test | B_Not_Test and then E.Path = Null_Unbounded_String
                and then To_String (E.Ctx) /= "hidden")
       or else (E.Kind = Block and then E.Op in B_Add | B_Remove and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
@@ -1167,11 +1169,9 @@ package body HBNF_IR is
                and then (for all X of E.Look => X.Kind in Literal | Name | HBNF_Grammar.Alt)));
 
    --  The steps of the elements First .. Last of Els, in rule R: literals and names, each once.
-   function Reread_Step (E : HBNF_Grammar.Element_Access) return Node_Access is
-      N : constant Node_Access := Make ("reread");
-      W : constant String := To_String (E.Path);    --  `tag.attr = tag2`
+   --  The parts of a template, as the kids of N.
+   procedure Add_Parts (N : Node_Access; E : HBNF_Grammar.Element_Access) is
    begin
-      Sym (N, (if E.Id = 1 then "restart" else "continue"));
       for P of E.Parts loop
          declare
             K : constant Node_Access :=
@@ -1192,6 +1192,21 @@ package body HBNF_IR is
             Add (N, K);
          end;
       end loop;
+   end Add_Parts;
+
+   function Template_Step (E : HBNF_Grammar.Element_Access) return Node_Access is
+      N : constant Node_Access := Make (if E.Op = B_Tree then "tree" else "yield");
+   begin
+      Add_Parts (N, E);
+      return N;
+   end Template_Step;
+
+   function Reread_Step (E : HBNF_Grammar.Element_Access) return Node_Access is
+      N : constant Node_Access := Make ("reread");
+      W : constant String := To_String (E.Path);    --  `tag.attr = tag2`
+   begin
+      Sym (N, (if E.Id = 1 then "restart" else "continue"));
+      Add_Parts (N, E);
       if W /= "" then
          declare
             Eq : constant Natural := Ada.Strings.Fixed.Index (W, "=");
@@ -1248,6 +1263,8 @@ package body HBNF_IR is
                Str (Step, To_String (Els (I).Code));
                Add (N, Step);
             end;
+         elsif Els (I).Kind = Block and then Els (I).Op in B_Tree | B_Yield then
+            Add (N, Template_Step (Els (I)));
          elsif Els (I).Kind = Block and then Els (I).Op = B_Reread then
             Add (N, Reread_Step (Els (I)));
          elsif Els (I).Kind = Block and then Els (I).Op = B_Bind then
@@ -1593,6 +1610,8 @@ package body HBNF_IR is
    begin
       if (for some E of Els =>
             (E.Kind = Alt and then E.Guard /= 0)
+            --  a rewritten alternative records its choice itself: these steps do not say that yet
+            or else (E.Kind = Block and then E.Op in B_Tree | B_Yield)
             or else (E.Kind /= Alt and then not Plain_Element (E)))
       then
          return null;

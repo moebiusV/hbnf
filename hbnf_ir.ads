@@ -216,6 +216,9 @@ package HBNF_IR is
    --  `=> template`, `=>> template`: (reread restart|continue PART... [(with TAG ATTR TAG2)] [(hiding TAG)])
    function Reread_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
 
+   --  `->> template` is (tree PART...), `-> template` (yield PART...), the parts as in a `reread`
+   function Template_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
+
    function Text (N : Node_Access; I : Positive) return String;
    function Has (N : Node_Access; S : String) return Boolean;
 

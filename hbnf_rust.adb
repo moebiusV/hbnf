@@ -1805,6 +1805,117 @@ package body HBNF_Rust is
       function Tag_Slice (Tag : String) return String is
         ("&full_[" & Tag_Var ("cp", Tag) & " .. " & Tag_Var ("cp", Tag) & " + " & Tag_Var ("cl", Tag) & "]");
 
+      --  `(tree ...)` and `(yield ...)`.  Kept: the tags the same sequence keeps with `as`; Keep: what a nested rewrite
+      --  records, "" where none nest.  `->>` makes the tree the rule would have made of the text; `->` makes the text the
+      --  member `str` of the node, the other members cleared (bytes above 127 stay as they are in the literals).
+      function Template_Node
+        (Step : HBNF_IR.Node_Access; Idx : Positive; Kept : String_Vectors.Vector; Dst, Keep : String) return HBNF_IR.Node_Access
+      is
+         RN    : constant String := To_String (Rules (Idx).Name);
+         Tree  : constant Boolean := HBNF_IR.Op (Step) = "tree";
+         Arrow : constant String := (if Tree then "->>" else "->");
+         Nests : constant Boolean := Keep /= "";
+         Parts : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qparts");
+         Resets : U;
+
+         function Lit (S : String) return String is
+            R : U;
+         begin
+            if Tree then
+               return Rust_Escape (S);
+            end if;
+            for C of S loop
+               if Character'Pos (C) > 127 then
+                  Append (R, C);
+               else
+                  Append (R, Rust_Escape ([1 => C]));
+               end if;
+            end loop;
+            return To_String (R);
+         end Lit;
+
+         procedure Need (Tag : String) is
+         begin
+            if not (for some K of Kept => To_String (K) = Tag) then
+               raise HBNF_Grammar.Parse_Error with
+                 "rule `" & RN & "` has a `" & Arrow & "` whose tag `" & Tag & "` is not kept by an `as` at the top level of "
+                 & "the same sequence (not inside a group, and not in a part shared with another alternative): the Rust "
+                 & "backend cannot read it here";
+            end if;
+         end Need;
+      begin
+         if Dst /= "r." or else Is_Hosted or else (Tree and then Length (HBNF_Grammar.Frame_Of (RN).Slots) > 0) then
+            raise HBNF_Grammar.Parse_Error with
+              (if Tree then "rule `" & RN & "` has a `->>` and its node is not a struct the Rust backend can rewrite: `->>` is "
+                 & "not built here for a list entry, a hosted parser or a rule with numeric parameters"
+               else "rule `" & RN & "` has a `->` and its node is not a struct the Rust backend can give a text: `->` is not "
+                 & "built here for a list entry or a hosted parser");
+         end if;
+         for N of Step.Kids loop
+            declare
+               Kind : constant String := HBNF_IR.Op (N);
+               W    : constant String := HBNF_IR.Text (N, 1);
+               Own  : constant Boolean := not Tree and then HBNF_IR.Has (N, "own-line");
+               Line : constant Boolean := not HBNF_IR.Has (N, "no-newline");
+               Ind  : constant String := (if Own then HBNF_IR.Text (N, 4) else "");
+               V    : HBNF_IR.Node_Access;
+            begin
+               if Kind = "text" then
+                  HBNF_IR.Add (Parts, Node_With ("qpush", Lit (W)));
+               elsif Kind = "param" and then not Tree then
+                  if Own then
+                     HBNF_IR.Add (Parts, Node_With ("qpush", Lit (Ind)));
+                  end if;
+                  V := HBNF_IR.Make ("qpushnum");
+                  HBNF_IR.Sym (V, HBNF_IR.Text (N, 2));
+                  HBNF_IR.Add (Parts, V);
+                  if Own and then Line then
+                     HBNF_IR.Add (Parts, Node_With ("qpush", Lit ([1 => ASCII.LF])));
+                  end if;
+               else
+                  Need (if Kind = "tag" then W else W & "." & HBNF_IR.Text (N, 2));
+                  if Own and then Nests then
+                     HBNF_IR.Add (Parts, Node_With ("qpushslice", "&p.cx_rw_ind(" & Tag_Var ("cp", W) & ", " & Tag_Var ("cl", W)
+                       & ", """ & Lit (Ind) & """, " & (if Line then "true" else "false") & ")"));
+                  elsif Own then
+                     V := HBNF_IR.Make ("qpushind");
+                     HBNF_IR.Str (V, Tag_Var ("cp", W));
+                     HBNF_IR.Str (V, Tag_Var ("cl", W));
+                     HBNF_IR.Str (V, Lit (Ind));
+                     HBNF_IR.Sym (V, (if Line then "true" else "false"));
+                     HBNF_IR.Add (Parts, V);
+                  elsif Nests then
+                     HBNF_IR.Add (Parts, Node_With ("qpushslice", "&p.cx_rw(" & Tag_Var ("cp", W) & ", " & Tag_Var ("cl", W) & ")"));
+                  else
+                     HBNF_IR.Add (Parts, Node_With ("qpushcap", Tag_Var ("cp", W), Tag_Var ("cl", W)));
+                  end if;
+               end if;
+            end;
+         end loop;
+         declare
+            V : constant HBNF_IR.Node_Access := HBNF_IR.Make (if not Tree then "qyield" elsif Nests then "qtreen" else "qtree");
+         begin
+            if Tree then
+               HBNF_IR.Sym (V, Img (Max_Tree_Depth));
+               HBNF_IR.Str (V, Rule_Fn (Rust_Snake (RN)));
+               HBNF_IR.Str (V, RN);
+               HBNF_IR.Add (V, Parts);
+               if Nests then
+                  HBNF_IR.Str (V, Keep);
+               end if;
+            else
+               for M of Analyze (Rules, Idx).Members loop
+                  if To_String (M.Name) /= "str" then
+                     Append (Resets, "r." & Rust_Field (To_String (M.Name)) & " = Default::default(); ");
+                  end if;
+               end loop;
+               HBNF_IR.Add (V, Parts);
+               HBNF_IR.Str (V, Keep & To_String (Resets) & "r." & Rust_Field ("str") & " = sb_;");
+            end if;
+            return V;
+         end;
+      end Template_Node;
+
       --  `(reread ...)`: the template as the parts put, one after the other, in the string `sb_`: a string as written, a tag as
       --  the text it kept, `tag.attr` as the fact the context `attr` holds for that text.  A function of a tag (`f(tag)`) is
       --  not generated here.
@@ -1940,177 +2051,10 @@ package body HBNF_Rust is
            ("{ let k_ = p.pos; p.pos = " & (if Alt_First = First then "rw_" & ASCII.EOT else "save") & ";"
             & (if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), Els (Alt_First)) then " p.skip_ws();" else "")
             & " let st_ = p.pos; p.pos = k_; p.cx_rw_put(st_, k_ - st_, &sb_); } ");
-         --  what a tag holds, as a template puts it
-         function Push_Tag (Tag : String) return HBNF_IR.Node_Access is
-           (if Nests then Node_With ("qpushslice", "&p.cx_rw(" & Tag_Var ("cp", Tag) & ", " & Tag_Var ("cl", Tag) & ")")
-            else Node_With ("qpushcap", Tag_Var ("cp", Tag), Tag_Var ("cl", Tag)));
 
          --  A rewrite's template (CONTEXTS.md section 30) as the parts put, one after the other, in the string `sb_`: a string
          --  as written, a tag as the text it kept, `tag.attr` as the fact the context `attr` holds for that text.  A function of
          --  a tag (`f(tag)`) is not generated here.
-         --  `->> template`: the tree of the rule is as if the template, parsed by the rule itself, had matched.
-         function Tree (E : Element_Access) return HBNF_IR.Node_Access is
-            V     : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qtree");
-            Parts : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qparts");
-            T     : constant String := To_String (E.Code);
-            Q     : Natural := T'First;
-            function Bound (Tag : String) return Boolean is
-              (for some I in First .. Last =>
-                 Els (I).Kind = Block and then Els (I).Op = B_As and then To_String (Els (I).Ctx) = Tag);
-         begin
-            if Dst /= "r." or else Is_Hosted or else Length (HBNF_Grammar.Frame_Of (RN).Slots) > 0 then
-               raise HBNF_Grammar.Parse_Error with
-                 "rule `" & RN & "` has a `->>` and its node is not a struct the Rust backend can "
-                 & "rewrite: `->>` is not built here for a list entry, a hosted parser or a rule "
-                 & "with numeric parameters";
-            end if;
-            while Q <= T'Last loop
-               if T (Q) in ' ' | ASCII.HT then
-                  Q := Q + 1;
-               elsif T (Q) = '"' then
-                  declare
-                     S : U;
-                  begin
-                     Q := Q + 1;
-                     while Q <= T'Last and then T (Q) /= '"' loop
-                        if T (Q) = '\' and then Q < T'Last then
-                           Q := Q + 1;
-                           case T (Q) is
-                              when 'n' => Append (S, ASCII.LF);
-                              when 't' => Append (S, ASCII.HT);
-                              when 'r' => Append (S, ASCII.CR);
-                              when '0' => Append (S, ASCII.NUL);
-                              when others => Append (S, T (Q));
-                           end case;
-                        else
-                           Append (S, T (Q));
-                        end if;
-                        Q := Q + 1;
-                     end loop;
-                     Q := Q + 1;
-                     HBNF_IR.Add (Parts, Node_With ("qpush", Rust_Escape (To_String (S))));
-                  end;
-               else
-                  declare
-                     S0 : constant Natural := Q;
-                  begin
-                     while Q <= T'Last and then T (Q) not in ' ' | ASCII.HT loop
-                        Q := Q + 1;
-                     end loop;
-                     declare
-                        Tag : constant String := T (S0 .. Q - 1);
-                     begin
-                        if not Bound (Tag) then
-                           raise HBNF_Grammar.Parse_Error with
-                             "rule `" & RN & "` has a `-> " & T & "` whose tag `" & Tag
-                             & "` is not kept by an `as` at the top level of the same sequence "
-                             & "(not inside a group, and not in a part shared with another alternative): "
-                             & "the Rust backend cannot read it here";
-                        end if;
-                        HBNF_IR.Add (Parts, Push_Tag (Tag));
-                     end;
-                  end;
-               end if;
-            end loop;
-            HBNF_IR.Sym (V, Img (Max_Tree_Depth));
-            HBNF_IR.Str (V, Rule_Fn (Rust_Snake (RN)));
-            HBNF_IR.Str (V, RN);
-            HBNF_IR.Add (V, Parts);
-            if not Nests then
-               return V;
-            end if;
-            declare
-               N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qtreen");
-            begin
-               HBNF_IR.Sym (N, Img (Max_Tree_Depth));
-               HBNF_IR.Str (N, Rule_Fn (Rust_Snake (RN)));
-               HBNF_IR.Str (N, RN);
-               HBNF_IR.Add (N, Parts);
-               HBNF_IR.Str (N, Keep_Rewrite);
-               return N;
-            end;
-         end Tree;
-
-         --  `-> template`: the rule yields the text of the template.  Nothing reads it: it is the member `str` of the node,
-         --  the other members cleared.  Bytes above 127 stay as they are in the literals, which are Rust `str`s.
-         function Yield (E : Element_Access) return HBNF_IR.Node_Access is
-            use type HBNF_Grammar.Part_Kind;
-            V      : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qyield");
-            Parts  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qparts");
-            Resets : U;
-            function Bound (Tag : String) return Boolean is
-              (for some I in First .. Last =>
-                 Els (I).Kind = Block and then Els (I).Op = B_As and then To_String (Els (I).Ctx) = Tag);
-            function Lit (S : String) return String is
-               R : U;
-            begin
-               for C of S loop
-                  if Character'Pos (C) > 127 then
-                     Append (R, C);
-                  else
-                     Append (R, Rust_Escape ([1 => C]));
-                  end if;
-               end loop;
-               return To_String (R);
-            end Lit;
-         begin
-            if Dst /= "r." or else Is_Hosted then
-               raise HBNF_Grammar.Parse_Error with
-                 "rule `" & RN & "` has a `->` and its node is not a struct the Rust backend can give a text: `->` is "
-                 & "not built here for a list entry or a hosted parser";
-            end if;
-            for Part of E.Parts loop
-               declare
-                  W : constant String := To_String (Part.Text);
-               begin
-                  if Part.Kind = HBNF_Grammar.Part_Lit then
-                     HBNF_IR.Add (Parts, Node_With ("qpush", Lit (W)));
-                  elsif Part.Kind = HBNF_Grammar.Part_Param then
-                     if Part.Standalone then
-                        HBNF_IR.Add (Parts, Node_With ("qpush", Lit (To_String (Part.Indent))));
-                     end if;
-                     declare
-                        N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qpushnum");
-                     begin
-                        HBNF_IR.Sym (N, To_String (Part.Arg));
-                        HBNF_IR.Add (Parts, N);
-                     end;
-                     if Part.Standalone and then Part.Newline then
-                        HBNF_IR.Add (Parts, Node_With ("qpush", Lit ([1 => ASCII.LF])));
-                     end if;
-                  elsif not Bound (W) then
-                     raise HBNF_Grammar.Parse_Error with
-                       "rule `" & RN & "` has a `->` whose tag `" & W & "` is not kept by an `as` at the top level of the "
-                       & "same sequence (not inside a group, and not in a part shared with another alternative): the Rust "
-                       & "backend cannot read it here";
-                  elsif Part.Standalone and then Nests then
-                     HBNF_IR.Add (Parts, Node_With ("qpushslice", "&p.cx_rw_ind(" & Tag_Var ("cp", W) & ", " & Tag_Var ("cl", W)
-                       & ", """ & Lit (To_String (Part.Indent)) & """, " & (if Part.Newline then "true" else "false") & ")"));
-                  elsif Part.Standalone then
-                     declare
-                        N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qpushind");
-                     begin
-                        HBNF_IR.Str (N, Tag_Var ("cp", W));
-                        HBNF_IR.Str (N, Tag_Var ("cl", W));
-                        HBNF_IR.Str (N, Lit (To_String (Part.Indent)));
-                        HBNF_IR.Sym (N, (if Part.Newline then "true" else "false"));
-                        HBNF_IR.Add (Parts, N);
-                     end;
-                  else
-                     HBNF_IR.Add (Parts, Push_Tag (W));
-                  end if;
-               end;
-            end loop;
-            for M of Analyze (Rules, Owner).Members loop
-               if To_String (M.Name) /= "str" then
-                  Append (Resets, "r." & Rust_Field (To_String (M.Name)) & " = Default::default(); ");
-               end if;
-            end loop;
-            HBNF_IR.Add (V, Parts);
-            HBNF_IR.Str (V, (if Nests then Keep_Rewrite else "") & To_String (Resets) & "r." & Rust_Field ("str") & " = sb_;");
-            return V;
-         end Yield;
-
          --  `%exit`: the names a `%scope` bound, each tested or given to the author's code.
          function Leave (E : Element_Access) return HBNF_IR.Node_Access is
             V      : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qexit");
@@ -2292,13 +2236,20 @@ package body HBNF_Rust is
                   end if;
                   return Node_With ("qswitchtag", Tag_Var ("cp", To_String (E.Ctx)), Tag_Var ("cl", To_String (E.Ctx)),
                                     Rust_Escape (Switch_Names));
-               when B_Tree =>
-                  return Tree (E);
-               when B_Yield =>
-                  return Yield (E);
                when B_Scope =>
                   Scopes := Scopes + 1;
                   return HBNF_IR.Make ("qscope");
+               when B_Tree | B_Yield =>
+                  declare
+                     Kept : String_Vectors.Vector;
+                  begin
+                     for I in First .. Last loop
+                        if Els (I).Kind = Block and then Els (I).Op = B_As then
+                           Kept.Append (Els (I).Ctx);
+                        end if;
+                     end loop;
+                     return Template_Node (HBNF_IR.Template_Step (E), Owner, Kept, Dst, (if Nests then Keep_Rewrite else ""));
+                  end;
                when B_Where | B_Bind_Code =>
                   return Code_Node (E.Op = B_Where, From (K), To_String (E.Code), RN);
                when B_Not | B_And =>
@@ -2888,7 +2839,7 @@ package body HBNF_Rust is
                      V : HBNF_IR.Node_Access;
                   begin
                      K := K + 1;
-                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "reread" then
+                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "reread" | "tree" | "yield" then
                         Base := K;
                         --  only a reference can be the white space rule: a lookahead has no skip before it either
                         Base_Blanks := Skips and then not Skip and then Op not in "not" | "ahead" | "bol" | "eol";
@@ -2919,6 +2870,17 @@ package body HBNF_Rust is
                      elsif Op in "where" | "do" then
                         V := Code_Node (Op = "where", From_Node (Skips and then not Base_Blanks, Base), HBNF_IR.Quoted_Text (Step),
                                         To_String (Rules (Idx).Name));
+                     elsif Op in "tree" | "yield" then
+                        declare
+                           Kept : String_Vectors.Vector;
+                        begin
+                           for S of Seq.Kids loop
+                              if HBNF_IR.Op (S) = "as" then
+                                 Kept.Append (To_Unbounded_String (HBNF_IR.Text (S, 1)));
+                              end if;
+                           end loop;
+                           V := Template_Node (Step, Idx, Kept, Dst, "");
+                        end;
                      elsif Op = "reread" then
                         V := Reread_Node (Step, Skips, To_String (Rules (Idx).Name));
                      elsif Op = "scope" then

@@ -6890,10 +6890,33 @@ package body HBNF_C is
          return To_String (R);
       end Template_Stmts;
 
+      --  The parts of a `reread`, `tree` or `yield` step, as the template code reads them.
+      function Parts_Of (Step : HBNF_IR.Node_Access) return HBNF_Grammar.Part_Vectors.Vector is
+         Parts : HBNF_Grammar.Part_Vectors.Vector;
+      begin
+         for N of Step.Kids loop
+            declare
+               Kind : constant String := HBNF_IR.Op (N);
+               Own  : constant Boolean := HBNF_IR.Has (N, "own-line");
+            begin
+               if Kind not in "with" | "hiding" then
+                  Parts.Append
+                    (HBNF_Grammar.Template_Part'
+                       (Kind => (if Kind = "text" then HBNF_Grammar.Part_Lit elsif Kind = "tag" then HBNF_Grammar.Part_Tag
+                                 elsif Kind = "fact" then HBNF_Grammar.Part_Fact
+                                 elsif Kind = "param" then HBNF_Grammar.Part_Param else HBNF_Grammar.Part_Call),
+                        Text => To_Unbounded_String (HBNF_IR.Text (N, 1)), Arg => To_Unbounded_String (HBNF_IR.Text (N, 2)),
+                        Indent => To_Unbounded_String (if Own then HBNF_IR.Text (N, 4) else ""),
+                        Standalone => Own, Newline => not HBNF_IR.Has (N, "no-newline"), Line => 0));
+               end if;
+            end;
+         end loop;
+         return Parts;
+      end Parts_Of;
+
       --  `=> template [with tag.attr = tag2]`, the IR's `(reread ...)`: the match is replaced by the template, and the parse
       --  starts again on the new text (hbnf_reread, and parse_text).  Span leaves the text matched in st_ and k_.
       procedure Put_Reread (Step : HBNF_IR.Node_Access; Rule_Name, Span, Tsid : String; Buf : in out U; Ind, Fail : String) is
-         Parts : HBNF_Grammar.Part_Vectors.Vector;
          Hide, Subst : U;
 
          function Span_Tag (Tag : String) return String is
@@ -6908,26 +6931,12 @@ package body HBNF_C is
             elsif HBNF_IR.Op (N) = "hiding" then
                Hide := To_Unbounded_String
                  (Ind & "  if (!hbnf_rr) hbnf_rr_hide (p->text + " & Span_Tag (HBNF_IR.Text (N, 1)) & ");" & LF);
-            else
-               declare
-                  Kind : constant String := HBNF_IR.Op (N);
-                  Own  : constant Boolean := HBNF_IR.Has (N, "own-line");
-               begin
-                  Parts.Append
-                    (HBNF_Grammar.Template_Part'
-                       (Kind => (if Kind = "text" then HBNF_Grammar.Part_Lit elsif Kind = "tag" then HBNF_Grammar.Part_Tag
-                                 elsif Kind = "fact" then HBNF_Grammar.Part_Fact
-                                 elsif Kind = "param" then HBNF_Grammar.Part_Param else HBNF_Grammar.Part_Call),
-                        Text => To_Unbounded_String (HBNF_IR.Text (N, 1)), Arg => To_Unbounded_String (HBNF_IR.Text (N, 2)),
-                        Indent => To_Unbounded_String (if Own then HBNF_IR.Text (N, 4) else ""),
-                        Standalone => Own, Newline => not HBNF_IR.Has (N, "no-newline"), Line => 0));
-               end;
             end if;
          end loop;
          Append (Buf, Ind & "{ " & Span & "hbnf_sb sb_ = { 0, 0, 0 };" & LF
            & Ind & "  if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)"
            & ") { fail(p, ""a rewrite that ends"", 0, p->text + st_, 0); " & Fail & " }" & LF
-           & Template_Stmts (Parts, Tsid, Ind) & To_String (Subst) & To_String (Hide)
+           & Template_Stmts (Parts_Of (Step), Tsid, Ind) & To_String (Subst) & To_String (Hide)
            & Ind & "  if (!hbnf_rr) hbnf_rr_len0 = p->len;" & LF
            & Ind & "  hbnf_reread (st_, k_, &sb_, """ & C_Escape (Rule_Name) & """, "
            & (if HBNF_IR.Text (Step, 1) = "restart" then "0" else "1") & ");  p->len = p->pos;   /* nothing more can match: "
@@ -6935,6 +6944,157 @@ package body HBNF_C is
               else "the rule that began here reads it again") & " */" & LF
            & Ind & "  " & Fail & " }" & LF);
       end Put_Reread;
+
+      --  `->> template`: the tree of the rule is as if the template, parsed by the rule itself,
+      --  had matched.  The input is not touched and the position stays after the pattern.  The
+      --  template is built as text (in the arena, so that the strings of a tree live as long as
+      --  the tree) and the node is cleared: a tree, the struct; a tape, back to where the rule
+      --  (or its alternative) began.  Then the rule reads the text into it.  A tape word is an
+      --  offset into the input, which a template's text is not in: while it is read (tape_ibase)
+      --  a text goes into the tape itself (runtime/hbnf_tape.h, HBNF_TAPE_INLINE).
+      procedure Put_Tree
+        (Template : HBNF_Grammar.Part_Vectors.Vector; Owner : Positive; Acc, Alt_Tape, Tsid, Span : String; Buf : in out U;
+         Ind, Fail : String)
+      is
+            RN : constant String := C_Name (To_String (Rules (Owner).Name));
+            Tape : constant Boolean := HBNF_Grammar.Layout = "tape";
+            Nested : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
+            Keep : constant String :=
+              (if Nested then "      hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF
+               else "");
+      begin
+            if (not Tape and then Acc /= "r.") or else (Tape and then Acc = "r.") then
+               raise HBNF_Grammar.Parse_Error with
+                 "rule `" & To_String (Rules (Owner).Name) & "` has a `->>` and its node is not a "
+                 & "node of the tree or an entry of the tape: `->>` is not built for a rule with an %emit "
+                 & "of its own, for `layout tailq` or for `layout rb`";
+            end if;
+            --  where rewrites nest, the text this one stands for is kept, for a `->>` around it
+            --  A template of literals and tags has a length known before it is made: it is made
+            --  once, in the arena, with no growing buffer to copy and give back.
+            if not Nested
+              and then (for all Part of Template =>
+                          Part.Kind in HBNF_Grammar.Part_Lit | HBNF_Grammar.Part_Tag
+                          and then not Part.Standalone)
+            then
+               declare
+                  Len, Copy : Unbounded_String;
+               begin
+                  for Part of Template loop
+                     declare
+                        W : constant String := To_String (Part.Text);
+                     begin
+                        if Part.Kind = HBNF_Grammar.Part_Tag then
+                           declare
+                              T : constant String := C_Ident_Lower (W) & "_" & Tsid;
+                           begin
+                              Append (Len, " + cl_" & T);
+                              Append (Copy, Ind & "    memcpy (w_, p->text + cp_" & T & ", cl_" & T
+                                & ");  w_ += cl_" & T & ";" & LF);
+                           end;
+                        else
+                           Append (Len, " + " & Img (W'Length));
+                           --  in pieces, so that no string literal is longer than a C compiler need take
+                           declare
+                              At_B : Natural := W'First;
+                           begin
+                              while At_B <= W'Last loop
+                                 declare
+                                    Last : constant Natural := Natural'Min (W'Last, At_B + 1023);
+                                 begin
+                                    Append (Copy, Ind & "    memcpy (w_, """ & C_Escape (W (At_B .. Last))
+                                      & """, " & Img (Last - At_B + 1) & ");  w_ += "
+                                      & Img (Last - At_B + 1) & ";" & LF);
+                                    At_B := Last + 1;
+                                 end;
+                              end loop;
+                           end;
+                        end if;
+                     end;
+                  end loop;
+                  Append (Buf, Ind & "{ struct { size_t n; } sb_ = { 0" & To_String (Len) & " };" & LF);
+                  Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1), *w_ = t_;"
+                    & LF);
+                  Append (Buf, To_String (Copy));
+                  Append (Buf, Ind & "    *w_ = 0;" & LF);
+               end;
+            else
+               Append (Buf, Ind & "{ " & (if Nested then Span else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
+               Append (Buf, LF);
+               Append (Buf, Template_Stmts (Template, Tsid, Ind, Rewritten => Nested));
+               Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);");
+               Append (Buf, LF);
+               Append (Buf, Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
+                 & Ind & "    t_[sb_.n] = 0;  free (sb_.s);");
+               Append (Buf, LF);
+            end if;
+            Append (Buf, Ind & "    sp_.text = t_;  sp_.len = sb_.n;  sp_.pos = 0;  sp_.err_pos = (size_t)-1;");
+            Append (Buf, LF);
+            Append (Buf, Ind & "    if (hbnf_td >= HBNF_MAX_TREE_DEPTH) { fail(p, ""a rewrite that ends"", 0, p->text + p->pos, 0); "
+              & Fail & " }");
+            Append (Buf, LF);
+            if Tape then
+               if Rule_Opens_Tape (Rules, Owner) then
+                  Append (Buf, Ind & "    if (p->quiet) tape_n = (*out);   /* back to the opener of the rule */");
+                  Append (Buf, LF);
+               elsif Alt_Tape /= "" then
+                  Append (Buf, Ind & "    tape_n = " & Alt_Tape & ";   /* back to where the alternative began */");
+                  Append (Buf, LF);
+               end if;
+            else
+               Append (Buf, Ind & "    memset (&r, 0, sizeof r);");
+               Append (Buf, LF);
+            end if;
+            Append (Buf, Ind & "    { int ok_;" & (if Tape then "  const char *ib_ = tape_ibase;  tape_ibase = t_;" else "")
+              & "  hbnf_td++;  ok_ = parse_rule_" & RN & " (&sp_, out) && sp_.pos == sp_.len;  hbnf_td--;"
+              & (if Tape then "  tape_ibase = ib_;" else ""));
+            Append (Buf, LF);
+            Append (Buf, Ind & "      if (!ok_) { fail(p, ""a tree that is as `" & RN & "`"", 0, p->text + p->pos, 0); " & Fail & " } }");
+            Append (Buf, LF);
+            Append (Buf, Keep);
+            if Tape then
+               --  the read of the template wrote the node, its closer too
+               Append (Buf, Ind & "    return true;");
+               Append (Buf, LF);
+            end if;
+            Append (Buf, Ind & "  }");
+            Append (Buf, LF);
+            Append (Buf, Ind & "}");
+            Append (Buf, LF);
+      end Put_Tree;
+
+      --  `-> template`: the rule yields the text of the template.  Nothing reads it: it is the member
+      --  `str` of the node, the other members cleared, and, where a tag stands over it, the text kept
+      --  over the span the rule matched.
+      procedure Put_Yield
+        (Template : HBNF_Grammar.Part_Vectors.Vector; Owner : Positive; Acc, Tsid, Span : String; Buf : in out U; Ind : String)
+      is
+            RN : constant String := C_Name (To_String (Rules (Owner).Name));
+            Nested : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
+            Info : constant Rule_Info := Analyze (Rules, Owner);
+      begin
+            if HBNF_Grammar.Layout = "tape" or else Acc /= "r." then
+               raise HBNF_Grammar.Parse_Error with
+                "rule `" & To_String (Rules (Owner).Name) & "` has a `->` and its node is not a node of "
+                 & "the tree: `->` is not built for `layout tape`, `layout tailq` or `layout rb`";
+            end if;
+            Append (Buf, Ind & "{ " & (if Nested then Span else "") & "hbnf_sb sb_ = { 0, 0, 0 };" & LF);
+            Append (Buf, Template_Stmts (Template, Tsid, Ind, Rewritten => Nested));
+            Append (Buf, Ind & "  { char *t_ = (char *)hbnf_alloc (sb_.n + 1);" & LF
+              & Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
+              & Ind & "    t_[sb_.n] = 0;  free (sb_.s);" & LF);
+            for M of Info.Members loop
+               if To_String (M.Name) /= "str" then
+                  Append (Buf, Ind & "    memset (&r." & C_Field (To_String (M.Name)) & ", 0, sizeof r."
+                    & C_Field (To_String (M.Name)) & ");" & LF);
+               end if;
+            end loop;
+            Append (Buf, Ind & "    r.str = " & (if Views_On then "hbnf_mkstr (t_, sb_.n)" else "t_") & ";" & LF);
+            if Nested then
+               Append (Buf, Ind & "    hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF);
+            end if;
+            Append (Buf, Ind & "  }" & LF & Ind & "}" & LF);
+      end Put_Yield;
 
       --  Emit matching + building for segment Els(First..Last), writing fields
       --  through the accessor Acc ("r." or "nn->").  On failure emits the
@@ -7479,151 +7639,10 @@ Plain_Scope;
                         when B_Reread =>
                            Put_Reread (HBNF_IR.Reread_Step (E), To_String (Rules (Owner).Name), Span_Of (Seg), Tsid, Buf, Ind, Fail);
                         when B_Tree =>
-                           --  `->> template`: the tree of the rule is as if the template, parsed by the rule itself,
-                           --  had matched.  The input is not touched and the position stays after the pattern.  The
-                           --  template is built as text (in the arena, so that the strings of a tree live as long as
-                           --  the tree) and the node is cleared: a tree, the struct; a tape, back to where the rule
-                           --  (or its alternative) began.  Then the rule reads the text into it.  A tape word is an
-                           --  offset into the input, which a template's text is not in: while it is read (tape_ibase)
-                           --  a text goes into the tape itself (runtime/hbnf_tape.h, HBNF_TAPE_INLINE).
-                           declare
-                              RN : constant String := C_Name (To_String (Rules (Owner).Name));
-                              Tape : constant Boolean := HBNF_Grammar.Layout = "tape";
-                              Nested : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
-                              Keep : constant String :=
-                                (if Nested then "      hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF
-                                 else "");
-                           begin
-                              if (not Tape and then Acc /= "r.") or else (Tape and then Acc = "r.") then
-                                 raise HBNF_Grammar.Parse_Error with
-                                   "rule `" & To_String (Rules (Owner).Name) & "` has a `->>` and its node is not a "
-                                   & "node of the tree or an entry of the tape: `->>` is not built for a rule with an %emit "
-                                   & "of its own, for `layout tailq` or for `layout rb`";
-                              end if;
-                              --  where rewrites nest, the text this one stands for is kept, for a `->>` around it
-                              --  A template of literals and tags has a length known before it is made: it is made
-                              --  once, in the arena, with no growing buffer to copy and give back.
-                              if not Nested
-                                and then (for all Part of E.Parts =>
-                                            Part.Kind in HBNF_Grammar.Part_Lit | HBNF_Grammar.Part_Tag
-                                            and then not Part.Standalone)
-                              then
-                                 declare
-                                    Len, Copy : Unbounded_String;
-                                 begin
-                                    for Part of E.Parts loop
-                                       declare
-                                          W : constant String := To_String (Part.Text);
-                                       begin
-                                          if Part.Kind = HBNF_Grammar.Part_Tag then
-                                             declare
-                                                T : constant String := C_Ident_Lower (W) & "_" & Tsid;
-                                             begin
-                                                Append (Len, " + cl_" & T);
-                                                Append (Copy, Ind & "    memcpy (w_, p->text + cp_" & T & ", cl_" & T
-                                                  & ");  w_ += cl_" & T & ";" & LF);
-                                             end;
-                                          else
-                                             Append (Len, " + " & Img (W'Length));
-                                             --  in pieces, so that no string literal is longer than a C compiler need take
-                                             declare
-                                                At_B : Natural := W'First;
-                                             begin
-                                                while At_B <= W'Last loop
-                                                   declare
-                                                      Last : constant Natural := Natural'Min (W'Last, At_B + 1023);
-                                                   begin
-                                                      Append (Copy, Ind & "    memcpy (w_, """ & C_Escape (W (At_B .. Last))
-                                                        & """, " & Img (Last - At_B + 1) & ");  w_ += "
-                                                        & Img (Last - At_B + 1) & ";" & LF);
-                                                      At_B := Last + 1;
-                                                   end;
-                                                end loop;
-                                             end;
-                                          end if;
-                                       end;
-                                    end loop;
-                                    Append (Buf, Ind & "{ struct { size_t n; } sb_ = { 0" & To_String (Len) & " };" & LF);
-                                    Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1), *w_ = t_;"
-                                      & LF);
-                                    Append (Buf, To_String (Copy));
-                                    Append (Buf, Ind & "    *w_ = 0;" & LF);
-                                 end;
-                              else
-                                 Append (Buf, Ind & "{ " & (if Nested then Span_Of ("save") else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
-                                 Append (Buf, LF);
-                                 Append (Buf, Template_Stmts (E.Parts, Tsid, Ind, Rewritten => Nested));
-                                 Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);");
-                                 Append (Buf, LF);
-                                 Append (Buf, Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
-                                   & Ind & "    t_[sb_.n] = 0;  free (sb_.s);");
-                                 Append (Buf, LF);
-                              end if;
-                              Append (Buf, Ind & "    sp_.text = t_;  sp_.len = sb_.n;  sp_.pos = 0;  sp_.err_pos = (size_t)-1;");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "    if (hbnf_td >= HBNF_MAX_TREE_DEPTH) { fail(p, ""a rewrite that ends"", 0, p->text + p->pos, 0); "
-                                & Fail & " }");
-                              Append (Buf, LF);
-                              if Tape then
-                                 if Rule_Opens_Tape (Rules, Owner) then
-                                    Append (Buf, Ind & "    if (p->quiet) tape_n = (*out);   /* back to the opener of the rule */");
-                                    Append (Buf, LF);
-                                 elsif Alt_Tape /= "" then
-                                    Append (Buf, Ind & "    tape_n = " & Alt_Tape & ";   /* back to where the alternative began */");
-                                    Append (Buf, LF);
-                                 end if;
-                              else
-                                 Append (Buf, Ind & "    memset (&r, 0, sizeof r);");
-                                 Append (Buf, LF);
-                              end if;
-                              Append (Buf, Ind & "    { int ok_;" & (if Tape then "  const char *ib_ = tape_ibase;  tape_ibase = t_;" else "")
-                                & "  hbnf_td++;  ok_ = parse_rule_" & RN & " (&sp_, out) && sp_.pos == sp_.len;  hbnf_td--;"
-                                & (if Tape then "  tape_ibase = ib_;" else ""));
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "      if (!ok_) { fail(p, ""a tree that is as `" & RN & "`"", 0, p->text + p->pos, 0); " & Fail & " } }");
-                              Append (Buf, LF);
-                              Append (Buf, Keep);
-                              if Tape then
-                                 --  the read of the template wrote the node, its closer too
-                                 Append (Buf, Ind & "    return true;");
-                                 Append (Buf, LF);
-                              end if;
-                              Append (Buf, Ind & "  }");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "}");
-                              Append (Buf, LF);
-                           end;
+                           Put_Tree (HBNF_Grammar.Part_Vectors.Vector (E.Parts), Owner, Acc, Alt_Tape, Tsid, Span_Of ("save"), Buf, Ind,
+                                     Fail);
                         when B_Yield =>
-                           --  `-> template`: the rule yields the text of the template.  Nothing reads it: it is the member
-                           --  `str` of the node, the other members cleared, and, where a tag stands over it, the text kept
-                           --  over the span the rule matched.
-                           declare
-                              RN : constant String := C_Name (To_String (Rules (Owner).Name));
-                              Nested : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
-                              Info : constant Rule_Info := Analyze (Rules, Owner);
-                           begin
-                              if HBNF_Grammar.Layout = "tape" or else Acc /= "r." then
-                                 raise HBNF_Grammar.Parse_Error with
-                                  "rule `" & To_String (Rules (Owner).Name) & "` has a `->` and its node is not a node of "
-                                   & "the tree: `->` is not built for `layout tape`, `layout tailq` or `layout rb`";
-                              end if;
-                              Append (Buf, Ind & "{ " & (if Nested then Span_Of ("save") else "") & "hbnf_sb sb_ = { 0, 0, 0 };" & LF);
-                              Append (Buf, Template_Stmts (E.Parts, Tsid, Ind, Rewritten => Nested));
-                              Append (Buf, Ind & "  { char *t_ = (char *)hbnf_alloc (sb_.n + 1);" & LF
-                                & Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
-                                & Ind & "    t_[sb_.n] = 0;  free (sb_.s);" & LF);
-                              for M of Info.Members loop
-                                 if To_String (M.Name) /= "str" then
-                                    Append (Buf, Ind & "    memset (&r." & C_Field (To_String (M.Name)) & ", 0, sizeof r."
-                                      & C_Field (To_String (M.Name)) & ");" & LF);
-                                 end if;
-                              end loop;
-                              Append (Buf, Ind & "    r.str = " & (if Views_On then "hbnf_mkstr (t_, sb_.n)" else "t_") & ";" & LF);
-                              if Nested then
-                                 Append (Buf, Ind & "    hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF);
-                              end if;
-                              Append (Buf, Ind & "  }" & LF & Ind & "}" & LF);
-                           end;
+                           Put_Yield (E.Parts, Owner, Acc, Tsid, Span_Of ("save"), Buf, Ind);
                         when B_Switch =>
                            if E.Path = Null_Unbounded_String then
                               Append (Buf, Ind & "hbnf_push(p, "
@@ -9683,6 +9702,10 @@ Plain_Scope;
                   end;
                elsif HBNF_IR.Op (Step) = "reread" then
                   Put_Reread (Step, To_String (Rules (Idx).Name), Span_Of (Seg), Tsid, Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) = "tree" then
+                  Put_Tree (Parts_Of (Step), Idx, Acc, "", Tsid, "", Buf, Ind, Fail);   --  no nested rewrite comes this way
+               elsif HBNF_IR.Op (Step) = "yield" then
+                  Put_Yield (Parts_Of (Step), Idx, Acc, Tsid, "", Buf, Ind);
                elsif HBNF_IR.Op (Step) = "do" then
                   Put_Code (Natural'Value (HBNF_IR.Text (Step, 1)), Span_Of (Seg), Acc, Buf, Ind);
                elsif HBNF_IR.Op (Step) = "where" then
