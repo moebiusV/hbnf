@@ -1169,8 +1169,8 @@ package body HBNF_IR is
                and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0
                and then (E.Op /= B_Fact or else HBNF_Grammar.Up_Level (To_String (E.Code)) < 0))
       or else (E.Kind = Block and then E.Op = B_Scope and then E.Path = Null_Unbounded_String)
-      or else (E.Kind = Block and then E.Op = B_As and then E.Id /= 1 and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
-      or else (E.Kind = Block and then E.Op = B_Same and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
+      or else (E.Kind = Block and then E.Op = B_As and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
+      or else (E.Kind = Block and then E.Op in B_Same | B_Spaces | B_Guard | B_Col | B_Num | B_Col_Test)
       or else (E.Kind = Block and then E.Op in B_Not | B_And
                and then (for all X of E.Look => X.Kind in Literal | Name | HBNF_Grammar.Alt)));
 
@@ -1205,6 +1205,14 @@ package body HBNF_IR is
       Str (N, To_String (if E.Op = B_Val_Test then E.Path else E.Code));
       return N;
    end Fact_Step;
+
+   function Frame_Step (E : HBNF_Grammar.Element_Access) return Node_Access is
+      N : constant Node_Access := Make (case E.Op is when B_Spaces => "spaces", when B_Guard => "guard", when B_Col => "column",
+                                                     when B_Num => "number", when others => "column-test");
+   begin
+      Str (N, To_String (if E.Op = B_Col_Test then E.Path else E.Ctx));
+      return N;
+   end Frame_Step;
 
    --  The parts of a template, as the kids of N.
    procedure Add_Parts (N : Node_Access; E : HBNF_Grammar.Element_Access) is
@@ -1306,6 +1314,8 @@ package body HBNF_IR is
             end;
          elsif Els (I).Kind = Block and then Els (I).Op in B_Fact | B_Fact_Inc | B_Fact_Test | B_Val_Test then
             Add (N, Fact_Step (Els (I)));
+         elsif Els (I).Kind = Block and then Els (I).Op in B_Spaces | B_Guard | B_Col | B_Num | B_Col_Test then
+            Add (N, Frame_Step (Els (I)));
          elsif Els (I).Kind = Block and then Els (I).Op = B_Any_Order then
             declare
                Mark : constant Element_Access := Els (I);
@@ -1345,6 +1355,9 @@ package body HBNF_IR is
                Step : constant Node_Access := Make ("as");
             begin
                Sym (Step, To_String (Els (I).Ctx));
+               if Els (I).Id = 1 then
+                  Sym (Step, "shared");   --  a rule below reads it too: it goes in the frame
+               end if;
                Add (N, Step);
             end;
          elsif Els (I).Kind = Block and then Els (I).Op = B_Same then
@@ -1356,6 +1369,9 @@ package body HBNF_IR is
                   Add (N, Make ("skip"));
                end if;
                Sym (Step, To_String (Els (I).Ctx));
+               if HBNF_Grammar.Up_Level (To_String (Els (I).Ctx)) >= 0 then
+                  Sym (Step, "up");   --  a rule above kept it
+               end if;
                if Els (I).Path /= Null_Unbounded_String then
                   Sym (Step, "front");
                   Str (Step, To_String (Els (I).Path));
@@ -1378,7 +1394,7 @@ package body HBNF_IR is
               Phrase and then E.Kind = Name and then not Core_Type (To_String (E.Name))
               --  a test or code of the author's after it asks where it began: nothing is taken back
               and then not (I < Last and then Els (I + 1).Kind = Block
-                            and then Els (I + 1).Op in B_Where | B_Bind_Code | B_Val_Test)
+                            and then Els (I + 1).Op in B_Where | B_Bind_Code | B_Val_Test | B_Num)
               and then Skips_Itself (Rules, To_String (E.Name))
               --  where a `->` or `->>` follows, only a list takes its skip back, as the rewrite's own path has it
               and then (not Rewrites

@@ -180,6 +180,22 @@ or compared with
 .BR "x where (v <= 65535)" :
 the number the step before matched, and the column it began in, tested.
 .TP
+.BI "(spaces " count ")  (guard " condition ")  (column " name ")  (number " name ")  (column-test " condition ")"
+What a rule with numbers in its frame does: exactly
+.I count
+spaces; the clause applies only if
+.I condition
+holds; the column, or the number the step before matched, is put under
+.IR name ;
+the column is tested.
+An
+.B as
+marked
+.B shared
+is read by a rule below as well, and a same-as marked
+.B up
+reads what a rule above kept.
+.TP
 .BI "(where " "number code" ")"
 The grammar's
 .BR "%where { }" :

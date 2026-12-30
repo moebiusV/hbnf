@@ -1966,6 +1966,35 @@ package body HBNF_Rust is
          return V;
       end Any_Order_Node;
 
+      --  A capture that crosses rules is kept in the frame: its offset ('p') and length ('l').
+      function Up_Slot (RN, Tag : String; Part : Character) return String is
+        ("p.fs[p.fb + " & Img (Natural'Max (0, HBNF_Grammar.Slot_Of (RN, HBNF_Grammar.Up_Slot_Of (Tag, Part)))) & "]");
+
+      --  `(spaces ...)`, `(guard ...)`, `(column ...)`, `(number ...)` (Base: the step the number was) and `(column-test ...)`.
+      function Frame_Node (Step : HBNF_IR.Node_Access; RN : String; Base : Natural) return HBNF_IR.Node_Access is
+         Kind : constant String := HBNF_IR.Op (Step);
+         T    : constant String := HBNF_IR.Text (Step, 1);
+         function Slot return String is (Img (Natural'Max (0, HBNF_Grammar.Slot_Of (RN, T))));
+      begin
+         if Kind = "guard" then
+            --  the clause of a rule with numeric parameters applies
+            return Node_With ("qguarded", One_Line (HBNF_Grammar.Render_Guard (T, Guard_Slot'Access, "&&", "||", "!", "==", ">=", "<=")));
+         elsif Kind = "spaces" then
+            return Node_With ("qspaces", One_Line (Frame_Expr (RN, T)));
+         elsif Kind = "column" then
+            return Node_With ("qcol", Slot);
+         elsif Kind = "column-test" then
+            return Node_With ("qcoltest", One_Line (HBNF_Grammar.Col_Condition_Text (T, "rust")), One_Line (T));
+         end if;
+         declare
+            V : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qnum");
+         begin
+            HBNF_IR.Sym (V, Img (Base));
+            HBNF_IR.Str (V, Slot);
+            return V;
+         end;
+      end Frame_Node;
+
       --  `(fact ...)`, `(fact-inc ...)`, `(fact-test ...)` (RN: the rule, named when the test fails) and `(value-test ...)`
       --  (From: where the text tested began).
       function Fact_Node (Step, From : HBNF_IR.Node_Access; RN : String) return HBNF_IR.Node_Access is
@@ -2094,8 +2123,7 @@ package body HBNF_Rust is
          --  Where a tag's text is kept: the run's own variables (the mark takes the run's number).
          --  A capture read through the frame (`$K^`): the number of the frame.
          function Up_Slot_Img (E : Element_Access; Part : Character) return String is
-           ("p.fs[p.fb + " & Img (Natural'Max (0, HBNF_Grammar.Slot_Of
-              (RN, HBNF_Grammar.Up_Slot_Of (To_String (E.Ctx), Part)))) & "]");
+           (Up_Slot (RN, To_String (E.Ctx), Part));
          function Cap (Pfx : String; E : Element_Access) return String is
            (if HBNF_Grammar.Up_Level (To_String (E.Ctx)) >= 0
             then "(" & Up_Slot_Img (E, (if Pfx = "cp" then 'p' else 'l')) & " as usize)"
@@ -2200,12 +2228,8 @@ package body HBNF_Rust is
                                       else HBNF_IR.Make ("qnoup")));
                      return V;
                   end;
-               when B_Guard =>
-                  --  the clause of a rule with numeric parameters applies
-                  return Node_With ("qguarded", One_Line (HBNF_Grammar.Render_Guard
-                    (To_String (E.Ctx), Guard_Slot'Access, "&&", "||", "!", "==", ">=", "<=")));
-               when B_Spaces =>
-                  return Node_With ("qspaces", One_Line (Frame_Expr (RN, To_String (E.Ctx))));
+               when B_Guard | B_Spaces =>
+                  return Frame_Node (HBNF_IR.Frame_Step (E), RN, 0);
                when B_Bol =>
                   return HBNF_IR.Make ("qbol");
                when B_Grammar_Is =>
@@ -2232,19 +2256,10 @@ package body HBNF_Rust is
                   end;
                when B_Eol =>
                   return HBNF_IR.Make ("qeol");
-               when B_Col_Test =>
-                  return Node_With ("qcoltest", One_Line (HBNF_Grammar.Col_Condition_Text (To_String (E.Path), "rust")),
-                                    One_Line (To_String (E.Path)));
-               when B_Col =>
-                  return Node_With ("qcol", Slot_Img (To_String (E.Ctx)));
+               when B_Col_Test | B_Col =>
+                  return Frame_Node (HBNF_IR.Frame_Step (E), RN, 0);
                when B_Num =>
-                  declare
-                     V : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qnum");
-                  begin
-                     HBNF_IR.Sym (V, Img (Base_Of (K)));
-                     HBNF_IR.Str (V, Slot_Img (To_String (E.Ctx)));
-                     return V;
-                  end;
+                  return Frame_Node (HBNF_IR.Frame_Step (E), RN, Base_Of (K));
                when B_Val_Test =>
                   return Fact_Node (HBNF_IR.Fact_Step (E), From (K), RN);
                when B_Both =>
@@ -2836,7 +2851,11 @@ package body HBNF_Rust is
 
       begin
          for Step of Seq.Kids loop
-            if HBNF_IR.Op (Step) = "as" then
+            --  one a rule below reads is kept in the frame only, unless this sequence reads it too
+            if HBNF_IR.Op (Step) = "as"
+              and then (not HBNF_IR.Has (Step, "shared")
+                        or else (for some S of Seq.Kids => HBNF_IR.Op (S) = "same" and then HBNF_IR.Text (S, 1) = HBNF_IR.Text (Step, 1)))
+            then
                HBNF_IR.Add (Into, Node_With ("qdecl", Rust_Snake (HBNF_IR.Text (Step, 1))));
             end if;
          end loop;
@@ -2863,7 +2882,7 @@ package body HBNF_Rust is
                      V : HBNF_IR.Node_Access;
                   begin
                      K := K + 1;
-                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "reread" | "tree" | "yield" | "value-test" then
+                     if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "reread" | "tree" | "yield" | "value-test" | "number" | "spaces" | "guard" | "column" | "column-test" then
                         Base := K;
                         --  only a reference can be the white space rule: a lookahead has no skip before it either
                         Base_Blanks := Skips and then not Skip and then Op not in "not" | "ahead" | "bol" | "eol";
@@ -2874,7 +2893,7 @@ package body HBNF_Rust is
                               Nxt := Nxt + 1;
                            end if;
                            Mark := Nxt <= Seq.Kids.Last_Index
-                             and then HBNF_IR.Op (Seq.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "value-test";
+                             and then HBNF_IR.Op (Seq.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "value-test" | "number";
                         end;
                      end if;
                      Skip := False;
@@ -2896,6 +2915,10 @@ package body HBNF_Rust is
                                         To_String (Rules (Idx).Name));
                      elsif Op in "fact" | "fact-inc" | "fact-test" then
                         V := Fact_Node (Step, HBNF_IR.Make ("qnothing"), To_String (Rules (Idx).Name));
+                     elsif Op in "spaces" | "guard" | "column" | "column-test" then
+                        V := Frame_Node (Step, To_String (Rules (Idx).Name), 0);
+                     elsif Op = "number" then
+                        V := Frame_Node (Step, To_String (Rules (Idx).Name), Base);
                      elsif Op = "value-test" then
                         V := Fact_Node (Step, From_Node (Skips and then not Base_Blanks, Base), To_String (Rules (Idx).Name));
                      elsif Op = "any-order" then
@@ -2951,6 +2974,18 @@ package body HBNF_Rust is
                         HBNF_IR.Add (V, From_Node (Skips and then not Base_Blanks, Base));
                         HBNF_IR.Add (V, Node_With ("qwant", (if Op = "in-ctx" then "!" else ""), Ctx_Const (HBNF_IR.Text (Step, 1)),
                                                    (if Op = "in-ctx" then "in `" else "not in `"), HBNF_IR.Text (Step, 1)));
+                     elsif Op = "as" and then HBNF_IR.Has (Step, "shared") then
+                        declare
+                           Tag : constant String := HBNF_IR.Text (Step, 1);
+                           Local : constant Boolean :=
+                             (for some S of Seq.Kids => HBNF_IR.Op (S) = "same" and then HBNF_IR.Text (S, 1) = Tag);
+                        begin
+                           V := HBNF_IR.Make ("qkeep");
+                           HBNF_IR.Add (V, From_Node (Skips and then not Base_Blanks, Base));
+                           HBNF_IR.Add (V, (if Local then Node_With ("qlocalvar", Rust_Snake (Tag)) else HBNF_IR.Make ("qnolocalvar")));
+                           HBNF_IR.Add (V, Node_With ("qup", Up_Slot (To_String (Rules (Idx).Name), Tag, 'p'),
+                                                      Up_Slot (To_String (Rules (Idx).Name), Tag, 'l')));
+                        end;
                      elsif Op = "as" then
                         V := HBNF_IR.Make ("qas");
                         HBNF_IR.Add (V, From_Node (Skips and then not Base_Blanks, Base));
@@ -2976,8 +3011,12 @@ package body HBNF_Rust is
                      elsif Op = "same" then
                         declare
                            Tag : constant String := HBNF_IR.Text (Step, 1);
+                           RN  : constant String := To_String (Rules (Idx).Name);
                         begin
-                           V := Same_Step ("cp_" & Rust_Snake (Tag) & "_" & ASCII.EOT, "cl_" & Rust_Snake (Tag) & "_" & ASCII.EOT,
+                           V := Same_Step ((if HBNF_IR.Has (Step, "up") then "(" & Up_Slot (RN, Tag, 'p') & " as usize)"
+                                            else Tag_Var ("cp", Tag)),
+                                           (if HBNF_IR.Has (Step, "up") then "(" & Up_Slot (RN, Tag, 'l') & " as usize)"
+                                            else Tag_Var ("cl", Tag)),
                                            Tag, HBNF_IR.Word_After (Step, "front"), HBNF_IR.Has (Step, "word"), HBNF_IR.Has (Step, "nocase"));
                         end;
                      else

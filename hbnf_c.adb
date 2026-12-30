@@ -7189,6 +7189,41 @@ package body HBNF_C is
          end;
       end Put_Fact;
 
+      --  The IR's `spaces`, `guard`, `column`, `number` and `column-test`: what a rule with numbers in its frame does.  Span leaves
+      --  the text of the number in st_ and k_.
+      procedure Put_Frame (Step : HBNF_IR.Node_Access; Rule_Name, Span : String; Buf : in out U; Ind, Fail : String) is
+         Kind : constant String := HBNF_IR.Op (Step);
+         T    : constant String := HBNF_IR.Text (Step, 1);
+         Column : constant String :=
+           "{ size_t b_ = p->pos; long c_ = 0; while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
+           & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } ";
+         function Slot return String is ("HF(" & Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of (Rule_Name, T))) & ")");
+      begin
+         if Kind = "guard" then
+            --  the clause of a rule with numeric parameters applies
+            Append (Buf, Ind & "if (!" & HBNF_Grammar.Render_Guard (T, Guard_Slot'Access, "&&", "||", "!", "==", ">=", "<=")
+              & ") { fail(p, ""a number the rule takes"", 0, p->text + p->pos, 0); " & Fail & " }" & LF);
+         elsif Kind = "spaces" then
+            Append (Buf, Ind & "{ long n_ = " & Frame_Expr (Rule_Name, T)
+              & "; long i_ = 0; while (i_ < n_ && p->pos + (size_t)i_ < p->len && p->text[p->pos + (size_t)i_] == ' ') i_++;"
+              & " if (i_ != n_) { fail(p, ""the indentation"", 0, p->text + p->pos, 0); " & Fail & " } p->pos += (size_t)n_; }"
+              & LF);
+         elsif Kind = "column" then
+            --  the code points since the line began
+            Append (Buf, Ind & Column & Slot & " = c_; }" & LF);
+         elsif Kind = "column-test" then
+            Append (Buf, Ind & Column & "if (!(" & HBNF_Grammar.Col_Condition_Text (T, "c") & ")) { fail(p, ""a column where `" & T
+              & "`"", 0, p->text + p->pos, 0); " & Fail & " } }" & LF);
+         else
+            Append (Buf, Ind & "{ " & Span & "long v_ = 0; size_t q_; for (q_ = st_; q_ < k_; q_++) v_ = v_ * 10 + (p->text[q_] - '0'); "
+              & Slot & " = v_; }" & LF);
+         end if;
+      end Put_Frame;
+
+      --  A capture that crosses rules is kept in the frame: its offset ('p') and length ('l').
+      function Up_Slot (Rule_Name, Tag : String; Part : Character) return String is
+        ("HF(" & Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of (Rule_Name, HBNF_Grammar.Up_Slot_Of (Tag, Part)))) & ")");
+
       --  Emit matching + building for segment Els(First..Last), writing fields
       --  through the accessor Acc ("r." or "nn->").  On failure emits the
       --  `Fail` statement ("goto ..." or "p->pos = save; return false;").
@@ -7344,10 +7379,7 @@ package body HBNF_C is
 
          --  A capture read through the frame (`$K^`, ABNF.md): its offset and length.
          function Up_Slot_Img (E : Element_Access; Part : Character) return String is
-           ("HF(" & Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of
-              (To_String (Rules (Owner).Name),
-               HBNF_Grammar.Up_Slot_Of (To_String (E.Ctx), Part))))
-            & ")");
+           (Up_Slot (To_String (Rules (Owner).Name), To_String (E.Ctx), Part));
          function Local_Reader (Tag : String) return Boolean is
            (Tag_Sid /= Null_Unbounded_String          --  the sequence is taken in pieces: a later one may read it
             or else (for some I in First .. Last =>
@@ -7857,24 +7889,8 @@ Plain_Scope;
                               Append (Buf, Ind & "}");
                               Append (Buf, LF);
                            end if;
-                        when B_Guard =>
-                           --  the clause of a rule with numeric parameters applies
-                           Append (Buf, Ind & "if (!" & HBNF_Grammar.Render_Guard
-                             (To_String (E.Ctx), Guard_Slot'Access,
-                              "&&", "||", "!", "==", ">=", "<=")
-                             & ") { fail(p, ""a number the rule takes"", 0, p->text + p->pos, 0); "
-                             & Fail & " }");
-                           Append (Buf, LF);
-                        when B_Spaces =>
-                           --  exactly that many spaces
-                           Append (Buf, Ind & "{ long n_ = "
-                             & Frame_Expr (To_String (Rules (Owner).Name),
-                                           To_String (E.Ctx))
-                             & "; long i_ = 0; while (i_ < n_ && p->pos + (size_t)i_ < p->len"
-                             & " && p->text[p->pos + (size_t)i_] == ' ') i_++;"
-                             & " if (i_ != n_) { fail(p, ""the indentation"", 0, p->text + p->pos, 0); "
-                             & Fail & " } p->pos += (size_t)n_; }");
-                           Append (Buf, LF);
+                        when B_Guard | B_Spaces =>
+                           Put_Frame (HBNF_IR.Frame_Step (E), To_String (Rules (Owner).Name), "", Buf, Ind, Fail);
                         when B_Bol =>
                            --  the position is the start of a line; nothing is consumed
                            --  a grammar that rewrites its text asks where the place stood in the text the user wrote (a directive that a macro
@@ -7917,32 +7933,11 @@ Plain_Scope;
                              & "{ fail(p, ""the end of a line"", 0, p->text + p->pos, 0); "
                              & Fail & " }");
                            Append (Buf, LF);
-                        when B_Col_Test =>
-                           --  `x where (col = 6)`: a test of the column at this position
-                           Append (Buf, Ind & "{ size_t b_ = p->pos; long c_ = 0; "
-                             & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
-                             & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } "
-                             & "if (!(" & To_String (E.Code) & ")) { fail(p, ""a column where `"
-                             & To_String (E.Path) & "`"", 0, p->text + p->pos, 0); " & Fail & " } }");
-                           Append (Buf, LF);
-                        when B_Col =>
-                           --  the column: the code points since the line began
-                           Append (Buf, Ind & "{ size_t b_ = p->pos; long c_ = 0; "
-                             & "while (b_ > 0 && p->text[b_ - 1] != '\n' && p->text[b_ - 1] != '\r') "
-                             & "{ b_--; if ((p->text[b_] & 0xC0) != 0x80) c_++; } HF("
-                             & Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of
-                                 (To_String (Rules (Owner).Name), To_String (E.Ctx))))
-                             & ") = c_; }");
-                           Append (Buf, LF);
+                        when B_Col_Test | B_Col =>
+                           Put_Frame (HBNF_IR.Frame_Step (E), To_String (Rules (Owner).Name), "", Buf, Ind, Fail);
                         when B_Num =>
-                           --  the number the element before matched
-                           Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_"
-                             & Ctx_Img (Base_Of (K))) & "long v_ = 0; size_t q_; "
-                             & "for (q_ = st_; q_ < k_; q_++) v_ = v_ * 10 + (p->text[q_] - '0'); HF("
-                             & Ctx_Img (Natural'Max (0, HBNF_Grammar.Slot_Of
-                                 (To_String (Rules (Owner).Name), To_String (E.Ctx))))
-                             & ") = v_; }");
-                           Append (Buf, LF);
+                           Put_Frame (HBNF_IR.Frame_Step (E), To_String (Rules (Owner).Name),
+                                      Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), Buf, Ind, Fail);
                         when B_Val_Test =>
                            Put_Fact (HBNF_IR.Fact_Step (E), Tsid, To_String (Rules (Owner).Name),
                                      Span_Of ("es" & Sid & "_" & Ctx_Img (Base_Of (K))), Buf, Ind, Fail);
@@ -9622,7 +9617,12 @@ Plain_Scope;
       begin
          Ctx_Seq := Ctx_Seq + 1;
          for S of Node.Kids loop
-            if HBNF_IR.Op (S) = "as" then
+            --  one a rule below reads is kept in the frame only, unless this sequence reads it too
+            if HBNF_IR.Op (S) = "as"
+              and then (not HBNF_IR.Has (S, "shared") or else Tag_Sid /= Null_Unbounded_String
+                        or else (for some R of Node.Kids => HBNF_IR.Op (R) = "same"
+                                 and then HBNF_IR.Text (R, 1) = HBNF_IR.Text (S, 1)))
+            then
                declare
                   T : constant String := C_Ident_Lower (HBNF_IR.Text (S, 1)) & "_" & Tsid;
                begin
@@ -9647,7 +9647,7 @@ Plain_Scope;
                   Append (Buf, LF);
                   Pend := Null_Unbounded_String;
                end if;
-               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" | "value-test" then
+               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" | "value-test" | "number" | "spaces" | "guard" | "column" | "column-test" then
                   Base := K;
                   --  an `as` or a test of a context after this step asks where it began
                   declare
@@ -9656,7 +9656,7 @@ Plain_Scope;
                      if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) = "skip" then
                         Nxt := Nxt + 1;
                      end if;
-                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "value-test" then
+                     if Nxt <= Node.Kids.Last_Index and then HBNF_IR.Op (Node.Kids (Nxt)) in "as" | "in-ctx" | "not-in-ctx" | "value-test" | "number" then
                         Append (Buf, Ind & "size_t __attribute__((unused)) es" & Sid & "_" & Ctx_Img (K) & ";  es" & Sid & "_"
                           & Ctx_Img (K) & " = p->pos;");
                         Append (Buf, LF);
@@ -9705,6 +9705,10 @@ Plain_Scope;
                   Put_Reread (Step, To_String (Rules (Idx).Name), Span_Of (Seg), Tsid, Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) in "fact" | "fact-inc" | "fact-test" then
                   Put_Fact (Step, Tsid, To_String (Rules (Idx).Name), "", Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) in "spaces" | "guard" | "column" | "column-test" then
+                  Put_Frame (Step, To_String (Rules (Idx).Name), "", Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) = "number" then
+                  Put_Frame (Step, To_String (Rules (Idx).Name), Span_Of ("es" & Sid & "_" & Ctx_Img (Base)), Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) = "value-test" then
                   Put_Fact (Step, Tsid, To_String (Rules (Idx).Name), Span_Of ("es" & Sid & "_" & Ctx_Img (Base)), Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) = "any-order" then
@@ -9741,16 +9745,36 @@ Plain_Scope;
                   declare
                      T : constant String := C_Ident_Lower (HBNF_IR.Text (Step, 1)) & "_" & Tsid;
                   begin
-                     Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base)) & "cp_" & T & " = st_;  cl_" & T
-                       & " = k_ - st_; }");
-                     Append (Buf, LF);
+                     if not HBNF_IR.Has (Step, "shared") or else Tag_Sid /= Null_Unbounded_String
+                       or else (for some R of Node.Kids => HBNF_IR.Op (R) = "same"
+                                and then HBNF_IR.Text (R, 1) = HBNF_IR.Text (Step, 1))
+                     then
+                        Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base)) & "cp_" & T & " = st_;  cl_" & T
+                          & " = k_ - st_; }" & LF);
+                     end if;
+                     if HBNF_IR.Has (Step, "shared") then
+                        Append (Buf, Ind & "{ " & Span_Of ("es" & Sid & "_" & Ctx_Img (Base)) & "(void) k_; "
+                          & Up_Slot (To_String (Rules (Idx).Name), HBNF_IR.Text (Step, 1), 'p') & " = (long)st_; "
+                          & Up_Slot (To_String (Rules (Idx).Name), HBNF_IR.Text (Step, 1), 'l') & " = (long)(k_ - st_); }" & LF);
+                     end if;
                   end;
                elsif HBNF_IR.Op (Step) = "same" then
                   declare
                      T : constant String := C_Ident_Lower (HBNF_IR.Text (Step, 1)) & "_" & Tsid;
+                     Up : constant Boolean := HBNF_IR.Has (Step, "up");
+                     Tg : constant String := HBNF_IR.Text (Step, 1);
                   begin
-                     Put_Same ("cp_" & T, "cl_" & T, HBNF_IR.Text (Step, 1), HBNF_IR.Word_After (Step, "front"),
-                               HBNF_IR.Has (Step, "word"), HBNF_IR.Has (Step, "nocase"), Buf, Ind, Fail);
+                     if Up then
+                        --  read through the frame: its offset and length
+                        Append (Buf, Ind & "{ size_t upp_ = (size_t)" & Up_Slot (To_String (Rules (Idx).Name), Tg, 'p')
+                          & ", upl_ = (size_t)" & Up_Slot (To_String (Rules (Idx).Name), Tg, 'l') & ";" & LF);
+                     end if;
+                     Put_Same ((if Up then "upp_" else "cp_" & T), (if Up then "upl_" else "cl_" & T), Tg,
+                               HBNF_IR.Word_After (Step, "front"), HBNF_IR.Has (Step, "word"), HBNF_IR.Has (Step, "nocase"),
+                               Buf, Ind, Fail);
+                     if Up then
+                        Append (Buf, Ind & "}" & LF);
+                     end if;
                   end;
                elsif HBNF_IR.Op (Step) in "not" | "ahead" then
                   Put_Look (Idx, HBNF_IR.Op (Step) = "not", Step, Rules (Idx).Whitespace /= Null_Unbounded_String, Buf, Ind, Fail);

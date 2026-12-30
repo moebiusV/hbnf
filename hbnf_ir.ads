@@ -226,6 +226,10 @@ package HBNF_IR is
    --  (fact "attr" "tag" "tag2"), (fact-inc "attr" "tag" "K"), (fact-test "attr" "tag" "op" "K") or (value-test "condition")
    function Fact_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
 
+   --  What a rule with numbers in a frame does: (spaces "count"), (guard "condition"), (column "name"), (number "name") and
+   --  (column-test "condition")
+   function Frame_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
+
    function Text (N : Node_Access; I : Positive) return String;
    function Has (N : Node_Access; S : String) return Boolean;
 
