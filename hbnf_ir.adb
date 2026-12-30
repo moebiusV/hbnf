@@ -1171,7 +1171,7 @@ package body HBNF_IR is
       or else (E.Kind = Block and then E.Op = B_Scope and then E.Path = Null_Unbounded_String)
       or else (E.Kind = Block and then E.Op = B_As and then HBNF_Grammar.Up_Level (To_String (E.Ctx)) < 0)
       or else (E.Kind = Block and then E.Op in B_Same | B_Spaces | B_Guard | B_Col | B_Num | B_Col_Test
-                                           | B_Switch | B_Grammar_Is | B_Both)
+                                           | B_Switch | B_Grammar_Is | B_Both | B_Exit)
       or else (E.Kind = Block and then E.Op in B_Not | B_And
                and then (for all X of E.Look => X.Kind in Literal | Name | HBNF_Grammar.Alt)));
 
@@ -1257,6 +1257,39 @@ package body HBNF_IR is
       end if;
       return N;
    end Switch_Step;
+
+   function Exit_Step (E : HBNF_Grammar.Element_Access) return Node_Access is
+      N    : constant Node_Access := Make ("exit");
+      Mode : constant Natural := E.Id mod 4;
+      NLk  : constant Natural := Natural (E.Look.Length);
+
+      --  `N.attr <op> K`
+      function Count (Op : String; C : Element_Access) return Node_Access is
+         T : constant Node_Access := Make (Op);
+      begin
+         Str (T, To_String (C.Path));
+         Str (T, (case C.Id is when 0 => "==", when 1 => "!=", when 2 => "<", when 3 => "<=", when 4 => ">", when others => ">="));
+         Str (T, To_String (C.Code));
+         return T;
+      end Count;
+   begin
+      Str (N, To_String (E.Ctx));
+      if NLk >= (if Mode = 2 then 2 else 1) then
+         Add (N, Count ("filter", E.Look (1)));
+      end if;
+      if Mode = 2 then
+         Add (N, Count ("counts", E.Look (NLk)));
+      else
+         declare
+            T : constant Node_Access := Make (if Mode = 0 then "does" else "holds");
+         begin
+            Num (T, E.Id / 4);    --  the number of the function C makes of the code
+            Str (T, To_String (E.Code));
+            Add (N, T);
+         end;
+      end if;
+      return N;
+   end Exit_Step;
 
    --  The parts of a template, as the kids of N.
    procedure Add_Parts (N : Node_Access; E : HBNF_Grammar.Element_Access) is
@@ -1362,6 +1395,8 @@ package body HBNF_IR is
             Add (N, Frame_Step (Els (I)));
          elsif Els (I).Kind = Block and then Els (I).Op in B_Switch | B_Grammar_Is | B_Both then
             Add (N, Switch_Step (Els (I)));
+         elsif Els (I).Kind = Block and then Els (I).Op = B_Exit then
+            Add (N, Exit_Step (Els (I)));
          elsif Els (I).Kind = Block and then Els (I).Op = B_Any_Order then
             declare
                Mark : constant Element_Access := Els (I);

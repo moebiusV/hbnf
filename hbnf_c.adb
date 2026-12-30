@@ -7308,6 +7308,35 @@ package body HBNF_C is
          end if;
       end Put_Both;
 
+      --  The IR's `exit`: at the committed end of a `%scope`, each name the scope added to the context is tested, or given to
+      --  the author's code.  Scope: the mark of the `%scope` it is in, "" when it is in none; Node: the rule's node.
+      procedure Put_Exit (Step : HBNF_IR.Node_Access; Rule_Name, Scope, Node : String; Buf : in out U; Ind, Fail : String) is
+         function Count (T : HBNF_IR.Node_Access) return String is
+           ("hbnf_fact_count (CTX_" & C_Ident_Lower (HBNF_IR.Text (T, 1)) & ", ex_ns_[ex_i_].s, ex_ns_[ex_i_].n) "
+            & HBNF_IR.Text (T, 2) & " " & HBNF_IR.Text (T, 3) & "LL");
+         Refuse : constant String :=
+           "free (ex_ns_); fail(p, ""a valid " & Rule_Name & """, 0, p->text + p->pos, 0); " & Fail;
+      begin
+         Append (Buf, Ind & "{ " & (if Scope = "" then "hbnf_mark_t ex_m_ = {0}; " else "")
+           & "hbnf_name_t *ex_ns_ = 0; size_t ex_n_ = hbnf_scope_names (CTX_" & C_Ident_Lower (HBNF_IR.Text (Step, 1)) & ", &"
+           & (if Scope /= "" then Scope else "ex_m_") & ", &ex_ns_); size_t ex_i_;" & LF
+           & Ind & "  for (ex_i_ = 0; ex_i_ < ex_n_; ex_i_++) {" & LF);
+         for T of Step.Kids loop
+            if HBNF_IR.Op (T) = "filter" then
+               Append (Buf, Ind & "    if (!(" & Count (T) & ")) continue;" & LF);
+            elsif HBNF_IR.Op (T) = "does" then
+               Append (Buf, Ind & "    if (p->quiet) exitc_" & Ctx_Img (Natural'Value (HBNF_IR.Text (T, 1)))
+                 & " (p, ex_ns_[ex_i_].s, ex_ns_[ex_i_].n, " & Node & ");");
+            elsif HBNF_IR.Op (T) = "holds" then
+               Append (Buf, Ind & "    if (!exitw_" & Ctx_Img (Natural'Value (HBNF_IR.Text (T, 1)))
+                 & " (p, ex_ns_[ex_i_].s, ex_ns_[ex_i_].n, " & Node & ")) { " & Refuse & " }");
+            else
+               Append (Buf, Ind & "    if (!(" & Count (T) & ")) { " & Refuse & " }");
+            end if;
+         end loop;
+         Append (Buf, LF & Ind & "  }" & LF & Ind & "  free (ex_ns_);" & LF & Ind & "}" & LF);
+      end Put_Exit;
+
       --  Emit matching + building for segment Els(First..Last), writing fields
       --  through the accessor Acc ("r." or "nn->").  On failure emits the
       --  `Fail` statement ("goto ..." or "p->pos = save; return false;").
@@ -7709,60 +7738,7 @@ package body HBNF_C is
                         when B_Fact | B_Fact_Inc | B_Fact_Test =>
                            Put_Fact (HBNF_IR.Fact_Step (E), Tsid, To_String (Rules (Owner).Name), "", Buf, Ind, Fail);
                         when B_Exit =>
-                           declare
-                              Mode   : constant Natural := E.Id mod 4;
-                              H_Id   : constant Natural := E.Id / 4;
-                              Sc_Use : constant String :=
-Plain_Scope;
-                              NLk    : constant Natural := Natural (E.Look.Length);
-                              Has_Fl : constant Boolean := (Mode /= 2 and then NLk >= 1) or else (Mode = 2 and then NLk >= 2);
-                              function Cmp_C (Id : Natural) return String is
-                                (case Id is when 0 => "==", when 1 => "!=", when 2 => "<",
-                                            when 3 => "<=", when 4 => ">", when others => ">=");
-                           begin
-                              Append (Buf, Ind & "{ ");
-                              if Sc_Use = "" then
-                                 Append (Buf, "hbnf_mark_t ex_m_ = {0}; ");
-                              end if;
-                              Append (Buf, "hbnf_name_t *ex_ns_ = 0; size_t ex_n_ = hbnf_scope_names (CTX_"
-                                & C_Ident_Lower (To_String (E.Ctx)) & ", &"
-                                & (if Sc_Use /= "" then Sc_Use else "ex_m_") & ", &ex_ns_); size_t ex_i_;");
-                              Append (Buf, LF);
-                              Append (Buf, Ind & "  for (ex_i_ = 0; ex_i_ < ex_n_; ex_i_++) {");
-                              Append (Buf, LF);
-                              if Has_Fl then
-                                 declare
-                                    Fl : constant Element_Access := E.Look (1);
-                                 begin
-                                    Append (Buf, Ind & "    if (!(hbnf_fact_count (CTX_" & C_Ident_Lower (To_String (Fl.Path))
-                                      & ", ex_ns_[ex_i_].s, ex_ns_[ex_i_].n) " & Cmp_C (Fl.Id) & " " & To_String (Fl.Code)
-                                      & "LL)) continue;");
-                                    Append (Buf, LF);
-                                 end;
-                              end if;
-                              if Mode = 0 then
-                                 Append (Buf, Ind & "    if (p->quiet) exitc_" & Ctx_Img (H_Id)
-                                   & " (p, ex_ns_[ex_i_].s, ex_ns_[ex_i_].n, " & Node_Ptr & ");");
-                              elsif Mode = 1 then
-                                 Append (Buf, Ind & "    if (!exitw_" & Ctx_Img (H_Id)
-                                   & " (p, ex_ns_[ex_i_].s, ex_ns_[ex_i_].n, " & Node_Ptr
-                                   & ")) { free (ex_ns_); fail(p, ""a valid " & To_String (Rules (Owner).Name)
-                                   & """, 0, p->text + p->pos, 0); " & Fail & " }");
-                              else
-                                 declare
-                                    Pr : constant Element_Access := E.Look (NLk);
-                                 begin
-                                    Append (Buf, Ind & "    if (!(hbnf_fact_count (CTX_" & C_Ident_Lower (To_String (Pr.Path))
-                                      & ", ex_ns_[ex_i_].s, ex_ns_[ex_i_].n) " & Cmp_C (Pr.Id) & " " & To_String (Pr.Code)
-                                      & "LL)) { free (ex_ns_); fail(p, ""a valid " & To_String (Rules (Owner).Name)
-                                      & """, 0, p->text + p->pos, 0); " & Fail & " }");
-                                 end;
-                              end if;
-                              Append (Buf, LF & Ind & "  }");
-                              Append (Buf, LF & Ind & "  free (ex_ns_);");
-                              Append (Buf, LF & Ind & "}");
-                              Append (Buf, LF);
-                           end;
+                           Put_Exit (HBNF_IR.Exit_Step (E), To_String (Rules (Owner).Name), Plain_Scope, Node_Ptr, Buf, Ind, Fail);
                         when B_Reread =>
                            Put_Reread (HBNF_IR.Reread_Step (E), To_String (Rules (Owner).Name), Span_Of (Seg), Tsid, Buf, Ind, Fail);
                         when B_Tree =>
@@ -9641,7 +9617,7 @@ Plain_Scope;
                   Append (Buf, LF);
                   Pend := Null_Unbounded_String;
                end if;
-               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" | "value-test" | "number" | "intersect" | "one-of" | "spaces" | "guard" | "column" | "column-test" | "switch" | "switch-tag" | "grammar-is" then
+               if HBNF_IR.Op (Step) not in "as" | "in-ctx" | "not-in-ctx" | "value-test" | "number" | "intersect" | "one-of" | "spaces" | "guard" | "column" | "column-test" | "switch" | "switch-tag" | "grammar-is" | "exit" then
                   Base := K;
                   --  an `as` or a test of a context after this step asks where it began
                   declare
@@ -9701,6 +9677,9 @@ Plain_Scope;
                   Put_Fact (Step, Tsid, To_String (Rules (Idx).Name), "", Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) in "spaces" | "guard" | "column" | "column-test" then
                   Put_Frame (Step, To_String (Rules (Idx).Name), "", Buf, Ind, Fail);
+               elsif HBNF_IR.Op (Step) = "exit" then
+                  Put_Exit (Step, To_String (Rules (Idx).Name), (if Scopes.Is_Empty then "" else To_String (Scopes.Last_Element)),
+                            Node_Of (Acc), Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) in "switch" | "switch-tag" | "grammar-is" then
                   Put_Switch (Step, Tsid, Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) in "intersect" | "one-of" then

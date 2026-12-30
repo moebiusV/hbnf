@@ -210,6 +210,18 @@ and
 .BR "x in ( )" :
 the text the step before matched is read whole by the rule, or is one of the literals or is read by one of the rules.
 .TP
+.BI "(exit " context " [(filter " "attr op K" ")] (does " "number code" ") | (holds " "number code" ") | (counts " "attr op K" "))"
+.BR %exit :
+at the committed end of a
+.BR %scope ,
+each name it added to
+.I context
+(those the
+.B filter
+passes) is given to the code, or is tested by the code or by its count.
+.I number
+is that of the function the C backend makes of the code.
+.TP
 .BI "(where " "number code" ")"
 The grammar's
 .BR "%where { }" :

@@ -1966,6 +1966,31 @@ package body HBNF_Rust is
          return V;
       end Any_Order_Node;
 
+      --  `(exit ...)`: at the committed end of a `%scope`, each name it added is tested, or given to the author's code.
+      function Exit_Node (Step : HBNF_IR.Node_Access; Scoped : Boolean; RN : String) return HBNF_IR.Node_Access is
+         V      : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qexit");
+         Filter : HBNF_IR.Node_Access := HBNF_IR.Make ("qnofilter");
+         Mode   : HBNF_IR.Node_Access;
+         Fail   : constant String := "a valid " & RN;
+      begin
+         HBNF_IR.Add (V, HBNF_IR.Make (if Scoped then "qinscope" else "qnoscope"));
+         HBNF_IR.Add (V, Node_With ("qof", Ctx_Const (HBNF_IR.Text (Step, 1))));
+         for T of Step.Kids loop
+            if HBNF_IR.Op (T) = "filter" then
+               Filter := Node_With ("qfilter", Ctx_Const (HBNF_IR.Text (T, 1)), HBNF_IR.Text (T, 2), HBNF_IR.Text (T, 3));
+            elsif HBNF_IR.Op (T) = "does" then
+               Mode := Node_With ("qdoes", One_Line (HBNF_IR.Text (T, 2)));
+            elsif HBNF_IR.Op (T) = "holds" then
+               Mode := Node_With ("qholds", One_Line (HBNF_IR.Text (T, 2)), Fail);
+            else
+               Mode := Node_With ("qcounts", Ctx_Const (HBNF_IR.Text (T, 1)), HBNF_IR.Text (T, 2), HBNF_IR.Text (T, 3), Fail);
+            end if;
+         end loop;
+         HBNF_IR.Add (V, Filter);
+         HBNF_IR.Add (V, Mode);
+         return V;
+      end Exit_Node;
+
       --  `(switch ...)`, `(switch-tag ...)`, `(grammar-is ...)`, and `(intersect ...)` or `(one-of ...)` over the text that
       --  From says begins (RN: the rule they are in).
       function Switch_Node (Step, From : HBNF_IR.Node_Access; RN : String) return HBNF_IR.Node_Access is
@@ -2208,39 +2233,6 @@ package body HBNF_Rust is
          --  as written, a tag as the text it kept, `tag.attr` as the fact the context `attr` holds for that text.  A function of
          --  a tag (`f(tag)`) is not generated here.
          --  `%exit`: the names a `%scope` bound, each tested or given to the author's code.
-         function Leave (E : Element_Access) return HBNF_IR.Node_Access is
-            V      : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qexit");
-            Mode   : constant Natural := E.Id mod 4;
-            NLk    : constant Natural := Natural (E.Look.Length);
-            Has_Fl : constant Boolean := (Mode /= 2 and then NLk >= 1) or else (Mode = 2 and then NLk >= 2);
-            Fail   : constant String := "a valid " & RN;
-            function Cmp_R (Id : Natural) return String is
-              (case Id is when 0 => "==", when 1 => "!=", when 2 => "<", when 3 => "<=", when 4 => ">", when others => ">=");
-         begin
-            HBNF_IR.Add (V, HBNF_IR.Make (if Scopes > 0 or else Scoped then "qinscope" else "qnoscope"));
-            HBNF_IR.Add (V, Node_With ("qof", Ctx_Const (To_String (E.Ctx))));
-            if Has_Fl then
-               declare
-                  Fl : constant Element_Access := E.Look (1);
-               begin
-                  HBNF_IR.Add (V, Node_With ("qfilter", Ctx_Const (To_String (Fl.Path)), Cmp_R (Fl.Id), To_String (Fl.Code)));
-               end;
-            else
-               HBNF_IR.Add (V, HBNF_IR.Make ("qnofilter"));
-            end if;
-            if Mode = 0 then
-               HBNF_IR.Add (V, Node_With ("qdoes", One_Line (To_String (E.Code))));
-            elsif Mode = 1 then
-               HBNF_IR.Add (V, Node_With ("qholds", One_Line (To_String (E.Code)), Fail));
-            else
-               declare
-                  Pr : constant Element_Access := E.Look (NLk);
-               begin
-                  HBNF_IR.Add (V, Node_With ("qcounts", Ctx_Const (To_String (Pr.Path)), Cmp_R (Pr.Id), To_String (Pr.Code), Fail));
-               end;
-            end if;
-            return V;
-         end Leave;
 
          --  The text the element before matched, read again by the rule (or one of the things) written.
          function Operation (E : Element_Access; K : Natural) return HBNF_IR.Node_Access is
@@ -2287,7 +2279,7 @@ package body HBNF_Rust is
                when B_Fact | B_Fact_Inc | B_Fact_Test =>
                   return Fact_Node (HBNF_IR.Fact_Step (E), HBNF_IR.Make ("qnothing"), RN);
                when B_Exit =>
-                  return Leave (E);
+                  return Exit_Node (HBNF_IR.Exit_Step (E), Scopes > 0 or else Scoped, RN);
                when B_Reread =>
                   return Reread_Node (HBNF_IR.Reread_Step (E), Skips, RN);
                when B_Add | B_Remove =>
@@ -2884,7 +2876,7 @@ package body HBNF_Rust is
                   begin
                      K := K + 1;
                      if Op not in "as" | "in-ctx" | "not-in-ctx" | "where" | "do" | "reread" | "tree" | "yield" | "value-test" | "number" | "spaces" | "guard" | "column" | "column-test" | "intersect" | "one-of" | "switch" | "switch-tag"
-                       | "grammar-is" then
+                       | "grammar-is" | "exit" then
                         Base := K;
                         --  only a reference can be the white space rule: a lookahead has no skip before it either
                         Base_Blanks := Skips and then not Skip and then Op not in "not" | "ahead" | "bol" | "eol";
@@ -2919,6 +2911,8 @@ package body HBNF_Rust is
                         V := Fact_Node (Step, HBNF_IR.Make ("qnothing"), To_String (Rules (Idx).Name));
                      elsif Op in "spaces" | "guard" | "column" | "column-test" then
                         V := Frame_Node (Step, To_String (Rules (Idx).Name), 0);
+                     elsif Op = "exit" then
+                        V := Exit_Node (Step, Scopes > 0, To_String (Rules (Idx).Name));
                      elsif Op in "switch" | "switch-tag" | "grammar-is" then
                         V := Switch_Node (Step, HBNF_IR.Make ("qnothing"), To_String (Rules (Idx).Name));
                      elsif Op in "intersect" | "one-of" then

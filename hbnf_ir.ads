@@ -234,6 +234,9 @@ package HBNF_IR is
    --  (one-of (lit "text" [nocase]) (call "rule" "args")...)
    function Switch_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
 
+   --  `%exit`: (exit "context" [(filter "attr" "op" "K")] (does N "code") | (holds N "code") | (counts "attr" "op" "K"))
+   function Exit_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
+
    function Text (N : Node_Access; I : Positive) return String;
    function Has (N : Node_Access; S : String) return Boolean;
 
