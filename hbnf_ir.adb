@@ -1157,7 +1157,7 @@ package body HBNF_IR is
      ((E.Kind in Literal | Name and then E.Min = 1 and then E.Max = 1)
       or else (E.Kind = Block and then E.Op in B_Bol | B_Eol | B_Where | B_Bind_Code | B_Reread)
       --  a nested rewrite needs where its alternative began, which these steps do not say
-      or else (E.Kind = Block and then E.Op in B_Tree | B_Yield and then HBNF_Grammar.Nested_Rewrite_Rule = "")
+      or else (E.Kind = Block and then E.Op in B_Tree | B_Yield)
       --  `with replacement` counts what each member's rule made: not said here
       or else (E.Kind = Block and then E.Op = B_Any_Order and then HBNF_Grammar.Pick_Kind (E) /= 'S')
       or else (E.Kind = Block and then E.Op in B_Test | B_Not_Test and then E.Path = Null_Unbounded_String

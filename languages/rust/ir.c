@@ -15490,7 +15490,6 @@ static inline bool parse_body_k_node(parser_t *p, k_node_t *out) {
     size_t __attribute__((unused)) es97_3;  es97_3 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { goto sfail_r1_1; }
-    size_t __attribute__((unused)) es97_4;  es97_4 = p->pos;
     { size_t k_ = p->pos, st_ = es97_3; p->pos = es97_3; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_inlined, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `inlined`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r1_1; } }
@@ -15545,7 +15544,6 @@ sfail_r1_1:
     size_t __attribute__((unused)) es98_16;  es98_16 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { goto alt_fail_2; }
-    size_t __attribute__((unused)) es98_17;  es98_17 = p->pos;
     { size_t k_ = p->pos, st_ = es98_16; p->pos = es98_16; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_inlined, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `inlined`", 0, p->text + st_, 0); p->pos = k_; goto alt_fail_2; } }
@@ -15672,7 +15670,6 @@ static inline bool parse_body_k_seq(parser_t *p, k_seq_t *out) {
     size_t __attribute__((unused)) es101_3;  es101_3 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { goto alt_fail_1; }
-    size_t __attribute__((unused)) es101_4;  es101_4 = p->pos;
     { size_t k_ = p->pos, st_ = es101_3; p->pos = es101_3; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_inlined, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `inlined`", 0, p->text + st_, 0); p->pos = k_; goto alt_fail_1; } }
@@ -16371,7 +16368,6 @@ static inline bool parse_body_k_member(parser_t *p, k_member_t *out) {
     size_t __attribute__((unused)) es121_3;  es121_3 = p->pos;
     skip_ws(p);
     if (!parse_rule_rname(p, &r.rname)) { free_k_member_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    size_t __attribute__((unused)) es121_4;  es121_4 = p->pos;
     { size_t k_ = p->pos, st_ = es121_3; p->pos = es121_3; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_hid, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `hid`", 0, p->text + st_, 0); p->pos = k_; free_k_member_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
@@ -16934,7 +16930,6 @@ alt_fail_2: __attribute__((unused));
     size_t __attribute__((unused)) es133_14;  es133_14 = p->pos;
     skip_ws(p);
     if (!parse_rule_rname(p, &r.rname)) { goto alt_fail_3; }
-    size_t __attribute__((unused)) es133_15;  es133_15 = p->pos;
     { size_t k_ = p->pos, st_ = es133_14; p->pos = es133_14; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_hid, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `hid`", 0, p->text + st_, 0); p->pos = k_; goto alt_fail_3; } }
@@ -17092,7 +17087,6 @@ static inline bool parse_body_k_one(parser_t *p, k_one_t *out) {
     size_t __attribute__((unused)) es138_3;  es138_3 = p->pos;
     skip_ws(p);
     if (!parse_rule_rname(p, &r.rname)) { free_k_one_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    size_t __attribute__((unused)) es138_4;  es138_4 = p->pos;
     { size_t k_ = p->pos, st_ = es138_3; p->pos = es138_3; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_hid, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `hid`", 0, p->text + st_, 0); p->pos = k_; free_k_one_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
@@ -18217,7 +18211,6 @@ static inline bool parse_body_k_kfirst(parser_t *p, k_kfirst_t *out) {
     size_t __attribute__((unused)) es162_3;  es162_3 = p->pos;
     skip_ws(p);
     if (!parse_rule_rname(p, &r.rname)) { free_k_kfirst_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    size_t __attribute__((unused)) es162_4;  es162_4 = p->pos;
     { size_t k_ = p->pos, st_ = es162_3; p->pos = es162_3; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_hid, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `hid`", 0, p->text + st_, 0); p->pos = k_; free_k_kfirst_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
@@ -18468,7 +18461,6 @@ static inline bool parse_body_struct(parser_t *p, struct_t *out) {
     size_t __attribute__((unused)) es178_3;  es178_3 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { goto sfail_r1_1; }
-    size_t __attribute__((unused)) es178_4;  es178_4 = p->pos;
     { size_t k_ = p->pos, st_ = es178_3; p->pos = es178_3; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (!hbnf_ctx_has (CTX_inlined, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name in `inlined`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r1_1; } }
@@ -18596,7 +18588,6 @@ static inline bool parse_body_entry(parser_t *p, entry_t *out) {
     size_t __attribute__((unused)) es182_3;  es182_3 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { goto sfail_r1_1; }
-    size_t __attribute__((unused)) es182_4;  es182_4 = p->pos;
     { size_t k_ = p->pos, st_ = es182_3; p->pos = es182_3; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (!hbnf_ctx_has (CTX_inlined, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name in `inlined`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r1_1; } }
@@ -18921,7 +18912,6 @@ static inline bool parse_body_t_first(parser_t *p, t_first_t *out) {
     size_t __attribute__((unused)) es189_3;  es189_3 = p->pos;
     skip_ws(p);
     if (!parse_rule_rname(p, &r.rname)) { free_t_first_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    size_t __attribute__((unused)) es189_4;  es189_4 = p->pos;
     { size_t k_ = p->pos, st_ = es189_3; p->pos = es189_3; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (hbnf_ctx_has (CTX_hid, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name not in `hid`", 0, p->text + st_, 0); p->pos = k_; free_t_first_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }

@@ -28795,7 +28795,6 @@ sfail_r1_1:
     size_t __attribute__((unused)) es467_12;  es467_12 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { goto sfail_r2_1; }
-    size_t __attribute__((unused)) es467_13;  es467_13 = p->pos;
     { size_t k_ = p->pos, st_ = es467_12; p->pos = es467_12; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (!hbnf_ctx_has (CTX_walked, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name in `walked`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r2_1; } }
@@ -28859,7 +28858,6 @@ sfail_r2_1:
     size_t __attribute__((unused)) es468_25;  es468_25 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym(p, &r.sym)) { goto sfail_r2_2; }
-    size_t __attribute__((unused)) es468_26;  es468_26 = p->pos;
     { size_t k_ = p->pos, st_ = es468_25; p->pos = es468_25; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (!hbnf_ctx_has (CTX_walked, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name in `walked`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r2_2; } }
@@ -29116,7 +29114,6 @@ sfail_r3_3:
     size_t __attribute__((unused)) es473_78;  es473_78 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym_36(p, &r.sym_36)) { goto sfail_r3_4; }
-    size_t __attribute__((unused)) es473_79;  es473_79 = p->pos;
     { size_t k_ = p->pos, st_ = es473_78; p->pos = es473_78; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (!hbnf_ctx_has (CTX_seqwalk, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name in `seqwalk`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r3_4; } }
@@ -29178,7 +29175,6 @@ sfail_r3_4:
     size_t __attribute__((unused)) es474_91;  es474_91 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym_39(p, &r.sym_39)) { goto sfail_r3_5; }
-    size_t __attribute__((unused)) es474_92;  es474_92 = p->pos;
     { size_t k_ = p->pos, st_ = es474_91; p->pos = es474_91; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (!hbnf_ctx_has (CTX_seqact, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name in `seqact`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r3_5; } }
@@ -29240,7 +29236,6 @@ sfail_r3_5:
     size_t __attribute__((unused)) es475_104;  es475_104 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym_42(p, &r.sym_42)) { goto sfail_r3_6; }
-    size_t __attribute__((unused)) es475_105;  es475_105 = p->pos;
     { size_t k_ = p->pos, st_ = es475_104; p->pos = es475_104; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (!hbnf_ctx_has (CTX_seqs, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name in `seqs`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r3_6; } }
@@ -33664,7 +33659,6 @@ sfail_r1_3:
     size_t __attribute__((unused)) es563_39;  es563_39 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym_149(p, &r.sym_149)) { goto sfail_r1_4; }
-    size_t __attribute__((unused)) es563_40;  es563_40 = p->pos;
     { size_t k_ = p->pos, st_ = es563_39; p->pos = es563_39; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (!hbnf_ctx_has (CTX_seqs, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name in `seqs`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r1_4; } }
@@ -33925,7 +33919,6 @@ sfail_r1_3:
     size_t __attribute__((unused)) es570_39;  es570_39 = p->pos;
     skip_ws(p);
     if (!parse_rule_sym_160(p, &r.sym_160)) { goto sfail_r1_4; }
-    size_t __attribute__((unused)) es570_40;  es570_40 = p->pos;
     { size_t k_ = p->pos, st_ = es570_39; p->pos = es570_39; skip_ws(p); st_ = p->pos; p->pos = k_; 
       if (!hbnf_ctx_has (CTX_seqs, p->text + st_, k_ - st_)) {
           p->pos = st_; fail(p, "a name in `seqs`", 0, p->text + st_, 0); p->pos = k_; goto sfail_r1_4; } }

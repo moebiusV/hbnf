@@ -1805,6 +1805,11 @@ package body HBNF_Rust is
       function Tag_Slice (Tag : String) return String is
         ("&full_[" & Tag_Var ("cp", Tag) & " .. " & Tag_Var ("cp", Tag) & " + " & Tag_Var ("cl", Tag) & "]");
 
+      --  What a nested rewrite records: the string made, over what was matched from At_Start.
+      function Keep_Rewrite (At_Start : String; Skips : Boolean) return String is
+        ("{ let k_ = p.pos; p.pos = " & At_Start & ";" & (if Skips then " p.skip_ws();" else "")
+         & " let st_ = p.pos; p.pos = k_; p.cx_rw_put(st_, k_ - st_, &sb_); } ");
+
       --  `(tree ...)` and `(yield ...)`.  Kept: the tags the same sequence keeps with `as`; Keep: what a nested rewrite
       --  records, "" where none nest.  `->>` makes the tree the rule would have made of the text; `->` makes the text the
       --  member `str` of the node, the other members cleared (bytes above 127 stay as they are in the literals).
@@ -2224,11 +2229,6 @@ package body HBNF_Rust is
             end loop;
             return J;
          end Alt_First;
-         function Keep_Rewrite return String is
-           ("{ let k_ = p.pos; p.pos = " & (if Alt_First = First then "rw_" & ASCII.EOT else "save") & ";"
-            & (if Skips and then not HBNF_Grammar.Is_Blanks_Element (Rules (Owner), Els (Alt_First)) then " p.skip_ws();" else "")
-            & " let st_ = p.pos; p.pos = k_; p.cx_rw_put(st_, k_ - st_, &sb_); } ");
-
          --  A rewrite's template (CONTEXTS.md section 30) as the parts put, one after the other, in the string `sb_`: a string
          --  as written, a tag as the text it kept, `tag.attr` as the fact the context `attr` holds for that text.  A function of
          --  a tag (`f(tag)`) is not generated here.
@@ -2314,7 +2314,10 @@ package body HBNF_Rust is
                            Kept.Append (Els (I).Ctx);
                         end if;
                      end loop;
-                     return Template_Node (HBNF_IR.Template_Step (E), Owner, Kept, Dst, (if Nests then Keep_Rewrite else ""));
+                     return Template_Node (HBNF_IR.Template_Step (E), Owner, Kept, Dst, (if Nests then Keep_Rewrite ((if Alt_First = First then "rw_" & ASCII.EOT else "save"),
+                                                                   Skips and then not HBNF_Grammar.Is_Blanks_Element
+                                                                                        (Rules (Owner), Els (Alt_First)))
+                                           else ""));
                   end;
                when B_Where | B_Bind_Code =>
                   return Code_Node (E.Op = B_Where, From (K), To_String (E.Code), RN);
@@ -2833,7 +2836,10 @@ package body HBNF_Rust is
 
       --  The nodes of one run of simple steps, each with what stands before it and the names the backend made for it.  Dst is
       --  what takes the fields; Before, the number of elements of the rule that come before the run.
-      procedure Add_Steps (Idx : Positive; Seq : HBNF_IR.Node_Access; Dst : String; Before : Natural; Into : HBNF_IR.Node_Access) is
+      --  Prefix: what the alternative read before Seq, where the two were written as one; null when Seq is all of it
+      procedure Add_Steps (Idx : Positive; Seq : HBNF_IR.Node_Access; Dst : String; Before : Natural; Into : HBNF_IR.Node_Access;
+                           Prefix : HBNF_IR.Node_Access := null)
+      is
          use type HBNF_IR.Node_Access;
          Skips : constant Boolean := Rules (Idx).Whitespace /= Null_Unbounded_String;
          Skip  : Boolean := False;
@@ -2841,6 +2847,15 @@ package body HBNF_Rust is
          Base  : Natural := 0;        --  the element an `as` or a context test is about: the last one that is neither
          Base_Blanks : Boolean := False;   --  it is the white space rule itself: those blanks are read where they stand
          Scopes : Natural := 0;       --  the `scope` steps, ended with the run
+         Nests  : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
+
+         --  what a nested rewrite records over: from where the alternative began
+         function Keep_Alternative return String is
+           (if not Nests then ""
+            elsif Prefix = null then
+              Keep_Rewrite ("rw_" & ASCII.EOT, Skips and then HBNF_IR.Op (Seq.Kids.First_Element) = "skip")
+            else Keep_Rewrite ("save", Skips and then not Prefix.Kids.Is_Empty
+                                       and then HBNF_IR.Op (Prefix.Kids.First_Element) = "skip"));
 
       begin
          for Step of Seq.Kids loop
@@ -2854,6 +2869,9 @@ package body HBNF_Rust is
          end loop;
          if (for some Step of Seq.Kids => HBNF_IR.Op (Step) = "reread") then
             HBNF_IR.Add (Into, HBNF_IR.Make ("qsg"));   --  where this sequence began: a rewrite replaces what it matched
+         end if;
+         if Nests and then Prefix = null and then (for some Step of Seq.Kids => HBNF_IR.Op (Step) in "tree" | "yield") then
+            HBNF_IR.Add (Into, HBNF_IR.Make ("qrwat"));
          end if;
          for Pos in Seq.Kids.First_Index .. Seq.Kids.Last_Index loop
             declare
@@ -2962,7 +2980,7 @@ package body HBNF_Rust is
                                  Kept.Append (To_Unbounded_String (HBNF_IR.Text (S, 1)));
                               end if;
                            end loop;
-                           V := Template_Node (Step, Idx, Kept, Dst, "");
+                           V := Template_Node (Step, Idx, Kept, Dst, Keep_Alternative);
                         end;
                      elsif Op = "reread" then
                         V := Reread_Node (Step, Skips, To_String (Rules (Idx).Name));
@@ -3111,7 +3129,10 @@ package body HBNF_Rust is
             return F;
          end Flag;
 
-         function Item_Node (Item : HBNF_IR.Node_Access; Depth : Natural) return HBNF_IR.Node_Access is
+         function Item_Node (Item : HBNF_IR.Node_Access; Depth : Natural; Prefix : HBNF_IR.Node_Access := null)
+                             return HBNF_IR.Node_Access
+         is
+            use type HBNF_IR.Node_Access;
             X : constant Positive := Next;
             F : constant HBNF_IR.Node_Access :=
               HBNF_IR.Make (if HBNF_IR.Op (Item) = "branch" then "qbranch" else "qshared");
@@ -3121,7 +3142,7 @@ package body HBNF_Rust is
                V : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Seq.Kids.Is_Empty then "qnorun" else "qrun");
             begin
                if not Seq.Kids.Is_Empty then
-                  Add_Steps (Idx, Seq, Acc, Offset (X) + Depth, V);
+                  Add_Steps (Idx, Seq, Acc, Offset (X) + Depth, V, Prefix);
                end if;
                HBNF_IR.Add (F, V);
             end Run;
@@ -3148,7 +3169,8 @@ package body HBNF_Rust is
                   function Chain (K : Positive) return HBNF_IR.Node_Access is
                      Last : constant Boolean := K = Natural (Item.Kids.Length);
                      M    : constant HBNF_IR.Node_Access := HBNF_IR.Make (if Last then "qlast" else "qmid");
-                     V    : constant HBNF_IR.Node_Access := Item_Node (Item.Kids (K), Depth + Reads (Item.Kids (1)));
+                     V    : constant HBNF_IR.Node_Access :=
+                       Item_Node (Item.Kids (K), Depth + Reads (Item.Kids (1)), (if Prefix = null then Item.Kids (1) else Prefix));
                   begin
                      if not Last then
                         declare

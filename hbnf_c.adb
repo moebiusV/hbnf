@@ -9708,9 +9708,10 @@ package body HBNF_C is
                      K := K + N;
                   end;
                elsif HBNF_IR.Op (Step) = "tree" then
-                  Put_Tree (Parts_Of (Step), Idx, Acc, "", Tsid, "", Buf, Ind, Fail);   --  no nested rewrite comes this way
+                  --  a nested rewrite records what it made over what the alternative matched
+                  Put_Tree (Parts_Of (Step), Idx, Acc, "", Tsid, Span_Of ("save"), Buf, Ind, Fail);
                elsif HBNF_IR.Op (Step) = "yield" then
-                  Put_Yield (Parts_Of (Step), Idx, Acc, Tsid, "", Buf, Ind);
+                  Put_Yield (Parts_Of (Step), Idx, Acc, Tsid, Span_Of ("save"), Buf, Ind);
                elsif HBNF_IR.Op (Step) = "do" then
                   Put_Code (Natural'Value (HBNF_IR.Text (Step, 1)), Span_Of (Seg), Acc, Buf, Ind);
                elsif HBNF_IR.Op (Step) = "where" then
