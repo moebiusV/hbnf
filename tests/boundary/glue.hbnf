@@ -1,0 +1,6 @@
+; A literal that ends in no letter, digit or `_` may be followed by one.
+whitespace ws
+doc = 1*stmt
+stmt = "x<" name ";" | "y " name ";" | "<" name ";"
+name = 1*( 0x61..0x7A | 0x41..0x5A )
+ws = *( " " | 0x0A )

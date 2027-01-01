@@ -1,7 +1,8 @@
 #!/bin/sh
 # A letter-led literal of a phrase rule is a whole word (`§26/34 & 51`, the author's option c): it matches only where no letter, digit or
 # `_` follows it.  tests/boundary/words.hbnf (an enum, a lookahead, the case ignored, a literal of one letter), tokens.hbnf (a rule of only
-# text keeps its gluing), word.hbnf (a grammar with `word`: as it was) and none.hbnf (no white space skipped: as it was), each with its
+# text keeps its gluing), word.hbnf (a grammar with `word`: as it was) and none.hbnf (no white space skipped: as it was),
+# glue.hbnf (a literal that ends in no letter, digit or `_` glues to what follows) and root.hbnf (the `root` directive), each with its
 # cases (a verdict, ok or bad, a tab and an input), in every backend installed.
 #   HBNF=/path/to/hbnf sh tests/boundary.sh      (default ./hbnf)
 . "$(dirname "$0")/have.sh"
@@ -70,8 +71,8 @@ run_backends() {   # GRAMMAR CASES-FILE
 		else echo "boundary: FAIL (Ada does not compile: $(grep -m2 error "$d/cc.txt" | head -c 300))"; fail=1; fi
 	fi
 }
-for g in words tokens word none; do
+for g in words tokens word none glue root; do
 	run_backends tests/boundary/$g.hbnf tests/boundary/$g-cases.txt
 done
 [ $fail = 0 ] || exit 1
-echo "boundary: OK (a letter-led literal of a phrase rule is a whole word; $n runs: four grammars in each backend installed)"
+echo "boundary: OK (a letter-led literal of a phrase rule is a whole word; $n runs: six grammars in each backend installed)"

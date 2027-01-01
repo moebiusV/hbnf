@@ -1,0 +1,6 @@
+ok	x<K;
+ok	x< K;
+ok	y K;
+ok	<K;
+bad	xK;
+bad	yK;

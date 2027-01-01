@@ -3067,15 +3067,7 @@ package body HBNF_Zig is
       --  A letter-led literal is a keyword: matched by the `word` scanner, so
       --  `in` never matches the front of `input`.  Any other literal compares
       --  bytes.  (Same rule as the C backend's.)
-      function Is_Keyword_Lit (S : String) return Boolean is
-        (HBNF_Grammar.Keywords_Apply
-         and then S'Length > 0
-         and then (S (S'First) in 'a' .. 'z'
-                   or else S (S'First) in 'A' .. 'Z'
-                   or else S (S'First) = '_')
-         and then (HBNF_Grammar.Keyword_Table.Is_Empty
-                   or else HBNF_Grammar.Keyword_Table.Contains
-                             (To_Unbounded_String (S))));
+      function Is_Keyword_Lit (S : String) return Boolean renames HBNF_Grammar.Keyword_Literal;
 
       --  A letter-led literal of a phrase rule is a whole word (`§26/34 & 51`): see HBNF_Grammar.Boundary_Literal.
       function Lit_Fn (Owner : Natural; No_Case : Boolean; Lit : String) return String is

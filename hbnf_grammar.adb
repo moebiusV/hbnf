@@ -18771,12 +18771,15 @@ package body HBNF_Grammar is
      (Keywords_Apply
       and then Lit'Length > 0
       and then Lit (Lit'First) in 'a' .. 'z' | 'A' .. 'Z' | '_'
+      and then (Lit (Lit'Last) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' | '.'   --  what a word can end in: not `x<`
+                or else Character'Pos (Lit (Lit'Last)) > 127)                             --  (a letter or accent of UTF-8)
       and then (Keyword_Table.Is_Empty or else Keyword_Table.Contains (Ada.Strings.Unbounded.To_Unbounded_String (Lit))));
 
    function Boundary_Literal (Lit : String) return Boolean is
      (not Keywords_Apply
       and then Lit'Length > 1
-      and then Lit (Lit'First) in 'a' .. 'z' | 'A' .. 'Z' | '_');
+      and then Lit (Lit'First) in 'a' .. 'z' | 'A' .. 'Z' | '_'
+      and then (Lit (Lit'Last) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' or else Character'Pos (Lit (Lit'Last)) > 127));
 
    function Uses_Boundary (Rules : Rule_Vectors.Vector) return Boolean is
 
