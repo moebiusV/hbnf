@@ -71,7 +71,7 @@ if have rustc; then
 	mkdir -p "$W/rs"
 	if "$CLI" tests/heredoc/tree.hbnf --backend=rust > "$W/rs/l.rs" 2> "$W/err"; then
 		sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"
-		if (cd "$W/rs" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1); then
+		if (cd "$W/rs" && rustc --edition 2021 -D warnings -o m m.rs > cc.txt 2>&1); then
 			"$W/rs/m" "$W"/tree/c*.txt > "$W/rs/out" 2>&1
 			[ "$(grep -a 'c1.txt\|c2.txt\|c3.txt' "$W/rs/out" | cut -d' ' -f1 | tr '\n' ' ')" = "ok ok bad " ] || bad "tree in Rust: $(cat "$W/rs/out")"
 		else bad "tree: the Rust does not compile: $(grep -m3 error "$W/rs/cc.txt")"; fi

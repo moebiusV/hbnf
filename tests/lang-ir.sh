@@ -20,7 +20,7 @@ done
 #  A rule's name must not be read as part of a node's own word.
 if $CLI tests/lang/node-names.hbnf --backend=rust > "$W/names.rs" 2> "$W/names.err"; then
 	if command -v rustc > /dev/null 2>&1; then
-		rustc --edition 2021 --crate-type lib -A warnings -o "$W/names.rlib" "$W/names.rs" 2> "$W/names.err" ||
+		rustc --edition 2021 --crate-type lib -D warnings -o "$W/names.rlib" "$W/names.rs" 2> "$W/names.err" ||
 			{ echo "lang-ir: FAIL (the Rust of tests/lang/node-names.hbnf does not compile)"; head "$W/names.err"; fail=1; }
 	fi
 else
@@ -31,7 +31,7 @@ for g in tests/lang/elements-*.hbnf; do
 	if ! $CLI "$g" --backend=rust > "$W/el.rs" 2> "$W/el.err"; then
 		echo "lang-ir: FAIL (hbnf --backend=rust on $g)"; tail -3 "$W/el.err"; fail=1
 	elif command -v rustc > /dev/null 2>&1 &&
-	     ! rustc --edition 2021 --crate-type lib -A warnings -o "$W/el.rlib" "$W/el.rs" 2> "$W/el.err"; then
+	     ! rustc --edition 2021 --crate-type lib -D warnings -o "$W/el.rlib" "$W/el.rs" 2> "$W/el.err"; then
 		echo "lang-ir: FAIL (the Rust of $g does not compile)"; head "$W/el.err"; fail=1
 	fi
 done

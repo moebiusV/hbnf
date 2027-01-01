@@ -18,8 +18,8 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 rc=0
 BACKENDS="${HTML_BACKENDS:-c ada rust zig}"
-# the code a back-reference makes in Rust assigns a value that is not read before it is set again: a lint, not a fault (tests/backref.sh builds it with -A warnings too)
-RUST_LINTS="-A warnings"
+# the code a back-reference makes in Rust assigns a value that is not read before it is set again: a lint, not a fault (tests/backref.sh builds it with -D warnings too)
+RUST_LINTS="-D warnings"
 . tests/suite.sh
 P=corpus/html/tests
 I=corpus/html/tests-islands

@@ -70,7 +70,7 @@ chk() {	# a grammar, then cases "ok TEXT" or "bad TEXT"
 		mkdir -p "$W/rs"; rm -f "$W/rs/m"
 		if "$CLI" "$g" --backend=rust > "$W/rs/l.rs" 2> "$W/err"; then
 			sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"
-			(cd "$W/rs" && rustc --edition 2021 -A warnings -C opt-level=0 -o m m.rs > cc.txt 2>&1) \
+			(cd "$W/rs" && rustc --edition 2021 -D warnings -C opt-level=0 -o m m.rs > cc.txt 2>&1) \
 				|| { echo "setlogic: FAIL ($g: the Rust parser does not compile: $(grep -m2 error "$W/rs/cc.txt" | head -c 300))"; fail=1; return; }
 			for c in "$@"; do
 				printf '%s' "${c#* }" > "$W/t.txt"; got=$("$W/rs/m" "$W/t.txt" 2>&1 | cut -d' ' -f1 | head -1)

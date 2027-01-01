@@ -45,7 +45,7 @@ if have rustc; then
 	mkdir -p "$W/rs" && cp tests/errors/*.blk "$W/rs/"
 	"$CLI" tests/errors/block.hbnf --backend=rust > "$W/rs/block.rs" || { echo "errors: FAIL (rust generate)"; exit 1; }
 	sed 's/GRAMMAR/block/g' tests/errors/main.rs > "$W/rs/main.rs"
-	(cd "$W/rs" && rustc --edition 2021 -A warnings -o m main.rs > rs.out 2>&1) || { echo "errors: FAIL (rust compile)"; head "$W/rs/rs.out"; exit 1; }
+	(cd "$W/rs" && rustc --edition 2021 -D warnings -o m main.rs > rs.out 2>&1) || { echo "errors: FAIL (rust compile)"; head "$W/rs/rs.out"; exit 1; }
 	"$W/rs/m" > "$W/rs/got" 2>&1
 	[ -z "${ERRORS_UPDATE:-}" ] || cp "$W/rs/got" tests/errors/block_rust.expected
 	cmp -s "$W/rs/got" tests/errors/block_rust.expected || { echo "errors: FAIL (rust)"; diff "$W/rs/got" tests/errors/block_rust.expected | head; exit 1; }

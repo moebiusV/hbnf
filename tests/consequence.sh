@@ -49,7 +49,7 @@ run() {
 			mkdir -p "$d/rs"
 			"$CLI" "$g" --backend=rust > "$d/rs/l.rs" 2> "$d/err" || { echo "consequence: FAIL ($n does not generate in Rust: $(head -c 300 "$d/err"))"; fail=1; }
 			sed "s/MODULE/l/g" corpus/c/check.rs > "$d/rs/m.rs"
-			if (cd "$d/rs" && rustc --edition 2021 -A warnings -C opt-level=0 -o m m.rs > cc.txt 2>&1); then
+			if (cd "$d/rs" && rustc --edition 2021 -D warnings -C opt-level=0 -o m m.rs > cc.txt 2>&1); then
 				"$d/rs/m" "$d"/cases/c*.txt > "$d/rs/out" 2>&1
 				k=1; while [ $k -le $nc ]; do
 					want=$(cat "$d/cases/c$k.want"); got=$(grep -aF "c$k.txt" "$d/rs/out" | head -1 | cut -d' ' -f1); [ -n "$got" ] || got=none
@@ -274,7 +274,7 @@ else echo "consequence: FAIL ($n: the C does not compile: $(head -c 300 "$d/cc.t
 if have rustc; then
 	"$CLI" tests/consequence/$n.hbnf --backend=rust > "$d/p.rs" 2> "$d/err" || { echo "consequence: FAIL ($n does not generate in Rust: $(head -c 300 "$d/err"))"; fail=1; }
 	cat "$d/p.rs" tests/consequence/yield-driver.rs > "$d/m.rs"
-	if (cd "$d" && rustc --edition 2021 -A warnings -o mrs m.rs > rcc.txt 2>&1); then yields "$d/mrs" Rust
+	if (cd "$d" && rustc --edition 2021 -D warnings -o mrs m.rs > rcc.txt 2>&1); then yields "$d/mrs" Rust
 	else echo "consequence: FAIL ($n: the Rust does not compile: $(grep -m2 error "$d/rcc.txt" | head -c 300))"; fail=1; fi
 fi
 if have zig; then

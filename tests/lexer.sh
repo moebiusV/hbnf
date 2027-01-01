@@ -96,7 +96,7 @@ if have rustc; then
 	(cd "$W/rl" && rustc --edition 2021 -D warnings -o m m.rs > cc.txt 2>&1) \
 		|| { echo "lexer: FAIL (a capture does not compile in Rust under -D warnings: $(grep -m2 error "$W/rl/cc.txt" | head -c 300))"; fail=1; }
 	"$CLI" tests/lexer/look-ws.hbnf --backend=rust > "$W/rl/l.rs" 2> "$W/err" || { echo "lexer: FAIL (look-ws: $(head -c 300 "$W/err"))"; fail=1; }
-	(cd "$W/rl" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1) || { echo "lexer: FAIL (look-ws does not compile in Rust)"; fail=1; }
+	(cd "$W/rl" && rustc --edition 2021 -D warnings -o m m.rs > cc.txt 2>&1) || { echo "lexer: FAIL (look-ws does not compile in Rust)"; fail=1; }
 	printf 'PROCESS a b IDENTIFICATION X' > "$W/rl/in.txt"
 	[ "$("$W/rl/m" "$W/rl/in.txt" 2>&1 | cut -d' ' -f1)" = ok ] \
 		|| { echo "lexer: FAIL (look-ws: Rust does not stop a list at the word the lookahead names)"; fail=1; }
@@ -123,7 +123,7 @@ if have rustc; then
 	mkdir -p "$W/rs"
 	"$CLI" tests/lexer/text-rule.hbnf --backend=rust > "$W/rs/l.rs" 2> "$W/err" || { echo "lexer: FAIL (text rule, Rust: $(head -c 300 "$W/err"))"; fail=1; }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"
-	(cd "$W/rs" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1) || { echo "lexer: FAIL (a rule named text does not compile in Rust: $(head -c 300 "$W/rs/cc.txt"))"; fail=1; }
+	(cd "$W/rs" && rustc --edition 2021 -D warnings -o m m.rs > cc.txt 2>&1) || { echo "lexer: FAIL (a rule named text does not compile in Rust: $(head -c 300 "$W/rs/cc.txt"))"; fail=1; }
 fi
 [ $fail = 0 ] || exit 1
 echo "lexer: OK (a backslash before the closing quote is a backslash, an escaped quote is still one; a lookahead over 'c' and a repetition of it)"

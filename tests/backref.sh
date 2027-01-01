@@ -52,7 +52,7 @@ G=tests/backref/tags.hbnf
 if have rustc; then
 	d=$W/rs; mkdir -p "$d"
 	"$CLI" $G --backend=rust > "$d/tags.rs" && cp tests/backref/main.rs "$d/m.rs" \
-	  && (cd "$d" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1) && "$d/m" > "$d/out" 2>&1 \
+	  && (cd "$d" && rustc --edition 2021 -D warnings -o m m.rs > cc.txt 2>&1) && "$d/m" > "$d/out" 2>&1 \
 	  && cmp -s "$d/out" tests/backref/expected.txt || { echo "backref: FAIL (rust)"; head -5 "$d/cc.txt" 2>/dev/null; diff "$d/out" tests/backref/expected.txt | head -5; exit 1; }
 fi
 if have zig; then
@@ -102,7 +102,7 @@ parsers() {
 			"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1 ;;
 		rust)
 			sed "s/MODULE/p/g" corpus/c/check.rs > "$d/m.rs"; mv "$d/p.rust" "$d/p.rs"
-			(cd "$d" && rustc --edition 2021 -A warnings -O -o m m.rs > cc.txt 2>&1) \
+			(cd "$d" && rustc --edition 2021 -D warnings -O -o m m.rs > cc.txt 2>&1) \
 				|| { echo "backref: FAIL ($t, Rust does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; continue; }
 			"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1 ;;
 		zig)

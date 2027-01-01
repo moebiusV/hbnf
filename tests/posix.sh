@@ -55,7 +55,7 @@ if have rustc; then
 	d=$W/rs; mkdir -p "$d"
 	"$CLI" $D/$GR --backend=rust > "$d/shell.rs" 2> /dev/null || { echo "FAIL (rust generate)"; fail=$((fail + 1)); }
 	sed "s/MODULE/shell/g" $D/check.rs > "$d/m.rs"
-	if (cd "$d" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1); then
+	if (cd "$d" && rustc --edition 2021 -D warnings -o m m.rs > cc.txt 2>&1); then
 		"$d/m" $FILES > "$d/out" 2>&1; verdicts rust "$d/out"
 	else echo "FAIL (rust compile)"; head -5 "$d/cc.txt"; fail=$((fail + 1)); fi
 fi

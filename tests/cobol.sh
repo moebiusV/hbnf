@@ -43,7 +43,7 @@ if have rustc; then
 	mkdir -p "$W/rs"
 	"$CLI" $D/cobol.hbnf --backend=rust > "$W/rs/l.rs" 2> "$W/err" || { echo "cobol: FAIL (generate Rust)"; fail=$((fail + 1)); }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"
-	if (cd "$W/rs" && rustc --edition 2021 -A warnings -C opt-level=0 -o m m.rs > cc.txt 2>&1); then
+	if (cd "$W/rs" && rustc --edition 2021 -D warnings -C opt-level=0 -o m m.rs > cc.txt 2>&1); then
 		for kind in good bad; do
 			for f in $D/tests/$kind/*.cob; do
 				got=$("$W/rs/m" "$f" 2>&1 | cut -d' ' -f1 | head -1)
@@ -58,7 +58,7 @@ if have rustc; then
 	mkdir -p "$W/rf"
 	"$CLI" $D/cobol-fixed.hbnf --root=compilation-group --backend=rust > "$W/rf/l.rs" 2> "$W/err" || { echo "cobol: FAIL (generate the fixed format in Rust)"; fail=$((fail + 1)); }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rf/m.rs"
-	if (cd "$W/rf" && rustc --edition 2021 -A warnings -C opt-level=0 -o m m.rs > cc.txt 2>&1); then
+	if (cd "$W/rf" && rustc --edition 2021 -D warnings -C opt-level=0 -o m m.rs > cc.txt 2>&1); then
 		for kind in good bad; do
 			for f in $D/tests/fixed/$kind/*.cob; do
 				got=$("$W/rf/m" "$f" 2>&1 | cut -d' ' -f1 | head -1)

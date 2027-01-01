@@ -32,7 +32,7 @@ for b in rust zig ada; do
 done
 if have rustc && [ -s "$W/o.rust" ]; then
 	mkdir -p "$W/rs"; cp "$W/o.rust" "$W/rs/l.rs"; sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"
-	if (cd "$W/rs" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1); then
+	if (cd "$W/rs" && rustc --edition 2021 -D warnings -o m m.rs > cc.txt 2>&1); then
 		while IFS="$(printf '\t')" read -r want text; do
 			n=$((n + 1)); printf '%b' "$text" > "$W/t.txt"
 			got=$("$W/rs/m" "$W/t.txt" | cut -d' ' -f1)

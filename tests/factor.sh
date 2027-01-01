@@ -58,7 +58,7 @@ for g in ladder ladder-union ladder-look; do
 		d=$W/rs-$g; mkdir -p "$d"
 		"$CLI" "$W/_r-$g.hbnf" --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "factor: FAIL ($g does not generate for Rust)"; fail=1; }
 		sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
-		if (cd "$d" && rustc --edition 2021 -A warnings -O -o m m.rs > cc.txt 2>&1); then
+		if (cd "$d" && rustc --edition 2021 -D warnings -O -o m m.rs > cc.txt 2>&1); then
 			timeout 120 "$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out"
 		else echo "factor: FAIL ($g does not compile for Rust: $(head -c 200 "$d/cc.txt"))"; fail=1; fi
 	fi

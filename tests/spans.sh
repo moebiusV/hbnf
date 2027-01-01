@@ -26,7 +26,7 @@ fi
 if have rustc; then
 	"$CLI" tests/ast/ast.hbnf --backend=rust --ast --spans --parents > "$W/ast.rs" || { echo "spans: FAIL (rust generate)"; exit 1; }
 	cp tests/spans/main.rs "$W/m.rs"
-	(cd "$W" && rustc --edition 2021 -A warnings -o mr m.rs > rs.txt 2>&1) || { echo "spans: FAIL (rust compile)"; head -5 "$W/rs.txt"; exit 1; }
+	(cd "$W" && rustc --edition 2021 -D warnings -o mr m.rs > rs.txt 2>&1) || { echo "spans: FAIL (rust compile)"; head -5 "$W/rs.txt"; exit 1; }
 	"$W/mr" > "$W/rust.txt" 2>&1
 	cmp -s "$W/rust.txt" tests/spans/expected.txt || { echo "spans: FAIL (rust)"; diff "$W/rust.txt" tests/spans/expected.txt | head; exit 1; }
 fi

@@ -156,7 +156,7 @@ if have rustc; then
 		if [ $g != alt ]; then body='println!("{}", p::parse_text(&a).is_ok() as u8);'
 		else body='match p::parse_text(&a) { Ok(d) => println!("{} {}", d.u8, d.u64), Err(_) => println!("refused") }'; fi
 		printf '#[allow(dead_code, unused)]\nmod p;\nfn main() { let a = std::env::args().nth(1).unwrap(); %s }\n' "$body" > "$d/main.rs"
-		(cd "$d" && rustc --edition 2021 -A warnings -o m main.rs > cc.txt 2>&1) || { echo "FAIL $g (rust compile): $(head -5 "$d/cc.txt")"; rc=1; continue; }
+		(cd "$d" && rustc --edition 2021 -D warnings -o m main.rs > cc.txt 2>&1) || { echo "FAIL $g (rust compile): $(head -5 "$d/cc.txt")"; rc=1; continue; }
 		case $g in range) run_cases "$d/m" Rust ;; seq) run_cases "$d/m" Rust seq-cases seq-alt ;; alt) run_alt "$d/m" Rust ;; esac
 	done
 fi

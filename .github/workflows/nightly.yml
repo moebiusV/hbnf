@@ -1,0 +1,28 @@
+# Every suite of tests/check.sh, once a night.  A suite whose tool the runner has not (an oracle, tree-sitter) is recorded as skip.
+name: nightly
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  full:
+    name: tests/check.sh, every suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnat gprbuild python3-yaml guile-3.0 guile-3.0-dev emacs-nox sbcl racket gnucobol
+          pipx install ziglang==0.16.0 || pip install --break-system-packages ziglang==0.16.0
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null
+          sudo chmod +x /usr/local/bin/zig
+      - name: build
+        run: sh scripts/ci-build.sh
+      - name: every suite
+        run: sh tests/check.sh
+      - name: logs of what failed
+        if: failure()
+        run: for f in $(cat tests/results/last-failed 2>/dev/null); do echo "== $f"; tail -60 tests/results/logs/$f*.log; done

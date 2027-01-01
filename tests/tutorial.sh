@@ -45,13 +45,13 @@ if have zig; then
 	  || { echo "FAIL tools.zig"; head -5 "$W/zig.out"; fail=$((fail+1)); }
 fi
 if have rustc; then
-	"$CLI" $G --backend=rust --ast > "$W/shopping.rs" && (cd "$W" && rustc --edition 2021 -A warnings -o mr main.rs > rs.out 2>&1) \
+	"$CLI" $G --backend=rust --ast > "$W/shopping.rs" && (cd "$W" && rustc --edition 2021 -D warnings -o mr main.rs > rs.out 2>&1) \
 	  && "$W/mr" > "$W/r.out" 2>&1 && cmp -s "$W/r.out" tutorial/expected.txt && echo "PASS main.rs" \
 	  || { echo "FAIL main.rs"; head -5 "$W/rs.out"; fail=$((fail+1)); }
-	(cd "$W" && rustc --edition 2021 -A warnings -o tourr tour.rs > rs.out 2>&1) && "$W/tourr" > "$W/tourr.out" 2>&1 \
+	(cd "$W" && rustc --edition 2021 -D warnings -o tourr tour.rs > rs.out 2>&1) && "$W/tourr" > "$W/tourr.out" 2>&1 \
 	  && cmp -s "$W/tourr.out" tutorial/tour.expected && echo "PASS tour.rs" \
 	  || { echo "FAIL tour.rs"; head -5 "$W/rs.out"; fail=$((fail+1)); }
-	(cd "$W" && rustc --edition 2021 -A warnings -o toolsr tools.rs > rs.out 2>&1) && "$W/toolsr" > "$W/toolsr.out" 2>&1 \
+	(cd "$W" && rustc --edition 2021 -D warnings -o toolsr tools.rs > rs.out 2>&1) && "$W/toolsr" > "$W/toolsr.out" 2>&1 \
 	  && cmp -s "$W/toolsr.out" tutorial/tools.expected && echo "PASS tools.rs" \
 	  || { echo "FAIL tools.rs"; head -5 "$W/rs.out"; fail=$((fail+1)); }
 fi

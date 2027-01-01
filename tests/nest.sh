@@ -45,7 +45,7 @@ if have rustc; then
 	d=$W/rs; mkdir -p "$d"
 	"$CLI" tests/nest/trie.hbnf --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "nest: FAIL (does not generate for Rust)"; fail=1; }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
-	if (cd "$d" && rustc --edition 2021 -A warnings -O -o m m.rs > cc.txt 2>&1); then
+	if (cd "$d" && rustc --edition 2021 -D warnings -O -o m m.rs > cc.txt 2>&1); then
 		"$d/m" $FEW > "$d/out" 2>&1; check rust "$d/out"
 	else echo "nest: FAIL (does not compile for Rust: $(head -c 200 "$d/cc.txt"))"; fail=1; fi
 fi

@@ -45,7 +45,7 @@ run_backends() {   # GRAMMAR CASES-FILE
 		d=$W/rs; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" $H --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "blanks: FAIL (does not generate for Rust: $(head -c 300 "$d/err"))"; fail=1; }
 		sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
-		if (cd "$d" && rustc --edition 2021 -A warnings -O -o m m.rs > cc.txt 2>&1); then
+		if (cd "$d" && rustc --edition 2021 -D warnings -O -o m m.rs > cc.txt 2>&1); then
 			"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out"
 		else echo "blanks: FAIL (Rust does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
 	fi

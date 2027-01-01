@@ -1,0 +1,55 @@
+# The push gate: hbnf builds, the fast suites pass, and parsers of the corpus run clean under the sanitizers and as musl static PIE.
+# The whole of tests/check.sh runs nightly (nightly.yml).  OpenBSD: no job yet; vmactions/openbsd-vm is the way when there is one.
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  glibc:
+    name: glibc dynamic, fast suites
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: packages
+        run: sudo apt-get update && sudo apt-get install -y gnat gprbuild python3-yaml
+      - name: build
+        run: sh scripts/ci-build.sh
+      - name: suites
+        run: sh tests/check.sh --serial scaling std warnings daemons lexer leftrec numbers scalar yaml writer
+      - name: logs of what failed
+        if: failure()
+        run: for f in $(cat tests/results/last-failed 2>/dev/null); do echo "== $f"; tail -40 tests/results/logs/$f*.log; done
+
+  sanitizers:
+    name: ASan and UBSan on generated parsers
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: packages
+        run: sudo apt-get update && sudo apt-get install -y gnat gprbuild
+      - name: build
+        run: sh scripts/ci-build.sh
+      - name: parse the corpus
+        env:
+          CFLAGS: -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: sh scripts/ci-smoke.sh
+
+  musl-static-pie:
+    name: musl static PIE (Alpine)
+    runs-on: ubuntu-latest
+    container: alpine:edge
+    steps:
+      - name: packages
+        run: |
+          apk add --no-cache build-base gcc-gnat bash git
+          apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/testing gprbuild
+      - uses: actions/checkout@v4
+      - name: build
+        run: sh scripts/ci-build.sh
+      - name: parse the corpus with static PIE parsers
+        env:
+          CFLAGS: -O2 -fPIE
+          LDFLAGS: -static-pie
+        run: sh scripts/ci-smoke.sh

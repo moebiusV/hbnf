@@ -251,12 +251,13 @@ fi
 # the Rust backend generates the %emit of a file that says `language Rust` (the code is Rust: `$$` is `rv`, an element is a local variable,
 # `rollback { place }` is a place the emits change, read and stored again inside `unsafe`), and gives the same answers
 if have rustc; then
+	# (the grammars here keep their traces in a `static mut` of their own: that lint is about their code, not the parser's)
 	rust_case() {   # NAME DRIVER: the grammar tests/emit/NAME-rust.hbnf and the driver tests/emit/rust/DRIVER.rs, built together
 		d=$W/rust-$1; rm -rf "$d"; mkdir -p "$d"
 		"$CLI" tests/emit/$1-rust.hbnf --backend=rust > "$d/l.rs" 2> "$d/err" \
 			|| { echo "emit: FAIL (rust $1: $(head -c 200 "$d/err"))"; fail=1; return 1; }
 		cp "tests/emit/rust/$2.rs" "$d/main.rs"
-		(cd "$d" && rustc --edition 2021 -A warnings -C opt-level=0 -o drv main.rs > cc.txt 2>&1) \
+		(cd "$d" && rustc --edition 2021 -D warnings -A static_mut_refs -C opt-level=0 -o drv main.rs > cc.txt 2>&1) \
 			|| { echo "emit: FAIL (rust $1 does not compile: $(grep -m2 error "$d/cc.txt" | head -c 300))"; fail=1; return 1; }
 		return 0
 	}

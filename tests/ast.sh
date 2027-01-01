@@ -39,7 +39,7 @@ fi
 if have rustc; then
 	"$CLI" tests/ast/ast.hbnf --backend=rust --ast > "$W/ast.rs" || { echo "ast: FAIL (rust generate)"; exit 1; }
 	cp tests/ast/dump_main.rs "$W/m.rs"
-	(cd "$W" && rustc --edition 2021 -A warnings -o mr m.rs > rs.txt 2>&1) || { echo "ast: FAIL (rust compile)"; head -5 "$W/rs.txt"; exit 1; }
+	(cd "$W" && rustc --edition 2021 -D warnings -o mr m.rs > rs.txt 2>&1) || { echo "ast: FAIL (rust compile)"; head -5 "$W/rs.txt"; exit 1; }
 	"$W/mr" > "$W/rust.txt"
 	sed -n '1,/^(config/p' tests/ast/expected.txt > "$W/want3.txt"
 	sed '/^== equal/,$d' "$W/rust.txt" > "$W/got3.txt"

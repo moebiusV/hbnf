@@ -98,7 +98,7 @@ for b in $LIST; do
 		"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1 ;;
 	rust)
 		sed "s/MODULE/p/g" corpus/c/check.rs > "$d/m.rs"; mv "$d/p.rust" "$d/p.rs"
-		(cd "$d" && rustc --edition 2021 -A warnings -O -o m m.rs > cc.txt 2>&1) \
+		(cd "$d" && rustc --edition 2021 -D warnings -O -o m m.rs > cc.txt 2>&1) \
 			|| { echo "scope-facts: FAIL (Rust compile: $(head -c 300 "$d/cc.txt"))"; fail=1; continue; }
 		"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1 ;;
 	zig)

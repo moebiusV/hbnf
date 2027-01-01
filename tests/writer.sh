@@ -65,7 +65,7 @@ rt_rust() {
 	fi
 	root=$(sed -n 's/^pub fn write_\([A-Za-z0-9_]*\)(.*/\1/p' "$d/$n.rs" | head -1)
 	sed "s/MODULE/$n/g; s/ROOT/$root/g" tests/writer/rt_main.rs > "$d/m.rs"
-	if ! (cd "$d" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1); then
+	if ! (cd "$d" && rustc --edition 2021 -D warnings -o m m.rs > cc.txt 2>&1); then
 		echo "FAIL $n (rust): rustc"; head -8 "$d/cc.txt"; fail=$((fail+1)); return
 	fi
 	out=$("$d/m" "$@" 2>&1) || { echo "FAIL $n (rust)"; echo "$out" | cut -c1-300 | head -20; fail=$((fail+1)); return; }
@@ -133,7 +133,7 @@ layout() {
 	if have rustc; then
 		d=$W/lay_rs; mkdir -p "$d"
 		"$CLI" $G --backend=rust --writer > "$d/shopping.rs" && cp tests/writer/layout_main.rs "$d/m.rs" \
-		  && (cd "$d" && rustc --edition 2021 -A warnings -o m m.rs > cc.txt 2>&1) && "$d/m" > "$d/out" 2>&1 \
+		  && (cd "$d" && rustc --edition 2021 -D warnings -o m m.rs > cc.txt 2>&1) && "$d/m" > "$d/out" 2>&1 \
 		  && cmp -s "$d/out" tests/writer/layout.expected && echo "PASS layout (rust)" \
 		  || { echo "FAIL layout (rust)"; head -5 "$d/cc.txt" 2>/dev/null; fail=$((fail+1)); }
 	fi

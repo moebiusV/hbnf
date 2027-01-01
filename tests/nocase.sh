@@ -41,7 +41,7 @@ if have rustc; then
 	d=$W/rs; mkdir -p "$d"
 	"$CLI" $G --backend=rust > "$d/l.rs" 2> "$d/err" || { echo "nocase: FAIL (does not generate for Rust: $(head -c 300 "$d/err"))"; fail=1; }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$d/m.rs"
-	if (cd "$d" && rustc --edition 2021 -A warnings -O -o m m.rs > cc.txt 2>&1); then
+	if (cd "$d" && rustc --edition 2021 -D warnings -O -o m m.rs > cc.txt 2>&1); then
 		"$d/m" "$W"/cases/c*.txt > "$d/out" 2>&1; verdicts rust "$d/out"
 	else echo "nocase: FAIL (Rust does not compile: $(head -c 300 "$d/cc.txt"))"; fail=1; fi
 fi

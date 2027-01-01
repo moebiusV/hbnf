@@ -62,7 +62,7 @@ if have rustc; then
 	mkdir -p "$W/rs"
 	"$CLI" $G --backend=rust > "$W/rs/l.rs" 2> "$W/err" || { echo "operators: FAIL (does not generate in Rust)"; exit 1; }
 	sed "s/MODULE/l/g" corpus/c/check.rs > "$W/rs/m.rs"
-	(cd "$W/rs" && rustc --edition 2021 -A warnings -C opt-level=0 -o m m.rs > cc.txt 2>&1) || { echo "operators: FAIL (the Rust parser does not compile)"; exit 1; }
+	(cd "$W/rs" && rustc --edition 2021 -D warnings -C opt-level=0 -o m m.rs > cc.txt 2>&1) || { echo "operators: FAIL (the Rust parser does not compile)"; exit 1; }
 	while IFS="$(printf '\t')" read -r want text; do
 		printf '%s' "$text" > "$W/t.txt"; got=$("$W/rs/m" "$W/t.txt" 2>&1 | cut -d' ' -f1 | head -1)
 		n=$((n + 1)); [ "$got" = "$want" ] || { echo "operators: FAIL ([$text] in Rust should be $want and is $got)"; fail=1; }
