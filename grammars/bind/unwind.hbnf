@@ -222,7 +222,8 @@ static void conf_init(void) {
 static enum uw_resolver_type
 uw_type(const struct prefopt_s *p)
 {
-	if (p->dot != NULL)
+	/* prefopt = dot | prefopt_kw: the two share their storage, _alt says which. */
+	if (p->_alt == 1)
 		return (UW_RES_DOT);
 	switch (p->prefopt_kw) {
 	case PREFOPT_KW_FORWARDER:
