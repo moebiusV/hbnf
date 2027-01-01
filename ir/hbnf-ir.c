@@ -42,6 +42,10 @@ static hbnf_chunk *hbnf_spare;
 #if defined(__linux__)
 #include <sys/mman.h>
 static hbnf_chunk *hbnf_map_chunk(size_t cap) {
+#if !defined(MAP_ANONYMOUS)
+    (void)cap;
+    return NULL;   /* a strict ISO build may be shown no anonymous map: the chunk is malloc'd */
+#else
     const size_t huge = (size_t)2 << 20;
     size_t len = (sizeof(hbnf_chunk) + cap + huge - 1) & ~(huge - 1);
     char *m = (char *)mmap(NULL, len + huge, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -54,6 +58,7 @@ static hbnf_chunk *hbnf_map_chunk(size_t cap) {
     c->hard = len - sizeof(hbnf_chunk);
     c->cap = c->hard;
     return c;
+#endif
 }
 #endif
 /* Bump n zeroed bytes out of the arena, 8-byte aligned, never split
@@ -1020,6 +1025,7 @@ err:
     return false;
 }
 static size_t jet_word(const char *s, size_t pos, size_t len) {
+    (void)s; (void)pos; (void)len;   /* the author's code need not read them all */
 size_t i = pos;
 if (i >= len
     || !((s[i] >= 'a' && s[i] <= 'z')
@@ -1038,6 +1044,7 @@ return i - pos;
 }
 
 static size_t jet_int(const char *s, size_t pos, size_t len) {
+    (void)s; (void)pos; (void)len;   /* the author's code need not read them all */
 size_t i = pos, start;
 if (i < len && s[i] == '-' && i + 1 < len
     && s[i + 1] >= '0' && s[i + 1] <= '9')
@@ -1049,6 +1056,7 @@ return i > start ? i - pos : 0;
 }
 
 static size_t jet_str(const char *s, size_t pos, size_t len) {
+    (void)s; (void)pos; (void)len;   /* the author's code need not read them all */
 size_t i;
 if (pos >= len || s[pos] != '"')
     return 0;
@@ -1254,7 +1262,7 @@ S1:
     if (i >= len) return best;
     c = (unsigned char)s[i];
     if (c < 128) {
-        if (c >= 0 && c <= 33) { i++; goto S1; }
+        if (c <= 33) { i++; goto S1; }
         if (c == 34) { i++; goto S2; }
         if (c >= 35 && c <= 91) { i++; goto S1; }
         if (c == 92) { i++; goto S3; }
