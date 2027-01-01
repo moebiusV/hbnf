@@ -59,5 +59,22 @@ tests/inside/host.hbnf
 tests/names/node.hbnf
 tests/names/word.hbnf
 GRAMMARS
+# two parsers, each with its --prefix, link into one program
+cat > "$W/two.c" <<'EOC'
+#include <string.h>
+#include "a.h"
+int main(void) {
+	char err[128]; size_t l = 0, c = 0;
+	return !(a_ok("[1]", err, sizeof err, &l, &c) && b_ok("x = 1\n", err, sizeof err, &l, &c));
+}
+EOC
+printf '#include <stddef.h>\nint a_ok(const char *, char *, size_t, size_t *, size_t *);\nint b_ok(const char *, char *, size_t, size_t *, size_t *);\n' > "$W/a.h"
+for x in "a corpus/json/json.hbnf" "b corpus/toml/toml.hbnf"; do
+	set -- $x
+	"$CLI" "$2" --backend=c --prefix=$1_ > "$W/$1.c" 2> "$W/err" || { echo "std: FAIL ($2 with --prefix does not generate)"; fail=1; continue; }
+	root=$(sed -n "s/^bool $1_parse_text(const char \*text, \(.*\) \*out,\$/\1/p" "$W/$1.c")
+	printf 'int %s_ok(const char *t, char *e, size_t n, size_t *l, size_t *c) { %s out; return %s_parse_text(t, &out, e, n, l, c); }\n' "$1" "$root" "$1" >> "$W/$1.c"
+done
+cc -std=gnu99 -D_XOPEN_SOURCE=700 -I runtime -I "$W" "$W/a.c" "$W/b.c" "$W/two.c" $HBNF_RT -o "$W/two" 2> "$W/cc" && "$W/two" || { echo "std: FAIL (two parsers in one program: $(grep -m1 -E 'error|multiple' "$W/cc" | cut -c1-160))"; fail=1; }
 [ $fail = 0 ] && echo "std: ok ($n grammars as C99, C17$([ $cxx = 1 ] && echo ' and C++'))"
 exit $fail

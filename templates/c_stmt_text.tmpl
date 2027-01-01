@@ -8,8 +8,8 @@ static void hbnf_src_text(hbnf_src_t *s, const char *text) {
 /* Parse a whole config into *out (initialized here), one statement at a
    time.  err, *err_line and *err_col hold the first error (the parse goes
    on past it); false if there was any. */
-bool parse_text(const char *text, {{&root_type}} *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
-bool parse_text(const char *text, {{&root_type}} *out,
+bool {{&pfx}}parse_text(const char *text, {{&root_type}} *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
+bool {{&pfx}}parse_text(const char *text, {{&root_type}} *out,
                 char *err, size_t errlen, size_t *err_line, size_t *err_col) {
     hbnf_src_t src;
     bool ok;
@@ -22,8 +22,8 @@ bool parse_text(const char *text, {{&root_type}} *out,
 }
 
 /* The same for a file, read a block at a time rather than whole. */
-bool parse_file(const char *path, {{&root_type}} *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
-bool parse_file(const char *path, {{&root_type}} *out,
+bool {{&pfx}}parse_file(const char *path, {{&root_type}} *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
+bool {{&pfx}}parse_file(const char *path, {{&root_type}} *out,
                 char *err, size_t errlen, size_t *err_line, size_t *err_col) {
     hbnf_src_t src;
     FILE *f;

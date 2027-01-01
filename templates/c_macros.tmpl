@@ -12,7 +12,7 @@ static char *hbnf_strndup(const char *s, size_t n) {
 /* is the name, and the tokens after `=`, joined by spaces, the value.  */
 /* `$name` at the start of a word, outside quotes and comments, expands */
 /* to the value, glued to what follows (`$net.5`) and not expanded      */
-/* again.  cmdline_symset("name=value") (-D) defines one the config     */
+/* again.  {{&pfx}}cmdline_symset("name=value") (-D) defines one the config     */
 /* cannot redefine; the others are dropped when the parse ends.         */
 /* ------------------------------------------------------------------ */
 
@@ -77,7 +77,7 @@ static int hbnf_symset(const char *nam, size_t len, const char *val,
 }
 
 /* -D name=value: the name ends at the last `=`, as in parse.y. */
-int cmdline_symset(char *s) {
+int {{&pfx}}cmdline_symset(char *s) {
     const char *val = strrchr(s, '=');
 
     if (!val)

@@ -12552,8 +12552,10 @@ package body HBNF_C is
            & "that gives them (`--root=` another rule)";
       end if;
       declare
+         --  the names a program calls carry the grammar's `prefix` (or --prefix=), so two parsers link into one program
+         Pre : constant String := HBNF_Grammar.Type_Prefix;
          Entry_Nm : constant String :=
-           (if HBNF_Grammar.Statements then "hbnf_parse" else "parse_text_n");
+           Pre & (if HBNF_Grammar.Statements then "hbnf_parse" else "parse_text_n");
          --  parse_text_n takes the length of the text, so that a NUL in it is a byte like another (a list of
          --  strings is "a\0b\0", and a file may hold a NUL); parse_text, which every grammar had, is the call with strlen
          Len_Param : constant String :=
@@ -12566,11 +12568,11 @@ package body HBNF_C is
          Append (Res, "bool " & Entry_Nm & "(const char *text, " & Len_Param & Root_Decl & "*out,"
            & " char *err, size_t errlen, size_t *err_line, size_t *err_col);" & LF);
          if not HBNF_Grammar.Statements then
-            Append (Res, "bool parse_text(const char *text, " & Root_Decl & "*out,"
+            Append (Res, "bool " & Pre & "parse_text(const char *text, " & Root_Decl & "*out,"
               & " char *err, size_t errlen, size_t *err_line, size_t *err_col);" & LF
-              & "bool parse_text(const char *text, " & Root_Decl & "*out,"
+              & "bool " & Pre & "parse_text(const char *text, " & Root_Decl & "*out,"
               & LF & "                char *err, size_t errlen, size_t *err_line, size_t *err_col) {" & LF
-              & "    return parse_text_n(text, strlen(text), out, err, errlen, err_line, err_col);" & LF
+              & "    return " & Entry_Nm & "(text, strlen(text), out, err, errlen, err_line, err_col);" & LF
               & "}" & LF);
          end if;
          --  the input's code page: the grammar's `charset`, a byte order mark, or UTF-8 (templates/c_charset.tmpl); the entry the caller
@@ -12620,7 +12622,7 @@ package body HBNF_C is
                         & "        iconv_close(cd);" & LF
                         & "    }")))));
                Append (Res, "static bool parse_text_n_u(" & Sig & ");" & LF
-                 & "bool parse_text_n(" & Sig & ") {" & LF
+                 & "bool " & Entry_Nm & "(" & Sig & ") {" & LF
                  & "    const char *t2;  size_t l2;" & LF
                  & "    if (!hbnf_cs_enter(" & (if Cs = "" then "NULL" else """" & C_Escape (Cs) & """")
                  & ", text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;" & LF
@@ -13520,7 +13522,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
       procedure Add (Tmpl : String) is
       begin
          Append (Res, LF);
-         Append (Res, Fill (Tmpl, (1 => H ("root_type", Root_T))));
+         Append (Res, Fill (Tmpl, (H ("root_type", Root_T), H ("pfx", HBNF_Grammar.Type_Prefix))));
       end Add;
    begin
       if HBNF_Grammar.Statements then

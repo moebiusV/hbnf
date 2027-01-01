@@ -275,7 +275,7 @@ static void hbnf_stmt(hbnf_run_t *r, const char *s, size_t len, size_t line,
     }
     hbnf_line_base = line;
     hbnf_part_init(&part);
-    ok = hbnf_parse(buf, &part, msg, sizeof msg, &el, &ec);
+    ok = {{&pfx}}hbnf_parse(buf, &part, msg, sizeof msg, &el, &ec);
     hbnf_line_base = 1;
     if (ok) {
         inc = hbnf_include_name(buf, strlen(buf));
