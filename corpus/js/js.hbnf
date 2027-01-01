@@ -125,7 +125,8 @@ unary-bare = unary-op unary-bare | update
 unary      = unary-op unary-bare | exponent
 exponent   = update "**" unary | update
 unary-op   = sign-op | "typeof" | "void" | "delete" | "await"
-update     = incr simple-target | lhs !incr-ahead | lhs eol | lhs &line-end-ahead | simple-target incr
+update     = incr simple-target | lhs-only | simple-target incr
+lhs-only   = lhs !incr-ahead | lhs eol | lhs &line-end-ahead
 
 lhs       = call-head 1*suffix | call-head
 call-head = new-form | "import" ( "." bare("meta") | "(" assignment("in") [ "," [ assignment("in") [ "," ] ] ] rpar ) | "super" &( "(" | "." | "[" ) | primary
