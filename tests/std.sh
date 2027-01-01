@@ -58,6 +58,8 @@ tests/charset/ebcdic.hbnf
 tests/inside/host.hbnf
 tests/names/node.hbnf
 tests/names/word.hbnf
+tests/names/int.hbnf
+tests/names/str.hbnf
 GRAMMARS
 # two parsers, each with its --prefix, link into one program
 cat > "$W/two.c" <<'EOC'

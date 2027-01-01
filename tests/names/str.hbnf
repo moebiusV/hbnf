@@ -1,0 +1,6 @@
+; A `str` that is only literals is no scanner: it is renamed `str-rule`.
+prefix none
+whitespace ws
+doc = "x" str ";"
+str = "a" "b"
+ws = *( " " | 0x0A )

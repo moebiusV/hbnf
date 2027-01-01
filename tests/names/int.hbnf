@@ -1,0 +1,6 @@
+; An `int` that is only literals is no scanner: it is renamed `int-rule`.
+prefix none
+whitespace ws
+doc = "x" int ";"
+int = "a" | "b"
+ws = *( " " | 0x0A )

@@ -12716,15 +12716,15 @@ package body HBNF_Grammar is
             declare
                Old : constant String := To_String (Rules (J).Name);
             begin
-               --  Exactly a built-in's name, building a structure; or the same
-               --  name in another case (yacc's `WORD` token): the generated
-               --  code makes one name of the two.
+               --  Exactly a built-in's name, and not a scanner (a character rule
+               --  stands in for the built-in; a structure or a rule of only
+               --  literals cannot); or the same name in another case (yacc's
+               --  `WORD` token): the generated code makes one name of the two.
                if Rules (J).Jet_Code = Null_Unbounded_String
                  and then
                    ((Is_Core_Name (Old)
                      and then not Is_Char_Rule (Rules, Old)
-                     and then (for some E of Rules (J).Pattern =>
-                                 E.Kind = Name or else E.Kind = Group))
+                     and then not Rules (J).Pattern.Is_Empty)
                     --  `flag` and `bool` are values (yes or no) that a rule of text cannot stand in for, as one of `word`, `int` or
                     --  `str` can: a rule of the grammar with such a name was never read, the built-in was (section 26, item 36)
                     or else ((Old = "flag" or else Old = "bool") and then not Rules (J).Pattern.Is_Empty)
