@@ -1,6 +1,6 @@
 # HyperBNF — Unified Engine Architecture & Implementation Roadmap
 
-> **Baseline:** `main` (`050c076`) · **Scope:** This document is the single authoritative roadmap for **HyperBNF the language and generator** (`libhbnf`, `hbnf`, IR, layouts, backends, builders, and engine defects).
+> **Baseline:** `main` (`1bcc19d`) · **Scope:** This document is the single authoritative roadmap for **HyperBNF the language and generator** (`libhbnf`, `hbnf`, IR, layouts, backends, builders, and engine defects).
 >
 > **Companion Indexes (Kept Strictly Separate):**
 > - **Already Implemented Features:** [`IMPLEMENTED.md`](IMPLEMENTED.md) — grand unified `[x]` checklist of built features, backend parity matrix, and shipped corpora.
@@ -171,6 +171,21 @@ Numbers like `§26/50` preserve historical section IDs cited in code comments an
 - **Fixed:** `1` (lookahead `'c'` half), `2`, `3`, `4`, `5`, `6`, `9`, `13`, `14`, `16`, `17`, `18`, `21` (UTF-8 half), `22`, `23`, `24`, `25`, `27`, `28`, `29`, `34` (XML context speed), `35`/`36`/`37`/`39` (tape contexts/blocks), `43`, `55`, `56`, `57`, `58`, `59`, `61`, `63`, `65`, `66`, `69`, `R674`→`R676`, `R677`.
 - **Does not reproduce / By design:** `11`, `26`, `30`, `38` (by design), `67` (needs repro), `68` (prototype C bug).
 
+### 3.5 Hardening Findings (2027-01-01 Evaluation, Fixed in Track A)
+
+- [ ] **Generated C does not compile under strict `-std=c17` on glibc 2.36:** the Linux chunk mapper uses `MAP_ANONYMOUS`, which strict ISO mode hides (`hbnf_c.adb:4691`).
+- [ ] **`corpus/yaml/yaml.hbnf` is exponential on nested flow collections:** the alternatives of `fitem` and `fmitem` each read the same key node again (`yaml.hbnf:37-44`); 46 bytes, 22 levels, about 1 s.
+- [ ] **A suite can pass with no cases:** `tests/writer.sh` prints `PASS` for `bgpd` in Rust with 0 of 4 files parsed.
+- [ ] **`tests/check.sh` does not run every suite:** `SUITES` misses `scope-facts`, `tailrec` and `layout-ir`.
+- [ ] **Rust test drivers hide warnings** with `-A warnings`.
+- [ ] **No push or nightly CI** beyond `lispfmt.yml`.
+- [ ] **`uN`/`iN` of other than 8, 16, 32, 64 bits** makes invalid C (`uint7_t`) or truncates (`hbnf_c.adb:87-96`).
+- [ ] **`bool`/`flag` reads any word,** giving `false` for one it does not know (`hbnf_c.adb:5316`).
+- [ ] **The root of `corpus/yaml/yaml.hbnf` is picked wrong** without `--root=yaml`.
+- [ ] **The emitted parser has mutable global state** (`hbnf_arena` and others, `hbnf_c.adb:4675`), so it is not re-entrant.
+- [ ] **`parse_text` does not carry `--prefix`** (`hbnf_c.adb:12524`).
+- [ ] **String views pack the pointer into 48 bits** (`hbnf_c.adb:4630`, `4930`).
+
 ---
 
 ## 4. Master Engine Implementation Roadmap (Strict Dependency Order)
@@ -179,6 +194,36 @@ Numbers like `§26/50` preserve historical section IDs cited in code comments an
 > Do **NOT** port remaining C-only features (GLR, `--forks`, `tape`, `tailq`/`rb`, `hidden`/`hiding`, template functions, `choose ... with replacement`, `macros`, `statements`, Ada status-return) into the 4 hand-written Ada emitters (`hbnf_{c,rust,zig,ada}.adb`) if Phase 4 (`R708`–`R724`) is coming next — that code would be thrown away once `languages/` rewrite grammars replace those 32,000 lines of Ada.
 >
 > **Chosen (the author, 2026-12-20): Path 1, the real pipeline first** (Option B): Phase 0, then a language-neutral Tier-1 Parser IR lowered from one tree by C and Rust together, then `layouts/` and `languages/`, then COBOL and C++23 once on that pipeline.  An IR op is accepted only if it is in the tree `--backend=ir` prints and two backends lower it: no C text, signatures, labels or `#define` in the IR.
+
+### Current Order (2027-01-01)
+
+One step at a time: each built, tested on silentpc, committed and pushed before the next.  The phases below hold the detail; this list holds the order.
+
+**Track A, hardening, ending in a tagged release.**  No new surface notation before the tag, but for `root`.
+
+1. [ ] **A1** `MAP_ANONYMOUS`: map only where the header shows the flag, else `malloc`; no feature-test `#define` in generated code; strict C17 in `tests/warnings.sh`; regenerate `filsys`'s parsers.
+2. [ ] **A2** YAML: left-factor `fitem`/`fmitem`; `tests/scaling.sh` (time at depth n, 2n, 4n).
+3. [ ] **A3** Tests and CI: no zero-case pass; `check.sh` fails on an unlisted suite; no `-A warnings`; push smoke CI (glibc, musl static PIE, sanitizers) and nightly full run.
+4. [ ] **A4** `uN`/`iN` 1 to 64 in the next wider type with an exact range check; strict `bool`/`flag`; a `root <rule>` directive; the `"x<"` word boundary (3.2); rule names `node`, `word`, `int`, `str` (3.1); tail calls and iteration where possible.
+5. [ ] **A5** `--lint` warning for a repeated recursive prefix; step and rewrite budgets with an override; scaling tests over every corpus grammar.
+6. [ ] **A6** C only: `--prefix` on every entry point; a caller-owned parser context with no mutable globals (old entry points stay as wrappers); caret errors from the context; a `.h` option; `(ptr, len)` views if CPU-5 times hold.
+7. [ ] **A7** Claims: measure the YAML figures again after A2; the `%scan` cross-check harness, or keep the wording that there is none.
+8. [ ] **A8** A doc-link check; Core Semantics in `REFERENCE.md` (`|`, `/`, greediness, context rollback, rewrite order); root documents down to `README`, `REFERENCE` (with `WIRE` folded in), `ROADMAP`, `TUTORIAL`, `CLAUDE` and the essays; the output exception in `LICENSE` and the grammar's SPDX line in generated headers; full check; tag `v0.9.0`.
+
+**Track B, architecture, after the tag.**
+
+1. [ ] Language hygiene: warn on a rule defined twice in one file; wire division by zero fails the parse; RFC 5234 core rules preloaded in ABNF mode; clearer `--lint` text for token or phrase inference.
+2. [ ] Finish the IR carry; shrink `rs_callfn`, `rs_scan_sel` and `rs_c*` in `languages/rust/ir.hbnf` where total C plus grammar drops.  `scripts/ident.sh` stays strict.
+3. [ ] Specify 3.9 before building it: `*any` backtracks across siblings; strategies `bottomup` (default), `topdown`, `topdown-break`, `innermost`, `once`, and passes in sequence; associativity of left-recursive trees; origin tracking (span and trivia carried through rewrites); automatic skip of subtrees that cannot match, and `skipping`.  Spellings are approved before they are built.
+4. [ ] Build 3.9, C first, and move `languages/rust/` onto it.
+5. [ ] Delete `hbnf_rust.adb`; only then relax `ident.sh` for Rust (real `enum`s, borrowed `&str`).
+6. [ ] One cursor-continuation lowering of `=>` for all backends through the IR.
+7. [ ] Zig, Ada, then new `languages/<lang>/`.
+8. [ ] Then, each with its syntax confirmed first: 3.8; wire Choice 1 with bounded seek and slice and sub-stream `decode`/`encode`; context primitives; scoped dynamic rules, `solve`, selective packrat, `@cost`; spellings without `%` (§5 C 12); Core C4's small library; the OpenBSD daemons ([`corpus/PLAN.md`](corpus/PLAN.md)).
+
+**Backend tiers.**  Tier 1: C, Rust, Zig, Ada, then Python, TypeScript, WebAssembly.  Tier 2: D, Free Pascal, Odin, as `languages/` directories with no new Ada emitters.  Tier 3: the rest.
+
+**Decisions for later phases** (precedents in brackets).  Wire: bounded, non-escaping sub-stream seek and slice (DaeDaLus), offset assertions kept apart from overlapping fields, `decode`/`encode` on a framed slice (Nail), DaeDaLus cited as related work.  `$X` over trees is structural equality, not unification (Prolog).  Memoization: only rules statically flagged for repeated recursive prefixes, keyed by position and context epoch, in constant space; automatic left-factoring where safe; `--lint` reports certified-linear, memoized or unbounded.
 
 ### Phase 0 — Triage, Hard Blockers & Name Mangling
 
@@ -365,3 +410,11 @@ Numbers like `§26/50` preserve historical section IDs cited in code comments an
 | Postfix `b?` optional & infix `a & b & c` unordered | **Rejected** (`R651`, `R660`): optional stays `[b]`, unordered is `all of ( a b c )`. |
 | Removal of the term "jets" (`R352`) | **Withdrawn** (`R713`): "jets" stays as a term of art. |
 | IMP72 as an HBNF corpus target | **Cancelled** (`corpus/imp72/README.md`): IMP72 gets its own compiler. |
+| Refusing foreign jets in backends of another language | **Rejected for now (2027-01-01):** only the `{}` boundary is read; the author writes the target's language.  Revisit when there is a grammar for each. |
+| A recursion depth limit | **Rejected (2027-01-01):** tail calls and iteration where possible; no arbitrary cap. |
+| Forbidding `uN`/`iN` of other than powers of two | **Rejected (2027-01-01):** 18-bit and 36-bit code needs them; widen and range-check. |
+| Dropping the missing OpenBSD daemons | **Rejected (2027-01-01):** all twelve stay, as proof of a yacc superset. |
+| Relaxing `ident.sh` while a backend is moving | **Rejected (2027-01-01):** strict until `hbnf_rust.adb` is gone. |
+| Abandoning Core C4 | **Rejected (2027-01-01):** kept; its library and IR parity are to be specified. |
+| Bare `_` as the white-space element | **Rejected (2027-01-01):** `ws` and `[ws]` stay; `_` is the 3.9 tree wildcard. |
+| Generated parsers free of any licence | **Refined (2027-01-01):** the runtime text imposes none; a generated parser carries its grammar's licence. |

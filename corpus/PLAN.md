@@ -40,6 +40,10 @@
 ## 5. RFCs, Wire Protocols & Daemon Configs (`corpus/rfc/`, `grammars/`)
 
 - [ ] **Corpus layout cleanup:** Organize wire/config grammars into `corpus/{ipv4,arp,ipv6,icmp,obconf}` (currently split across `tests/wire/` and `grammars/obconf*.hbnf`).
+- [ ] **OpenBSD `parse.y` daemons (`grammars/obconf_*.hbnf`, `bindings/`, `tests/bytetest/`):** each `parse.y` replaced by a grammar whose output is byte-identical, to show that HyperBNF covers what yacc does (jets can emit the same code, or yacc-style state machines, beside the default parsers).
+  - On disk (9): `bgpd`, `dhcpleased`, `httpd`, `ldpd`, `ntpd`, `pfctl`, `relayd`, `snmpd`, `unwind`; byte-identical harnesses on `ntpd` and `unwind` only.
+  - Missing (3): `ospfd`, `smtpd`, `vmctl`.
+  - For each daemon also a `tape` and an `ast` variant, measured for speed and memory against OpenBSD's `parse.y`.
 - [ ] **OpenBSD `imsg` wire grammar (`R58`):** Add an `imsg` header grammar with explicit magic numbers as the canonical binary-protocol test case.
 - [ ] **RFC corpus (`corpus/rfc/`):** Add `LWSP` to `grammars/common.hbnf` (removing duplicate in `corpus/rfc/rfc5234-1.hbnf:42`) and expand RFC copy-paste conformance vectors as new dialects/features land.
 - [ ] **PDP-64 opcode/chart layouts:** Migrate `examples/pdp64` (`layout-backend` prototype) onto the Phase 4 rewrite-based `layouts/` system once enum-typed bit fields (`sub:4 of sub-LDU-B28-1`) and `<pdp64/16>` naming (`§26/70`–`71`) are settled (`R581`, `R603`).
