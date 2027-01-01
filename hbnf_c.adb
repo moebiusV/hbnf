@@ -5303,6 +5303,8 @@ package body HBNF_C is
          return " || kw_lookup(p->text + p->pos, " & N & ") != KWID_NONE";
       elsif Range_Call (Name) /= "" then
          return " || !" & Range_Call (Name);
+      elsif Name = "bool" or else Name = "flag" then
+         return " || !hbnf_is_bool(p->text + p->pos, " & N & ")";
       end if;
       return "";
    end Scalar_Reject;
@@ -5315,6 +5317,8 @@ package body HBNF_C is
          return " && kw_lookup(p->text + p->pos, " & N & ") == KWID_NONE";
       elsif Range_Call (Name) /= "" then
          return " && " & Range_Call (Name);
+      elsif Name = "bool" or else Name = "flag" then
+         return " && hbnf_is_bool(p->text + p->pos, " & N & ")";
       end if;
       return "";
    end Scalar_Guard;
@@ -5429,7 +5433,17 @@ package body HBNF_C is
          Append (H, Line);
          Append (H, LF);
       end L;
+      Is_Bool : constant Boolean := Index (Text, "hbnf_is_bool(") > 0;
    begin
+      if Is_Bool then
+         L ("/* A boolean is one of these six words; any other word does not match. */");
+         L ("static int hbnf_is_bool(const char *s, size_t n)");
+         L ("{");
+         L ("    return (n == 2 && (!memcmp(s, ""on"", 2) || !memcmp(s, ""no"", 2)))");
+         L ("        || (n == 3 && (!memcmp(s, ""yes"", 3) || !memcmp(s, ""off"", 3)))");
+         L ("        || (n == 4 && !memcmp(s, ""true"", 4)) || (n == 5 && !memcmp(s, ""false"", 5));");
+         L ("}");
+      end if;
       if Int_Fits or else UInt_Fits then
          L ("#include <errno.h>");
          L ("/* Does the number at s fit its type?  One that does not is not matched. */");

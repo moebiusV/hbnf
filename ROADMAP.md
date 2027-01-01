@@ -180,7 +180,7 @@ Numbers like `§26/50` preserve historical section IDs cited in code comments an
 - [x] **Rust test drivers hide warnings** with `-A warnings`.
 - [x] **No push or nightly CI** beyond `lispfmt.yml`.
 - [x] **`uN`/`iN` of other than 8, 16, 32, 64 bits** made invalid C (`uint7_t`): widened, with an exact N-bit range check, in all four backends.
-- [ ] **`bool`/`flag` reads any word,** giving `false` for one it does not know (`hbnf_c.adb:5316`).
+- [x] **`bool`/`flag` read any word,** giving `false` for one it did not know: they now match `yes`, `no`, `on`, `off`, `true`, `false` only, in all four backends.
 - [ ] **The root of `corpus/yaml/yaml.hbnf` is picked wrong** without `--root=yaml`.
 - [ ] **The emitted parser has mutable global state** (`hbnf_arena` and others, `hbnf_c.adb:4675`), so it is not re-entrant.
 - [ ] **`parse_text` does not carry `--prefix`** (`hbnf_c.adb:12524`).

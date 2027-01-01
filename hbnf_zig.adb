@@ -3012,16 +3012,24 @@ package body HBNF_Zig is
       --  keyword (`word` must not swallow a directive's keyword), or a number
       --  that does not fit its type, and its positive form.  n is the matched
       --  length, the text starts at p.pos.
+      --  a boolean is one of these six words
+      Is_Bool : constant String :=
+        "std.mem.eql(u8, p.text[p.pos .. p.pos + n], ""yes"") or std.mem.eql(u8, p.text[p.pos .. p.pos + n], ""no"")"
+        & " or std.mem.eql(u8, p.text[p.pos .. p.pos + n], ""on"") or std.mem.eql(u8, p.text[p.pos .. p.pos + n], ""off"")"
+        & " or std.mem.eql(u8, p.text[p.pos .. p.pos + n], ""true"") or std.mem.eql(u8, p.text[p.pos .. p.pos + n], ""false"")";
+
       function Scalar_Reject (Name : String) return String is
         (if Name = "atom" or else Name = "word"
          then " or is_keyword(p.text[p.pos .. p.pos + n])"
          elsif Number_Type (Name) /= "" then " or " & Unfit (Name)
+         elsif Name in "bool" | "flag" then " or !(" & Is_Bool & ")"
          else "");
 
       function Scalar_Guard (Name : String) return String is
         (if Name = "atom" or else Name = "word"
          then " and !is_keyword(p.text[p.pos .. p.pos + n])"
          elsif Number_Type (Name) /= "" then " and !(" & Unfit (Name) & ")"
+         elsif Name in "bool" | "flag" then " and (" & Is_Bool & ")"
          else "");
 
       --  The Zig expression that converts the matched text into a core value.

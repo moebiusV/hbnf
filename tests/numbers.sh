@@ -1,6 +1,7 @@
 #!/bin/sh
 # A number is a number: every place that takes one reads decimal, 0x hex, 0b binary and 0o octal alike
 # (enum values, the bit a field starts at, widths, constants).
+# A bool or flag is yes, no, on, off, true or false and nothing else.
 # A number out of the range of its type (int, iN, uN, N from 1 to 64) is not matched: the range cases run in C, Rust, Zig and Ada.
 #   HBNF=/path/to/hbnf sh tests/numbers.sh      (default ./hbnf)
 set -u
@@ -133,6 +134,16 @@ cat > "$T/cases" <<'M'
 0 h 4611686018427387904
 1 h -4611686018427387904
 0 h -4611686018427387905
+1 y yes
+1 y no
+1 y on
+1 y off
+1 y true
+1 y false
+0 y maybe
+0 y yesno
+1 z off
+0 z 1
 M
 cat > "$T/seq-cases" <<'M'
 1 12 34

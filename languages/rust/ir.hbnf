@@ -1486,7 +1486,7 @@ value   = sym | string
 ; as a guard, what is expected, and the value.  Each place a type is read takes these five and uses the ones it needs.
 ckind   = "string"               -> "\"scan_str(p.text.as_bytes(), p.pos, p.text.len())\" \"\" \"\" \"a string\" \"str_value(&p.text[p.pos..p.pos + n])\""
         | "bareword"             -> "\"scan_word(p.text.as_bytes(), p.pos, p.text.len())\" \" || is_keyword(&p.text[p.pos..p.pos + n])\" \" && !is_keyword(&p.text[p.pos..p.pos + n])\" \"a string\" \"p.text[p.pos..p.pos + n].to_string()\""
-        | "boolean"              -> "\"scan_word(p.text.as_bytes(), p.pos, p.text.len())\" \"\" \"\" \"yes or no\" \"matches!(&p.text[p.pos..p.pos + n], \\\"yes\\\" | \\\"on\\\" | \\\"true\\\")\""
+        | "boolean"              -> "\"scan_word(p.text.as_bytes(), p.pos, p.text.len())\" \" || !matches!(&p.text[p.pos..p.pos + n], \\\"yes\\\" | \\\"no\\\" | \\\"on\\\" | \\\"off\\\" | \\\"true\\\" | \\\"false\\\")\" \" && matches!(&p.text[p.pos..p.pos + n], \\\"yes\\\" | \\\"no\\\" | \\\"on\\\" | \\\"off\\\" | \\\"true\\\" | \\\"false\\\")\" \"yes or no\" \"matches!(&p.text[p.pos..p.pos + n], \\\"yes\\\" | \\\"on\\\" | \\\"true\\\")\""
         | "signed" sym as B      -> rs_signed(B)
         | "unsigned" sym as B    -> rs_unsigned(B)
 ralias  = "(" "ralias" sym as N "(" "scan" sym ckind as K ")" ")"

@@ -19637,7 +19637,7 @@ alt_fail_2: __attribute__((unused));
     p->pos = save; free_ckind_fields(&r); memset(&r.kind, 0, sizeof r.kind); hbnf_arena_back(am_);
     if (!expect_lit_b(p, "boolean", 7)) { goto alt_fail_3; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_add (&sb_, "\"scan_word(p.text.as_bytes(), p.pos, p.text.len())\" \"\" \"\" \"yes or no\" \"matches!(&p.text[p.pos..p.pos + n], \\\"yes\\\" | \\\"on\\\" | \\\"true\\\")\"", 136);
+    hbnf_sb_add (&sb_, "\"scan_word(p.text.as_bytes(), p.pos, p.text.len())\" \" || !matches!(&p.text[p.pos..p.pos + n], \\\"yes\\\" | \\\"no\\\" | \\\"on\\\" | \\\"off\\\" | \\\"true\\\" | \\\"false\\\")\" \" && matches!(&p.text[p.pos..p.pos + n], \\\"yes\\\" | \\\"no\\\" | \\\"on\\\" | \\\"off\\\" | \\\"true\\\" | \\\"false\\\")\" \"yes or no\" \"matches!(&p.text[p.pos..p.pos + n], \\\"yes\\\" | \\\"on\\\" | \\\"true\\\")\"", 335);
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);

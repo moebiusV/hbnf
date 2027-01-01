@@ -2199,6 +2199,9 @@ package body HBNF_Ada is
          return "";
       end Number_Type;
 
+      --  a boolean is one of these six words
+      Bool_Words : constant String := """yes"" | ""no"" | ""on"" | ""off"" | ""true"" | ""false""";
+
       --  The condition that rejects a matched bareword that is a keyword (a
       --  `word` must not swallow a directive's keyword), or a number that does
       --  not fit its type.  N is the matched length, the text starts at P.Pos.
@@ -2207,6 +2210,8 @@ package body HBNF_Ada is
          then " or else Is_Keyword (P.Text (P.Pos .. P.Pos + N - 1))"
          elsif Number_Type (Name) /= ""
          then " or else not Hbnf_Fits_" & Number_Type (Name) & " (P.Text (P.Pos .. P.Pos + N - 1))"
+         elsif Name in "bool" | "flag"
+         then " or else P.Text (P.Pos .. P.Pos + N - 1) not in " & Bool_Words
          else "");
 
       --  The positive form of Scalar_Reject, for a branch that accepts on N.
@@ -2215,6 +2220,8 @@ package body HBNF_Ada is
          then " and then not Is_Keyword (P.Text (P.Pos .. P.Pos + N - 1))"
          elsif Number_Type (Name) /= ""
          then " and then Hbnf_Fits_" & Number_Type (Name) & " (P.Text (P.Pos .. P.Pos + N - 1))"
+         elsif Name in "bool" | "flag"
+         then " and then P.Text (P.Pos .. P.Pos + N - 1) in " & Bool_Words
          else "");
 
       --  The Ada expression converting the matched text (length N, at P.Pos)
