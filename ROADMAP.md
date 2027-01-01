@@ -173,7 +173,7 @@ Numbers like `§26/50` preserve historical section IDs cited in code comments an
 
 ### 3.5 Hardening Findings (2027-01-01 Evaluation, Fixed in Track A)
 
-- [ ] **Generated C does not compile under strict `-std=c17` on glibc 2.36:** the Linux chunk mapper uses `MAP_ANONYMOUS`, which strict ISO mode hides (`hbnf_c.adb:4691`).
+- [x] **Generated C does not compile under strict `-std=c17` on glibc 2.36:** the Linux chunk mapper uses `MAP_ANONYMOUS`, which strict ISO mode hides (`hbnf_c.adb:4691`).
 - [ ] **`corpus/yaml/yaml.hbnf` is exponential on nested flow collections:** the alternatives of `fitem` and `fmitem` each read the same key node again (`yaml.hbnf:37-44`); 46 bytes, 22 levels, about 1 s.
 - [ ] **A suite can pass with no cases:** `tests/writer.sh` prints `PASS` for `bgpd` in Rust with 0 of 4 files parsed.
 - [ ] **`tests/check.sh` does not run every suite:** `SUITES` misses `scope-facts`, `tailrec` and `layout-ir`.
@@ -201,7 +201,7 @@ One step at a time: each built, tested on silentpc, committed and pushed before 
 
 **Track A, hardening, ending in a tagged release.**  No new surface notation before the tag, but for `root`.
 
-1. [ ] **A1** `MAP_ANONYMOUS`: map only where the header shows the flag, else `malloc`; no feature-test `#define` in generated code; strict C17 in `tests/warnings.sh`; regenerate `filsys`'s parsers.
+1. [x] **A1** `MAP_ANONYMOUS`: map only where the header shows the flag, else `malloc`; no feature-test `#define` in generated code; strict C17 in `tests/warnings.sh`; regenerate `filsys`'s parsers.
 2. [ ] **A2** YAML: left-factor `fitem`/`fmitem`; `tests/scaling.sh` (time at depth n, 2n, 4n).
 3. [ ] **A3** Tests and CI: no zero-case pass; `check.sh` fails on an unlisted suite; no `-A warnings`; push smoke CI (glibc, musl static PIE, sanitizers) and nightly full run.
 4. [ ] **A4** `uN`/`iN` 1 to 64 in the next wider type with an exact range check; strict `bool`/`flag`; a `root <rule>` directive; the `"x<"` word boundary (3.2); rule names `node`, `word`, `int`, `str` (3.1); tail calls and iteration where possible.

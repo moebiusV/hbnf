@@ -1,6 +1,6 @@
 #!/bin/sh
 # The C hbnf makes is C99 (with the GNU extensions it names: statement expressions, __typeof__, __thread) and compiles as C++ too (Q21, R146, R147):
-# each grammar below is generated and compiled with `cc -std=gnu99 -Werror=implicit-function-declaration` and with `g++ -std=gnu++11`.  The feature macro
+# each grammar below is generated and compiled with `cc -std=gnu99 -Werror=implicit-function-declaration`, with `cc -std=c17 -Wextra` and with `g++ -std=gnu++11`.  The feature macro
 # is -D_XOPEN_SOURCE=700 (POSIX 2008 and X/Open: realpath, strdup, posix_memalign), as a program that includes the parser would ask for it.
 # A line of GRAMMARS is a grammar of the tree and the options it is generated with.
 #   HBNF=/path/to/hbnf sh tests/std.sh      (default ./hbnf)
@@ -23,6 +23,9 @@ while IFS= read -r line; do
 	"$CLI" "$g" "$@" --backend=c > "$f" 2> "$W/err" || { echo "std: FAIL ($line does not generate: $(head -c 200 "$W/err"))"; fail=1; continue; }
 	cc -std=gnu99 -D_XOPEN_SOURCE=700 -Werror=implicit-function-declaration -Wall -Wno-unused-function -I runtime -c "$f" -o /dev/null 2> "$W/cc" || { echo "std: FAIL ($line, C99: $(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
 	! warned || { echo "std: FAIL ($line, C99: $(warned | cut -c1-160))"; fail=1; }
+	# strict ISO C, no GNU dialect: the header shows less (no MAP_ANONYMOUS before glibc 2.41, say)
+	cc -std=c17 -D_XOPEN_SOURCE=700 -Werror=implicit-function-declaration -Wall -Wextra -Wno-unused-function -I runtime -c "$f" -o /dev/null 2> "$W/cc" || { echo "std: FAIL ($line, C17: $(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
+	! warned || { echo "std: FAIL ($line, C17: $(warned | cut -c1-160))"; fail=1; }
 	[ $cxx = 0 ] || g++ -x c++ -std=gnu++11 -D_XOPEN_SOURCE=700 -Wall -Wno-unused-function -I runtime -fsyntax-only "$f" 2> "$W/cc" || { echo "std: FAIL ($line, C++: $(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
 	[ $cxx = 0 ] || ! warned || { echo "std: FAIL ($line, C++: $(warned | cut -c1-160))"; fail=1; }
 	rm -f "$f"
@@ -54,5 +57,5 @@ tests/charset/plain.hbnf
 tests/charset/ebcdic.hbnf
 tests/inside/host.hbnf
 GRAMMARS
-[ $fail = 0 ] && echo "std: ok ($n grammars as C99$([ $cxx = 1 ] && echo ' and C++'))"
+[ $fail = 0 ] && echo "std: ok ($n grammars as C99, C17$([ $cxx = 1 ] && echo ' and C++'))"
 exit $fail

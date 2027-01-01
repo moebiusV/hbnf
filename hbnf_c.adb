@@ -4694,6 +4694,14 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "static hbnf_chunk *hbnf_map_chunk(size_t cap) {");
       Append (Res, LF);
+      Append (Res, "#if !defined(MAP_ANONYMOUS)");
+      Append (Res, LF);
+      Append (Res, "    (void)cap;");
+      Append (Res, LF);
+      Append (Res, "    return NULL;   /* a strict ISO build may be shown no anonymous map: the chunk is malloc'd */");
+      Append (Res, LF);
+      Append (Res, "#else");
+      Append (Res, LF);
       Append (Res, "    const size_t huge = (size_t)2 << 20;");
       Append (Res, LF);
       Append (Res, "    size_t len = (sizeof(hbnf_chunk) + cap + huge - 1) & ~(huge - 1);");
@@ -4717,6 +4725,8 @@ package body HBNF_C is
       Append (Res, "    c->cap = c->hard;");
       Append (Res, LF);
       Append (Res, "    return c;");
+      Append (Res, LF);
+      Append (Res, "#endif");
       Append (Res, LF);
       Append (Res, "}");
       Append (Res, LF);
@@ -6934,7 +6944,7 @@ package body HBNF_C is
             end if;
          end loop;
          Append (Buf, Ind & "{ " & Span & "hbnf_sb sb_ = { 0, 0, 0 };" & LF
-           & Ind & "  if ((HBNF_MAX_REREAD && hbnf_rr_n >= HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work >= HBNF_MAX_REWORK)"
+           & Ind & "  if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)"
            & ") { fail(p, ""a rewrite that ends"", 0, p->text + st_, 0); " & Fail & " }" & LF
            & Template_Stmts (Parts_Of (Step), Tsid, Ind) & To_String (Subst) & To_String (Hide)
            & Ind & "  if (!hbnf_rr) hbnf_rr_len0 = p->len;" & LF
@@ -12356,7 +12366,8 @@ package body HBNF_C is
                   --  reads a failure again takes, which records what each alternative wanted.
                   if Valued then
                      Append (Res, "static bool parse_loud_" & C_Name (NM)
-                       & "(parser_t *p, " & Out_Type (I) & ") {" & LF);
+                       & "(parser_t *p, " & Out_Type (I) & ") {" & LF
+                       & "    (void)out;" & LF);   --  a value of no members (a tape's) writes none
                      Emit_Valued (I, Res, False);
                      Append (Res, "}" & LF & LF);
                   end if;
@@ -12391,6 +12402,7 @@ package body HBNF_C is
                        & (if Cycle_Target (I) then "static bool" else "static inline bool")
                        & (if HBNF_Grammar.Uses_Continue then " parse_core_" else " parse_body_") & C_Name (NM)
                        & "(parser_t *p, " & Out_Type (I) & ") {" & LF
+                       & (if Valued then "    (void)out;" & LF else "")
                        & (if Cycle_Target (I)
                           then (if Valued then "    HBNF_STACK_GUARD(p);" & LF
                                 else "    if (p->quiet) HBNF_STACK_GUARD(p);" & LF)
@@ -12827,6 +12839,7 @@ package body HBNF_C is
                Append (Res, "static size_t jet_" & C_Name (NM)
                  & "(const char *s, size_t pos, size_t len) {");
                Append (Res, LF);
+               Append (Res, "    (void)s; (void)pos; (void)len;   /* the author's code need not read them all */" & LF);
                Append (Res, To_String (R.Jet_Code));
                Append (Res, LF);
                Append (Res, "}");
@@ -13161,6 +13174,8 @@ begin
                      Append (Res, "        if (c "
                        & (if E.Lo = Natural'Min (E.Hi, 127)
                           then "== " & N (E.Lo)
+                          elsif E.Lo = 0   --  an unsigned code point is never below zero
+                          then "<= " & N (Natural'Min (E.Hi, 127))
                           else ">= " & N (E.Lo) & " && c <= " & N (Natural'Min (E.Hi, 127)))
                        & ") { i++; goto S" & N (E.To - 1) & "; }" & LF);
                   end if;
@@ -13171,7 +13186,9 @@ begin
                     & "    if (!n) return best;" & LF);
                   for E of D (St).Edges loop
                      if E.Hi >= 128 then
-                        Append (Res, "    if (c >= " & N (E.Lo) & "u && c <= " & N (E.Hi) & "u) { i += n; goto S"
+                        Append (Res, "    if ("
+                          & (if E.Lo = 0 then "" else "c >= " & N (E.Lo) & "u && ")
+                          & "c <= " & N (E.Hi) & "u) { i += n; goto S"
                           & N (E.To - 1) & "; }" & LF);
                      end if;
                   end loop;
