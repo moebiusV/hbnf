@@ -16140,6 +16140,23 @@ package body HBNF_Grammar is
    --  A name reserved as a core type (`int`, `str`, `word`, `u8`, …).  A char
    --  rule with such a name is a token (the lexer's `int`/`str`/`word`), not a
    --  building block to inline: a rule referencing one is a phrase rule.
+   function Int_Bits (Name : String) return Natural is
+      Bits : Natural := 0;
+   begin
+      if Name'Length < 2 or else Name (Name'First) not in 'u' | 'i'
+        or else (for some C of Name (Name'First + 1 .. Name'Last) => C not in '0' .. '9')
+      then
+         return 0;
+      end if;
+      for C of Name (Name'First + 1 .. Name'Last) loop
+         Bits := Natural'Min (1000, Bits * 10 + Character'Pos (C) - Character'Pos ('0'));
+      end loop;
+      if Bits not in 1 .. 64 then
+         raise Parse_Error with "`" & Name & "`: a fixed-width number has 1 to 64 bits";
+      end if;
+      return Bits;
+   end Int_Bits;
+
    function Is_Core_Name (N : String) return Boolean is
    begin
       if N = "str" or else N = "atom" or else N = "word"

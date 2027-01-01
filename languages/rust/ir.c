@@ -88,6 +88,30 @@ static size_t rs_nused, rs_cused, rs_count;
 static void rs_note_enum(const char *name, size_t n);
 static void rs_note_variant(const char *variant);
 static void rs_keep_arm(const char *lit, const char *variant);
+/* the five strings of ckind for a number of n bits: Rust has u8, u16, u32 and u64 (and i), so another width is read with the next of
+   them and its own limits are asked as well */
+static char *rs_number(const char *s, size_t n, int sgn) {
+    unsigned bits = 0, w;
+    size_t i, cap = 640;
+    char *r = (char *)hbnf_new(cap, 1), reject[192], guard[192], limit[64];
+    const char *t = "p.text[p.pos..p.pos + n]", c = sgn ? 'i' : 'u';
+    for (i = 0; i < n; i++) bits = bits * 10 + (unsigned)(s[i] - '0');
+    w = bits <= 8 ? 8 : bits <= 16 ? 16 : bits <= 32 ? 32 : 64;
+    if (bits == w) {
+        snprintf(reject, sizeof reject, " || %s.parse::<%c%u>().is_err()", t, c, w);
+        snprintf(guard, sizeof guard, " && %s.parse::<%c%u>().is_ok()", t, c, w);
+    } else {
+        if (sgn) snprintf(limit, sizeof limit, "(%lld..=%lld).contains(&v)", -(1LL << (bits - 1)), (1LL << (bits - 1)) - 1);
+        else snprintf(limit, sizeof limit, "v <= %llu", (1ULL << bits) - 1);
+        snprintf(reject, sizeof reject, " || !%s.parse::<%c%u>().map_or(false, |v| %s)", t, c, w, limit);
+        snprintf(guard, sizeof guard, " && %s.parse::<%c%u>().map_or(false, |v| %s)", t, c, w, limit);
+    }
+    snprintf(r, cap, "\"scan_int(p.text.as_bytes(), p.pos, p.text.len())\" \"%s\" \"%s\" \"a number\" \"%s.parse().unwrap()\"",
+             reject, guard, t);
+    return r;
+}
+static char *rs_signed(const char *s, size_t n) { return rs_number(s, n, 1); }
+static char *rs_unsigned(const char *s, size_t n) { return rs_number(s, n, 0); }
 static int rs_begin(const char *s, size_t n) {
     const char *p = s, *e, *end = s + n;
     while (p < end && *p != 'y') p++;                          /* `(type` */
@@ -323,7 +347,14 @@ static char *rs_core(const char *name) {
     if (!strcmp(name, "bool") || !strcmp(name, "flag")) return rs_sdup("bool");
     if ((name[0] != 'u' && name[0] != 'i') || !name[1]) return 0;
     for (d = name + 1; *d; d++) if (*d < '0' || *d > '9') return 0;
-    r = rs_sdup(name);
+    {                                          /* no u7 in Rust: the next width that it has */
+        unsigned bits = 0;
+        for (d = name + 1; *d && bits <= 64; d++) bits = bits * 10 + (unsigned)(*d - '0');
+        r = rs_sdup(name[0] == 'u' ? "u64" : "i64");
+        if (bits <= 8) strcpy(r + 1, "8");
+        else if (bits <= 16) strcpy(r + 1, "16");
+        else if (bits <= 32) strcpy(r + 1, "32");
+    }
     return r;
 }
 /* the Rust type a reference to the rule `name` denotes */
@@ -19627,11 +19658,7 @@ alt_fail_3: __attribute__((unused));
     if (!parse_rule_sym(p, &r.sym)) { goto alt_fail_4; }
     { size_t k_ = p->pos, st_ = es207_11; p->pos = es207_11; skip_ws(p); st_ = p->pos; p->pos = k_; cp_B_207 = st_;  cl_B_207 = k_ - st_; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_add (&sb_, "\"scan_int(p.text.as_bytes(), p.pos, p.text.len())\" \" || p.text[p.pos..p.pos + n].parse::<i", 90);
-    hbnf_sb_rw (&sb_, p, p->text + cp_B_207, cl_B_207);
-    hbnf_sb_add (&sb_, ">().is_err()\" \" && p.text[p.pos..p.pos + n].parse::<i", 53);
-    hbnf_sb_rw (&sb_, p, p->text + cp_B_207, cl_B_207);
-    hbnf_sb_add (&sb_, ">().is_ok()\" \"a number\" \"p.text[p.pos..p.pos + n].parse().unwrap()\"", 67);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_B_207, cl_B_207); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_signed (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);
@@ -19653,11 +19680,7 @@ alt_entry_5: ;
     if (!parse_rule_sym(p, &r.sym)) { goto alt_fail_5; }
     { size_t k_ = p->pos, st_ = es208_16; p->pos = es208_16; skip_ws(p); st_ = p->pos; p->pos = k_; cp_B_208 = st_;  cl_B_208 = k_ - st_; }
     { size_t k_ = p->pos, st_ = save; p->pos = save; skip_ws(p); st_ = p->pos; p->pos = k_; hbnf_sb sb_ = { 0, 0, 0 };
-    hbnf_sb_add (&sb_, "\"scan_int(p.text.as_bytes(), p.pos, p.text.len())\" \" || p.text[p.pos..p.pos + n].parse::<u", 90);
-    hbnf_sb_rw (&sb_, p, p->text + cp_B_208, cl_B_208);
-    hbnf_sb_add (&sb_, ">().is_err()\" \" && p.text[p.pos..p.pos + n].parse::<u", 53);
-    hbnf_sb_rw (&sb_, p, p->text + cp_B_208, cl_B_208);
-    hbnf_sb_add (&sb_, ">().is_ok()\" \"a number\" \"p.text[p.pos..p.pos + n].parse().unwrap()\"", 67);
+    { hbnf_sb a0_ = { 0, 0, 0 }; hbnf_sb_rw (&a0_, p, p->text + cp_B_208, cl_B_208); hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = rs_unsigned (a0_.s ? a0_.s : "", a0_.n); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } free (a0_.s); }
       { char *t_ = (char *)hbnf_alloc (sb_.n + 1);
         if (sb_.s) memcpy (t_, sb_.s, sb_.n);
         t_[sb_.n] = 0;  free (sb_.s);

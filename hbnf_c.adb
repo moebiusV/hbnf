@@ -76,6 +76,13 @@ package body HBNF_C is
       Views_On := On;
    end Set_Views;
 
+   --  "8", "16", "32" or "64": the machine width of a fixed-width number's name
+   function Std_Suffix (Name : String) return String is
+      W : constant String := Positive'Image (HBNF_Grammar.Std_Width (HBNF_Grammar.Int_Bits (Name)));
+   begin
+      return W (W'First + 1 .. W'Last);
+   end Std_Suffix;
+
    function Scalar_C_Type (Name : String) return String is
    begin
       if Name = "str" or else Name = "atom" or else Name = "word" then
@@ -85,16 +92,9 @@ package body HBNF_C is
       elsif Name = "bool" or else Name = "flag" then
          return "bool";
       elsif Name'Length >= 2 then
-         declare
-            P : constant Character := Name (Name'First);
-            R : constant String := Name (Name'First + 1 .. Name'Last);
-         begin
-            if (P = 'u' or else P = 'i')
-              and then (for all C of R => C in '0' .. '9')
-            then
-               return (if P = 'u' then "uint" else "int") & R & "_t";
-            end if;
-         end;
+         if HBNF_Grammar.Int_Bits (Name) > 0 then
+            return (if Name (Name'First) = 'u' then "uint" else "int") & Std_Suffix (Name) & "_t";
+         end if;
       end if;
       return "";
    end Scalar_C_Type;
@@ -5270,16 +5270,25 @@ package body HBNF_C is
    begin
       if Name = "int" then
          return "hbnf_int_fits" & At_Pos & "INT64_MIN, INT64_MAX)";
-      elsif Name'Length >= 2
-        and then (Name (Name'First) = 'u' or else Name (Name'First) = 'i')
-        and then (for all K in Name'First + 1 .. Name'Last => Name (K) in '0' .. '9')
-      then
+      elsif HBNF_Grammar.Int_Bits (Name) > 0 then
          declare
-            R : constant String := Name (Name'First + 1 .. Name'Last);
+            Bits : constant Positive := HBNF_Grammar.Int_Bits (Name);
+            R    : constant String := Std_Suffix (Name);
+            --  the limit of N bits that the machine type does not give
+            function Lim (V : Long_Long_Long_Integer) return String is
+               I : constant String := V'Image;
+            begin
+               return (if V < 0 then I else I (I'First + 1 .. I'Last));
+            end Lim;
+            Exact : constant Boolean := Bits = HBNF_Grammar.Std_Width (Bits);
          begin
-            return (if Name (Name'First) = 'u'
-                    then "hbnf_uint_fits" & At_Pos & "UINT" & R & "_MAX)"
-                    else "hbnf_int_fits" & At_Pos & "INT" & R & "_MIN, INT" & R & "_MAX)");
+            if Name (Name'First) = 'u' then
+               return "hbnf_uint_fits" & At_Pos
+                 & (if Exact then "UINT" & R & "_MAX)" else Lim (2 ** Bits - 1) & "ull)");
+            end if;
+            return "hbnf_int_fits" & At_Pos
+              & (if Exact then "INT" & R & "_MIN, INT" & R & "_MAX)"
+                 else Lim (-(2 ** (Bits - 1))) & "ll, " & Lim (2 ** (Bits - 1) - 1) & "ll)");
          end;
       end if;
       return "";
@@ -5336,10 +5345,10 @@ package body HBNF_C is
               and then (for all C of R => C in '0' .. '9')
             then
                if P = 'u' then
-                  return "(uint" & R
+                  return "(uint" & Std_Suffix (Name)
                     & "_t)strtoull(p->text + p->pos, NULL, 10)";
                else
-                  return "(int" & R
+                  return "(int" & Std_Suffix (Name)
                     & "_t)strtoll(p->text + p->pos, NULL, 10)";
                end if;
             end if;
@@ -5363,10 +5372,9 @@ package body HBNF_C is
             P : constant Character := Name (Name'First);
             R : constant String := Name (Name'First + 1 .. Name'Last);
          begin
-            if P = 'u' then
-               return "(uint" & R & "_t)strtoull(" & Ref & ", NULL, 10)";
-            elsif P = 'i' then
-               return "(int" & R & "_t)strtoll(" & Ref & ", NULL, 10)";
+            if HBNF_Grammar.Int_Bits (Name) > 0 then
+               return (if P = 'u' then "(uint" else "(int") & Std_Suffix (Name)
+                 & (if P = 'u' then "_t)strtoull(" else "_t)strtoll(") & Ref & ", NULL, 10)";
             end if;
          end;
       end if;

@@ -1,7 +1,7 @@
 #!/bin/sh
 # A number is a number: every place that takes one reads decimal, 0x hex, 0b binary and 0o octal alike
 # (enum values, the bit a field starts at, widths, constants).
-# A number out of the range of its type (int, iN, uN) is not matched: the range cases run in C, Rust, Zig and Ada.
+# A number out of the range of its type (int, iN, uN, N from 1 to 64) is not matched: the range cases run in C, Rust, Zig and Ada.
 #   HBNF=/path/to/hbnf sh tests/numbers.sh      (default ./hbnf)
 set -u
 . "$(dirname "$0")/have.sh"
@@ -111,6 +111,28 @@ cat > "$T/cases" <<'M'
 0 q 18446744073709551616
 1 t 9223372036854775807
 0 t 9223372036854775808
+1 a 127
+0 a 128
+1 b 262143
+0 b 262144
+1 c 68719476735
+0 c 68719476736
+1 d 8388607
+0 d 8388608
+1 d -8388608
+0 d -8388609
+1 e 1
+0 e 2
+1 f -1
+1 f 0
+0 f 1
+0 f -2
+1 g 9223372036854775807
+0 g 9223372036854775808
+1 h 4611686018427387903
+0 h 4611686018427387904
+1 h -4611686018427387904
+0 h -4611686018427387905
 M
 cat > "$T/seq-cases" <<'M'
 1 12 34

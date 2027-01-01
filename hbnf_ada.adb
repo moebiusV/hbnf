@@ -923,6 +923,58 @@ package body HBNF_Ada is
       return Spans_On;
    end Force_Spans;
 
+   --  Interfaces has integers of 8, 16, 32 and 64 bits: another width that the grammar reads is a subrange of the next of them, under the
+   --  name the rest of the code expects, so 'Value refuses what does not fit.
+   function Odd_Width_Subtypes (Rules : Rule_Vectors.Vector) return String is
+      Used : array (Boolean, 1 .. 64) of Boolean := [others => [others => False]];
+
+      procedure Walk (Els : Element_Vectors.Vector) is
+      begin
+         for E of Els loop
+            if E.Kind = Name then
+               declare
+                  N    : constant String := To_String (E.Name);
+                  Bits : constant Natural := HBNF_Grammar.Int_Bits (N);
+               begin
+                  if Bits > 0 and then Bits /= HBNF_Grammar.Std_Width (Bits) then
+                     Used (N (N'First) = 'u', Bits) := True;
+                  end if;
+               end;
+            elsif E.Kind = Group then
+               Walk (E.Items);
+            end if;
+         end loop;
+      end Walk;
+
+      Res : Unbounded_String;
+   begin
+      for R of Rules loop
+         Walk (R.Pattern);
+      end loop;
+      for Unsigned in Boolean loop
+         for Bits in 1 .. 64 loop
+            if Used (Unsigned, Bits) then
+               declare
+                  function Num (V : Long_Long_Long_Integer) return String is
+                     I : constant String := V'Image;
+                  begin
+                     return (if V < 0 then I else I (I'First + 1 .. I'Last));
+                  end Num;
+                  B : constant String := Num (Long_Long_Long_Integer (Bits));
+                  W : constant String := Num (Long_Long_Long_Integer (HBNF_Grammar.Std_Width (Bits)));
+               begin
+                  Append (Res, "   subtype " & (if Unsigned then "Unsigned_" else "Integer_") & B & " is Interfaces."
+                    & (if Unsigned then "Unsigned_" else "Integer_") & W & " range "
+                    & (if Unsigned then "0 .. " & Num (2 ** Bits - 1)
+                       else Num (-(2 ** (Bits - 1))) & " .. " & Num (2 ** (Bits - 1) - 1))
+                    & ";" & LF);
+               end;
+            end if;
+         end loop;
+      end loop;
+      return (if Length (Res) = 0 then "" else To_String (Res) & LF);
+   end Odd_Width_Subtypes;
+
    function Emit (Rules : Rule_Vectors.Vector; Package_Name : String)
      return String
    is
@@ -1258,6 +1310,7 @@ package body HBNF_Ada is
       Append (Res, "   use Interfaces;");
       Append (Res, LF);
       Append (Res, LF);
+      Append (Res, Odd_Width_Subtypes (Rules));
 
       --  Leaves: scalar subtypes and enumerations, in dependency order — a
       --  scalar alias referencing another rule's type (e.g. `addr = ipv4`)
@@ -1985,14 +2038,14 @@ package body HBNF_Ada is
       end Add;
    begin
       Add ("Long_Long_Integer", False);
-      Add ("Integer_8", False);
-      Add ("Unsigned_8", True);
-      Add ("Integer_16", False);
-      Add ("Unsigned_16", True);
-      Add ("Integer_32", False);
-      Add ("Unsigned_32", True);
-      Add ("Integer_64", False);
-      Add ("Unsigned_64", True);
+      for N in 1 .. 64 loop
+         declare
+            W : constant String := Positive'Image (N);
+         begin
+            Add ("Integer_" & W (W'First + 1 .. W'Last), False);
+            Add ("Unsigned_" & W (W'First + 1 .. W'Last), True);
+         end;
+      end loop;
       if Length (Helpers) = 0 then
          return Parser;
       end if;

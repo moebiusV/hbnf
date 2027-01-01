@@ -49,7 +49,12 @@ package body HBNF_Rust is
             if (P = 'u' or else P = 'i')
               and then (for all C of R => C in '0' .. '9')
             then
-               return (if P = 'u' then "u" else "i") & R;
+               --  Rust has no type of 7 or 18 bits: the next wider one, and the parser checks the range
+               declare
+                  W : constant String := Positive'Image (HBNF_Grammar.Std_Width (HBNF_Grammar.Int_Bits (Name)));
+               begin
+                  return (if P = 'u' then "u" else "i") & W (W'First + 1 .. W'Last);
+               end;
             end if;
          end;
       end if;

@@ -590,6 +590,13 @@ package HBNF_Grammar is
    --  not a building block to inline.
    function Is_Core_Name (N : String) return Boolean;
 
+   --  The bits N of a fixed-width number's name, `uN` or `iN`; 0 for any other name.  N is 1 to 64: a name outside that raises Parse_Error.
+   function Int_Bits (Name : String) return Natural;
+
+   --  The width of the machine type that holds that many bits: 8, 16, 32 or 64.  A backend whose language has no type of exactly N bits
+   --  uses this one and checks the N-bit range as it reads.
+   function Std_Width (Bits : Positive) return Positive is (if Bits <= 8 then 8 elsif Bits <= 16 then 16 elsif Bits <= 32 then 32 else 64);
+
    --  True when the named rule is character-level: its pattern is a sequence
    --  or alternation of Char_Range terminals, plain string literals and
    --  references to other char-level rules, each element matching some number

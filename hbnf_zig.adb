@@ -49,7 +49,9 @@ package body HBNF_Zig is
             if (P = 'u' or else P = 'i')
               and then (for all C of R => C in '0' .. '9')
             then
-               return (if P = 'u' then "u" else "i") & R;
+               if HBNF_Grammar.Int_Bits (Name) > 0 then   --  1 to 64, or a diagnostic
+                  return (if P = 'u' then "u" else "i") & R;
+               end if;
             end if;
          end;
       end if;

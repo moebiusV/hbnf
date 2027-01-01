@@ -644,6 +644,9 @@ package body HBNF_IR is
       elsif Name = "int" then
          return "signed 64";
       end if;
+      if HBNF_Grammar.Int_Bits (Name) = 0 then   --  (1 to 64, or a diagnostic)
+         raise Program_Error;
+      end if;
       return (if Name (Name'First) = 'u' then "unsigned " else "signed ") & Name (Name'First + 1 .. Name'Last);
    end Core_Kind;
 
