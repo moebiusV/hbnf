@@ -4674,11 +4674,16 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "   checks cap alone, and the slow path backs the next window in one call (see hbnf_alloc_slow). */");
       Append (Res, LF);
-      Append (Res, "static size_t hbnf_arena_hint;   /* the bytes the first chunk should hold, from the input's length; 0: none */");
-      Append (Res, LF);
-      Append (Res, "static hbnf_chunk *hbnf_arena;");
-      Append (Res, LF);
-      Append (Res, "static hbnf_chunk *hbnf_spare;");
+      Append (Res, "/* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use" & LF
+        & "   hbnf_def, which each thread has its own of. */" & LF
+        & "typedef struct hbnf_ctx {" & LF
+        & "    hbnf_chunk *arena, *spare;" & LF
+        & "    size_t arena_hint;   /* the bytes the first chunk should hold, from the input's length; 0: none */" & LF
+        & "    size_t line_base;    /* the line the text being parsed starts on: 1, or a statement's first line */" & LF
+        & "    char *scratch;       /* a quoted string as it is unescaped */" & LF
+        & "    size_t scratch_len, scratch_cap;" & LF
+        & "} hbnf_ctx;" & LF
+        & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };");
       Append (Res, LF);
       Append (Res, "/* A chunk past the first is 1 MiB and doubles up to 8 MiB.  On Linux those are mapped, not");
       Append (Res, LF);
@@ -4758,13 +4763,13 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "#endif");
       Append (Res, LF);
-      Append (Res, "static void *hbnf_alloc_slow(size_t n) {");
+      Append (Res, "static void *hbnf_alloc_slow(hbnf_ctx *x, size_t n) {");
       Append (Res, LF);
       Append (Res, "#if defined(__linux__) && defined(MADV_POPULATE_WRITE)");
       Append (Res, LF);
-      Append (Res, "    if (hbnf_arena && hbnf_arena->map && hbnf_arena->cap < hbnf_arena->hard && hbnf_arena->used + n <= hbnf_arena->hard) {");
+      Append (Res, "    if (x->arena && x->arena->map && x->arena->cap < x->arena->hard && x->arena->used + n <= x->arena->hard) {");
       Append (Res, LF);
-      Append (Res, "        hbnf_chunk *c = hbnf_arena;");
+      Append (Res, "        hbnf_chunk *c = x->arena;");
       Append (Res, LF);
       Append (Res, "        size_t to = c->used + n + HBNF_POPSTEP;");
       Append (Res, LF);
@@ -4782,11 +4787,11 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "    hbnf_chunk *c = NULL;");
       Append (Res, LF);
-      Append (Res, "    if (!hbnf_arena && hbnf_arena_hint > cap) cap = hbnf_arena_hint;");
+      Append (Res, "    if (!x->arena && x->arena_hint > cap) cap = x->arena_hint;");
       Append (Res, LF);
-      Append (Res, "    if (hbnf_arena) {");
+      Append (Res, "    if (x->arena) {");
       Append (Res, LF);
-      Append (Res, "        size_t grow = hbnf_arena->hard >= ((size_t)1 << 20) ? hbnf_arena->hard * 2 : ((size_t)1 << 20);");
+      Append (Res, "        size_t grow = x->arena->hard >= ((size_t)1 << 20) ? x->arena->hard * 2 : ((size_t)1 << 20);");
       Append (Res, LF);
       Append (Res, "        if (grow > ((size_t)8 << 20)) grow = (size_t)8 << 20;");
       Append (Res, LF);
@@ -4798,19 +4803,19 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "    if (cap >= ((size_t)1 << 20)) c = hbnf_map_chunk(cap);");
       Append (Res, LF);
-      Append (Res, "    if (!c && !hbnf_arena && cap == hbnf_arena_hint) cap = n > (size_t)HBNF_ARENA_CHUNK ? n : (size_t)HBNF_ARENA_CHUNK;   /* no map for the hint: the usual first chunk */");
+      Append (Res, "    if (!c && !x->arena && cap == x->arena_hint) cap = n > (size_t)HBNF_ARENA_CHUNK ? n : (size_t)HBNF_ARENA_CHUNK;   /* no map for the hint: the usual first chunk */");
       Append (Res, LF);
       Append (Res, "#endif");
       Append (Res, LF);
       Append (Res, "    if (!c) {");
       Append (Res, LF);
-      Append (Res, "        c = cap == (size_t)HBNF_ARENA_CHUNK && hbnf_spare");
+      Append (Res, "        c = cap == (size_t)HBNF_ARENA_CHUNK && x->spare");
       Append (Res, LF);
-      Append (Res, "            ? hbnf_spare : cap > (size_t)-1 - sizeof *c ? NULL : (hbnf_chunk *)malloc(sizeof *c + cap);");
+      Append (Res, "            ? x->spare : cap > (size_t)-1 - sizeof *c ? NULL : (hbnf_chunk *)malloc(sizeof *c + cap);");
       Append (Res, LF);
       Append (Res, "        if (!c) hbnf_oom();");
       Append (Res, LF);
-      Append (Res, "        if (c == hbnf_spare) hbnf_spare = NULL;");
+      Append (Res, "        if (c == x->spare) x->spare = NULL;");
       Append (Res, LF);
       Append (Res, "        memset(c->data, 0, cap);   /* a chunk is cleared once, as it is taken: no clearing per allocation */");
       Append (Res, LF);
@@ -4822,7 +4827,7 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "    }");
       Append (Res, LF);
-      Append (Res, "    c->next = hbnf_arena; c->used = 0; c->cap = cap;");
+      Append (Res, "    c->next = x->arena; c->used = 0; c->cap = cap;");
       Append (Res, LF);
       Append (Res, "#if defined(__linux__)");
       Append (Res, LF);
@@ -4840,7 +4845,7 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "#endif");
       Append (Res, LF);
-      Append (Res, "    hbnf_arena = c;");
+      Append (Res, "    x->arena = c;");
       Append (Res, LF);
       Append (Res, "    void *p = c->data;");
       Append (Res, LF);
@@ -4850,11 +4855,11 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "}");
       Append (Res, LF);
-      Append (Res, "static inline void *hbnf_alloc(size_t n) {");
+      Append (Res, "static inline void *hbnf_alloc(hbnf_ctx *x, size_t n) {");
       Append (Res, LF);
       Append (Res, "    n = (n + 7u) & ~(size_t)7u;");
       Append (Res, LF);
-      Append (Res, "    hbnf_chunk *c = hbnf_arena;");
+      Append (Res, "    hbnf_chunk *c = x->arena;");
       Append (Res, LF);
       Append (Res, "    if (__builtin_expect(c && c->used + n <= c->cap, 1)) {");
       Append (Res, LF);
@@ -4866,7 +4871,7 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "    }");
       Append (Res, LF);
-      Append (Res, "    return hbnf_alloc_slow(n);");
+      Append (Res, "    return hbnf_alloc_slow(x, n);");
       Append (Res, LF);
       Append (Res, "}");
       Append (Res, LF);
@@ -4879,11 +4884,11 @@ package body HBNF_C is
          Append (Res, LF);
          Append (Res, "typedef struct { hbnf_chunk *c; size_t u; } hbnf_amark_t;");
          Append (Res, LF);
-         Append (Res, "static inline hbnf_amark_t hbnf_amark(void) { hbnf_amark_t m; m.c = hbnf_arena; m.u = m.c ? m.c->used : 0; return m; }");
+         Append (Res, "static inline hbnf_amark_t hbnf_amark(hbnf_ctx *x) { hbnf_amark_t m; m.c = x->arena; m.u = m.c ? m.c->used : 0; return m; }");
          Append (Res, LF);
-         Append (Res, "static inline void hbnf_arena_back(hbnf_amark_t m) {");
+         Append (Res, "static inline void hbnf_arena_back(hbnf_ctx *x, hbnf_amark_t m) {");
          Append (Res, LF);
-         Append (Res, "    if (m.c && hbnf_arena == m.c && m.c->used > m.u) { memset(m.c->data + m.u, 0, m.c->used - m.u); m.c->used = m.u; }");
+         Append (Res, "    if (m.c && x->arena == m.c && m.c->used > m.u) { memset(m.c->data + m.u, 0, m.c->used - m.u); m.c->used = m.u; }");
          Append (Res, LF);
          Append (Res, "}");
          Append (Res, LF);
@@ -4892,7 +4897,7 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "   and return it.  No per-string malloc. */");
       Append (Res, LF);
-      Append (Res, "static const char *hbnf_str_append(const char *s, size_t n) {");
+      Append (Res, "static const char *hbnf_str_append(hbnf_ctx *x, const char *s, size_t n) {");
       Append (Res, LF);
       Append (Res, "    /* the bytes are written over at once: no need to clear them first */");
       Append (Res, LF);
@@ -4900,9 +4905,9 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "    char *p;");
       Append (Res, LF);
-      Append (Res, "    if (!hbnf_arena || hbnf_arena->used + m > hbnf_arena->cap) p = (char *)hbnf_alloc(n + 1);");
+      Append (Res, "    if (!x->arena || x->arena->used + m > x->arena->cap) p = (char *)hbnf_alloc(x, n + 1);");
       Append (Res, LF);
-      Append (Res, "    else { p = hbnf_arena->data + hbnf_arena->used; hbnf_arena->used += m; }");
+      Append (Res, "    else { p = x->arena->data + x->arena->used; x->arena->used += m; }");
       Append (Res, LF);
       Append (Res, "    if (n) memcpy(p, s, n);");
       Append (Res, LF);
@@ -4918,55 +4923,51 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "   holds a pointer into it, so its realloc never dangles the tree. */");
       Append (Res, LF);
-      Append (Res, "static char *hbnf_scratch;");
+      Append (Res, "static void hbnf_str_put(hbnf_ctx *x, char c) {");
       Append (Res, LF);
-      Append (Res, "static size_t hbnf_scratch_len, hbnf_scratch_cap;");
+      Append (Res, "    if (x->scratch_len + 1 > x->scratch_cap) {");
       Append (Res, LF);
-      Append (Res, "static void hbnf_str_put(char c) {");
+      Append (Res, "        x->scratch_cap = x->scratch_cap ? x->scratch_cap * 2 : 64;");
       Append (Res, LF);
-      Append (Res, "    if (hbnf_scratch_len + 1 > hbnf_scratch_cap) {");
-      Append (Res, LF);
-      Append (Res, "        hbnf_scratch_cap = hbnf_scratch_cap ? hbnf_scratch_cap * 2 : 64;");
-      Append (Res, LF);
-      Append (Res, "        char *ns = (char *)realloc(hbnf_scratch, hbnf_scratch_cap);");
+      Append (Res, "        char *ns = (char *)realloc(x->scratch, x->scratch_cap);");
       Append (Res, LF);
       Append (Res, "        if (!ns) hbnf_oom();");
       Append (Res, LF);
-      Append (Res, "        hbnf_scratch = ns;");
+      Append (Res, "        x->scratch = ns;");
       Append (Res, LF);
       Append (Res, "    }");
       Append (Res, LF);
-      Append (Res, "    hbnf_scratch[hbnf_scratch_len++] = c;");
+      Append (Res, "    x->scratch[x->scratch_len++] = c;");
       Append (Res, LF);
       Append (Res, "}");
       Append (Res, LF);
       if Views_On then
          Append (Res, "static inline const char *hbnf_sp(hbnf_str v) { return (const char *)(uintptr_t)(v & 0xFFFFFFFFFFFFull); }" & LF
            & "static inline size_t hbnf_sn(hbnf_str v) { size_t n = (size_t)(v >> 48); return n == 0xFFFF ? strlen(hbnf_sp(v)) : n; }" & LF
-           & "static inline hbnf_str hbnf_mkstr(const char *s, size_t n) {" & LF
-           & "    if (n >= 0xFFFF) { s = hbnf_str_append(s, n); n = 0xFFFF; }" & LF
+           & "static inline hbnf_str hbnf_mkstr(hbnf_ctx *x, const char *s, size_t n) {" & LF
+           & "    if (n >= 0xFFFF) { s = hbnf_str_append(x, s, n); n = 0xFFFF; }" & LF
            & "    return (hbnf_str)(uintptr_t)s | ((hbnf_str)n << 48);" & LF
            & "}" & LF);
          Append (Res, "/* A quoted string s[0..n) as a view of its content: the text itself unless a" & LF
            & "   backslash has to be undone, the one case that is copied. */" & LF
            & "__attribute__((unused))" & LF
-           & "static hbnf_str hbnf_str_value_v(const char *s, size_t n) {" & LF
+           & "static hbnf_str hbnf_str_value_v(hbnf_ctx *x, const char *s, size_t n) {" & LF
            & "    size_t i, m;" & LF
            & "    const char *r;" & LF
            & "    for (i = 1; i + 1 < n; i++) if (s[i] == '\\') break;" & LF
-           & "    if (i + 1 >= n) return hbnf_mkstr(s + 1, n >= 2 ? n - 2 : 0);" & LF
-           & "    hbnf_scratch_len = 0;" & LF
+           & "    if (i + 1 >= n) return hbnf_mkstr(x, s + 1, n >= 2 ? n - 2 : 0);" & LF
+           & "    x->scratch_len = 0;" & LF
            & "    for (i = 1; i + 1 < n; i++) {" & LF
            & "        if (s[i] == '\\') {" & LF
            & "            i++;" & LF
            & "            if (s[i] == '\n') continue;   /* backslash-newline: dropped */" & LF
            & "        }" & LF
-           & "        hbnf_str_put(s[i]);" & LF
+           & "        hbnf_str_put(x, s[i]);" & LF
            & "    }" & LF
-           & "    m = hbnf_scratch_len;" & LF
-           & "    r = hbnf_str_append(hbnf_scratch, m);" & LF
-           & "    hbnf_scratch_len = 0;" & LF
-           & "    return hbnf_mkstr(r, m);" & LF
+           & "    m = x->scratch_len;" & LF
+           & "    r = hbnf_str_append(x, x->scratch, m);" & LF
+           & "    x->scratch_len = 0;" & LF
+           & "    return hbnf_mkstr(x, r, m);" & LF
            & "}" & LF);
       elsif HBNF_Grammar.List_Override ("key") /= "" or else HBNF_Grammar.Layout = "tape" then
          --  A layout reads a string field as pointer and length (rb orders a list by one, the tape
@@ -4977,38 +4978,40 @@ package body HBNF_C is
            & "__attribute__((unused))" & LF
            & "static inline size_t hbnf_sn(const char *v) { return strlen(v); }" & LF);
       end if;
-      Append (Res, "static void free_arena(void) {");
+      Append (Res, "static void hbnf_release(hbnf_ctx *x) {");
       Append (Res, LF);
-      Append (Res, "    while (hbnf_arena) {");
+      Append (Res, "    while (x->arena) {");
       Append (Res, LF);
-      Append (Res, "        hbnf_chunk *n = hbnf_arena->next;");
+      Append (Res, "        hbnf_chunk *n = x->arena->next;");
       Append (Res, LF);
       Append (Res, "#if defined(__linux__)");
       Append (Res, LF);
-      Append (Res, "        if (hbnf_arena->map) munmap(hbnf_arena->map, hbnf_arena->map_len);");
+      Append (Res, "        if (x->arena->map) munmap(x->arena->map, x->arena->map_len);");
       Append (Res, LF);
       Append (Res, "        else");
       Append (Res, LF);
       Append (Res, "#endif");
       Append (Res, LF);
-      Append (Res, "        if (!hbnf_spare && hbnf_arena->cap == (size_t)HBNF_ARENA_CHUNK)");
+      Append (Res, "        if (!x->spare && x->arena->cap == (size_t)HBNF_ARENA_CHUNK)");
       Append (Res, LF);
-      Append (Res, "            hbnf_spare = hbnf_arena;");
+      Append (Res, "            x->spare = x->arena;");
       Append (Res, LF);
       Append (Res, "        else");
       Append (Res, LF);
-      Append (Res, "            free(hbnf_arena);");
+      Append (Res, "            free(x->arena);");
       Append (Res, LF);
-      Append (Res, "        hbnf_arena = n;");
+      Append (Res, "        x->arena = n;");
       Append (Res, LF);
       Append (Res, "    }");
       Append (Res, LF);
-      Append (Res, "    free(hbnf_scratch); hbnf_scratch = NULL;");
+      Append (Res, "    free(x->scratch); x->scratch = NULL;");
       Append (Res, LF);
-      Append (Res, "    hbnf_scratch_len = hbnf_scratch_cap = 0;");
+      Append (Res, "    x->scratch_len = x->scratch_cap = 0;");
       Append (Res, LF);
       Append (Res, "}");
       Append (Res, LF);
+      Append (Res, "__attribute__((unused))" & LF
+        & "static void free_arena(void) { hbnf_release(&hbnf_def); }" & LF);
       Append (Res, LF);
 
       if Idref then
@@ -5335,11 +5338,11 @@ package body HBNF_C is
    begin
       if Name = "str" then
          --  Unquote + unescape the matched quoted string.
-         return (if Views_On then "hbnf_str_value_v(p->text + p->pos, " & N & ")"
-                 else "hbnf_str_value(p->text + p->pos, " & N & ")");
+         return (if Views_On then "hbnf_str_value_v(p->x, p->text + p->pos, " & N & ")"
+                 else "hbnf_str_value(p->x, p->text + p->pos, " & N & ")");
       elsif Name = "atom" or else Name = "word" then
-         return (if Views_On then "hbnf_mkstr(p->text + p->pos, " & N & ")"
-                 else "hbnf_str_append(p->text + p->pos, " & N & ")");
+         return (if Views_On then "hbnf_mkstr(p->x, p->text + p->pos, " & N & ")"
+                 else "hbnf_str_append(p->x, p->text + p->pos, " & N & ")");
       elsif Name = "int" then
          return "strtoll(p->text + p->pos, NULL, 10)";
       elsif Name = "bool" or else Name = "flag" then
@@ -5364,8 +5367,8 @@ package body HBNF_C is
             end if;
          end;
       end if;
-      return (if Views_On then "hbnf_mkstr(p->text + p->pos, " & N & ")"
-              else "hbnf_str_append(p->text + p->pos, " & N & ")");
+      return (if Views_On then "hbnf_mkstr(p->x, p->text + p->pos, " & N & ")"
+              else "hbnf_str_append(p->x, p->text + p->pos, " & N & ")");
    end Scalar_Value;
 
    --  True for the numeric core scalars (int / uN / iN), whose strtoll
@@ -6670,7 +6673,7 @@ package body HBNF_C is
                                                    T : constant String := Alias_Target (Rules, NM);
                                                 begin
                                                    Append (Buf, Ind & "    if (ok_) { " & C_Type_Name (NM)
-                                                     & " t_; memset(&t_, 0, sizeof t_); hbnf_chunk *lc_ = hbnf_arena;"
+                                                     & " t_; memset(&t_, 0, sizeof t_); hbnf_chunk *lc_ = p->x->arena;"
                                                      & " size_t lu_ = lc_ ? lc_->used : 0;"
                                                      & (if Ctx_On then " hbnf_mark_t cx_ = hbnf_mark();" else "")
                                                      & " ok_ = parse_rule_" & C_Name (NM) & "(p, &t_);"
@@ -6679,7 +6682,7 @@ package body HBNF_C is
                                                              & (if Find (T) = 1 and then K = List then "_nodes" else "")
                                                              & "(&t_);"
                                                         else "")
-                                                     & " if (lc_ && hbnf_arena == lc_) { memset(lc_->data + lu_, 0,"
+                                                     & " if (lc_ && p->x->arena == lc_) { memset(lc_->data + lu_, 0,"
                                                      & " lc_->used - lu_); lc_->used = lu_; }"
                                                      & (if Ctx_On then " hbnf_reset (&cx_);" else "")
                                                      & " (void)n_; }");
@@ -7051,7 +7054,7 @@ package body HBNF_C is
                      end;
                   end loop;
                   Append (Buf, Ind & "{ struct { size_t n; } sb_ = { 0" & To_String (Len) & " };" & LF);
-                  Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1), *w_ = t_;"
+                  Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (p->x, sb_.n + 1), *w_ = t_;"
                     & LF);
                   Append (Buf, To_String (Copy));
                   Append (Buf, Ind & "    *w_ = 0;" & LF);
@@ -7060,7 +7063,7 @@ package body HBNF_C is
                Append (Buf, Ind & "{ " & (if Nested then Span else "") & "hbnf_sb sb_ = { 0, 0, 0 };");
                Append (Buf, LF);
                Append (Buf, Template_Stmts (Template, Tsid, Ind, Rewritten => Nested));
-               Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (sb_.n + 1);");
+               Append (Buf, Ind & "  { parser_t sp_ = *p;  char *t_ = (char *)hbnf_alloc (p->x, sb_.n + 1);");
                Append (Buf, LF);
                Append (Buf, Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
                  & Ind & "    t_[sb_.n] = 0;  free (sb_.s);");
@@ -7118,7 +7121,7 @@ package body HBNF_C is
             end if;
             Append (Buf, Ind & "{ " & (if Nested then Span else "") & "hbnf_sb sb_ = { 0, 0, 0 };" & LF);
             Append (Buf, Template_Stmts (Template, Tsid, Ind, Rewritten => Nested));
-            Append (Buf, Ind & "  { char *t_ = (char *)hbnf_alloc (sb_.n + 1);" & LF
+            Append (Buf, Ind & "  { char *t_ = (char *)hbnf_alloc (p->x, sb_.n + 1);" & LF
               & Ind & "    if (sb_.s) memcpy (t_, sb_.s, sb_.n);" & LF
               & Ind & "    t_[sb_.n] = 0;  free (sb_.s);" & LF);
             for M of Info.Members loop
@@ -7127,7 +7130,7 @@ package body HBNF_C is
                     & C_Field (To_String (M.Name)) & ");" & LF);
                end if;
             end loop;
-            Append (Buf, Ind & "    r.str = " & (if Views_On then "hbnf_mkstr (t_, sb_.n)" else "t_") & ";" & LF);
+            Append (Buf, Ind & "    r.str = " & (if Views_On then "hbnf_mkstr (p->x, t_, sb_.n)" else "t_") & ";" & LF);
             if Nested then
                Append (Buf, Ind & "    hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF);
             end if;
@@ -8406,7 +8409,7 @@ package body HBNF_C is
                Append (Buf, ";");
                if Unwind and then not Lits_Only then
                   --  everything the branch took from the arena is garbage now
-                  Append (Buf, " hbnf_arena_back(am_);");
+                  Append (Buf, " hbnf_arena_back(p->x, am_);");
                end if;
                Append (Buf, LF);
             end Emit_Reset;
@@ -8569,7 +8572,7 @@ package body HBNF_C is
                             Lead_Ws => not (Top and then Hoist));
                   Append (Buf, Ind & "pf_" & Id & "_ = p->pos;");
                   if Unwind then
-                     Append (Buf, " pa_" & Id & "_ = hbnf_amark();");
+                     Append (Buf, " pa_" & Id & "_ = hbnf_amark(p->x);");
                   end if;
                   Append (Buf, LF);
                   if Binds then
@@ -8616,7 +8619,7 @@ package body HBNF_C is
                               Append (Buf, ";");
                               if Unwind then
                                  --  what the kid took after the shared part is garbage; the shared part stays
-                                 Append (Buf, " hbnf_arena_back(pa_" & Id & "_);");
+                                 Append (Buf, " hbnf_arena_back(p->x, pa_" & Id & "_);");
                               end if;
                               Append (Buf, LF);
                            end;
@@ -9020,7 +9023,7 @@ package body HBNF_C is
                              else " if (!n_) { fail(p, """ & N & """, 0, p->text + p->pos, 0); "
                                   & Fail & " }")
                           & (if Is_Hidden (N) then ""
-                             else " " & C_Field (N) & " = hbnf_mkstr (p->text + p->pos, n_);")
+                             else " " & C_Field (N) & " = hbnf_mkstr (p->x, p->text + p->pos, n_);")
                           & " p->pos += n_; }" & LF);
                      end;
                   else
@@ -9497,7 +9500,7 @@ package body HBNF_C is
          Path : array (1 .. 64) of Unbounded_String;
          Fail : constant String :=
            "{ free_" & CN & "_fields(&r); memset(&r, 0, sizeof r); "
-           & (if May_Alloc (Idx) then "hbnf_arena_back(am_); " else "") & "p->pos = save; return false; }";
+           & (if May_Alloc (Idx) then "hbnf_arena_back(p->x, am_); " else "") & "p->pos = save; return false; }";
       begin
          Chain (Idx, C, M, Opd);
          if M = 0 then
@@ -9954,7 +9957,7 @@ package body HBNF_C is
                Steps_Of (Item.Kids (1), Top and Hoist);
                Append (Buf, Ind & "pf_" & Id & "_ = p->pos;");
                if Unwind then
-                  Append (Buf, " pa_" & Id & "_ = hbnf_amark();");
+                  Append (Buf, " pa_" & Id & "_ = hbnf_amark(p->x);");
                end if;
                Append (Buf, LF);
                if Binds then
@@ -9978,7 +9981,7 @@ package body HBNF_C is
                         for F of Done loop
                            Append (Buf, " memset(&" & Acc & To_String (F) & ", 0, sizeof " & Acc & To_String (F) & ");");
                         end loop;
-                        Append (Buf, Clears & ";" & (if Unwind then " hbnf_arena_back(pa_" & Id & "_);" else ""));
+                        Append (Buf, Clears & ";" & (if Unwind then " hbnf_arena_back(p->x, pa_" & Id & "_);" else ""));
                         Append (Buf, LF);
                      end;
                   else
@@ -10015,7 +10018,7 @@ package body HBNF_C is
             if Kinded (X) then
                Clear ("kind");
             end if;
-            Append (Buf, Clears & ";" & (if Unwind and then not Lits then " hbnf_arena_back(am_);" else ""));
+            Append (Buf, Clears & ";" & (if Unwind and then not Lits then " hbnf_arena_back(p->x, am_);" else ""));
             Append (Buf, LF);
          end Put_Back;
       begin
@@ -10184,8 +10187,8 @@ package body HBNF_C is
                       --  A hidden rule is matched and keeps nothing: its value is the empty string, which costs
                       --  no allocation.
                       H ("val", (if Hidden then (if Views_On then "(hbnf_str)0" else """""")
-                                 elsif Views_On then "hbnf_mkstr(p->text + p->pos, n)"
-                                 else "hbnf_str_append(p->text + p->pos, n)")),
+                                 elsif Views_On then "hbnf_mkstr(p->x, p->text + p->pos, n)"
+                                 else "hbnf_str_append(p->x, p->text + p->pos, n)")),
                       H ("desc", (if Native then "a " else "") & NM))));
                   Append (Buf, LF);
                   return;
@@ -10267,17 +10270,17 @@ package body HBNF_C is
                   end if;
                end;
                Append (Buf, LF);
-               Append (Buf, "        ac_ = hbnf_arena; au_ = ac_ ? ac_->used : 0; open_ = 1;");
+               Append (Buf, "        ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;");
                Append (Buf, LF);
                Append (Buf, "        " & C_Type_Name (NM) & " *nn ="
-                 & " (" & C_Type_Name (NM) & " *)hbnf_alloc(sizeof(*nn));");
+                 & " (" & C_Type_Name (NM) & " *)hbnf_alloc(p->x, sizeof(*nn));");
                Append (Buf, LF);
                Append (Buf, "        if (!nn) hbnf_oom();");
                Append (Buf, LF);
                Append (Buf, "        size_t save = p->pos;");
                if E.Kind /= Name and then May_Alloc (Idx) then
                   --  (the node of the iteration was taken above the mark: it stays)
-                  Append (Buf, " hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();");
+                  Append (Buf, " hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark(p->x);");
                end if;
                if Ctx_On and then Rule_Binds (Idx) then
                   Append (Buf, LF);
@@ -10426,7 +10429,7 @@ package body HBNF_C is
                Append (Buf, "    }");
                Append (Buf, LF);
                --  (the arena hands out memory it cleared once, so what goes back is cleared again)
-               Append (Buf, "    if (open_ && ac_ && hbnf_arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }");
+               Append (Buf, "    if (open_ && ac_ && p->x->arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }");
                Append (Buf, LF);
                if Min > 0 then
                   --  The root's free_ also frees the arena, which the
@@ -10667,8 +10670,8 @@ package body HBNF_C is
                  & """, " & Img (L'Length) & ")) return false;");
                Append (Buf, LF);
                Append (Buf, "    *out = "
-                 & (if Views_On then "hbnf_mkstr(p->text + start, " & Img (L'Length) & ");"
-                    else "hbnf_str_append(p->text + start, " & Img (L'Length) & ");"));
+                 & (if Views_On then "hbnf_mkstr(p->x, p->text + start, " & Img (L'Length) & ");"
+                    else "hbnf_str_append(p->x, p->text + start, " & Img (L'Length) & ");"));
                Append (Buf, LF);
                Append (Buf, "    return true;");
                Append (Buf, LF);
@@ -10681,7 +10684,7 @@ package body HBNF_C is
                Append (Buf, "    size_t save = p->pos;");
                Append (Buf, LF);
                if May_Alloc (Idx) then
-                  Append (Buf, "    hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();");
+                  Append (Buf, "    hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark(p->x);");
                   Append (Buf, LF);
                end if;
                --  The rule fills its caller's output directly: callers hand over a cleared
@@ -10717,7 +10720,7 @@ package body HBNF_C is
                --  earlier branch's failure does.
                Append (Buf, "    p->pos = save; free_" & CN
                  & "_fields(&r); memset(&r, 0, sizeof r); "
-                 & (if May_Alloc (Idx) then "hbnf_arena_back(am_); " else "") & "return false;");
+                 & (if May_Alloc (Idx) then "hbnf_arena_back(p->x, am_); " else "") & "return false;");
                Append (Buf, LF);
                Append (Buf, "ok:");
                Append (Buf, LF);
@@ -10743,7 +10746,7 @@ package body HBNF_C is
                Append (Buf, "    size_t save = p->pos;");
                Append (Buf, LF);
                if May_Alloc (Idx) then
-                  Append (Buf, "    hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();");
+                  Append (Buf, "    hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark(p->x);");
                   Append (Buf, LF);
                end if;
                --  The rule fills its caller's output directly: callers hand over a cleared
@@ -10767,7 +10770,7 @@ package body HBNF_C is
                   Fail : constant String :=
                     (if Analyze (Rules, Idx).Kind = Struct then "free_" & CN & "_fields(&r); " else "")
                     & "memset(&r, 0, sizeof r); "
-                    & (if May_Alloc (Idx) then "hbnf_arena_back(am_); " else "")
+                    & (if May_Alloc (Idx) then "hbnf_arena_back(p->x, am_); " else "")
                     & "p->pos = save; return false;";
                   Node : constant HBNF_IR.Node_Access := HBNF_IR.Plain_Sequence (Rules, Idx);
                begin
@@ -10840,7 +10843,7 @@ package body HBNF_C is
             Decl : constant String := Out_Type (J);
          begin
             Line ("static " & Ret & Fn & "(const char *s, size_t len) {");
-            Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1 };");
+            Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };");
             Line ("    " & Decl (Decl'First .. Decl'Last - 4) & "v;");
             Line ("    bool whole;");
             Line ("");
@@ -10873,7 +10876,7 @@ package body HBNF_C is
                begin
                   Line ("static char *hbnf_include_name(const char *s,"
                         & " size_t len) {");
-                  Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1 };");
+                  Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };");
                   Line ("    " & Decl (Decl'First .. Decl'Last - 4) & "v;");
                   Line ("    char *r = NULL;");
                   Line ("    memset(&v, 0, sizeof v);");
@@ -12645,9 +12648,9 @@ package body HBNF_C is
                       then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                       else "") & LF else "")
            & "    parser_t p = { .text = text, .len = "
-           & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1 };" & LF
+           & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
            & (if HBNF_Grammar.Statements then ""
-              else "    hbnf_arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */" & LF)
+              else "    p.x->arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */" & LF)
            & "    memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */" & LF
            & "    p.quiet = 1;   /* the first pass records no failures; one that fails is read again */" & LF
            & "    p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;" & LF
@@ -12720,7 +12723,7 @@ package body HBNF_C is
                          then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                          else "") & LF else "")
               & "        memset(out, 0, sizeof *out);" & LF
-              & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1 };" & LF
+              & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
               & "        p.quiet = q_;" & LF
               & "        p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;" & LF
               & "        goto start_;" & LF
@@ -12734,7 +12737,7 @@ package body HBNF_C is
                          then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
                          else "") & LF else "")
               & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
-              & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1 };" & LF
+              & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
               & (if HBNF_Grammar.Uses_Reread then "        hbnf_text0 = text;   /* what a parse that starts over reads is the text it was given */" & LF else "")
               & "        goto start_;" & LF
               & "    }" & LF
@@ -12751,7 +12754,7 @@ package body HBNF_C is
                       else "") & LF else "")
            & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
            & "        p = (parser_t){ .text = text, .len = "
-           & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1 };" & LF
+           & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
            & "        goto start_;" & LF
            & "    }" & LF
            & "    goto err;" & LF
@@ -12802,12 +12805,12 @@ package body HBNF_C is
          end if;
          Append (Res, "      want_text(&p, want, sizeof want);");
          Append (Res, LF);
-         Append (Res, "      if (p.text && p.err_line >= hbnf_line_base) {");
+         Append (Res, "      if (p.text && p.err_line >= p.x->line_base) {");
          Append (Res, LF);
          Append (Res, "          const char *l; size_t ll;");
          Append (Res, LF);
          Append (Res, "          { const char *s = p.text;"
-           & " size_t ln = p.err_line - hbnf_line_base + 1;");
+           & " size_t ln = p.err_line - p.x->line_base + 1;");
          Append (Res, LF);
          Append (Res, "            while (ln > 1) {");
          Append (Res, LF);
@@ -14014,7 +14017,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
             Append (Buf, LF);
             Append (Buf, "    for (uint32_t _i = 0; _i < _n; _i++) {");
             Append (Buf, LF);
-            Append (Buf, "        " & TN & " *nn = (" & TN & " *)hbnf_alloc(sizeof *nn);");
+            Append (Buf, "        " & TN & " *nn = (" & TN & " *)hbnf_alloc(&hbnf_def, sizeof *nn);");
             Append (Buf, LF);
             Append (Buf, "        if (!nn) hbnf_oom();");
             Append (Buf, LF);
@@ -14069,7 +14072,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
       Append (Res, LF);
       --  Into the arena, like the parser's strings, so the root's free_
       --  releases them (free_ assumes the arena; strndup'd copies leaked).
-      Append (Res, "    char *s = (char *)hbnf_alloc((size_t)len + 1);");
+      Append (Res, "    char *s = (char *)hbnf_alloc(&hbnf_def, (size_t)len + 1);");
       Append (Res, LF);
       Append (Res, "    if (len) memcpy(s, data, len);");
       Append (Res, LF);

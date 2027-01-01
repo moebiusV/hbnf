@@ -91,13 +91,13 @@ static void fn_cond_assign(statement_t *s) {
     if (!is(v1->identifier, v2->identifier)) return;
     if (u1->expression->_alt != EX_PLAIN) return;
 
-    x = hbnf_alloc(sizeof *x);
+    x = hbnf_alloc(&hbnf_def, sizeof *x);
     memset(x, 0, sizeof *x);
     x->_alt = EX_COND;
     x->if_clause = s->if_clause;
     x->equivalence = u1->expression->equivalence;
     x->expression = u2->expression;
-    copy = hbnf_alloc(sizeof *copy);
+    copy = hbnf_alloc(&hbnf_def, sizeof *copy);
     *copy = *u1;
     copy->expression = x;
     s->_alt = ST_PLAIN;
@@ -127,9 +127,9 @@ static void fn_split(block_t *b) {
         if (d->declaration._alt != DC_VARS || !(rest = d->declaration.identifiers->identifiers_1.head)) continue;
         d->declaration.identifiers->identifiers_1.head = NULL;
         for (; rest; rest = rest->_link) {
-            block_2_t *n = hbnf_alloc(sizeof *n);
+            block_2_t *n = hbnf_alloc(&hbnf_def, sizeof *n);
             *n = *d;
-            n->declaration.identifiers = hbnf_alloc(sizeof *n->declaration.identifiers);   /* the names are held by pointer */
+            n->declaration.identifiers = hbnf_alloc(&hbnf_def, sizeof *n->declaration.identifiers);   /* the names are held by pointer */
             *n->declaration.identifiers = *d->declaration.identifiers;
             n->declaration.identifiers->identifier = rest->identifier;
             n->_link = last->_link;

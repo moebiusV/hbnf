@@ -34,7 +34,6 @@ fail fail/37cb7557997d4fd6.js strict mode (a "use strict" directive): the gramma
 fail fail/37e9fb0470e7ec3d.js strict mode (a "use strict" directive): the grammar is the sloppy Script and keeps no mode
 fail fail/3990bb94b19b1071.module.js a module is strict: a legacy octal escape is an error there (the grammar does not know the mode)
 fail fail/3bc2b27a7430f818.js strict mode (a "use strict" directive): the grammar is the sloppy Script and keeps no mode
-fail fail/3d3e6ce2b81a224d.js an invalid pattern nested 20 deep: refused after a time exponential in the depth (here: not finished)
 fail fail/4882f5db31935a04.js `yield` or `await` outside a generator or an async function, or as a name inside one: the grammar does not know which function it is in
 fail fail/4a887c2761eb95fb.js `yield` or `await` outside a generator or an async function, or as a name inside one: the grammar does not know which function it is in
 fail fail/4ce3c0a393c624d5.js strict mode (a "use strict" directive): the grammar is the sloppy Script and keeps no mode

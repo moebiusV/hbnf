@@ -43,7 +43,7 @@ static size_t hbnf_cs_put(char *b, unsigned long c) {
    not known here */
 static int hbnf_decode(const char *name, const char *in, size_t n, char **out, size_t *olen, size_t *bad) {
     const unsigned char *u = (const unsigned char *)in;
-    char *b = (char *)hbnf_alloc(n * 4 + 16);
+    char *b = (char *)hbnf_alloc(&hbnf_def, n * 4 + 16);
     size_t i = 0, o = 0;
     *bad = 0;
     if (hbnf_cs_is(name, "UTF-8") || hbnf_cs_is(name, "UTF8")) {

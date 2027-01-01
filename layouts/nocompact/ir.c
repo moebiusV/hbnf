@@ -30,9 +30,16 @@ typedef struct hbnf_chunk hbnf_chunk;
 struct hbnf_chunk { hbnf_chunk *next; size_t used, cap; void *map; size_t map_len; size_t hard; char data[]; };
 /* hard is what a mapped chunk holds; cap is how much of it is ready (backed by pages): the bump allocator
    checks cap alone, and the slow path backs the next window in one call (see hbnf_alloc_slow). */
-static size_t hbnf_arena_hint;   /* the bytes the first chunk should hold, from the input's length; 0: none */
-static hbnf_chunk *hbnf_arena;
-static hbnf_chunk *hbnf_spare;
+/* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use
+   hbnf_def, which each thread has its own of. */
+typedef struct hbnf_ctx {
+    hbnf_chunk *arena, *spare;
+    size_t arena_hint;   /* the bytes the first chunk should hold, from the input's length; 0: none */
+    size_t line_base;    /* the line the text being parsed starts on: 1, or a statement's first line */
+    char *scratch;       /* a quoted string as it is unescaped */
+    size_t scratch_len, scratch_cap;
+} hbnf_ctx;
+static __thread hbnf_ctx hbnf_def = { .line_base = 1 };
 /* A chunk past the first is 1 MiB and doubles up to 8 MiB.  On Linux those are mapped, not
    malloc'd: the kernel hands out zeroed pages, so the chunk needs no clearing, and it starts on a
    2 MiB boundary, so the kernel can back it with huge pages where it has them.  It does not ask for
@@ -72,10 +79,10 @@ static void hbnf_populate(hbnf_chunk *c, size_t from, size_t to) {
     madvise((void *)a, b - a, MADV_POPULATE_WRITE);
 }
 #endif
-static void *hbnf_alloc_slow(size_t n) {
+static void *hbnf_alloc_slow(hbnf_ctx *x, size_t n) {
 #if defined(__linux__) && defined(MADV_POPULATE_WRITE)
-    if (hbnf_arena && hbnf_arena->map && hbnf_arena->cap < hbnf_arena->hard && hbnf_arena->used + n <= hbnf_arena->hard) {
-        hbnf_chunk *c = hbnf_arena;
+    if (x->arena && x->arena->map && x->arena->cap < x->arena->hard && x->arena->used + n <= x->arena->hard) {
+        hbnf_chunk *c = x->arena;
         size_t to = c->used + n + HBNF_POPSTEP;
         if (to > c->hard) to = c->hard;
         hbnf_populate(c, c->cap, to);  c->cap = to;
@@ -84,27 +91,27 @@ static void *hbnf_alloc_slow(size_t n) {
 #endif
     size_t cap = n > (size_t)HBNF_ARENA_CHUNK ? n : (size_t)HBNF_ARENA_CHUNK;
     hbnf_chunk *c = NULL;
-    if (!hbnf_arena && hbnf_arena_hint > cap) cap = hbnf_arena_hint;
-    if (hbnf_arena) {
-        size_t grow = hbnf_arena->hard >= ((size_t)1 << 20) ? hbnf_arena->hard * 2 : ((size_t)1 << 20);
+    if (!x->arena && x->arena_hint > cap) cap = x->arena_hint;
+    if (x->arena) {
+        size_t grow = x->arena->hard >= ((size_t)1 << 20) ? x->arena->hard * 2 : ((size_t)1 << 20);
         if (grow > ((size_t)8 << 20)) grow = (size_t)8 << 20;
         if (grow > cap) cap = grow;
     }
 #if defined(__linux__)
     if (cap >= ((size_t)1 << 20)) c = hbnf_map_chunk(cap);
-    if (!c && !hbnf_arena && cap == hbnf_arena_hint) cap = n > (size_t)HBNF_ARENA_CHUNK ? n : (size_t)HBNF_ARENA_CHUNK;   /* no map for the hint: the usual first chunk */
+    if (!c && !x->arena && cap == x->arena_hint) cap = n > (size_t)HBNF_ARENA_CHUNK ? n : (size_t)HBNF_ARENA_CHUNK;   /* no map for the hint: the usual first chunk */
 #endif
     if (!c) {
-        c = cap == (size_t)HBNF_ARENA_CHUNK && hbnf_spare
-            ? hbnf_spare : cap > (size_t)-1 - sizeof *c ? NULL : (hbnf_chunk *)malloc(sizeof *c + cap);
+        c = cap == (size_t)HBNF_ARENA_CHUNK && x->spare
+            ? x->spare : cap > (size_t)-1 - sizeof *c ? NULL : (hbnf_chunk *)malloc(sizeof *c + cap);
         if (!c) hbnf_oom();
-        if (c == hbnf_spare) hbnf_spare = NULL;
+        if (c == x->spare) x->spare = NULL;
         memset(c->data, 0, cap);   /* a chunk is cleared once, as it is taken: no clearing per allocation */
         c->map = NULL; c->map_len = 0; c->hard = cap;
     } else {
         cap = c->cap;
     }
-    c->next = hbnf_arena; c->used = 0; c->cap = cap;
+    c->next = x->arena; c->used = 0; c->cap = cap;
 #if defined(__linux__)
     if (c->map) {
         c->hard = cap;
@@ -113,37 +120,37 @@ static void *hbnf_alloc_slow(size_t n) {
 #endif
     }
 #endif
-    hbnf_arena = c;
+    x->arena = c;
     void *p = c->data;
     c->used = n;
     return p;
 }
-static inline void *hbnf_alloc(size_t n) {
+static inline void *hbnf_alloc(hbnf_ctx *x, size_t n) {
     n = (n + 7u) & ~(size_t)7u;
-    hbnf_chunk *c = hbnf_arena;
+    hbnf_chunk *c = x->arena;
     if (__builtin_expect(c && c->used + n <= c->cap, 1)) {
         void *p = c->data + c->used;
         c->used += n;
         return p;
     }
-    return hbnf_alloc_slow(n);
+    return hbnf_alloc_slow(x, n);
 }
 /* Where the arena stands, and back to it: a rule that gives up has taken nodes that nothing will point to,
    and what goes back is cleared again, since the arena hands out memory it cleared once.  Not across a
    chunk: what was taken from a later chunk stays. */
 typedef struct { hbnf_chunk *c; size_t u; } hbnf_amark_t;
-static inline hbnf_amark_t hbnf_amark(void) { hbnf_amark_t m; m.c = hbnf_arena; m.u = m.c ? m.c->used : 0; return m; }
-static inline void hbnf_arena_back(hbnf_amark_t m) {
-    if (m.c && hbnf_arena == m.c && m.c->used > m.u) { memset(m.c->data + m.u, 0, m.c->used - m.u); m.c->used = m.u; }
+static inline hbnf_amark_t hbnf_amark(hbnf_ctx *x) { hbnf_amark_t m; m.c = x->arena; m.u = m.c ? m.c->used : 0; return m; }
+static inline void hbnf_arena_back(hbnf_ctx *x, hbnf_amark_t m) {
+    if (m.c && x->arena == m.c && m.c->used > m.u) { memset(m.c->data + m.u, 0, m.c->used - m.u); m.c->used = m.u; }
 }
 /* Copy a (non-NUL-terminated) token slice into the arena, NUL-terminated,
    and return it.  No per-string malloc. */
-static const char *hbnf_str_append(const char *s, size_t n) {
+static const char *hbnf_str_append(hbnf_ctx *x, const char *s, size_t n) {
     /* the bytes are written over at once: no need to clear them first */
     size_t m = (n + 1 + 7u) & ~(size_t)7u;
     char *p;
-    if (!hbnf_arena || hbnf_arena->used + m > hbnf_arena->cap) p = (char *)hbnf_alloc(n + 1);
-    else { p = hbnf_arena->data + hbnf_arena->used; hbnf_arena->used += m; }
+    if (!x->arena || x->arena->used + m > x->arena->cap) p = (char *)hbnf_alloc(x, n + 1);
+    else { p = x->arena->data + x->arena->used; x->arena->used += m; }
     if (n) memcpy(p, s, n);
     p[n] = 0;
     return p;
@@ -151,60 +158,60 @@ static const char *hbnf_str_append(const char *s, size_t n) {
 /* Per-string scratch: the lexer unescapes a quoted string into it char by
    char, then copies the finished string into the arena.  Only the lexer
    holds a pointer into it, so its realloc never dangles the tree. */
-static char *hbnf_scratch;
-static size_t hbnf_scratch_len, hbnf_scratch_cap;
-static void hbnf_str_put(char c) {
-    if (hbnf_scratch_len + 1 > hbnf_scratch_cap) {
-        hbnf_scratch_cap = hbnf_scratch_cap ? hbnf_scratch_cap * 2 : 64;
-        char *ns = (char *)realloc(hbnf_scratch, hbnf_scratch_cap);
+static void hbnf_str_put(hbnf_ctx *x, char c) {
+    if (x->scratch_len + 1 > x->scratch_cap) {
+        x->scratch_cap = x->scratch_cap ? x->scratch_cap * 2 : 64;
+        char *ns = (char *)realloc(x->scratch, x->scratch_cap);
         if (!ns) hbnf_oom();
-        hbnf_scratch = ns;
+        x->scratch = ns;
     }
-    hbnf_scratch[hbnf_scratch_len++] = c;
+    x->scratch[x->scratch_len++] = c;
 }
 static inline const char *hbnf_sp(hbnf_str v) { return (const char *)(uintptr_t)(v & 0xFFFFFFFFFFFFull); }
 static inline size_t hbnf_sn(hbnf_str v) { size_t n = (size_t)(v >> 48); return n == 0xFFFF ? strlen(hbnf_sp(v)) : n; }
-static inline hbnf_str hbnf_mkstr(const char *s, size_t n) {
-    if (n >= 0xFFFF) { s = hbnf_str_append(s, n); n = 0xFFFF; }
+static inline hbnf_str hbnf_mkstr(hbnf_ctx *x, const char *s, size_t n) {
+    if (n >= 0xFFFF) { s = hbnf_str_append(x, s, n); n = 0xFFFF; }
     return (hbnf_str)(uintptr_t)s | ((hbnf_str)n << 48);
 }
 /* A quoted string s[0..n) as a view of its content: the text itself unless a
    backslash has to be undone, the one case that is copied. */
 __attribute__((unused))
-static hbnf_str hbnf_str_value_v(const char *s, size_t n) {
+static hbnf_str hbnf_str_value_v(hbnf_ctx *x, const char *s, size_t n) {
     size_t i, m;
     const char *r;
     for (i = 1; i + 1 < n; i++) if (s[i] == '\\') break;
-    if (i + 1 >= n) return hbnf_mkstr(s + 1, n >= 2 ? n - 2 : 0);
-    hbnf_scratch_len = 0;
+    if (i + 1 >= n) return hbnf_mkstr(x, s + 1, n >= 2 ? n - 2 : 0);
+    x->scratch_len = 0;
     for (i = 1; i + 1 < n; i++) {
         if (s[i] == '\\') {
             i++;
             if (s[i] == '\n') continue;   /* backslash-newline: dropped */
         }
-        hbnf_str_put(s[i]);
+        hbnf_str_put(x, s[i]);
     }
-    m = hbnf_scratch_len;
-    r = hbnf_str_append(hbnf_scratch, m);
-    hbnf_scratch_len = 0;
-    return hbnf_mkstr(r, m);
+    m = x->scratch_len;
+    r = hbnf_str_append(x, x->scratch, m);
+    x->scratch_len = 0;
+    return hbnf_mkstr(x, r, m);
 }
-static void free_arena(void) {
-    while (hbnf_arena) {
-        hbnf_chunk *n = hbnf_arena->next;
+static void hbnf_release(hbnf_ctx *x) {
+    while (x->arena) {
+        hbnf_chunk *n = x->arena->next;
 #if defined(__linux__)
-        if (hbnf_arena->map) munmap(hbnf_arena->map, hbnf_arena->map_len);
+        if (x->arena->map) munmap(x->arena->map, x->arena->map_len);
         else
 #endif
-        if (!hbnf_spare && hbnf_arena->cap == (size_t)HBNF_ARENA_CHUNK)
-            hbnf_spare = hbnf_arena;
+        if (!x->spare && x->arena->cap == (size_t)HBNF_ARENA_CHUNK)
+            x->spare = x->arena;
         else
-            free(hbnf_arena);
-        hbnf_arena = n;
+            free(x->arena);
+        x->arena = n;
     }
-    free(hbnf_scratch); hbnf_scratch = NULL;
-    hbnf_scratch_len = hbnf_scratch_cap = 0;
+    free(x->scratch); x->scratch = NULL;
+    x->scratch_len = x->scratch_cap = 0;
 }
+__attribute__((unused))
+static void free_arena(void) { hbnf_release(&hbnf_def); }
 
 typedef struct form_s form_t;
 typedef struct partial_s partial_t;
@@ -472,6 +479,7 @@ typedef struct {
     int quiet;   /* 1: the first pass of a parse, which records no failures and switches on the next byte */
     const char *stack_lim;   /* the first pass stops recursing when the stack reaches this */
     size_t ws_at1, ws_from1, ws_to, ws_len1;   /* where white space was last skipped (+1; 0 = none), see skip_ws */
+    hbnf_ctx *x;   /* the arena and the scratch string this parse writes to */
 } parser_t;
 
 /* A keyword is matched against the word at the position, and a choice among keywords asks at
@@ -480,13 +488,9 @@ static size_t hbnf_wc(parser_t *p, size_t n) { p->wc_pos = p->pos; p->wc_len = p
 #define HBNF_WORD_AT(p, scan) ((p)->wc_n && (p)->wc_pos == (p)->pos && (p)->wc_len == (p)->len \
                                ? (p)->wc_n - 1 : hbnf_wc((p), scan((p)->text, (p)->pos, (p)->len)))
 
-/* The line the text being parsed starts on: 1 for a whole file, a statement's
-   first line when a config is read one statement at a time. */
-static size_t hbnf_line_base = 1;
-
-/* 1-based line and column of a byte offset, counting from hbnf_line_base. */
+/* 1-based line and column of a byte offset, counting from the context's line_base. */
 static void line_col(parser_t *p, size_t pos, size_t *line, size_t *col) {
-    size_t l = hbnf_line_base, c = 1;
+    size_t l = p->x->line_base, c = 1;
     for (size_t i = 0; i < pos; i++) {
         if (p->text[i] == '\n') { l++; c = 1; } else c++;
     }
@@ -586,18 +590,18 @@ static inline __attribute__((always_inline, unused)) bool expect_lit(parser_t *p
 /* The content of a quoted string s[0..n): strip the quotes and process a
    backslash escape or a backslash-newline, as the old lexer did. */
 __attribute__((unused))
-static const char *hbnf_str_value(const char *s, size_t n) {
-    hbnf_scratch_len = 0;
+static const char *hbnf_str_value(hbnf_ctx *x, const char *s, size_t n) {
+    x->scratch_len = 0;
     for (size_t i = 1; i + 1 < n; i++) {
         if (s[i] == '\\') {
             i++;
             if (s[i] == '\n') continue;   /* backslash-newline: dropped */
         }
-        hbnf_str_put(s[i]);
+        hbnf_str_put(x, s[i]);
     }
-    { size_t m = hbnf_scratch_len;
-      const char *r = hbnf_str_append(hbnf_scratch, m);
-      hbnf_scratch_len = 0;
+    { size_t m = x->scratch_len;
+      const char *r = hbnf_str_append(x, x->scratch, m);
+      x->scratch_len = 0;
       return r; }
 }
 
@@ -1569,15 +1573,15 @@ static bool (parse_rule_form)(parser_t *p, form_t *out) {
 }
 static inline bool parse_core_form(parser_t *p, form_t *out) {
     size_t save = p->pos;
-    hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();
+    hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark(p->x);
 
 #define r (*out)
     skip_ws(p);
     save = p->pos;
-    { __typeof__(*r.partial) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_partial(p, &t_)) { goto alt_fail_1; } r.partial = (__typeof__(r.partial))hbnf_alloc(sizeof t_); *r.partial = t_; }
+    { __typeof__(*r.partial) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_partial(p, &t_)) { goto alt_fail_1; } r.partial = (__typeof__(r.partial))hbnf_alloc(p->x, sizeof t_); *r.partial = t_; }
     goto ok;
 alt_fail_1: __attribute__((unused));
-    p->pos = save; free_form_fields(&r); memset(&r.partial, 0, sizeof r.partial); hbnf_arena_back(am_);
+    p->pos = save; free_form_fields(&r); memset(&r.partial, 0, sizeof r.partial); hbnf_arena_back(p->x, am_);
     if (!expect_lit(p, "(", 1)) { goto alt_fail_2; }
     skip_ws(p);
     if (!parse_rule_op(p, &r.op)) { goto alt_fail_2; }
@@ -1595,7 +1599,7 @@ alt_fail_1: __attribute__((unused));
     if (!expect_lit(p, ")", 1)) { goto alt_fail_2; }
     goto ok;
 alt_fail_2: __attribute__((unused));
-    p->pos = save; free_form_fields(&r); memset(&r, 0, sizeof r); hbnf_arena_back(am_); return false;
+    p->pos = save; free_form_fields(&r); memset(&r, 0, sizeof r); hbnf_arena_back(p->x, am_); return false;
 ok:
     return true;
 }
@@ -1716,7 +1720,7 @@ static bool (parse_rule_op)(parser_t *p, op_t *out) {
 static inline bool parse_core_op(parser_t *p, op_t *out) {
     { size_t n = scan_op(p->text, p->pos, p->len);
       if (!n) { fail(p, "op", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      *out = hbnf_mkstr(p->x, p->text + p->pos, n); p->pos += n; }
     return true;
 }
 #undef r
@@ -1783,7 +1787,7 @@ static bool (parse_rule_sym)(parser_t *p, sym_t *out) {
 static inline bool parse_core_sym(parser_t *p, sym_t *out) {
     { size_t n = scan_sym(p->text, p->pos, p->len);
       if (!n) { fail(p, "sym", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      *out = hbnf_mkstr(p->x, p->text + p->pos, n); p->pos += n; }
     return true;
 }
 #undef r
@@ -1817,7 +1821,7 @@ static bool (parse_rule_string)(parser_t *p, string_t *out) {
 static inline bool parse_core_string(parser_t *p, string_t *out) {
     { size_t n = scan_string(p->text, p->pos, p->len);
       if (!n) { fail(p, "string", 0, p->text + p->pos, 0); return false; }
-      *out = hbnf_mkstr(p->text + p->pos, n); p->pos += n; }
+      *out = hbnf_mkstr(p->x, p->text + p->pos, n); p->pos += n; }
     return true;
 }
 #undef r
@@ -1852,8 +1856,8 @@ static inline bool parse_core_form_1(parser_t *p, struct form_1_list *out) {
     struct form_1_s *bh_ = NULL, **bt_ = &bh_;
     hbnf_chunk *ac_ = NULL; size_t au_ = 0; int open_ = 0;
     while (p->pos < p->len) {
-        ac_ = hbnf_arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
-        form_1_t *nn = (form_1_t *)hbnf_alloc(sizeof(*nn));
+        ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
+        form_1_t *nn = (form_1_t *)hbnf_alloc(p->x, sizeof(*nn));
         if (!nn) hbnf_oom();
         size_t save = p->pos;
         skip_ws(p);
@@ -1863,7 +1867,7 @@ have:
         *bt_ = nn; bt_ = &(nn)->_link;
         open_ = 0;
     }
-    if (open_ && ac_ && hbnf_arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }
+    if (open_ && ac_ && p->x->arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }
     head.head = bh_; *out = head; return true;
 }
 #undef r
@@ -1900,8 +1904,8 @@ static bool parse_core_form_2(parser_t *p, struct form_2_list *out) {
     struct form_2_s *bh_ = NULL, **bt_ = &bh_;
     hbnf_chunk *ac_ = NULL; size_t au_ = 0; int open_ = 0;
     while (p->pos < p->len) {
-        ac_ = hbnf_arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
-        form_2_t *nn = (form_2_t *)hbnf_alloc(sizeof(*nn));
+        ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
+        form_2_t *nn = (form_2_t *)hbnf_alloc(p->x, sizeof(*nn));
         if (!nn) hbnf_oom();
         size_t save = p->pos;
         skip_ws(p);
@@ -1911,7 +1915,7 @@ have:
         *bt_ = nn; bt_ = &(nn)->_link;
         open_ = 0;
     }
-    if (open_ && ac_ && hbnf_arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }
+    if (open_ && ac_ && p->x->arena == ac_) { memset (ac_->data + au_, 0, ac_->used - au_); ac_->used = au_; }
     head.head = bh_; *out = head; return true;
 }
 #undef r
@@ -2043,7 +2047,7 @@ static size_t hbnf_cs_put(char *b, unsigned long c) {
    not known here */
 static int hbnf_decode(const char *name, const char *in, size_t n, char **out, size_t *olen, size_t *bad) {
     const unsigned char *u = (const unsigned char *)in;
-    char *b = (char *)hbnf_alloc(n * 4 + 16);
+    char *b = (char *)hbnf_alloc(&hbnf_def, n * 4 + 16);
     size_t i = 0, o = 0;
     *bad = 0;
     if (hbnf_cs_is(name, "UTF-8") || hbnf_cs_is(name, "UTF8")) {
@@ -2117,8 +2121,8 @@ bool parse_text_n(const char *text, size_t len, top_t *out, char *err, size_t er
 static bool parse_text_n_u(const char *text, size_t len, top_t *out,
                   char *err, size_t errlen, size_t *err_line, size_t *err_col) {
     hbnf_reread_clear();  hbnf_text0 = text;
-    parser_t p = { .text = text, .len = len, .err_pos = (size_t)-1 };
-    hbnf_arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */
+    parser_t p = { .text = text, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };
+    p.x->arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */
     memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */
     p.quiet = 1;   /* the first pass records no failures; one that fails is read again */
     p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;
@@ -2134,7 +2138,7 @@ fail_:
         hbnf_rr_work += hbnf_rr_len0;   /* what a rewind reads again */
         text = hbnf_splice(p.text, hbnf_rr_len0);  len = hbnf_rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */
         memset(out, 0, sizeof *out);
-        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1 };
+        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };
         p.quiet = q_;
         p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;
         goto start_;
@@ -2142,7 +2146,7 @@ fail_:
     if (p.quiet) {
         hbnf_reread_clear();   /* the rewrites of the first pass are made again by the second */
         memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */
-        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1 };
+        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };
         hbnf_text0 = text;   /* what a parse that starts over reads is the text it was given */
         goto start_;
     }
@@ -2166,9 +2170,9 @@ err:
       size_t fl = at_end ? strlen(f) : p.err_found_len;
       char want[640];
       want_text(&p, want, sizeof want);
-      if (p.text && p.err_line >= hbnf_line_base) {
+      if (p.text && p.err_line >= p.x->line_base) {
           const char *l; size_t ll;
-          { const char *s = p.text; size_t ln = p.err_line - hbnf_line_base + 1;
+          { const char *s = p.text; size_t ln = p.err_line - p.x->line_base + 1;
             while (ln > 1) {
                 const char *nl = strchr(s, '\n');
                 if (!nl) break;

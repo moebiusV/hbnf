@@ -37,6 +37,7 @@ typedef struct {
     int quiet;   /* 1: the first pass of a parse, which records no failures and switches on the next byte */
     const char *stack_lim;   /* the first pass stops recursing when the stack reaches this */
     size_t ws_at1, ws_from1, ws_to, ws_len1;   /* where white space was last skipped (+1; 0 = none), see skip_ws */{{&switch_field}}
+    hbnf_ctx *x;   /* the arena and the scratch string this parse writes to */
 } parser_t;
 
 /* A keyword is matched against the word at the position, and a choice among keywords asks at
@@ -45,13 +46,9 @@ static size_t hbnf_wc(parser_t *p, size_t n) { p->wc_pos = p->pos; p->wc_len = p
 #define HBNF_WORD_AT(p, scan) ((p)->wc_n && (p)->wc_pos == (p)->pos && (p)->wc_len == (p)->len \
                                ? (p)->wc_n - 1 : hbnf_wc((p), scan((p)->text, (p)->pos, (p)->len))){{&switch_support}}
 
-/* The line the text being parsed starts on: 1 for a whole file, a statement's
-   first line when a config is read one statement at a time. */
-static size_t hbnf_line_base = 1;
-
-/* 1-based line and column of a byte offset, counting from hbnf_line_base. */
+/* 1-based line and column of a byte offset, counting from the context's line_base. */
 static void line_col(parser_t *p, size_t pos, size_t *line, size_t *col) {
-    size_t l = hbnf_line_base, c = 1;
+    size_t l = p->x->line_base, c = 1;
     for (size_t i = 0; i < pos; i++) {
         if (p->text[i] == '\n') { l++; c = 1; } else c++;
     }
@@ -150,18 +147,18 @@ static inline __attribute__((always_inline, unused)) bool expect_lit(parser_t *p
 /* The content of a quoted string s[0..n): strip the quotes and process a
    backslash escape or a backslash-newline, as the old lexer did. */
 __attribute__((unused))
-static const char *hbnf_str_value(const char *s, size_t n) {
-    hbnf_scratch_len = 0;
+static const char *hbnf_str_value(hbnf_ctx *x, const char *s, size_t n) {
+    x->scratch_len = 0;
     for (size_t i = 1; i + 1 < n; i++) {
         if (s[i] == '\\') {
             i++;
             if (s[i] == '\n') continue;   /* backslash-newline: dropped */
         }
-        hbnf_str_put(s[i]);
+        hbnf_str_put(x, s[i]);
     }
-    { size_t m = hbnf_scratch_len;
-      const char *r = hbnf_str_append(hbnf_scratch, m);
-      hbnf_scratch_len = 0;
+    { size_t m = x->scratch_len;
+      const char *r = hbnf_str_append(x, x->scratch, m);
+      x->scratch_len = 0;
       return r; }
 }
 

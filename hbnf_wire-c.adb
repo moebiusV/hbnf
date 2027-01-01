@@ -534,7 +534,7 @@ package body HBNF_Wire.C is
                         L (Ind + 1, "size_t n_ = scan_" & To_String (It.Ref)
                           & "(p->text, p->pos, p->len);");
                         L (Ind + 1, "if (n_) { " & Lw
-                          & " = hbnf_str_append (p->text + p->pos, n_);"
+                          & " = hbnf_str_append (p->x, p->text + p->pos, n_);"
                           & "  p->pos += n_; }");
                         L (Ind + 1, "bnf_leave (p, s_, n_ != 0);");
                         L (Ind + 1, "if (!n_) { bnf_fail (p, WB(p), " & W
@@ -586,7 +586,7 @@ package body HBNF_Wire.C is
                         L (Ind + 2, "if (n_ == cap_) {");
                         L (Ind + 3, "cap_ = cap_ ? cap_ * 2 : 8;");
                         L (Ind + 3, "a_ = (" & Type_Of (R)
-                          & " *)bnf_grow (a_, n_, cap_, sizeof *a_);");
+                          & " *)bnf_grow (p, a_, n_, cap_, sizeof *a_);");
                         L (Ind + 2, "}");
                         L (Ind + 2, "a_[n_++] = t_;");
                         L (Ind + 1, "}");
@@ -1056,9 +1056,10 @@ package body HBNF_Wire.C is
          L (2, "free (bnf_blocks);  bnf_blocks = n;");
          L (1, "}");
          L (0, "}");
-         L (0, "static void *bnf_grow (void *old, size_t n, size_t cap, "
+         L (0, "static void *bnf_grow (bnf_p *p, void *old, size_t n, size_t cap, "
             & "size_t sz) {");
          L (1, "void *r = bnf_alloc (cap * sz);");
+         L (1, "(void)p;");
          L (1, "if (n) memcpy (r, old, n * sz);");
          L (1, "return r;");
          L (0, "}");
@@ -1144,10 +1145,10 @@ package body HBNF_Wire.C is
             & "(p)->bit = (unsigned)(b_ & 7); } while (0)");
          L (0, "#define WN(p) ((p)->lim ? (p)->lim : (p)->len * 8)");
          L (0, "#define WBUF(p) ((const uint8_t *)(p)->text)");
-         L (0, "#define bnf_alloc hbnf_alloc");
-         L (0, "static void *bnf_grow (void *old, size_t n, size_t cap, "
+         L (0, "#define bnf_alloc(n) hbnf_alloc(&hbnf_def, (n))   /* the writer's */");
+         L (0, "static void *bnf_grow (bnf_p *p, void *old, size_t n, size_t cap, "
             & "size_t sz) {");
-         L (1, "void *r = bnf_alloc (cap * sz);");
+         L (1, "void *r = hbnf_alloc (p->x, cap * sz);");
          L (1, "if (n) memcpy (r, old, n * sz);");
          L (1, "return r;");
          L (0, "}");
@@ -1218,7 +1219,7 @@ package body HBNF_Wire.C is
          L (1, "/* The octets start inside a byte (after a 5-bit field, say): they"
             & " are not a slice of the input, so they are copied. */");
          L (1, "{");
-         L (2, "uint8_t *c = (uint8_t *)bnf_alloc (n ? n : 1);");
+         L (2, "uint8_t *c = (uint8_t *)hbnf_alloc (p->x, n ? n : 1);");
          L (2, "for (size_t i = 0; i < n; i++) {");
          L (3, "uint64_t v;");
          L (3, "bnf_rd (p, 8, &v, where);");

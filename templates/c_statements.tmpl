@@ -273,10 +273,10 @@ static void hbnf_stmt(hbnf_run_t *r, const char *s, size_t len, size_t line,
         hbnf_error(r, line, 0, msg, 0);
         return;
     }
-    hbnf_line_base = line;
+    hbnf_def.line_base = line;
     hbnf_part_init(&part);
     ok = {{&pfx}}hbnf_parse(buf, &part, msg, sizeof msg, &el, &ec);
-    hbnf_line_base = 1;
+    hbnf_def.line_base = 1;
     if (ok) {
         inc = hbnf_include_name(buf, strlen(buf));
         hbnf_define(buf, strlen(buf), line);

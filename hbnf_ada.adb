@@ -1094,9 +1094,7 @@ package body HBNF_Ada is
               or else Ada.Strings.Fixed.Index (Name, "Integer_") = Name'First
             then " := 0" elsif Name = "Boolean" then " := False" else "");
       begin
-         if Zero (T) /= "" then
-            return T & Zero (T);
-         end if;
+         --  A rule's own type goes by its kind: a rule called `integer` is not the built-in Integer_32.
          for J in 1 .. Natural (Rules.Length) loop
             if Ada_Ident (To_String (Rules (J).Name)) & "_Type" = T then
                if Analyze (Rules, J).Kind = Enum then
@@ -1104,9 +1102,10 @@ package body HBNF_Ada is
                elsif Analyze (Rules, J).Kind = Scalar then
                   return T & Zero (Resolve_Type (Rules, To_String (Rules (J).Name)));
                end if;
+               return T;
             end if;
          end loop;
-         return T;
+         return T & Zero (T);
       end Defaulted;
 
       --  A scalar, enum or record declaration, carrying the rule's comments.
