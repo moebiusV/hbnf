@@ -1066,6 +1066,15 @@ package body HBNF_C is
    --  of the rule's function.  A rule with parameters that are numbers runs in
    --  a frame the reference makes from its arguments, worked out in the frame
    --  it stands in.
+   --  The statements that start a parse with an empty stack of frames, and the
+   --  root's own frame if it has parameters; "" for a grammar without frames.
+   function Frame_Start (Root, Indent : String) return String is
+     (if HBNF_Grammar.Uses_Frames
+      then Indent & "p.x->fsp = 0; p.x->fb = 0;"
+           & (if HBNF_Grammar.Frame_Size (Root) > 0
+              then " hbnf_fpush(p.x, " & Ctx_Img (HBNF_Grammar.Frame_Size (Root)) & ");" else "") & ASCII.LF
+      else "");
+
    function Rule_Call_Named (Owner, Name, Arguments, Call : String) return String is
       use type HBNF_IR.Node_Access;
       Frame  : constant HBNF_IR.Node_Access := HBNF_IR.Frame_Call (Owner, Name, Arguments);
@@ -1122,9 +1131,9 @@ package body HBNF_C is
             N := N + 1;
          end;
       end loop;
-      return "({ " & To_String (Args) & "size_t ob_ = hbnf_fpush ("
+      return "({ " & To_String (Args) & "size_t ob_ = hbnf_fpush (p->x, "
         & HBNF_IR.Text (Frame, 1) & ");" & To_String (Set) & " bool r_ = " & Call
-        & "; hbnf_fpop (ob_); r_; })";
+        & "; hbnf_fpop (p->x, ob_); r_; })";
    end Rule_Call_Named;
 
    function Rule_Call (Owner : String; E : Element_Access; Call : String) return String is
@@ -4682,6 +4691,10 @@ package body HBNF_C is
         & "    size_t line_base;    /* the line the text being parsed starts on: 1, or a statement's first line */" & LF
         & "    char *scratch;       /* a quoted string as it is unescaped */" & LF
         & "    size_t scratch_len, scratch_cap;" & LF
+        & (if HBNF_Grammar.Uses_Frames
+           then "    long *fs;            /* the frames of rules with parameters, a stack (HF) */" & LF
+                & "    size_t fsp, fcap, fb;" & LF
+           else "")
         & "} hbnf_ctx;" & LF
         & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };");
       Append (Res, LF);
@@ -12644,17 +12657,13 @@ package body HBNF_C is
          Append (Res, LF);
          Append (Res, (if HBNF_Grammar.Uses_Reread then "    hbnf_reread_clear();  hbnf_text0 = text;" & LF else "")
            & (if Ctx_On then "    hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "    hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
-           & (if HBNF_Grammar.Uses_Frames
-              then "    hbnf_fsp = 0; hbnf_fb = 0;"
-                   & (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0
-                      then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
-                      else "") & LF else "")
            & "    parser_t p = { .text = text, .len = "
            & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
            & (if HBNF_Grammar.Statements then ""
               else "    p.x->arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */" & LF)
            & "    memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */" & LF
            & "    p.quiet = 1;   /* the first pass records no failures; one that fails is read again */" & LF
+           & Frame_Start (To_String (Rules (1).Name), "    ")
            & "    p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;" & LF
            & "start_:");
          Append (Res, LF);
@@ -12719,13 +12728,9 @@ package body HBNF_C is
               & "        hbnf_rr_work += hbnf_rr_len0;   /* what a rewind reads again */" & LF
               & "        text = hbnf_splice(p.text, hbnf_rr_len0);  len = hbnf_rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */" & LF
               & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "        hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
-              & (if HBNF_Grammar.Uses_Frames
-                 then "        hbnf_fsp = 0; hbnf_fb = 0;"
-                      & (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0
-                         then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
-                         else "") & LF else "")
+              & Frame_Start (To_String (Rules (1).Name), "        ")
               & "        memset(out, 0, sizeof *out);" & LF
-              & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
+              & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };" & LF
               & "        p.quiet = q_;" & LF
               & "        p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;" & LF
               & "        goto start_;" & LF
@@ -12733,13 +12738,9 @@ package body HBNF_C is
               & "    if (p.quiet) {" & LF
               & "        hbnf_reread_clear();   /* the rewrites of the first pass are made again by the second */" & LF
               & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "        hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
-              & (if HBNF_Grammar.Uses_Frames
-                 then "        hbnf_fsp = 0; hbnf_fb = 0;"
-                      & (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0
-                         then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
-                         else "") & LF else "")
+              & Frame_Start (To_String (Rules (1).Name), "        ")
               & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
-              & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
+              & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };" & LF
               & (if HBNF_Grammar.Uses_Reread then "        hbnf_text0 = text;   /* what a parse that starts over reads is the text it was given */" & LF else "")
               & "        goto start_;" & LF
               & "    }" & LF
@@ -12749,14 +12750,10 @@ package body HBNF_C is
          Append (Res, "fail_:" & LF
            & "    if (p.quiet) {" & LF
            & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "        hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
-           & (if HBNF_Grammar.Uses_Frames
-              then "        hbnf_fsp = 0; hbnf_fb = 0;"
-                   & (if HBNF_Grammar.Frame_Size (To_String (Rules (1).Name)) > 0
-                      then " hbnf_fpush(" & Img (HBNF_Grammar.Frame_Size (To_String (Rules (1).Name))) & ");"
-                      else "") & LF else "")
+           & Frame_Start (To_String (Rules (1).Name), "        ")
            & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
            & "        p = (parser_t){ .text = text, .len = "
-           & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
+           & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1, .x = p.x };" & LF
            & "        goto start_;" & LF
            & "    }" & LF
            & "    goto err;" & LF
