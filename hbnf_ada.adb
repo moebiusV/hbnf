@@ -1085,6 +1085,30 @@ package body HBNF_Ada is
          return To_String (B);
       end Emit_Vector;
 
+      --  A record component of type T, with the value it has when the parse sets nothing there (an alternative not taken): Ada
+      --  leaves a number, a boolean or an enum undefined, where the other backends give zero.
+      function Defaulted (T : String) return String is
+         function Zero (Name : String) return String is
+           (if Name in "Long_Long_Integer" | "Natural"
+              or else Ada.Strings.Fixed.Index (Name, "Unsigned_") = Name'First
+              or else Ada.Strings.Fixed.Index (Name, "Integer_") = Name'First
+            then " := 0" elsif Name = "Boolean" then " := False" else "");
+      begin
+         if Zero (T) /= "" then
+            return T & Zero (T);
+         end if;
+         for J in 1 .. Natural (Rules.Length) loop
+            if Ada_Ident (To_String (Rules (J).Name)) & "_Type" = T then
+               if Analyze (Rules, J).Kind = Enum then
+                  return T & " := " & T & "'First";
+               elsif Analyze (Rules, J).Kind = Scalar then
+                  return T & Zero (Resolve_Type (Rules, To_String (Rules (J).Name)));
+               end if;
+            end if;
+         end loop;
+         return T;
+      end Defaulted;
+
       --  A scalar, enum or record declaration, carrying the rule's comments.
       function Emit_Rule (Idx : Natural; Info : Rule_Info) return String is
          R    : constant Rule := Rules (Idx);
@@ -1175,7 +1199,7 @@ package body HBNF_Ada is
                           (if M.Is_List
                            then Base & "_" & Ada_Ident (To_String (M.Name))
                                 & "_Vectors.Vector"
-                           else Elem_Type (Idx, To_String (M.Name))));
+                           else Defaulted (Elem_Type (Idx, To_String (M.Name)))));
                      HBNF_Template.Append (Items, Row);
                   end loop;
                   if Struct_Alt (R, Info) then
@@ -1245,7 +1269,7 @@ package body HBNF_Ada is
                      HBNF_Template.New_Scalar (Ada_Field (To_String (M.Name))));
                   HBNF_Template.Insert
                     (Row, "type",
-                     HBNF_Template.New_Scalar (Elem_Type (Idx, To_String (M.Name), True)));
+                     HBNF_Template.New_Scalar (Defaulted (Elem_Type (Idx, To_String (M.Name), True))));
                   HBNF_Template.Append (Items, Row);
                end loop;
                if Entry_Alt (R, Info) then
