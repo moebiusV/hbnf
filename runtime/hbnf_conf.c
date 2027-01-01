@@ -1,6 +1,5 @@
 /* hbnf_conf.c -- the parts of hbnf_conf.h that do not depend on the grammar. */
 #include <stdio.h>
-#include <stdlib.h>
 #include "hbnf_conf.h"
 
 const char *conf_file = NULL;
@@ -23,7 +22,7 @@ void conf_error_default(size_t line, const char *msg) {
                 fprintf(stderr, "%s:%s\n", conf_file, msg);
             else
                 fprintf(stderr, "%s\n", msg);
-            exit(1);
+            return;   /* as yyerror does: the other statements are still read */
         }
     }
     if (conf_file) {
