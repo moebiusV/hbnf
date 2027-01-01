@@ -771,7 +771,7 @@ package body HBNF_C is
    function Switch_Field return String is
      (if not HBNF_Grammar.Uses_Switch then ""
       else ASCII.LF & "    int g;   /* the current grammar: 0 the including one, k the kth included (=> grammar) */"
-           & ASCII.LF & "    size_t nev;   /* how many switches are in force, in hbnf_ev */");
+           & ASCII.LF & "    size_t nev;   /* how many switches are in force, in x->ev */");
 
    --  The journal of switches and what undoes them.  A switch is an event at the position where
    --  its alternative ended; going back to a position before an event undoes it, so a guess given
@@ -784,23 +784,21 @@ package body HBNF_C is
       if not HBNF_Grammar.Uses_Switch then
          return "";
       end if;
-      Append (Res, LF & LF & "typedef struct { size_t pos; int g; } hbnf_ev_t;" & LF
-        & "static __thread hbnf_ev_t *hbnf_ev;" & LF
-        & "static __thread size_t hbnf_cev;" & LF
+      Append (Res, LF & LF
         & "static void hbnf_push(parser_t *p, int g) {" & LF
-        & "    if (p->nev == hbnf_cev) {" & LF
-        & "        hbnf_ev = (hbnf_ev_t *)hbnf_grow(hbnf_ev, &hbnf_cev, p->nev + 1, sizeof *hbnf_ev);" & LF
+        & "    if (p->nev == p->x->cev) {" & LF
+        & "        p->x->ev = (hbnf_ev_t *)hbnf_grow(p->x->ev, &p->x->cev, p->nev + 1, sizeof *p->x->ev);" & LF
         & "    }" & LF
-        & "    hbnf_ev[p->nev].pos = p->pos; hbnf_ev[p->nev].g = g; p->nev++; p->g = g;" & LF
+        & "    p->x->ev[p->nev].pos = p->pos; p->x->ev[p->nev].g = g; p->nev++; p->g = g;" & LF
         & "    p->ws_len1 = 0; p->wc_n = 0;" & LF
         & "}" & LF
         & "static void hbnf_unwind(parser_t *p) {" & LF
         & "    size_t n = p->nev;" & LF
-        & "    while (n && hbnf_ev[n - 1].pos > p->pos) n--;" & LF
-        & "    p->nev = n; p->g = n ? hbnf_ev[n - 1].g : 0;" & LF
+        & "    while (n && p->x->ev[n - 1].pos > p->pos) n--;" & LF
+        & "    p->nev = n; p->g = n ? p->x->ev[n - 1].g : 0;" & LF
         & "    p->ws_len1 = 0; p->wc_n = 0;" & LF
         & "}" & LF
-        & "#define HBNF_SETPOS(P, X) do { (P)->pos = (X); if ((P)->nev && hbnf_ev[(P)->nev - 1].pos > (P)->pos) hbnf_unwind(P); } while (0)" & LF
+        & "#define HBNF_SETPOS(P, X) do { (P)->pos = (X); if ((P)->nev && (P)->x->ev[(P)->nev - 1].pos > (P)->pos) hbnf_unwind(P); } while (0)" & LF
         & "static int hbnf_grammar_named(const char *s, size_t n) {" & LF);
       for K in 1 .. HBNF_Grammar.Switch_Count loop
          if HBNF_Grammar.Is_Switch_Target (K) then
@@ -1066,14 +1064,17 @@ package body HBNF_C is
    --  of the rule's function.  A rule with parameters that are numbers runs in
    --  a frame the reference makes from its arguments, worked out in the frame
    --  it stands in.
-   --  The statements that start a parse with an empty stack of frames, and the
-   --  root's own frame if it has parameters; "" for a grammar without frames.
-   function Frame_Start (Root, Indent : String) return String is
-     (if HBNF_Grammar.Uses_Frames
-      then Indent & "p.x->fsp = 0; p.x->fb = 0;"
-           & (if HBNF_Grammar.Frame_Size (Root) > 0
-              then " hbnf_fpush(p.x, " & Ctx_Img (HBNF_Grammar.Frame_Size (Root)) & ");" else "") & ASCII.LF
-      else "");
+   --  The statements that start a pass over the text, on the context `p.x`: no
+   --  white space rule has failed yet; and for rules with parameters the stack of
+   --  frames is empty but for the root's own.
+   function Pass_Start (Root, Indent : String) return String is
+     ((if HBNF_Grammar.Ws_Hook_Count > 0
+       then Indent & "p.x->no_rule_at = 0;  p.x->in_ws = 0;" & ASCII.LF else "")
+      & (if HBNF_Grammar.Uses_Frames
+         then Indent & "p.x->fsp = 0; p.x->fb = 0;"
+              & (if HBNF_Grammar.Frame_Size (Root) > 0
+                 then " hbnf_fpush(p.x, " & Ctx_Img (HBNF_Grammar.Frame_Size (Root)) & ");" else "") & ASCII.LF
+         else ""));
 
    function Rule_Call_Named (Owner, Name, Arguments, Call : String) return String is
       use type HBNF_IR.Node_Access;
@@ -4683,6 +4684,9 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "   checks cap alone, and the slow path backs the next window in one call (see hbnf_alloc_slow). */");
       Append (Res, LF);
+      if HBNF_Grammar.Uses_Switch then
+         Append (Res, "typedef struct { size_t pos; int g; } hbnf_ev_t;   /* a switch of grammar, and where */" & LF);
+      end if;
       Append (Res, "/* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use" & LF
         & "   hbnf_def, which each thread has its own of. */" & LF
         & "typedef struct hbnf_ctx {" & LF
@@ -4695,6 +4699,12 @@ package body HBNF_C is
            then "    long *fs;            /* the frames of rules with parameters, a stack (HF) */" & LF
                 & "    size_t fsp, fcap, fb;" & LF
            else "")
+        & (if HBNF_Grammar.Ws_Hook_Count > 0
+           then "    int in_ws;           /* a white space rule is being read */" & LF
+                & "    size_t no_rule_at, no_rule_len;   /* where none matched, +1 */" & LF
+           else "")
+        & (if HBNF_Grammar.Uses_Switch then "    hbnf_ev_t *ev;  size_t cev;   /* the switches in force */" & LF else "")
+        & (if Forks_On then "    size_t fork_start, fork_used;   /* the alternative to try, and the one that matched */" & LF else "")
         & "} hbnf_ctx;" & LF
         & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };");
       Append (Res, LF);
@@ -7735,14 +7745,14 @@ package body HBNF_C is
                               Append (Buf, LF);
                               Append (Buf, "fork" & Fid & ":" & LF);
                               Append (Buf, Ind & "  p->pos = fsv" & Fid
-                                & ";  hbnf_fork_start = fk" & Fid & ";");
+                                & ";  p->x->fork_start = fk" & Fid & ";");
                               Append (Buf, LF);
                               Append (Buf, Ind & "  if (!parse_rule_" & C_Name (NM)
                                 & "(p, &" & Acc & C_Field (NM) & ")) { "
                                 & Fail & " }");
                               Append (Buf, LF);
                               Append (Buf, Ind & "  fu" & Fid
-                                & " = hbnf_fork_used;");
+                                & " = p->x->fork_used;");
                               Append (Buf, LF);
                               Emit_Seq (Owner, Els, K + 1, Last, Acc, Buf,
                                         "goto fkf" & Fid & ";", Ind & "  ", Ws,
@@ -8460,8 +8470,8 @@ package body HBNF_C is
                         NB := NB + 1;
                      end if;
                   end loop;
-                  Append (Buf, Ind & "{ size_t fs_ = hbnf_fork_start;  "
-                    & "hbnf_fork_start = 0;");
+                  Append (Buf, Ind & "{ size_t fs_ = p->x->fork_start;  "
+                    & "p->x->fork_start = 0;");
                   Append (Buf, LF);
                   Append (Buf, Ind & "  switch (fs_) { case 0: break;");
                   for B in 1 .. NB - 1 loop
@@ -8753,7 +8763,7 @@ package body HBNF_C is
                      Append (Buf, LF);
                   end if;
                   if Fork then
-                     Append (Buf, Ind & "hbnf_fork_used = " & Img (LBr) & ";");
+                     Append (Buf, Ind & "p->x->fork_used = " & Img (LBr) & ";");
                      Append (Buf, LF);
                   end if;
                   Append (Buf, Ind & "goto " & Ok & ";");
@@ -12115,17 +12125,15 @@ package body HBNF_C is
       --  matches.  While one runs nothing is skipped (it reads its own blanks).  One that asks for a rewrite (`=>`) has
       --  it made at once: it stands at or after all that has been read.
       if HBNF_Grammar.Ws_Hook_Count > 0 then
-         Append (Res, "static int hbnf_in_ws;" & LF
-           & "static size_t hbnf_no_rule_at, hbnf_no_rule_len;   /* where none matched, +1 */" & LF
-           & "static void skip_ws_rules(parser_t *p) {" & LF
-           & "    if (hbnf_in_ws) return;" & LF
+         Append (Res, "static void skip_ws_rules(parser_t *p) {" & LF
+           & "    if (p->x->in_ws) return;" & LF
            & "    for (;;) {" & LF
            & "        skip_ws_chars(p);" & LF
-           & "        if (p->pos >= p->len || (hbnf_no_rule_at == p->pos + 1 && hbnf_no_rule_len == p->len)) return;" & LF
+           & "        if (p->pos >= p->len || (p->x->no_rule_at == p->pos + 1 && p->x->no_rule_len == p->len)) return;" & LF
            & (if HBNF_Grammar.Uses_Reread then "        if (hbnf_rr) return;" & LF else "")
            & "        parser_t was = *p;" & LF
            & (if HBNF_Grammar.Uses_Reread then "        unsigned made_ = hbnf_rr_n;" & LF else "")
-           & "        hbnf_in_ws = 1;" & LF
+           & "        p->x->in_ws = 1;" & LF
            --  white space that does not match is no failure of the parse: its rules record none
            & "        int quiet_ = p->quiet;" & LF);
          for H in 1 .. HBNF_Grammar.Ws_Hook_Count loop
@@ -12138,26 +12146,26 @@ package body HBNF_C is
                      Append (Res, "        p->quiet = 1;" & LF
                        & "        { " & T (T'First .. Star - 1) & " got_;  memset(&got_, 0, sizeof got_);" & LF
                        & "          if (parse_rule_" & C_Name (HBNF_Grammar.Ws_Hook (H))
-                       & "(p, &got_) && p->pos > was.pos) { hbnf_in_ws = 0;  p->quiet = quiet_; continue; } }" & LF);
+                       & "(p, &got_) && p->pos > was.pos) { p->x->in_ws = 0;  p->quiet = quiet_; continue; } }" & LF);
                      if HBNF_Grammar.Uses_Reread then
                         Append (Res, "        if (hbnf_rr) {" & LF
                           & "            p->text = hbnf_splice2(p->text, hbnf_rr_len0, 1);  p->len = hbnf_rr_nlen;" & LF
-                          & "            p->pos = hbnf_rr_s;  p->wc_n = 0;  p->ws_at1 = 0;  p->ws_len1 = 0;  hbnf_no_rule_at = 0;" & LF
-                          & "            hbnf_in_ws = 0;  p->quiet = quiet_;  continue;" & LF
+                          & "            p->pos = hbnf_rr_s;  p->wc_n = 0;  p->ws_at1 = 0;  p->ws_len1 = 0;  p->x->no_rule_at = 0;" & LF
+                          & "            p->x->in_ws = 0;  p->quiet = quiet_;  continue;" & LF
                           & "        }" & LF);
                      end if;
                      if HBNF_Grammar.Uses_Reread then
                         --  a rule's own wrapper may have made the rewrite: the text is the new one then
                         Append (Res, "        if (hbnf_rr_n != made_) { p->pos = was.pos;  p->wc_n = 0;  p->ws_at1 = 0;  p->ws_len1 = 0;"
-                          & "  hbnf_no_rule_at = 0;  hbnf_in_ws = 0;  p->quiet = quiet_;  continue; }" & LF);
+                          & "  p->x->no_rule_at = 0;  p->x->in_ws = 0;  p->quiet = quiet_;  continue; }" & LF);
                      end if;
                      Append (Res, "        *p = was;" & LF);
                   end;
                end if;
             end loop;
          end loop;
-         Append (Res, "        hbnf_in_ws = 0;" & LF
-           & "        hbnf_no_rule_at = p->pos + 1;  hbnf_no_rule_len = p->len;" & LF
+         Append (Res, "        p->x->in_ws = 0;" & LF
+           & "        p->x->no_rule_at = p->pos + 1;  p->x->no_rule_len = p->len;" & LF
            & "        return;" & LF
            & "    }" & LF
            & "}" & LF & LF);
@@ -12168,16 +12176,12 @@ package body HBNF_C is
       if Forks_On then
          --  The retry state: which alternative of a forked rule to start
          --  at, and which one matched (decision 14).  Listed once each.
-         declare
-            Any : Boolean := False;
-         begin
-            for I in 1 .. N loop
+         for I in 1 .. N loop
                declare
                   A, B : Natural;
                begin
                   Fork_Pair (I, A, B);
                   if A /= 0 then
-                     Any := True;
                      if not Quiet_Forks then
                         Ada.Text_IO.Put_Line
                           (Ada.Text_IO.Standard_Error,
@@ -12188,12 +12192,7 @@ package body HBNF_C is
                      end if;
                   end if;
                end;
-            end loop;
-            if Any then
-               Append (Res, "static __thread size_t hbnf_fork_start, "
-                 & "hbnf_fork_used;" & LF & LF);
-            end if;
-         end;
+         end loop;
       end if;
 
       declare
@@ -12656,14 +12655,14 @@ package body HBNF_C is
            & " size_t *err_line, size_t *err_col) {");
          Append (Res, LF);
          Append (Res, (if HBNF_Grammar.Uses_Reread then "    hbnf_reread_clear();  hbnf_text0 = text;" & LF else "")
-           & (if Ctx_On then "    hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "    hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
+           & (if Ctx_On then "    hbnf_ctx_clear();" & LF else "")
            & "    parser_t p = { .text = text, .len = "
            & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
            & (if HBNF_Grammar.Statements then ""
               else "    p.x->arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */" & LF)
            & "    memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */" & LF
            & "    p.quiet = 1;   /* the first pass records no failures; one that fails is read again */" & LF
-           & Frame_Start (To_String (Rules (1).Name), "    ")
+           & Pass_Start (To_String (Rules (1).Name), "    ")
            & "    p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;" & LF
            & "start_:");
          Append (Res, LF);
@@ -12727,8 +12726,8 @@ package body HBNF_C is
               & "        int q_ = p.quiet;" & LF
               & "        hbnf_rr_work += hbnf_rr_len0;   /* what a rewind reads again */" & LF
               & "        text = hbnf_splice(p.text, hbnf_rr_len0);  len = hbnf_rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */" & LF
-              & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "        hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
-              & Frame_Start (To_String (Rules (1).Name), "        ")
+              & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "")
+              & Pass_Start (To_String (Rules (1).Name), "        ")
               & "        memset(out, 0, sizeof *out);" & LF
               & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };" & LF
               & "        p.quiet = q_;" & LF
@@ -12737,8 +12736,8 @@ package body HBNF_C is
               & "    }" & LF
               & "    if (p.quiet) {" & LF
               & "        hbnf_reread_clear();   /* the rewrites of the first pass are made again by the second */" & LF
-              & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "        hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
-              & Frame_Start (To_String (Rules (1).Name), "        ")
+              & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "")
+              & Pass_Start (To_String (Rules (1).Name), "        ")
               & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
               & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };" & LF
               & (if HBNF_Grammar.Uses_Reread then "        hbnf_text0 = text;   /* what a parse that starts over reads is the text it was given */" & LF else "")
@@ -12749,8 +12748,8 @@ package body HBNF_C is
          else
          Append (Res, "fail_:" & LF
            & "    if (p.quiet) {" & LF
-           & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "") & (if HBNF_Grammar.Ws_Hook_Count > 0 then "        hbnf_no_rule_at = 0;  hbnf_in_ws = 0;" & LF else "")
-           & Frame_Start (To_String (Rules (1).Name), "        ")
+           & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "")
+           & Pass_Start (To_String (Rules (1).Name), "        ")
            & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
            & "        p = (parser_t){ .text = text, .len = "
            & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1, .x = p.x };" & LF
