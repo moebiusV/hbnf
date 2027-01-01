@@ -112,6 +112,34 @@ G
 HAND=$(printf '5\n-5\n--5\n---12\n-\n--\n5-\n-5-\n')
 form f3 3 u "-05a" "-" "5"
 
+cat > "$W/g.hbnf" <<'G'
+prefix none
+whitespace none
+doc = rx
+rx  = "a" rx | "b" rx | "c"
+G
+HAND=$(printf 'c\nac\nbc\nabbac\n\na\nca\nabd\n')
+form f3-tails 3 rx "abc" "ab" "c"
+cat > "$W/g.hbnf" <<'G'
+prefix none
+whitespace none
+doc   = u
+u     = "-" u | prim | "(" u ")" | "+" u
+prim  = 1*DIGIT
+DIGIT = 0x30..0x39
+G
+stays bracket-and-tails
+cat > "$W/g.hbnf" <<'G'
+prefix none
+whitespace none
+doc   = u
+u     = "-" u | prim | "x" | "+" u
+prim  = 1*DIGIT
+DIGIT = 0x30..0x39
+G
+HAND=$(printf '5\nx\n-5\n+-x\n-\n+\n5x\nx5\n')
+form f3-both 3 u "-+5x" "-+" "x"
+
 echo "== what must stay recursive"
 cat > "$W/g.hbnf" <<'G'
 prefix none
@@ -120,13 +148,6 @@ doc = x
 x   = "(" x ")" | "n"
 G
 stays nontail
-cat > "$W/g.hbnf" <<'G'
-prefix none
-whitespace none
-doc = rx
-rx   = "a" rx | "b" rx | "c"
-G
-stays twotails
 cat > "$W/g.hbnf" <<'G'
 prefix none
 whitespace none

@@ -11787,6 +11787,75 @@ package body HBNF_Grammar is
            (Natural (T.Length) >= Natural (B.Length)
             and then (for all I in 0 .. Natural (B.Length) - 1 =>
                         Same_Element (T (T.First_Index + I), B (B.First_Index + I))));
+         --  F3 with more than two alternatives: `r = t1 r | t2 r | b1 | b2` is `*( t1 | t2 ) ( b1 | b2 )` when what a step begins
+         --  with is not what any other alternative can begin with, so that backing out of a step never let another one match.
+         --  Empty New_Pat: the rule is not of that shape.
+         function Many_Branches
+           (R : Rule; Brs : HBNF_Lookahead.Bounds_Vectors.Vector) return Element_Vectors.Vector
+         is
+            V                    : Element_Vectors.Vector renames R.Pattern;
+            Steps, Bases, Result : Element_Vectors.Vector;
+            N_Steps, N_Bases     : Natural := 0;
+            Firsts               : array (1 .. Natural (Brs.Length)) of HBNF_Lookahead.Cp_Set;
+            Is_Step              : array (1 .. Natural (Brs.Length)) of Boolean := [others => False];
+
+            --  Br without its last Drop elements, as the next alternative of To
+            procedure Add (To : in out Element_Vectors.Vector; Count : in out Natural; Br : HBNF_Lookahead.Bounds; Drop : Natural) is
+            begin
+               if Count > 0 then
+                  To.Append (Copy (V (Br.First - 1)));   --  the `|` before it
+               end if;
+               for K in Br.First .. Br.Last - Drop loop
+                  To.Append (Copy (V (K)));
+               end loop;
+               Count := Count + 1;
+            end Add;
+         begin
+            for I in Firsts'Range loop
+               declare
+                  Br   : constant HBNF_Lookahead.Bounds := Brs (I);
+                  Part : Element_Vectors.Vector;
+               begin
+                  if Br.Last < Br.First then
+                     return Element_Vectors.Empty_Vector;
+                  end if;
+                  Is_Step (I) := Br.Last > Br.First and then V (Br.Last).Kind = Name and then V (Br.Last).Name = R.Name
+                    and then V (Br.Last).Min = 1 and then V (Br.Last).Max = 1;
+                  for K in Br.First .. Br.Last - (if Is_Step (I) then 1 else 0) loop
+                     Part.Append (V (K));
+                  end loop;
+                  if Count_Self (Part, R.Name) > 0 or else Nullable (Part) then
+                     return Element_Vectors.Empty_Vector;
+                  end if;
+                  First_Of_Seq (Part, Firsts (I));
+                  if Is_Step (I) then
+                     Add (Steps, N_Steps, Br, 1);
+                  else
+                     Add (Bases, N_Bases, Br, 0);
+                  end if;
+               end;
+            end loop;
+            if N_Steps = 0 or else N_Bases = 0 then
+               return Element_Vectors.Empty_Vector;
+            end if;
+            for I in Firsts'Range loop
+               for K in Firsts'Range loop
+                  if I /= K and then Is_Step (I)
+                    and then not HBNF_Lookahead.Is_Empty (HBNF_Lookahead.Meet (Firsts (I), Firsts (K)))
+                  then
+                     return Element_Vectors.Empty_Vector;
+                  end if;
+               end loop;
+            end loop;
+            Result.Append (new Element'(Kind => Group, Min => 0, Max => -1, Items => Steps));
+            if N_Bases = 1 then
+               Result.Append_Vector (Bases);
+            else
+               Result.Append (new Element'(Kind => Group, Min => 1, Max => 1, Items => Bases));
+            end if;
+            return Result;
+         end Many_Branches;
+
       begin
          if not Tail_Loop then
             return;
@@ -11797,7 +11866,23 @@ package body HBNF_Grammar is
                V   : constant Element_Vectors.Vector := R.Pattern;
                Brs : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (V);
             begin
-               if R.Left_Bases = 0 and then Natural (Brs.Length) = 2
+               if R.Left_Bases = 0 and then Natural (Brs.Length) > 2
+                 and then R.Jet_Code = Null_Unbounded_String and then R.Action_Code = Null_Unbounded_String
+                 and then Index (R.Name, "(") = 0 and then not Unsafe (V) and then Count_Self (V, R.Name) > 0
+               then
+                  declare
+                     New_Pat : constant Element_Vectors.Vector := Many_Branches (R, Brs);
+                  begin
+                     if not New_Pat.Is_Empty then
+                        R.Pattern := New_Pat;
+                        Rules.Replace_Element (J, R);
+                        if Lint_On then
+                           Lint (To_String (R.Name) & ":tail-loop", "`" & To_String (R.Name)
+                                 & "` is right recursive: read as a loop (form F3; --no-tail-loop keeps the recursion)");
+                        end if;
+                     end if;
+                  end;
+               elsif R.Left_Bases = 0 and then Natural (Brs.Length) = 2
                  and then R.Jet_Code = Null_Unbounded_String and then R.Action_Code = Null_Unbounded_String
                  and then Index (R.Name, "(") = 0 and then not Unsafe (V) and then Count_Self (V, R.Name) = 1
                then
