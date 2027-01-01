@@ -66,6 +66,8 @@ indented line, newlines inside `( )` and `[ ]`, and `<prose-val>`.
 
 **Lookahead**, `&x` and `!x`, reads nothing: it asks whether `x` matches here.
 
+**Reading again.**  Alternatives that begin by reading the same recursive rule read it again when the first of them fails, and nesting multiplies that (`--lint` names them).  The C parser remembers where such a rule has failed and fails there at once, so a text the grammar refuses, or one that reaches its last alternative, is not read exponentially often.  It does so only where the place alone decides a match (no test or action in native code, context, back-reference, bit field, frame, switch, rewrite or fork), and it keeps no matches: a rule that matches and is then given up is read again.
+
 **What a failure undoes.**  An alternative that fails gives back its input and its part of the tree, the facts it bound (`%bind`) and the rewrites it made.  A scalar's value and code of your own are not undone: state that `%emit{ }` changes is put back only if `rollback { }` names it.
 
 **Order of rewrites.**  A consequence runs when the pattern of its alternative has matched.  `=>` puts its template in place of the matched text and reading goes on from where that text began; `=>>` reads the whole input again.  `->` and `->>` leave the input alone: the rewrites inside a rule are done before its own, and its template sees what they made.

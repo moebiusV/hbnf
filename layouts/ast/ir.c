@@ -46,13 +46,15 @@ static __thread hbnf_ctx hbnf_def = { .line_base = 1 };
    them (-DHBNF_HUGEPAGES does): on a host whose memory is fragmented, which a machine that has been up for
    weeks usually is, the request makes every fault try to compact memory, nearly always fails, and a parse
    that takes 12 ms takes 40 to 100.  Where the memory is clean the request saves a quarter of the time. */
-#if defined(__linux__)
+/* Where no anonymous map is shown (a strict ISO build, a host without one) every chunk is malloc'd. */
+#if defined(__unix__) || defined(__APPLE__)
 #include <sys/mman.h>
+#if !defined(MAP_ANONYMOUS) && defined(MAP_ANON)
+#define MAP_ANONYMOUS MAP_ANON
+#endif
+#endif
+#if defined(MAP_ANONYMOUS)
 static hbnf_chunk *hbnf_map_chunk(size_t cap) {
-#if !defined(MAP_ANONYMOUS)
-    (void)cap;
-    return NULL;   /* a strict ISO build may be shown no anonymous map: the chunk is malloc'd */
-#else
     const size_t huge = (size_t)2 << 20;
     size_t len = (sizeof(hbnf_chunk) + cap + huge - 1) & ~(huge - 1);
     char *m = (char *)mmap(NULL, len + huge, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -65,7 +67,6 @@ static hbnf_chunk *hbnf_map_chunk(size_t cap) {
     c->hard = len - sizeof(hbnf_chunk);
     c->cap = c->hard;
     return c;
-#endif
 }
 #endif
 /* Bump n zeroed bytes out of the arena, 8-byte aligned, never split
@@ -97,7 +98,7 @@ static void *hbnf_alloc_slow(hbnf_ctx *x, size_t n) {
         if (grow > ((size_t)8 << 20)) grow = (size_t)8 << 20;
         if (grow > cap) cap = grow;
     }
-#if defined(__linux__)
+#if defined(MAP_ANONYMOUS)
     if (cap >= ((size_t)1 << 20)) c = hbnf_map_chunk(cap);
     if (!c && !x->arena && cap == x->arena_hint) cap = n > (size_t)HBNF_ARENA_CHUNK ? n : (size_t)HBNF_ARENA_CHUNK;   /* no map for the hint: the usual first chunk */
 #endif
@@ -112,7 +113,7 @@ static void *hbnf_alloc_slow(hbnf_ctx *x, size_t n) {
         cap = c->cap;
     }
     c->next = x->arena; c->used = 0; c->cap = cap;
-#if defined(__linux__)
+#if defined(MAP_ANONYMOUS)
     if (c->map) {
         c->hard = cap;
 #if defined(MADV_POPULATE_WRITE)
@@ -197,7 +198,7 @@ static hbnf_str hbnf_str_value_v(hbnf_ctx *x, const char *s, size_t n) {
 static void hbnf_release(hbnf_ctx *x) {
     while (x->arena) {
         hbnf_chunk *n = x->arena->next;
-#if defined(__linux__)
+#if defined(MAP_ANONYMOUS)
         if (x->arena->map) munmap(x->arena->map, x->arena->map_len);
         else
 #endif
@@ -419,6 +420,10 @@ static size_t __attribute__((unused)) jet_str(const char *s, size_t pos, size_t 
 #ifndef HBNF_MAX_STEPS
 #define HBNF_MAX_STEPS (1u << 24)
 #endif
+/* The steps allowed for len bytes, held at the largest size_t: where size_t has 32 bits, 1024 * len wraps from 4 MiB. */
+static inline size_t hbnf_step_budget(size_t len) {
+    return len > ((size_t)-1 - (size_t)HBNF_MAX_STEPS) / 1024 ? (size_t)-1 : (size_t)HBNF_MAX_STEPS + 1024 * len;
+}
 
 typedef struct {
     const char *text;
@@ -439,6 +444,7 @@ typedef struct {
     size_t wc_pos, wc_len, wc_n;   /* the word read at wc_pos (the text cut at wc_len) is wc_n - 1 long; 0 = none */
     int quiet;   /* 1: the first pass of a parse, which records no failures and switches on the next byte */
     const char *stack_lim;   /* the first pass stops recursing when the stack reaches this */
+    int cut;                 /* a limit has refused a rule: a failure from here on is not the text's */
     size_t ws_at1, ws_from1, ws_to, ws_len1;   /* where white space was last skipped (+1; 0 = none), see skip_ws */
     hbnf_ctx *x;   /* the arena and the scratch string this parse writes to */
 } parser_t;
@@ -512,7 +518,7 @@ static void fail(parser_t *p, const char *expected, int is_lit,
 #else
 #define HBNF_SP(v) ((v) = (const char *)__builtin_frame_address(0))
 #endif
-#define HBNF_STACK_GUARD(p) do { const char *sp_; HBNF_SP(sp_); if (sp_ < (p)->stack_lim) return false; } while (0)
+#define HBNF_STACK_GUARD(p) do { const char *sp_; HBNF_SP(sp_); if (sp_ < (p)->stack_lim) { (p)->cut = 1; return false; } } while (0)
 
 /* The first pass keeps no failures, so it does not even call fail (or work out what to tell it). */
 #define fail(P, ...) ((P)->quiet ? (void)0 : (fail)((P), __VA_ARGS__))
@@ -618,7 +624,7 @@ static bool parse_body_form_2(parser_t *p, struct form_2_list *out);
 static bool parse_body_top(parser_t *p, top_t *out);
 static bool (parse_rule_top)(parser_t *p, top_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  1; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_top(p, out);
@@ -633,7 +639,7 @@ static inline bool parse_body_top(parser_t *p, top_t *out) {
 static bool parse_body_form(parser_t *p, form_t *out);
 static bool (parse_rule_form)(parser_t *p, form_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  2; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_form(p, out);
@@ -668,7 +674,7 @@ static bool parse_body_op(parser_t *p, op_t *out);
 static bool (parse_rule_op)(parser_t *p, op_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_op(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  3; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_op(p, out);
@@ -686,7 +692,7 @@ static inline bool parse_body_op(parser_t *p, op_t *out) {
 static bool parse_body_value(parser_t *p, value_t *out);
 static bool (parse_rule_value)(parser_t *p, value_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  4; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_value(p, out);
@@ -705,7 +711,7 @@ static bool parse_body_sym(parser_t *p, sym_t *out);
 static bool (parse_rule_sym)(parser_t *p, sym_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_sym(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  6; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_sym(p, out);
@@ -724,7 +730,7 @@ static bool parse_body_string(parser_t *p, string_t *out);
 static bool (parse_rule_string)(parser_t *p, string_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_string(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  8; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_string(p, out);
@@ -742,7 +748,7 @@ static inline bool parse_body_string(parser_t *p, string_t *out) {
 static bool parse_body_form_1(parser_t *p, struct form_1_list *out);
 static bool (parse_rule_form_1)(parser_t *p, struct form_1_list *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  20; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_form_1(p, out);
@@ -773,7 +779,7 @@ have:
 static bool parse_body_form_2(parser_t *p, struct form_2_list *out);
 static bool (parse_rule_form_2)(parser_t *p, struct form_2_list *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  21; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_form_2(p, out);
@@ -782,7 +788,7 @@ static bool (parse_rule_form_2)(parser_t *p, struct form_2_list *out) {
 }
 static bool parse_body_form_2(parser_t *p, struct form_2_list *out) {
     if (p->quiet) HBNF_STACK_GUARD(p);
-    if (HBNF_MAX_STEPS && ++p->steps > (size_t)HBNF_MAX_STEPS + 1024 * p->len) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_STEPS && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     struct form_2_list head;
     struct form_2_s *bh_ = NULL, **bt_ = &bh_;
     hbnf_chunk *ac_ = NULL; size_t au_ = 0; int open_ = 0;
@@ -1000,13 +1006,13 @@ start_:
 fail_:
     if (p.quiet) {
         memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */
-        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };
+        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };
         goto start_;
     }
     goto err;
 err:
     if (p.err_pos != (size_t)-1) line_col(&p, p.err_pos, &p.err_line, &p.err_col);
-    if (HBNF_MAX_STEPS && p.steps > (size_t)HBNF_MAX_STEPS + 1024 * p.len) {
+    if (HBNF_MAX_STEPS && p.steps > hbnf_step_budget(p.len)) {
         snprintf(err, errlen, "the parse takes more steps than the limit (HBNF_MAX_STEPS)");
         *err_line = p.err_line; *err_col = p.err_col;
         return false;

@@ -11051,10 +11051,13 @@ package body HBNF_Grammar is
      (Rules : Rule_Vectors.Vector; Els : Element_Vectors.Vector; Depth : Natural;
       Parting : Boolean := False) return Boolean;
 
-   --  --lint: two alternatives that, after what they begin with in common (which is read once), can both begin by reading the same
+   --  The rules Memo_Rule answers for.
+   Read_Again : Name_Sets.Set;
+
+   --  Two alternatives that, after what they begin with in common (which is read once), can both begin by reading the same
    --  rule, and that rule leads back to this one.  A failure of the first makes the second read it again, at every level of the
-   --  nesting: the time doubles with each level.
-   procedure Lint_Repeated_Prefix (Rules : Rule_Vectors.Vector; Look : HBNF_Lookahead.Analysis) is
+   --  nesting: the time doubles with each level.  Every such rule is noted (Memo_Rule), and --lint says the first of each pair.
+   procedure Note_Repeated_Prefix (Rules : Rule_Vectors.Vector; Look : HBNF_Lookahead.Analysis) is
       N : constant Natural := Natural (Rules.Length);
 
       type Rule_Set is array (1 .. N) of Boolean;
@@ -11149,6 +11152,7 @@ package body HBNF_Grammar is
             V    : constant Element_Vectors.Vector := Rules (J).Pattern;
             Brs  : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (V);
             Nm   : constant String := To_String (Rules (J).Name);
+            Said : Boolean;
          begin
             for A in 1 .. Natural (Brs.Length) loop
                for B in A + 1 .. Natural (Brs.Length) loop
@@ -11163,8 +11167,12 @@ package body HBNF_Grammar is
                      end loop;
                      Note_Starts (V, I, Brs (A).Last, SA);
                      Note_Starts (V, K, Brs (B).Last, SB);
+                     Said := False;
                      for R in 1 .. N loop
                         if SA (R) and then SB (R) and then Refers (R) (J) then
+                           Read_Again.Include (To_String (Rules (R).Name));
+                           if Lint_On and then not Said then
+                           Said := True;
                            declare
                               Rn : constant String := To_String (Rules (R).Name);
                            begin
@@ -11172,7 +11180,7 @@ package body HBNF_Grammar is
                                     & " can both begin by reading `" & Rn & "`, which leads back to `" & Nm
                                     & "`; when the first fails it is read again, and nesting multiplies that");
                            end;
-                           exit;
+                           end if;
                         end if;
                      end loop;
                   end;
@@ -11180,7 +11188,17 @@ package body HBNF_Grammar is
             end loop;
          end;
       end loop;
-   end Lint_Repeated_Prefix;
+   end Note_Repeated_Prefix;
+
+   --  Is what V matches decided by the place alone?  Only literals, names, groups and the blocks that look at the text.
+   function Place_Decides (V : Element_Vectors.Vector) return Boolean is
+     (for all E of V =>
+        (case E.Kind is
+            when Literal | Name | Char_Range | Alt => True,
+            when Group     => Place_Decides (E.Items),
+            when Negation  => Place_Decides (E.Operand),
+            when Block     => E.Op in B_Not | B_And | B_Bol | B_Eol,
+            when Bit_Field => False));
 
    procedure Finish (Rules : in out Rule_Vectors.Vector) is
       use Ada.Characters.Handling;
@@ -12876,8 +12894,10 @@ package body HBNF_Grammar is
       Right_Recursion_To_Loops;
       Assign_Enum_Values (Rules);
       Look := new HBNF_Lookahead.Analysis'(HBNF_Lookahead.Analyze (Rules));
-      if Lint_On then
-         Lint_Repeated_Prefix (Rules, Look.all);
+      Read_Again.Clear;
+      Note_Repeated_Prefix (Rules, Look.all);
+      if Backref_Seen or else not (for all R of Rules => Place_Decides (R.Pattern)) then
+         Read_Again.Clear;
       end if;
       declare
          Used  : constant Rule_Vectors.Vector := Reachable (Rules);
@@ -14018,6 +14038,8 @@ package body HBNF_Grammar is
    function Uses_Facts return Boolean is (Facts_Seen);
    function Uses_Scopes return Boolean is (Scopes_Seen);
    function Uses_Reread return Boolean is (Reread_Seen);
+   function Memo_Rule (Rule_Name : String) return Boolean is (Read_Again.Contains (Rule_Name));
+   function Memo_Any return Boolean is (not Read_Again.Is_Empty);
    function Uses_Rewind return Boolean is (Rewind_Seen);
    function Uses_Continue return Boolean is (Continue_Seen);
    function Uses_Tree return Boolean is (Tree_Seen);

@@ -1,0 +1,23 @@
+/* ---- remembered failures ----
+   The rules that a failed alternative makes the parser read again at the same place (`hbnf --lint` names them) remember where
+   they failed, and fail there at once: without this, each level of the nesting multiplies the reading.  The table is of fixed
+   size, so an entry that another takes costs time and nothing else.  Only failures are kept: a match is read again. */
+enum { HBNF_MEMO_BITS = 14 };
+static inline hbnf_memo_t *hbnf_memo_at(hbnf_ctx *x, size_t pos, unsigned key) {
+    return &x->memo[((uint32_t)pos * 0x9E3779B1u ^ (uint32_t)key * 0x85EBCA6Bu) >> (32 - HBNF_MEMO_BITS)];
+}
+/* A pass over a text begins: what was kept is of another. */
+static inline void hbnf_memo_start(hbnf_ctx *x) {
+    if (x->memo && ++x->memo_gen != 0) return;
+    if (!x->memo) x->memo = (hbnf_memo_t *)hbnf_new((size_t)1 << HBNF_MEMO_BITS, sizeof *x->memo);
+    else memset(x->memo, 0, ((size_t)1 << HBNF_MEMO_BITS) * sizeof *x->memo);
+    x->memo_gen = 1;
+}
+static inline int hbnf_memo_failed(hbnf_ctx *x, size_t pos, unsigned key) {
+    const hbnf_memo_t *m = hbnf_memo_at(x, pos, key);
+    return m->gen == x->memo_gen && m->pos == pos && m->key == key;
+}
+static inline void hbnf_memo_note(hbnf_ctx *x, size_t pos, unsigned key) {
+    hbnf_memo_t *m = hbnf_memo_at(x, pos, key);
+    m->pos = pos;  m->key = key;  m->gen = x->memo_gen;
+}

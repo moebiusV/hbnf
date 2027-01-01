@@ -1064,11 +1064,18 @@ package body HBNF_C is
    --  of the rule's function.  A rule with parameters that are numbers runs in
    --  a frame the reference makes from its arguments, worked out in the frame
    --  it stands in.
+   --  Are failures remembered (Memo_Rule)?  Not where a rule that fails at a place can match there later: rules with frames, a
+   --  switch of grammar, a rewrite of the text, or a fork that tries another alternative.
+   function Memo_On return Boolean is
+     (HBNF_Grammar.Memo_Any and then not Ctx_On and then not Forks_On and then not HBNF_Grammar.Uses_Reread
+      and then not HBNF_Grammar.Uses_Frames and then not HBNF_Grammar.Uses_Switch and then not HBNF_Grammar.Uses_Scopes);
+
    --  The statements that start a pass over the text, on the context `p.x`: no
    --  white space rule has failed yet; and for rules with parameters the stack of
    --  frames is empty but for the root's own.
    function Pass_Start (Root, Indent : String) return String is
-     ((if HBNF_Grammar.Ws_Hook_Count > 0
+     ((if Memo_On then Indent & "hbnf_memo_start(p.x);" & ASCII.LF else "")
+      & (if HBNF_Grammar.Ws_Hook_Count > 0
        then Indent & "p.x->no_rule_at = 0;  p.x->in_ws = 0;" & ASCII.LF else "")
       & (if HBNF_Grammar.Uses_Frames
          then Indent & "p.x->fsp = 0; p.x->fb = 0;"
@@ -4687,6 +4694,9 @@ package body HBNF_C is
       if HBNF_Grammar.Uses_Switch then
          Append (Res, "typedef struct { size_t pos; int g; } hbnf_ev_t;   /* a switch of grammar, and where */" & LF);
       end if;
+      if Memo_On then
+         Append (Res, "typedef struct { size_t pos; unsigned gen, key; } hbnf_memo_t;   /* a rule that failed, and where */" & LF);
+      end if;
       Append (Res, "/* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use" & LF
         & "   hbnf_def, which each thread has its own of. */" & LF
         & "typedef struct hbnf_ctx {" & LF
@@ -4704,6 +4714,7 @@ package body HBNF_C is
                 & "    size_t no_rule_at, no_rule_len;   /* where none matched, +1 */" & LF
            else "")
         & (if HBNF_Grammar.Uses_Switch then "    hbnf_ev_t *ev;  size_t cev;   /* the switches in force */" & LF else "")
+        & (if Memo_On then "    hbnf_memo_t *memo;  unsigned memo_gen;   /* the failures of this pass (hbnf_memo_start) */" & LF else "")
         & (if Forks_On then "    size_t fork_start, fork_used;   /* the alternative to try, and the one that matched */" & LF else "")
         & "} hbnf_ctx;" & LF
         & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };");
@@ -10869,6 +10880,7 @@ package body HBNF_C is
          begin
             Line ("static " & Ret & Fn & "(const char *s, size_t len) {");
             Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };");
+            if Memo_On then Line ("    hbnf_memo_start(p.x);"); end if;
             Line ("    " & Decl (Decl'First .. Decl'Last - 4) & "v;");
             Line ("    bool whole;");
             Line ("");
@@ -10902,6 +10914,7 @@ package body HBNF_C is
                   Line ("static char *hbnf_include_name(const char *s,"
                         & " size_t len) {");
                   Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };");
+                  if Memo_On then Line ("    hbnf_memo_start(p.x);"); end if;
                   Line ("    " & Decl (Decl'First .. Decl'Last - 4) & "v;");
                   Line ("    char *r = NULL;");
                   Line ("    memset(&v, 0, sizeof v);");
@@ -12170,6 +12183,9 @@ package body HBNF_C is
            & "    }" & LF
            & "}" & LF & LF);
       end if;
+      if Memo_On then
+         Append (Res, HBNF_Template.Get ("c_memo"));
+      end if;
       if HBNF_Grammar.Uses_Frames then
          Append (Res, HBNF_Template.Get ("c_frames"));
       end if;
@@ -12432,6 +12448,7 @@ package body HBNF_C is
                           then "    if (p->quiet) return parse_body_" & C_Name (NM) & "(p, out);" & LF
                           else "")
                        & "    if (p->depth >= HBNF_MAX_DEPTH) {"
+                       & " p->cut = 1;"
                        & " fail (p, ""shallower nesting"", 0,"
                        & " p->text + p->pos, p->pos < p->len ? 1 : 0);"
                        & " return false; }" & LF
@@ -12445,8 +12462,22 @@ package body HBNF_C is
                        & (if Wrap_Ctx
                           then "    if (!ok_) hbnf_reset (&m_);" & LF else "")
                        & "    return ok_;" & LF & "}" & LF
+                       --  a rule whose failures are remembered: parse_body_ asks, parse_in_ reads
+                       & (if Memo_On and then HBNF_Grammar.Memo_Rule (NM)
+                          then "static bool parse_in_" & C_Name (NM) & "(parser_t *p, " & Out_Type (I) & ");" & LF
+                               & "static bool parse_body_" & C_Name (NM) & "(parser_t *p, " & Out_Type (I) & ") {" & LF
+                               & "    size_t at_ = p->pos;" & LF
+                               & "    unsigned k_ = " & Ctx_Img (I) & " * 2 + (p->quiet != 0);" & LF
+                               & "    if (hbnf_memo_failed(p->x, at_, k_)) return false;" & LF
+                               & "    if (parse_in_" & C_Name (NM) & "(p, out)) return true;" & LF
+                               & "    if (!p->cut) hbnf_memo_note(p->x, at_, k_);" & LF
+                               & "    return false;" & LF
+                               & "}" & LF
+                          else "")
                        & (if Cycle_Target (I) then "static bool" else "static inline bool")
-                       & (if HBNF_Grammar.Uses_Continue then " parse_core_" else " parse_body_") & C_Name (NM)
+                       & (if HBNF_Grammar.Uses_Continue then " parse_core_"
+                          elsif Memo_On and then HBNF_Grammar.Memo_Rule (NM) then " parse_in_"
+                          else " parse_body_") & C_Name (NM)
                        & "(parser_t *p, " & Out_Type (I) & ") {" & LF
                        & (if Valued then "    (void)out;" & LF else "")
                        & (if Cycle_Target (I)

@@ -123,20 +123,19 @@ the files are fetched into `bench/cache/js262`).
 | | |
 |---|---|
 | `tests/js.sh` | C, Rust, Ada, Zig: 120 accepted and 147 refused as scripts, 17 and 20 as modules |
-| test262 `pass/` | 1977 of 1983 accepted |
-| test262 `fail/` | 638 of 729 refused |
+| test262 `pass/` | 1981 of 1983 accepted |
+| test262 `fail/` | 639 of 729 refused |
 | test262 `early/` (early errors) | 35 of 668 refused; the rest match the grammar |
 | `tests/js-diff.sh 3000` | 3000 random programs and 3000 mutations: no disagreement with V8 but the early errors, `await`/`yield` and one V8 quirk (`f([...a,], [] = 0)`, which V8 refuses); 1,111,936 code points as a name's first and later character: 0 differ from V8 |
 | scripts of this machine | 1,664 files (jQuery, jQuery UI, MathJax, highlight.js ...): all accepted but the ES modules and files that are not UTF-8 |
 
-`corpus/js/test262-known.txt` lists the 94 test262 tests that are not matched (3 valid programs refused, 91 invalid ones
+`corpus/js/test262-known.txt` lists the 92 test262 tests that are not matched (2 valid programs refused, 90 invalid ones
 accepted), each with the reason; `tests/js262.sh` fails when the list changes.  The reasons: 32 `yield` or `await` outside a
 generator or an async function (above); 29 strict mode; 8 name escapes that are not name characters; 4 `\8` and `\9`
 (legal since ES2021); 4 regular expressions that do not compile; 3 HTML-like comments in a module; 2 `await` as a name in a
 module; 2 class fields (the tests are older than ES2022); and one each: a NUL in a
 string (the C backend ends the text at a NUL), a name with a `\u` after a non-ASCII
-letter, a pattern 20 deep (exponential: the array is read as an expression and then as a pattern at each level, a second
-time for the invalid one), a call as an assignment target, a name bound twice in one declaration, `let` bound by `let`, and two
+letter, a call as an assignment target, a name bound twice in one declaration, `let` bound by `let`, and two
 legacy octal literals and escapes in a module.
 
 ### Speed

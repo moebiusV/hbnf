@@ -237,6 +237,12 @@ package HBNF_Grammar is
    --  True once a grammar has read a named scope: `%scope(N)`, `x in types within N`, `%import N` (C only).
    function Uses_Scopes return Boolean;
    function Uses_Reread return Boolean;
+
+   --  The rules a failed alternative can make the parser read again at the same place, level after level of the nesting (--lint
+   --  names them); none where whether a rule matches can depend on more than the place (a test or an action in native code, a
+   --  context, a back-reference, a bit field).  The C backend remembers where these failed.
+   function Memo_Rule (Rule_Name : String) return Boolean;
+   function Memo_Any return Boolean;
    function Uses_Rewind return Boolean;     --  a rewrite that reads the text again from its start, `=>>`
    function Uses_Continue return Boolean;   --  a rewrite that goes on reading at the start of what it replaced, `=>`
    --  True once a grammar has a `->>` (the tree rewrite): a tape of it may hold text in the tape itself.

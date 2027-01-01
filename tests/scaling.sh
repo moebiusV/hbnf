@@ -88,12 +88,11 @@ if grammar corpus/js/js.hbnf script; then
 	shape 'js parentheses'               OK     'x = ' '('      '1' ')' ';'
 	shape 'js object literals'           OK     'x = ' '{a: '   '1' '}' ';'
 	shape 'js blocks'                    OK     ''     '{'      ''  '}' ''
-fi
-# js.hbnf is exponential on unclosed parentheses (ROADMAP 3.5; the arrow and assignment forms begin alike): the step budget ends it
-if build corpus/js/js.hbnf script; then
-	printf 'x = %s1' "$(rep '(' 40)" > "$W/in"
-	got=$(timeout 60 "$W/p" "$W/in")
-	case $got in "REJECT "*) n=$((n + 1)) ;; *) echo "scaling: FAIL (js unclosed parentheses: wanted REJECT, got ${got:-no answer in 60 s})"; fail=1 ;; esac
+	# these read an expression, then a pattern, then a target at every level: the failures are remembered
+	shape 'js unclosed parentheses'      REJECT 'x = ' '('      '1' ''  ''
+	shape 'js destructuring'             OK     ''     '['      '{a=b}' ']' ' = y;'
+	shape 'js initializer, no pattern'   REJECT ''     '['      '{a=b}' ']' ''
+	shape 'js cover in parentheses'      REJECT 'x = ' '('      '{a=b}' ')' ';'
 fi
 for c in c89 c99 c11 gnu99 pcc99; do
 	grammar corpus/c/$c.hbnf translation-unit || continue

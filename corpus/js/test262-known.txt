@@ -1,6 +1,5 @@
 pass pass/465b79616fdc9794.js a name that holds a \u escape after a non-ASCII letter: the table of non-ASCII letters cannot share a scanner with an escape (the generator does not finish)
 pass pass/c7e5fba8bf3854cd.js a NUL character inside a string: the C backend reads the text as a C string, which a NUL ends
-pass pass/de24062f6e293cf0.js a pattern assignment nested 20 deep: the array is read as an expression first and then as a pattern, at every level (exponential)
 fail fail/04bc213db9cd1130.js `yield` or `await` outside a generator or an async function, or as a name inside one: the grammar does not know which function it is in
 fail fail/09af6db5fe41b857.js `yield` or `await` outside a generator or an async function, or as a name inside one: the grammar does not know which function it is in
 fail fail/0d5e450f1da8a92a.js `\8` and `\9` in a string: an error before ES2021, legal in sloppy code since (the test is older)
