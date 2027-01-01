@@ -8816,7 +8816,6 @@ package body HBNF_C is
          Cur_Seg : U;       --  where the sequence being written began, when it holds `%where { }` or `%bind { }`
          Cur_Scope : U;     --  the innermost `%scope` mark in this Seq_Range
          Cur_Alt_Tape : U;  --  where the tape stood when the alternation being written began (the rollback of the tape)
-         Seen : String_Vectors.Vector;
          Look : constant HBNF_Lookahead.Analysis := HBNF_Lookahead.Analyze (Rules);
 
          procedure Unsupported (What : String) is
@@ -8893,17 +8892,17 @@ package body HBNF_C is
             return In_Code (R.Pattern);
          end Mentioned;
 
-         procedure Locals (V : Element_Vectors.Vector) is
+         --  what the IR says the rule is; Parts: the elements it does not describe
+         Parts : Element_Vectors.Vector;
+         Tree  : constant HBNF_IR.Node_Access := HBNF_IR.Valued_Body (Rules, Look, Idx, Parts);
+
+         procedure Locals is
          begin
-            for E of V loop
-               if E.Kind = Group then
-                  Locals (E.Items);
-               elsif E.Kind = Name then
+            for L of Tree.Kids loop
+               if HBNF_IR.Op (L) = "local" then
                   declare
-                     N : constant String := To_String (E.Name);
+                     N : constant String := HBNF_IR.Text (L, 1);
                   begin
-                     if not Seen.Contains (E.Name) then
-                        Seen.Append (E.Name);
                         --  A variable the emit code names starts at zero, so an alternative that
                         --  did not run leaves it empty; one it never names is only a place for
                         --  the call to put its value.
@@ -8911,13 +8910,12 @@ package body HBNF_C is
                           & (if Mentioned (C_Field (N)) or else Needs_Clear (N)
                              then "  memset(&" & C_Field (N) & ", 0, sizeof " & C_Field (N) & ");"
                              else "") & LF);
-                     end if;
                   end;
                end if;
             end loop;
          end Locals;
 
-         procedure Gen (V : Element_Vectors.Vector; F, L : Natural; Fail, Ind : String);
+         procedure Item (X : HBNF_IR.Node_Access; Fail, Ind : String);
 
          --  The context operations (`%spaces`, `%col`, `%num`, lookahead, guards) are the
          --  sequence code's: it writes them for one element, the locals standing for the fields.
@@ -8929,8 +8927,10 @@ package body HBNF_C is
             Skip_Done := False;
          end Element_Seq;
 
-         --  One occurrence of E.
-         procedure One (E : Element_Access; Fail, Ind : String) is
+         --  One literal, name or emit.
+         procedure One (X : HBNF_IR.Node_Access; Fail, Ind : String) is
+            Kind : constant String := HBNF_IR.Op (X);
+
             procedure Skip is
             begin
                if Ws and then not Skip_Done then
@@ -8939,118 +8939,82 @@ package body HBNF_C is
                Skip_Done := False;
             end Skip;
          begin
-            case E.Kind is
-               when Literal =>
-                  declare
-                     Lit : constant String := To_String (E.Lit);
-                     Fn  : constant String := Lit_Fn (Idx, E.No_Case, Lit);
-                  begin
-                     Skip;
-                     Append (Buf, Ind & "if (!" & Fn & "(p, """ & C_Escape (Lit) & """, "
-                       & Img (Lit'Length) & ")) { " & Fail & " }" & LF);
-                  end;
-               when Name =>
-                  declare
-                     N : constant String := To_String (E.Name);
-                  begin
-                     Skip;
-                     Last_Name := To_Unbounded_String (C_Field (N));
-                     if Is_Core (N) then
-                        Append (Buf, Ind & "{ size_t n = " & Scalar_Scan_Fn (Rules, N)
-                          & "(p->text, p->pos, p->len); if (!n" & Scalar_Reject (N, "n")
-                          & ") { fail(p, """ & Core_Desc (N) & """, 0, p->text + p->pos, 0); "
-                          & Fail & " } " & C_Field (N) & " = " & Scalar_Value (N, "n")
-                          & "; p->pos += n; }" & LF);
-                     elsif Is_Char_Rule (Rules, N) and then not Needs_Parse_Fn (Rules, N)
-                       and then Find (N) /= 0
-                       and then Rules (Find (N)).Jet_Code = Null_Unbounded_String
-                       and then E.Args = Null_Unbounded_String
-                     then
-                        --  A rule of characters that has no function of its own (the white-space rule,
-                        --  named in a pattern of a grammar that skips none): read by its scanner here,
-                        --  as the sequence code reads a hidden one.
-                        declare
-                           J   : constant Natural := Find (N);
-                           Opt : constant Boolean :=
-                             (Natural (Rules (J).Pattern.Length) = 1
-                              and then Rules (J).Pattern (1).Min = 0)
-                             or else Null_Flags (J);
-                        begin
-                           Append (Buf, Ind & "{ size_t n_ = " & Rule_Scanner (Rules, N)
-                             & "(p->text, p->pos, p->len);"
-                             & (if Opt then ""
-                                else " if (!n_) { fail(p, """ & N & """, 0, p->text + p->pos, 0); "
-                                     & Fail & " }")
-                             & (if Is_Hidden (N) then ""
-                                else " " & C_Field (N) & " = hbnf_mkstr (p->text + p->pos, n_);")
-                             & " p->pos += n_; }" & LF);
-                        end;
-                     else
-                        --  the quiet body calls the quiet bodies, which every rule that is called has
-                        --  (but not one that puts the contexts back: that keeps its wrapper, and has
-                        --  no prototype of its body)
-                        Append (Buf, Ind & "if (!" & Rule_Call (RN, E,
-                          (if Quiet and then Needs_Parse_Fn (Rules, N)
-                             and then not (Ctx_On and then Find (N) > 0 and then Rule_Binds (Find (N)))
-                           then "parse_body_" else "parse_rule_") & C_Name (N)
-                          & "(p, &" & C_Field (N) & ")")
-                          & ") { " & Fail & " }" & LF);
-                     end if;
-                  end;
-               when Group =>
-                  Gen (E.Items, 1, Natural (E.Items.Length), Fail, Ind);
-               when Char_Range =>
-                  if E.Hi > 127 then
-                     Element_Seq (E, Fail, Ind);
-                     return;
-                  end if;
+            if Kind = "lit" then
+               declare
+                  Lit : constant String := HBNF_IR.Text (X, 1);
+                  Fn  : constant String := Lit_Fn (Idx, HBNF_IR.Has (X, "nocase"), Lit);
+               begin
                   Skip;
-                  Append (Buf, Ind & "if (p->pos >= p->len || (unsigned char)p->text[p->pos] < "
-                    & Img (Natural (E.Lo)) & " || (unsigned char)p->text[p->pos] > "
-                    & Img (Natural (E.Hi)) & ") { fail(p, ""a character in the range"", 0, "
-                    & "p->text + p->pos, 0); " & Fail & " } p->pos++;" & LF);
-               when Block =>
-                  if E.Op = B_Emit then
-                     --  the code runs in the quiet pass only: the body the pass that reads a
-                     --  failure again uses has none
-                     if Quiet then
-                        Append (Buf, Ind & "{" & LF & Ind & "    "
-                          & Code_Of (To_String (E.Code)) & LF & Ind & "}" & LF);
-                     end if;
+                  Append (Buf, Ind & "if (!" & Fn & "(p, """ & C_Escape (Lit) & """, "
+                    & Img (Lit'Length) & ")) { " & Fail & " }" & LF);
+               end;
+            elsif Kind = "name" then
+               declare
+                  N    : constant String := HBNF_IR.Text (X, 1);
+                  Args : constant String := HBNF_IR.Text (X, 2);
+               begin
+                  Skip;
+                  Last_Name := To_Unbounded_String (C_Field (N));
+                  if Is_Core (N) then
+                     Append (Buf, Ind & "{ size_t n = " & Scalar_Scan_Fn (Rules, N)
+                       & "(p->text, p->pos, p->len); if (!n" & Scalar_Reject (N, "n")
+                       & ") { fail(p, """ & Core_Desc (N) & """, 0, p->text + p->pos, 0); "
+                       & Fail & " } " & C_Field (N) & " = " & Scalar_Value (N, "n")
+                       & "; p->pos += n; }" & LF);
+                  elsif Is_Char_Rule (Rules, N) and then not Needs_Parse_Fn (Rules, N)
+                    and then Find (N) /= 0
+                    and then Rules (Find (N)).Jet_Code = Null_Unbounded_String
+                    and then Args = ""
+                  then
+                     --  A rule of characters that has no function of its own (the white-space rule,
+                     --  named in a pattern of a grammar that skips none): read by its scanner here,
+                     --  as the sequence code reads a hidden one.
+                     declare
+                        J   : constant Natural := Find (N);
+                        Opt : constant Boolean :=
+                          (Natural (Rules (J).Pattern.Length) = 1
+                           and then Rules (J).Pattern (1).Min = 0)
+                          or else Null_Flags (J);
+                     begin
+                        Append (Buf, Ind & "{ size_t n_ = " & Rule_Scanner (Rules, N)
+                          & "(p->text, p->pos, p->len);"
+                          & (if Opt then ""
+                             else " if (!n_) { fail(p, """ & N & """, 0, p->text + p->pos, 0); "
+                                  & Fail & " }")
+                          & (if Is_Hidden (N) then ""
+                             else " " & C_Field (N) & " = hbnf_mkstr (p->text + p->pos, n_);")
+                          & " p->pos += n_; }" & LF);
+                     end;
                   else
-                     Element_Seq (E, Fail, Ind);
+                     --  the quiet body calls the quiet bodies, which every rule that is called has
+                     --  (but not one that puts the contexts back: that keeps its wrapper, and has
+                     --  no prototype of its body)
+                     Append (Buf, Ind & "if (!" & Rule_Call_Named (RN, N, Args,
+                       (if Quiet and then Needs_Parse_Fn (Rules, N)
+                          and then not (Ctx_On and then Find (N) > 0 and then Rule_Binds (Find (N)))
+                        then "parse_body_" else "parse_rule_") & C_Name (N)
+                       & "(p, &" & C_Field (N) & ")")
+                       & ") { " & Fail & " }" & LF);
                   end if;
-               when others =>
-                  Element_Seq (E, Fail, Ind);
-            end case;
+               end;
+            elsif Kind = "emit" then
+               --  the code runs in the quiet pass only: the body the pass that reads a
+               --  failure again uses has none
+               if Quiet then
+                  Append (Buf, Ind & "{" & LF & Ind & "    " & Code_Of (HBNF_IR.Text (X, 1)) & LF & Ind & "}" & LF);
+               end if;
+            end if;
          end One;
 
-         --  E as often as its bounds say; one that stops short is not an error until the
-         --  count is.  A part that fails gives back what it took, and the loop ends.
-         --  The next byte says whether E is there: what it begins with is known exactly, is all
-         --  ASCII, and E cannot be empty.  (A part whose first byte is not known is entered and,
-         --  if it turns out not to be there, its emits are rolled back.)
-         function Guardable (E : Element_Access) return Boolean is
-            use HBNF_Lookahead;
-            Req : constant Element_Access := new HBNF_Grammar.Element'(E.all);
+         --  (repeat min max [(enter lo hi ...)] item): as often as the bounds say; one that stops short is not an error until the
+         --  count is.  A part that fails gives back what it took, and the loop ends.  (enter): the next byte says whether the
+         --  part is there.  (A part whose first byte is not known is entered and, if it turns out not to be there, its emits
+         --  are rolled back.)
+         procedure Repeat (X : HBNF_IR.Node_Access; Fail, Ind : String) is
+            Min  : constant Natural := Natural'Value (HBNF_IR.Text (X, 1));
+            Max  : constant Integer := (if HBNF_IR.Text (X, 2) = "inf" then -1 else Integer'Value (HBNF_IR.Text (X, 2)));
+            Body_Of : constant HBNF_IR.Node_Access := X.Kids.Last_Element;
          begin
-            Req.Min := 1;
-            Req.Max := 1;
-            declare
-               S : constant Cp_Set := First_Of (Look, Rules, E);
-            begin
-               return not Is_Empty (S) and then not Has_Any (S) and then not Has_Eoi (S)
-                 and then Range_Hi (S, Range_Count (S)) <= 127
-                 and then not El_Nullable (Rules, Look.Nullable, Req);
-            end;
-         end Guardable;
-
-         procedure Elem (E : Element_Access; Fail, Ind : String) is
-         begin
-            if E.Min = 1 and then E.Max = 1 then
-               One (E, Fail, Ind);
-               return;
-            end if;
             Skip_Done := False;
             declare
                Id : constant String := Fresh;
@@ -9058,31 +9022,27 @@ package body HBNF_C is
                Append (Buf, Ind & "{ size_t cnt" & Id & " = 0;" & LF
                  & Ind & "  for (;;) {" & LF
                  & Ind & "    size_t sv" & Id & " = p->pos;  " & Save ("l" & Id) & LF);
-               if E.Max >= 0 then
-                  Append (Buf, Ind & "    if (cnt" & Id & " >= " & Img (Natural (E.Max)) & ") break;" & LF);
+               if Max >= 0 then
+                  Append (Buf, Ind & "    if (cnt" & Id & " >= " & Img (Natural (Max)) & ") break;" & LF);
                end if;
                --  A part that begins with an emit is entered only when the next byte can start
                --  it (the analysis has seen to it that the byte can say): the emit is the first
                --  thing it does, so it must not run on a part that is not there.
-               if Quiet and then E.Kind in Name | Group
-                 and then HBNF_Compilable.Leads_With_Emit (Rules, Element_Vectors.To_Vector (E, 1))
-                 and then Guardable (E)
-               then
+               if Quiet and then HBNF_IR.Op (X.Kids.First_Element) = "enter" then
                   declare
-                     Set : constant HBNF_Lookahead.Cp_Set := HBNF_Lookahead.First_Of (Look, Rules, E);
+                     En  : constant HBNF_IR.Node_Access := X.Kids.First_Element;
+                     In_Set : array (0 .. 255) of Boolean := [others => False];
                      Tab : U;
+                     Q   : Positive := 1;
                   begin
-                     for C in 0 .. 255 loop
-                        declare
-                           In_Set : Boolean := False;
-                        begin
-                           for Q in 1 .. HBNF_Lookahead.Range_Count (Set) loop
-                              if C in HBNF_Lookahead.Range_Lo (Set, Q) .. HBNF_Lookahead.Range_Hi (Set, Q) then
-                                 In_Set := True;
-                              end if;
-                           end loop;
-                           Append (Tab, (if In_Set and then C <= 127 then "1," else "0,"));
-                        end;
+                     while Q < Natural (En.Atoms.Length) loop
+                        for C in Natural'Value (HBNF_IR.Text (En, Q)) .. Natural'Value (HBNF_IR.Text (En, Q + 1)) loop
+                           In_Set (C) := True;
+                        end loop;
+                        Q := Q + 2;
+                     end loop;
+                     for C of In_Set loop
+                        Append (Tab, (if C then "1," else "0,"));
                      end loop;
                      if Ws then
                         Append (Buf, Ind & "    skip_ws(p);" & LF);
@@ -9093,24 +9053,97 @@ package body HBNF_C is
                      Skip_Done := True;
                   end;
                end if;
-               One (E, "{ p->pos = sv" & Id & "; " & Restore ("l" & Id) & "break; }", Ind & "    ");
+               Item (Body_Of, "{ p->pos = sv" & Id & "; " & Restore ("l" & Id) & "break; }", Ind & "    ");
                Append (Buf, Ind & "    cnt" & Id & "++;" & LF
                  & Ind & "    if (p->pos == sv" & Id & ") break;" & LF
                  & Ind & "  }" & LF);
-               if E.Min > 0 then
-                  Append (Buf, Ind & "  if (cnt" & Id & " < " & Img (E.Min) & ") { " & Fail & " }" & LF);
+               if Min > 0 then
+                  Append (Buf, Ind & "  if (cnt" & Id & " < " & Img (Min) & ") { " & Fail & " }" & LF);
                end if;
                Append (Buf, Ind & "}" & LF);
             end;
             Skip_Done := False;
-         end Elem;
+         end Repeat;
 
-         --  Elements St .. En of V in order.  An element that a `? ctx`, `as` or `%num` follows is
-         --  taken with it by the sequence code, which notes where the element began.
-         procedure Seq_Range (V : Element_Vectors.Vector; St, En : Natural; Fail, Ind : String) is
-            K : Natural := St;
-            Own : constant Boolean := Tag_Sid = Null_Unbounded_String
-              and then (for some X in St .. En => V (X).Kind = Block and then V (X).Op = B_As);
+         --  `all of ( a [b] c )`: each member at most once, in any order.  A pass tries the members not yet
+         --  taken, in the order written; one that matches is marked and the pass starts again; when none
+         --  matches the group is over.  The members that may not be left out must all have been taken.
+         procedure Any_Order (X : HBNF_IR.Node_Access; Fail, Ind : String) is
+            N    : constant Natural := Natural (X.Kids.Length);
+            Gid  : constant String := Fresh;
+            Req  : Natural := 0;
+            Req_C : Unbounded_String;   --  the test that the members that may not be left out were all taken
+            Kind : constant String := HBNF_IR.Text (X, 1);
+            Picks : constant Boolean := Kind in "choose" | "permute";
+            Cmb  : constant Boolean := Kind = "choose";
+            PMin : constant Natural := Natural'Value (HBNF_IR.Text (X, 2));
+            PMax : constant Natural := Natural'Value (HBNF_IR.Text (X, 3));
+         begin
+            Skip_Done := False;
+            Append (Buf, Ind & "{ unsigned char __attribute__((unused)) ao" & Gid & "[" & Img (N) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
+            if not Cmb then
+               Append (Buf, Ind & "  for (;;) {" & LF);
+               if Picks then
+                  Append (Buf, Ind & "    if (an" & Gid & " >= " & Img (PMax) & ") break;" & LF);
+               end if;
+            end if;
+            for J in 1 .. N loop
+               declare
+                  Mem : constant HBNF_IR.Node_Access := X.Kids (J);
+                  Sj  : constant String := Gid & "_" & Img (J);
+               begin
+                  if HBNF_IR.Text (Mem, 1) = "required" then
+                     Req := Req + 1;
+                     Append (Req_C, (if Length (Req_C) = 0 then "" else " && ") & "ao" & Gid & "[" & Img (J - 1) & "]");
+                  end if;
+                  Append (Buf, Ind & "    if (" & (if Cmb then "an" & Gid & " < " & Img (PMax)
+                                             else "!ao" & Gid & "[" & Img (J - 1) & "]")
+                    & ") { size_t sv" & Sj & " = p->pos;  " & Save ("l" & Sj) & LF);
+                  Item (Mem.Kids (1), "{ p->pos = sv" & Sj & "; " & Restore ("l" & Sj) & "goto no" & Sj & "; }",
+                        Ind & "      ");
+                  Append (Buf, Ind & "      if (p->pos > sv" & Sj & ") { ao" & Gid & "[" & Img (J - 1) & "] = 1; an" & Gid & "++;"
+                    & (if Cmb then "" else "  continue;") & " } }" & LF
+                    & Ind & "    no" & Sj & ": ;" & LF);
+                  Skip_Done := False;
+               end;
+            end loop;
+            if not Cmb then
+               Append (Buf, Ind & "    break;" & LF & Ind & "  }" & LF);
+            end if;
+            if Picks then
+               if PMin > 0 then
+                  Append (Buf, Ind & "  if (an" & Gid & " < " & Img (PMin) & ") { " & Fail & " }" & LF);
+               end if;
+            elsif Req > 0 then
+               Append (Buf, Ind & "  if (!(" & To_String (Req_C) & ")) { " & Fail & " }" & LF);
+            elsif Kind = "some" then
+               Append (Buf, Ind & "  if (!an" & Gid & ") { " & Fail & " }" & LF);   --  `any of`: not none
+            end if;
+            Append (Buf, Ind & "}" & LF);
+         end Any_Order;
+
+         --  (seq item ...), in order.
+         procedure Seq_Items (S : HBNF_IR.Node_Access; Fail, Ind : String) is
+            --  the elements of an (element K N), of this sequence and not of one inside it
+            function Holds (Ops : Boolean) return Boolean is
+            begin
+               for X of S.Kids loop
+                  if HBNF_IR.Op (X) = "element" then
+                     for K in Natural'Value (HBNF_IR.Text (X, 1))
+                       .. Natural'Value (HBNF_IR.Text (X, 1)) + Natural'Value (HBNF_IR.Text (X, 2)) - 1
+                     loop
+                        if Parts (K).Kind = Block and then (if Ops then Parts (K).Op = B_As
+                                                            else Parts (K).Op in B_Where | B_Bind_Code)
+                        then
+                           return True;
+                        end if;
+                     end loop;
+                  end if;
+               end loop;
+               return False;
+            end Holds;
+
+            Own : constant Boolean := Tag_Sid = Null_Unbounded_String and then Holds (Ops => True);
             Saved_Seg : U;
             Saved_Scope : U;
          begin
@@ -9121,100 +9154,25 @@ package body HBNF_C is
             end if;
             Saved_Seg := Cur_Seg;
             Saved_Scope := Cur_Scope;
-            if (for some X in St .. En => V (X).Kind = Block and then V (X).Op in B_Where | B_Bind_Code) then
+            if Holds (Ops => False) then
                Cur_Seg := To_Unbounded_String ("vg" & Fresh & "_");
                Append (Buf, Ind & "size_t " & To_String (Cur_Seg) & " = p->pos;" & LF);
             else
                Cur_Seg := Null_Unbounded_String;
             end if;
-            while K <= En loop
-               if V (K).Kind = Block and then V (K).Op = B_Scope then
+            for X of S.Kids loop
+               if HBNF_IR.Op (X) = "scope" then
                   --  `%scope`: what the rest of this sequence binds ends with it
                   declare
                      Sc : constant String := "sc" & Fresh & "_";
                   begin
                      Append (Buf, Ind & "hbnf_mark_t " & Sc & " = hbnf_mark();" & LF);
                      Cur_Scope := To_Unbounded_String (Sc);
-                     Seq_Range (V, K + 1, En, Fail, Ind);
+                     Seq_Items (X.Kids (1), Fail, Ind);
                      Append (Buf, Ind & "hbnf_scope_end (&" & Sc & ");" & LF);
                   end;
-                  K := En + 1;
-               elsif V (K).Kind = Block and then V (K).Op = B_Any_Order and then HBNF_Grammar.Pick_Kind (V (K)) = 'S' then
-                  Unsupported ("`choose ... with replacement`");
-               elsif V (K).Kind = Block and then V (K).Op = B_Any_Order then
-                  --  `all of ( a [b] c )`: each member at most once, in any order.  A pass tries the members not yet
-                  --  taken, in the order written; one that matches is marked and the pass starts again; when none
-                  --  matches the group is over.  The members that may not be left out must all have been taken.
-                  declare
-                     N    : constant Natural := V (K).Id;
-                     Gid  : constant String := Fresh;
-                     Req  : Natural := 0;
-                  Req_C : Unbounded_String;   --  the test that the members that may not be left out were all taken
-                     Pk   : constant Character := HBNF_Grammar.Pick_Kind (V (K));
-                     Cmb  : constant Boolean := Pk = 'C';
-                     PMin : constant Natural := HBNF_Grammar.Pick_Min (V (K));
-                     PMax : constant Natural := HBNF_Grammar.Pick_Max (V (K));
-                  begin
-                     Skip_Done := False;
-                     Append (Buf, Ind & "{ unsigned char __attribute__((unused)) ao" & Gid & "[" & Img (N) & "] = {0}; unsigned an" & Gid & " = 0;" & LF);
-                     if not Cmb then
-                        Append (Buf, Ind & "  for (;;) {" & LF);
-                        if Pk /= ' ' then
-                           Append (Buf, Ind & "    if (an" & Gid & " >= " & Img (PMax) & ") break;" & LF);
-                        end if;
-                     end if;
-                     for J in 1 .. N loop
-                        declare
-                           Mem : constant Element_Access := new HBNF_Grammar.Element'(V (K + J).all);
-                           Sj  : constant String := Gid & "_" & Img (J);
-                        begin
-                           if Ada.Strings.Unbounded.Element (V (K).Path, J) = '1' then
-                              Req := Req + 1;
-                           Append (Req_C, (if Length (Req_C) = 0 then "" else " && ") & "ao" & Gid & "[" & Img (J - 1) & "]");
-                           end if;
-                           Append (Buf, Ind & "    if (" & (if Cmb then "an" & Gid & " < " & Img (PMax)
-                                                      else "!ao" & Gid & "[" & Img (J - 1) & "]")
-                             & ") { size_t sv" & Sj & " = p->pos;  " & Save ("l" & Sj) & LF);
-                           Elem (Mem, "{ p->pos = sv" & Sj & "; " & Restore ("l" & Sj) & "goto no" & Sj & "; }",
-                                 Ind & "      ");
-                           Append (Buf, Ind & "      if (p->pos > sv" & Sj & ") { ao" & Gid & "[" & Img (J - 1) & "] = 1; an" & Gid & "++;"
-                             & (if Cmb then "" else "  continue;") & " } }" & LF
-                             & Ind & "    no" & Sj & ": ;" & LF);
-                           Skip_Done := False;
-                        end;
-                     end loop;
-                     if not Cmb then
-                        Append (Buf, Ind & "    break;" & LF & Ind & "  }" & LF);
-                     end if;
-                     if Pk /= ' ' then
-                        if PMin > 0 then
-                           Append (Buf, Ind & "  if (an" & Gid & " < " & Img (PMin) & ") { " & Fail & " }" & LF);
-                        end if;
-                     elsif Req > 0 then
-                        Append (Buf, Ind & "  if (!(" & To_String (Req_C) & ")) { " & Fail & " }" & LF);
-                     elsif V (K).Code /= Null_Unbounded_String then
-                        Append (Buf, Ind & "  if (!an" & Gid & ") { " & Fail & " }" & LF);   --  `any of`: not none
-                     end if;
-                     Append (Buf, Ind & "}" & LF);
-                     K := K + 1 + N;
-                  end;
-               elsif K < En and then V (K + 1).Kind = Block
-                 and then V (K + 1).Op in B_Test | B_Not_Test | B_As | B_Num | B_Val_Test | B_Both
-               then
-                  if V (K).Min /= 1 or else V (K).Max /= 1 then
-                     Unsupported ("a repeated element that a context test or number follows");
-                  end if;
-                  Emit_Seq (Idx, V, K, K + 1, "", Buf, Fail, Ind, Ws, Lead_Ws => not Skip_Done,
-                            Active_Scope => To_String (Cur_Scope));
-                  Skip_Done := False;
-                  --  a name read with its test is still the element `$@` stands for
-                  if V (K).Kind = Name and then not Is_Core (To_String (V (K).Name)) then
-                     Last_Name := To_Unbounded_String (C_Field (To_String (V (K).Name)));
-                  end if;
-                  K := K + 2;
                else
-                  Elem (V (K), Fail, Ind);
-                  K := K + 1;
+                  Item (X, Fail, Ind);
                end if;
             end loop;
             Cur_Scope := Saved_Scope;
@@ -9222,58 +9180,19 @@ package body HBNF_C is
             if Own then
                Tag_Sid := Null_Unbounded_String;
             end if;
-         end Seq_Range;
+         end Seq_Items;
 
-         --  V (F .. L): alternatives are tried in order; one that fails gives back its input.
-         procedure Gen (V : Element_Vectors.Vector; F, L : Natural; Fail, Ind : String) is
-            Alts : Natural := 1;
+         --  (alts choice ...): the alternatives are tried in order; one that fails gives back its input.
+         procedure Alts (A : HBNF_IR.Node_Access; Fail, Ind : String) is
          begin
-            for K in F .. L loop
-               if V (K).Kind = Alt then
-                  Alts := Alts + 1;
-               end if;
-            end loop;
-            if Alts = 1 then
-               Seq_Range (V, F, L, Fail, Ind);
-               return;
-            end if;
             declare
                Id : constant String := Fresh;
-               St : Natural := F;
                N  : Natural := 0;
-               Bs : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (V);
-               Sets : array (1 .. Natural (Bs.Length)) of HBNF_Lookahead.Cp_Set;
 
-               --  The alternatives begin with different ASCII characters, none can be empty: the
-               --  first character says which one, and the quiet pass goes straight to it.  (The
-               --  pass that reads a failure again tries them in order, to record what each wanted.)
-               function Dispatchable return Boolean is
-                  use HBNF_Lookahead;
-                  Null_Branch : Boolean;
-               begin
-                  if Natural (Bs.Length) /= Alts or else F /= 1 or else L /= Natural (V.Length) then
-                     return False;
-                  end if;
-                  for K in Sets'Range loop
-                     Branch_First (Look, Rules, V, Bs (K), Sets (K), Null_Branch);
-                     if Null_Branch or else Is_Empty (Sets (K)) or else Has_Any (Sets (K))
-                       or else Has_Eoi (Sets (K))
-                       or else Range_Hi (Sets (K), Range_Count (Sets (K))) > 127
-                     then
-                        return False;
-                     end if;
-                  end loop;
-                  for K in Sets'Range loop
-                     for J in K + 1 .. Sets'Last loop
-                        if not Is_Empty (Meet (Sets (K), Sets (J))) then
-                           return False;
-                        end if;
-                     end loop;
-                  end loop;
-                  return True;
-               end Dispatchable;
-
-               Dispatch : constant Boolean := Quiet and then Dispatchable;
+               --  The alternatives begin with different characters ((on ...) on each): the quiet pass goes straight to the
+               --  one the first says.  (The pass that reads a failure again tries them in order, to record what each wanted.)
+               Dispatch : constant Boolean :=
+                 Quiet and then HBNF_IR.Op (A.Kids (1)) = "branch" and then HBNF_IR.Op (A.Kids (1).Kids (1)) = "on";
                Saved_Alt_Tape : U;
             begin
                Saved_Alt_Tape := Cur_Alt_Tape;
@@ -9289,30 +9208,34 @@ package body HBNF_C is
                      Append (Buf, Ind & "  skip_ws(p);" & LF);
                   end if;
                   Append (Buf, Ind & "  switch (p->pos < p->len ? (unsigned char)p->text[p->pos] : 256) {" & LF);
-                  for K in Sets'Range loop
-                     for Q in 1 .. HBNF_Lookahead.Range_Count (Sets (K)) loop
-                        for Ch in HBNF_Lookahead.Range_Lo (Sets (K), Q) .. HBNF_Lookahead.Range_Hi (Sets (K), Q) loop
-                           Append (Buf, Ind & "  case " & Img (Ch) & ": goto br" & Id & "_" & Img (K) & ";" & LF);
+                  for K in 1 .. Natural (A.Kids.Length) loop
+                     declare
+                        On : constant HBNF_IR.Node_Access := A.Kids (K).Kids (1);
+                        Q  : Positive := 1;
+                     begin
+                        while Q < Natural (On.Atoms.Length) loop
+                           for Ch in Natural'Value (HBNF_IR.Text (On, Q)) .. Natural'Value (HBNF_IR.Text (On, Q + 1)) loop
+                              Append (Buf, Ind & "  case " & Img (Ch) & ": goto br" & Id & "_" & Img (K) & ";" & LF);
+                           end loop;
+                           Q := Q + 2;
                         end loop;
-                     end loop;
+                     end;
                   end loop;
                   Append (Buf, Ind & "  default: " & Fail & LF & Ind & "  }" & LF);
                end if;
                declare
-                  --  Alternatives that begin alike read the shared elements once, then try their own rests
-                  --  in the order written (HBNF_Lookahead.Factor; a run may hold runs).
-                  Pl : constant HBNF_Lookahead.Plan := HBNF_Lookahead.Factor (V, F, L, Enable => not Dispatch);
-                  NTop : constant Natural := Natural (Pl.Top.Length);
+                  --  Alternatives that begin alike are one (shared ...): what they share is read once, then their own rests are
+                  --  tried in the order written.
+                  NTop : constant Natural := Natural (A.Kids.Length);
                   Pn : Natural := 0;
 
-                  --  Node U; Failg is where it goes when none of it matches.
-                  procedure Node (Un : Positive; Failg : String; Ind2 : String) is
-                     Nd : constant HBNF_Lookahead.Unit := Pl.Units (Un);
+                  --  Failg is where it goes when none of it matches.
+                  procedure Node (Nd : HBNF_IR.Node_Access; Failg : String; Ind2 : String) is
                   begin
-                     if Nd.Kind in HBNF_Lookahead.Leaf then
+                     if HBNF_IR.Op (Nd) = "branch" then
                         Append (Buf, Ind2 & "{" & LF);
                         Skip_Done := Dispatch;
-                        Seq_Range (V, Nd.First, Nd.Last, Failg, Ind2 & "  ");
+                        Seq_Items (Nd.Kids.Last_Element, Failg, Ind2 & "  ");
                         Skip_Done := False;
                         Append (Buf, Ind2 & "  goto done" & Id & ";" & LF);
                         Append (Buf, Ind2 & "}" & LF);
@@ -9322,30 +9245,28 @@ package body HBNF_C is
                      declare
                         Pf : constant String := "pf" & Id & "_" & Img (Pn);
                         Ln : U;
-                        Q  : Natural := 0;
-                        NK : constant Natural := Natural (Nd.Kids.Length);
+                        NK : constant Natural := Natural (Nd.Kids.Length) - 1;
                         Mine : constant Natural := Pn;
                      begin
                         Append (Buf, Ind2 & "{" & LF);
-                        Seq_Range (V, Nd.First, Nd.Last, Failg, Ind2 & "  ");
+                        Seq_Items (Nd.Kids (1), Failg, Ind2 & "  ");
                         Ln := Last_Name;
                         Append (Buf, Ind2 & "  size_t " & Pf & " = p->pos;  " & Save ("p" & Id & "_" & Img (Mine)) & LF);
-                        for Kid of Nd.Kids loop
-                           Q := Q + 1;
+                        for Q in 1 .. NK loop
                            Last_Name := Ln;
                            if Q < NK then
-                              Node (Kid, "goto pn" & Id & "_" & Img (Mine) & "_" & Img (Q) & ";", Ind2 & "  ");
+                              Node (Nd.Kids (Q + 1), "goto pn" & Id & "_" & Img (Mine) & "_" & Img (Q) & ";", Ind2 & "  ");
                               Append (Buf, Ind2 & "  pn" & Id & "_" & Img (Mine) & "_" & Img (Q) & ": p->pos = " & Pf & "; "
                                 & Restore ("p" & Id & "_" & Img (Mine)) & LF);
                            else
-                              Node (Kid, Failg, Ind2 & "  ");
+                              Node (Nd.Kids (Q + 1), Failg, Ind2 & "  ");
                            end if;
                         end loop;
                         Append (Buf, Ind2 & "}" & LF);
                      end;
                   end Node;
                begin
-                  for Tn of Pl.Top loop
+                  for Tn of A.Kids loop
                      N := N + 1;
                      declare
                         Last : constant Boolean := N = NTop;
@@ -9365,12 +9286,57 @@ package body HBNF_C is
                Append (Buf, Ind & "  done" & Id & ": ;" & LF & Ind & "}" & LF);
                Cur_Alt_Tape := Saved_Alt_Tape;
             end;
-         end Gen;
+         end Alts;
+
+         procedure Item (X : HBNF_IR.Node_Access; Fail, Ind : String) is
+            Kind : constant String := HBNF_IR.Op (X);
+         begin
+            if Kind = "seq" then
+               Seq_Items (X, Fail, Ind);
+            elsif Kind = "alts" then
+               Alts (X, Fail, Ind);
+            elsif Kind = "repeat" then
+               Repeat (X, Fail, Ind);
+            elsif Kind = "any-order" then
+               Any_Order (X, Fail, Ind);
+            elsif Kind = "element" then
+               declare
+                  K : constant Positive := Positive'Value (HBNF_IR.Text (X, 1));
+               begin
+                  if HBNF_IR.Text (X, 2) = "1" then
+                     if Parts (K).Kind = Block and then Parts (K).Op = B_Any_Order then
+                        Unsupported ("`choose ... with replacement`");
+                     end if;
+                     Element_Seq (Parts (K), Fail, Ind);
+                     return;
+                  end if;
+                  --  an element that a `? ctx`, `as` or `%num` follows is taken with it by the sequence code, which notes
+                  --  where the element began
+                  if Parts (K).Min /= 1 or else Parts (K).Max /= 1 then
+                     Unsupported ("a repeated element that a context test or number follows");
+                  end if;
+                  declare
+                     Pair : Element_Vectors.Vector;
+                  begin
+                     Pair.Append (Parts (K));
+                     Pair.Append (Parts (K + 1));
+                     Emit_Seq (Idx, Pair, 1, 2, "", Buf, Fail, Ind, Ws, Lead_Ws => not Skip_Done,
+                               Active_Scope => To_String (Cur_Scope));
+                  end;
+                  Skip_Done := False;
+                  --  a name read with its test is still the element `$@` stands for
+                  if Parts (K).Kind = Name and then not Is_Core (To_String (Parts (K).Name)) then
+                     Last_Name := To_Unbounded_String (C_Field (To_String (Parts (K).Name)));
+                  end if;
+               end;
+            else
+               One (X, Fail, Ind);
+            end if;
+         end Item;
       begin
          Append (Buf, "    size_t __attribute__((unused)) start_ = p->pos;" & LF);
-         Locals (R.Pattern);
-         Gen (R.Pattern, 1, Natural (R.Pattern.Length),
-              "p->pos = start_; return false;", "    ");
+         Locals;
+         Item (Tree.Kids.Last_Element, "p->pos = start_; return false;", "    ");
          Append (Buf, "    return true;" & LF);
       end Emit_Valued;
 

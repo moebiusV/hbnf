@@ -1869,6 +1869,247 @@ package body HBNF_IR is
       end;
    end Plain_List;
 
+   function Valued_Body
+     (Rules : Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive; Parts : in out Element_Vectors.Vector)
+      return Node_Access
+   is
+      use HBNF_Lookahead;
+      R    : constant Rule := Rules (Idx);
+      Seen : Element_Vectors.Vector;
+      Top  : constant Node_Access := Make ("valued");
+
+      procedure Locals (V : Element_Vectors.Vector) is
+      begin
+         for E of V loop
+            if E.Kind = Group then
+               Locals (E.Items);
+            elsif E.Kind = Name and then not (for some S of Seen => S.Name = E.Name) then
+               Seen.Append (E);
+               declare
+                  L : constant Node_Access := Make ("local");
+               begin
+                  Str (L, To_String (E.Name));
+                  Add (Top, L);
+               end;
+            end if;
+         end loop;
+      end Locals;
+
+      function Opaque (V : Element_Vectors.Vector; F, N : Positive) return Node_Access is
+         X : constant Node_Access := Make ("element");
+      begin
+         Num (X, Natural (Parts.Length) + 1);
+         Num (X, N);
+         for K in F .. F + N - 1 loop
+            Parts.Append (V (K));
+         end loop;
+         return X;
+      end Opaque;
+
+      procedure Ranges (X : Node_Access; Set : Cp_Set) is
+      begin
+         for Q in 1 .. Range_Count (Set) loop
+            Num (X, Range_Lo (Set, Q));
+            Num (X, Range_Hi (Set, Q));
+         end loop;
+      end Ranges;
+
+      --  a set of ASCII characters, neither anything nor the end of the input
+      function Plain_Set (Set : Cp_Set) return Boolean is
+        (not Is_Empty (Set) and then not Has_Any (Set) and then not Has_Eoi (Set)
+         and then Range_Hi (Set, Range_Count (Set)) <= 127);
+
+      function Gen (V : Element_Vectors.Vector; F, L : Natural) return Node_Access;
+
+      function One (E : Element_Access) return Node_Access is
+         Once : constant Element_Access := new HBNF_Grammar.Element'(E.all);
+         X    : Node_Access;
+      begin
+         Once.Min := 1;
+         Once.Max := 1;
+         case E.Kind is
+            when Group =>
+               return Gen (E.Items, 1, Natural (E.Items.Length));
+            when Literal | Name =>
+               if E.Kind = Literal then
+                  X := Make ("lit");
+                  Str (X, To_String (E.Lit));
+                  if E.No_Case then
+                     Sym (X, "nocase");
+                  end if;
+               else
+                  X := Make ("name");
+                  Str (X, To_String (E.Name));
+                  Str (X, To_String (E.Args));
+               end if;
+               Add (X, Steps (Rules, R, Element_Vectors.To_Vector (Once, 1), 1, 1));
+               return X;
+            when Block =>
+               if E.Op = B_Emit then
+                  X := Make ("emit");
+                  Str (X, To_String (E.Code));
+                  return X;
+               end if;
+            when others =>
+               null;
+         end case;
+         return Opaque (Element_Vectors.To_Vector (E, 1), 1, 1);
+      end One;
+
+      --  E as often as its bounds say.  (enter ...): the characters that say it is there, where the part leads with an emit,
+      --  which must not run on a part that is not.
+      function Elem (E : Element_Access) return Node_Access is
+         X : constant Node_Access := Make ("repeat");
+      begin
+         if E.Min = 1 and then E.Max = 1 then
+            return One (E);
+         end if;
+         Num (X, E.Min);
+         if E.Max < 0 then
+            Sym (X, "inf");
+         else
+            Num (X, Natural (E.Max));
+         end if;
+         if E.Kind in Name | Group and then HBNF_Compilable.Leads_With_Emit (Rules, Element_Vectors.To_Vector (E, 1)) then
+            declare
+               Req : constant Element_Access := new HBNF_Grammar.Element'(E.all);
+               Set : constant Cp_Set := First_Of (La, Rules, E);
+            begin
+               Req.Min := 1;
+               Req.Max := 1;
+               if Plain_Set (Set) and then not El_Nullable (Rules, La.Nullable, Req) then
+                  declare
+                     En : constant Node_Access := Make ("enter");
+                  begin
+                     Ranges (En, Set);
+                     Add (X, En);
+                  end;
+               end if;
+            end;
+         end if;
+         Add (X, One (E));
+         return X;
+      end Elem;
+
+      function Seq_Of (V : Element_Vectors.Vector; St, En : Natural) return Node_Access is
+         N : constant Node_Access := Make ("seq");
+         K : Natural := St;
+      begin
+         while K <= En loop
+            if V (K).Kind = Block and then V (K).Op = B_Scope then
+               --  what the rest of this sequence binds ends with it
+               declare
+                  Sc : constant Node_Access := Make ("scope");
+               begin
+                  Add (Sc, Seq_Of (V, K + 1, En));
+                  Add (N, Sc);
+               end;
+               return N;
+            elsif V (K).Kind = Block and then V (K).Op = B_Any_Order and then HBNF_Grammar.Pick_Kind (V (K)) /= 'S' then
+               declare
+                  Mark : constant Element_Access := V (K);
+                  Pk   : constant Character := HBNF_Grammar.Pick_Kind (Mark);
+                  A    : constant Node_Access := Make ("any-order");
+               begin
+                  Sym (A, (if Pk = 'C' then "choose" elsif Pk = 'P' then "permute" elsif Mark.Code /= Null_Unbounded_String
+                           then "some" else "each"));
+                  Num (A, HBNF_Grammar.Pick_Min (Mark));
+                  Num (A, HBNF_Grammar.Pick_Max (Mark));
+                  for J in 1 .. Mark.Id loop
+                     declare
+                        M : constant Node_Access := Make ("member");
+                     begin
+                        Sym (M, (if Ada.Strings.Unbounded.Element (Mark.Path, J) = '1' then "required" else "optional"));
+                        Add (M, Elem (V (K + J)));
+                        Add (A, M);
+                     end;
+                  end loop;
+                  Add (N, A);
+                  K := K + 1 + Mark.Id;
+               end;
+            elsif K < En and then V (K + 1).Kind = Block and then V (K + 1).Op in B_Test | B_Not_Test | B_As | B_Num | B_Val_Test | B_Both
+            then
+               Add (N, Opaque (V, K, 2));   --  the element and what is asked about it
+               K := K + 2;
+            else
+               Add (N, Elem (V (K)));
+               K := K + 1;
+            end if;
+         end loop;
+         return N;
+      end Seq_Of;
+
+      function Gen (V : Element_Vectors.Vector; F, L : Natural) return Node_Access is
+         Alts : Natural := 1;
+      begin
+         for K in F .. L loop
+            if V (K).Kind = Alt then
+               Alts := Alts + 1;
+            end if;
+         end loop;
+         if Alts = 1 then
+            return Seq_Of (V, F, L);
+         end if;
+         declare
+            Bs   : constant Bounds_Vectors.Vector := Branches (V);
+            Sets : array (1 .. Natural (Bs.Length)) of Cp_Set;
+
+            --  the alternatives begin with different characters and none can be empty: the first one says which
+            function Dispatchable return Boolean is
+               Null_Branch : Boolean;
+            begin
+               if Natural (Bs.Length) /= Alts or else F /= 1 or else L /= Natural (V.Length) then
+                  return False;
+               end if;
+               for K in Sets'Range loop
+                  Branch_First (La, Rules, V, Bs (K), Sets (K), Null_Branch);
+                  if Null_Branch or else not Plain_Set (Sets (K)) then
+                     return False;
+                  end if;
+               end loop;
+               return (for all K in Sets'Range => (for all J in K + 1 .. Sets'Last => Is_Empty (Meet (Sets (K), Sets (J)))));
+            end Dispatchable;
+
+            Dispatch : constant Boolean := Dispatchable;
+            Pl       : constant Plan := Factor (V, F, L, Enable => not Dispatch);
+            N        : constant Node_Access := Make ("alts");
+
+            function Unit_Of (Un : Positive) return Node_Access is
+               Nd : constant HBNF_Lookahead.Unit := Pl.Units (Un);
+               X  : constant Node_Access := Make (if Nd.Kind in Leaf then "branch" else "shared");
+            begin
+               if Nd.Kind in Leaf and then Dispatch then
+                  declare
+                     On : constant Node_Access := Make ("on");
+                  begin
+                     Ranges (On, Sets (Nd.Br));
+                     Add (X, On);
+                  end;
+               end if;
+               Add (X, Seq_Of (V, Nd.First, Nd.Last));
+               if Nd.Kind not in Leaf then
+                  for Kid of Nd.Kids loop
+                     Add (X, Unit_Of (Kid));
+                  end loop;
+               end if;
+               return X;
+            end Unit_Of;
+         begin
+            for U of Pl.Top loop
+               Add (N, Unit_Of (U));
+            end loop;
+            return N;
+         end;
+      end Gen;
+   begin
+      if not HBNF_Grammar.Runs_Emits (R) then
+         return null;
+      end if;
+      Locals (R.Pattern);
+      Add (Top, Gen (R.Pattern, 1, Natural (R.Pattern.Length)));
+      return Top;
+   end Valued_Body;
+
    function Patterns (Rules : Rule_Vectors.Vector) return Node_Access is
       All_Rules : constant Node_Access := Make ("rules");
    begin
@@ -1923,7 +2164,13 @@ package body HBNF_IR is
                Sym (N, "left-bases");
                Num (N, R.Left_Bases);
             end if;
-            if Scanned /= null then
+            if HBNF_Grammar.Runs_Emits (R) then
+               declare
+                  Parts : Element_Vectors.Vector;
+               begin
+                  Add (N, Valued_Body (Rules, La, Idx, Parts));
+               end;
+            elsif Scanned /= null then
                Add (N, Scanned);
             elsif Choice_Of_Literals /= null then
                Add (N, Choice_Of_Literals);

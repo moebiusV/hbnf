@@ -2578,13 +2578,17 @@ package body HBNF_Rust is
          Append (Buf, Numbered (HBNF_Lang.Text ("value:" & To_String (Rules (Idx).Name))));
       end Emit_Valued;
 
+      La : constant HBNF_Lookahead.Analysis := HBNF_Lookahead.Analyze (Rules);
+
+      procedure Add_Steps (Idx : Positive; Seq : HBNF_IR.Node_Access; Dst : String; Before : Natural; Into : HBNF_IR.Node_Access;
+                           Prefix : HBNF_IR.Node_Access := null);
+
       --  The structure of a valued rule's body, for languages/rust: locals, then the elements, with the alternatives and the
       --  repetitions that put back the state a failed try changed.
       procedure Valued_Body (Idx : Positive; Program : HBNF_IR.Node_Access) is
          R   : constant Rule := Rules (Idx);
          RN  : constant String := To_String (R.Name);
          Lbl : Natural := 0;
-         Seen : String_Vectors.Vector;
          Rb  : String_Vectors.Vector;
          F   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvalued");
 
@@ -2633,151 +2637,138 @@ package body HBNF_Rust is
             return One_Line (To_String (S));
          end Restore;
 
-         procedure Locals (V : Element_Vectors.Vector) is
-         begin
-            for E of V loop
-               if E.Kind = Group then
-                  Locals (E.Items);
-               elsif E.Kind = Name then
-                  declare
-                     N : constant String := To_String (E.Name);
-                  begin
-                     if not Seen.Contains (E.Name) then
-                        Seen.Append (E.Name);
-                        declare
-                           L : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qlocal");
-                        begin
-                           HBNF_IR.Str (L, Rust_Field (N));
-                           HBNF_IR.Str (L, Rust_Type_Of (Rules, N));
-                           HBNF_IR.Add (F, L);
-                        end;
-                     end if;
-                  end;
-               end if;
-            end loop;
-         end Locals;
+         Parts : Element_Vectors.Vector;   --  the elements the IR does not describe: none is generated here
+         Tree  : constant HBNF_IR.Node_Access := HBNF_IR.Valued_Body (Rules, La, Idx, Parts);
 
-         procedure Gen (V : Element_Vectors.Vector; First, Last : Natural; Into : HBNF_IR.Node_Access);
+         procedure Item (X : HBNF_IR.Node_Access; Into : HBNF_IR.Node_Access);
 
-         procedure Leaf (E : Element_Access; Into : HBNF_IR.Node_Access) is
-            N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvrun");
-         begin
-            HBNF_IR.Add (N, Element_Run (Idx, Element_Vectors.To_Vector (E, 1), 1, 1, "", False));
-            HBNF_IR.Add (Into, N);
-         end Leaf;
+         --  (alts ...) as the branches in the order written, each with what it shares with its neighbours
+         procedure Alts (A : HBNF_IR.Node_Access; Into : HBNF_IR.Node_Access) is
+            Id    : constant String := Fresh;
+            Node  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvalts");
 
-         --  One occurrence of E
-         procedure One (E : Element_Access; Into : HBNF_IR.Node_Access) is
-         begin
-            case E.Kind is
-               when Group =>
-                  Gen (E.Items, 1, Natural (E.Items.Length), Into);
-               when Name =>
-                  declare
-                     N : constant String := To_String (E.Name);
-                     J : constant Natural := Find (Rules, N);
-                  begin
-                     if J > 0 and then Emit_Value_Type (Rules (J)) /= "" then
-                        if E.Args /= Null_Unbounded_String then
-                           Unsupported ("a call with parameters");
-                        end if;
-                        declare
-                           C : constant HBNF_IR.Node_Access :=
-                             HBNF_IR.Make (if R.Whitespace /= Null_Unbounded_String then "qvskipcall" else "qvcall");
-                        begin
-                           HBNF_IR.Str (C, Rust_Field (N));
-                           HBNF_IR.Str (C, Rule_Fn (Rust_Snake (N)));
-                           HBNF_IR.Add (Into, C);
-                        end;
-                     else
-                        Leaf (E, Into);
-                     end if;
-                  end;
-               when Block =>
-                  if E.Op = B_Emit then
-                     declare
-                        C : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvemit");
-                     begin
-                        HBNF_IR.Str (C, Code_Of (To_String (E.Code)));
-                        HBNF_IR.Add (Into, C);
-                     end;
-                  else
-                     Unsupported ("a `" & HBNF_Grammar.Block_Op'Image (E.Op) & "` element");
-                  end if;
-               when Literal | Char_Range =>
-                  Leaf (E, Into);
-               when others =>
-                  Unsupported ("this kind of element");
-            end case;
-         end One;
-
-         procedure Elem (E : Element_Access; Into : HBNF_IR.Node_Access) is
-         begin
-            if E.Min = 1 and then E.Max = 1 then
-               One (E, Into);
-               return;
-            end if;
-            declare
-               Id : constant String := Fresh;
-               N  : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvrep");
-               Seq : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvseq");
+            function Leaves (C : HBNF_IR.Node_Access) return Natural is
+               N : Natural := 0;
             begin
-               HBNF_IR.Sym (N, Id);
-               HBNF_IR.Sym (N, (if E.Max < 0 then "inf" else Img (Natural (E.Max))));
-               HBNF_IR.Sym (N, Img (E.Min));
-               HBNF_IR.Str (N, Save ("l" & Id));
-               HBNF_IR.Str (N, Restore ("l" & Id));
-               One (E, Seq);
-               HBNF_IR.Add (N, Seq);
-               HBNF_IR.Add (Into, N);
-            end;
-         end Elem;
-
-         procedure Seq_Range (V : Element_Vectors.Vector; St, En : Natural; Into : HBNF_IR.Node_Access) is
-         begin
-            for K in St .. En loop
-               Elem (V (K), Into);
-            end loop;
-         end Seq_Range;
-
-         procedure Gen (V : Element_Vectors.Vector; First, Last : Natural; Into : HBNF_IR.Node_Access) is
-            Alts : Natural := 1;
-         begin
-            for K in First .. Last loop
-               if V (K).Kind = Alt then
-                  Alts := Alts + 1;
+               if HBNF_IR.Op (C) = "branch" then
+                  return 1;
                end if;
-            end loop;
-            if Alts = 1 then
-               Seq_Range (V, First, Last, Into);
-               return;
-            end if;
-            declare
-               Id : constant String := Fresh;
-               Bs : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (V);
-               Node : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvalts");
-               N  : Natural := 0;
-            begin
-               HBNF_IR.Sym (Node, Id);
-               HBNF_IR.Str (Node, Save ("a" & Id));
-               for Br of Bs loop
-                  N := N + 1;
-                  declare
-                     B : constant HBNF_IR.Node_Access := HBNF_IR.Make (if N < Natural (Bs.Length) then "qvtry" else "qvelse");
-                     Seq : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvseq");
-                  begin
-                     HBNF_IR.Sym (B, Id);
-                     if N < Natural (Bs.Length) then
-                        HBNF_IR.Str (B, Restore ("a" & Id));
-                     end if;
-                     Seq_Range (V, Br.First, Br.Last, Seq);
-                     HBNF_IR.Add (B, Seq);
-                     HBNF_IR.Add (Node, B);
-                  end;
+               for K in 2 .. Natural (C.Kids.Length) loop
+                  N := N + Leaves (C.Kids (K));
                end loop;
-               HBNF_IR.Add (Into, Node);
-            end;
-         end Gen;
+               return N;
+            end Leaves;
+
+            Total : Natural := 0;
+            N     : Natural := 0;
+
+            procedure Walk (C : HBNF_IR.Node_Access; Before : HBNF_IR.Node_Vectors.Vector) is
+               Here : HBNF_IR.Node_Vectors.Vector := Before;
+            begin
+               if HBNF_IR.Op (C) /= "branch" then
+                  Here.Append (C.Kids (1));
+                  for K in 2 .. Natural (C.Kids.Length) loop
+                     Walk (C.Kids (K), Here);
+                  end loop;
+                  return;
+               end if;
+               Here.Append (C.Kids.Last_Element);
+               N := N + 1;
+               declare
+                  B : constant HBNF_IR.Node_Access := HBNF_IR.Make (if N < Total then "qvtry" else "qvelse");
+                  Seq : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvseq");
+               begin
+                  HBNF_IR.Sym (B, Id);
+                  if N < Total then
+                     HBNF_IR.Str (B, Restore ("a" & Id));
+                  end if;
+                  for S of Here loop
+                     Item (S, Seq);
+                  end loop;
+                  HBNF_IR.Add (B, Seq);
+                  HBNF_IR.Add (Node, B);
+               end;
+            end Walk;
+         begin
+            HBNF_IR.Sym (Node, Id);
+            HBNF_IR.Str (Node, Save ("a" & Id));
+            for C of A.Kids loop
+               Total := Total + Leaves (C);
+            end loop;
+            for C of A.Kids loop
+               Walk (C, HBNF_IR.Node_Vectors.Empty_Vector);
+            end loop;
+            HBNF_IR.Add (Into, Node);
+         end Alts;
+
+         procedure Item (X : HBNF_IR.Node_Access; Into : HBNF_IR.Node_Access) is
+            Kind : constant String := HBNF_IR.Op (X);
+         begin
+            if Kind = "seq" then
+               for K of X.Kids loop
+                  Item (K, Into);
+               end loop;
+            elsif Kind = "alts" then
+               Alts (X, Into);
+            elsif Kind = "repeat" then
+               declare
+                  Id  : constant String := Fresh;
+                  N   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvrep");
+                  Seq : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvseq");
+               begin
+                  HBNF_IR.Sym (N, Id);
+                  HBNF_IR.Sym (N, HBNF_IR.Text (X, 2));
+                  HBNF_IR.Sym (N, HBNF_IR.Text (X, 1));
+                  HBNF_IR.Str (N, Save ("l" & Id));
+                  HBNF_IR.Str (N, Restore ("l" & Id));
+                  Item (X.Kids.Last_Element, Seq);
+                  HBNF_IR.Add (N, Seq);
+                  HBNF_IR.Add (Into, N);
+               end;
+            elsif Kind = "emit" then
+               declare
+                  C : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvemit");
+               begin
+                  HBNF_IR.Str (C, Code_Of (HBNF_IR.Text (X, 1)));
+                  HBNF_IR.Add (Into, C);
+               end;
+            elsif Kind = "name" and then Find (Rules, HBNF_IR.Text (X, 1)) > 0
+              and then Emit_Value_Type (Rules (Find (Rules, HBNF_IR.Text (X, 1)))) /= ""
+            then
+               declare
+                  N : constant String := HBNF_IR.Text (X, 1);
+                  C : constant HBNF_IR.Node_Access :=
+                    HBNF_IR.Make (if R.Whitespace /= Null_Unbounded_String then "qvskipcall" else "qvcall");
+               begin
+                  if HBNF_IR.Text (X, 2) /= "" then
+                     Unsupported ("a call with parameters");
+                  end if;
+                  HBNF_IR.Str (C, Rust_Field (N));
+                  HBNF_IR.Str (C, Rule_Fn (Rust_Snake (N)));
+                  HBNF_IR.Add (Into, C);
+               end;
+            elsif Kind in "lit" | "name" then
+               --  read as a sequence of one step
+               declare
+                  N   : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvrun");
+                  Run : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qrun");
+               begin
+                  Add_Steps (Idx, X.Kids.Last_Element, "", 0, Run);
+                  HBNF_IR.Add (N, Run);
+                  HBNF_IR.Add (Into, N);
+               end;
+            elsif Kind = "element" then
+               declare
+                  E : constant Element_Access :=
+                    Parts (Natural'Value (HBNF_IR.Text (X, 1)) + Natural'Value (HBNF_IR.Text (X, 2)) - 1);
+               begin
+                  Unsupported (if E.Kind = Block then "a `" & HBNF_Grammar.Block_Op'Image (E.Op) & "` element"
+                               else "this kind of element");
+               end;
+            else
+               Unsupported (if Kind = "scope" then "a `B_SCOPE` element" else "a `B_ANY_ORDER` element");
+            end if;
+         end Item;
 
          Seq : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qvseq");
       begin
@@ -2805,13 +2796,21 @@ package body HBNF_Rust is
          end;
          HBNF_IR.Sym (F, RN);
          HBNF_IR.Str (F, Ret_Type (Idx));
-         Locals (R.Pattern);
-         Gen (R.Pattern, 1, Natural (R.Pattern.Length), Seq);
+         for L of Tree.Kids loop
+            if HBNF_IR.Op (L) = "local" then
+               declare
+                  N : constant HBNF_IR.Node_Access := HBNF_IR.Make ("qlocal");
+               begin
+                  HBNF_IR.Str (N, Rust_Field (HBNF_IR.Text (L, 1)));
+                  HBNF_IR.Str (N, Rust_Type_Of (Rules, HBNF_IR.Text (L, 1)));
+                  HBNF_IR.Add (F, N);
+               end;
+            end if;
+         end loop;
+         Item (Tree.Kids.Last_Element, Seq);
          HBNF_IR.Add (F, Seq);
          HBNF_IR.Add (Program, F);
       end Valued_Body;
-
-      La : constant HBNF_Lookahead.Analysis := HBNF_Lookahead.Analyze (Rules);
 
       --  True when the sequence assigns any field of `r`.  Only a rule
       --  reference does: a literal, a character range and an empty rule

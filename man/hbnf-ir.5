@@ -221,6 +221,38 @@ passes) is given to the code, or is tested by the code or by its count.
 .I number
 is that of the function the C backend makes of the code.
 .TP
+.BI "(valued (local " "rule" ")... " item )
+A rule that has a value or runs
+.BR %emit ,
+whose elements are variables named after their rules.
+An
+.I item
+is
+.BI "(seq " item... )R,
+.BI "(alts " choice... )R,
+.BI "(repeat " "min max" " [(enter " "lo hi..." ")] " item )R,
+.BI "(lit " "text" " [nocase] (seq " step... "))"R,
+.BI "(name " "rule args" " (seq " step... "))"R,
+.BI "(emit " code )R,
+.BI "(scope " item )R,
+an
+.B any-order
+whose members are items, or
+.BI "(element " "k n" )R,
+.I n
+elements that the IR does not describe yet and that only the C backend generates.
+A
+.I choice
+is
+.BI "(branch [(on " "lo hi..." ")] " item )
+or
+.BI "(shared " "item choice..." )R,
+alternatives that begin alike.
+.B enter
+and
+.B on
+give the ranges of character codes that say a part is there.
+.TP
 .BI "(where " "number code" ")"
 The grammar's
 .BR "%where { }" :

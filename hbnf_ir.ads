@@ -237,6 +237,14 @@ package HBNF_IR is
    --  `%exit`: (exit "context" [(filter "attr" "op" "K")] (does N "code") | (holds N "code") | (counts "attr" "op" "K"))
    function Exit_Step (E : HBNF_Grammar.Element_Access) return Node_Access;
 
+   --  A rule that has a value or runs an %emit:  (valued (local "rule")... ITEM).  ITEM is (seq ITEM...), (alts CHOICE...),
+   --  (repeat MIN MAX|inf [(enter LO HI...)] ITEM), (lit "x" [nocase] (seq step...)), (name "rule" "args" (seq step...)),
+   --  (emit "code"), (scope ITEM), (any-order ...) or (element K N), the N elements from Parts (K) that are not said here.
+   --  CHOICE is (branch [(on LO HI...)] ITEM) or (shared ITEM CHOICE...).  Null when the rule has no value.
+   function Valued_Body
+     (Rules : HBNF_Grammar.Rule_Vectors.Vector; La : HBNF_Lookahead.Analysis; Idx : Positive;
+      Parts : in out HBNF_Grammar.Element_Vectors.Vector) return Node_Access;
+
    function Text (N : Node_Access; I : Positive) return String;
    function Has (N : Node_Access; S : String) return Boolean;
 
