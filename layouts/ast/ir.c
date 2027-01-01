@@ -407,6 +407,11 @@ static size_t __attribute__((unused)) jet_str(const char *s, size_t pos, size_t 
 #ifndef HBNF_MAX_DEPTH
 #define HBNF_MAX_DEPTH 4096
 #endif
+/* Recursive rules entered in one pass over the input, so that a grammar whose search is exponential in the nesting fails instead of
+   running for hours: this many, and 1024 more for each byte of input.  -DHBNF_MAX_STEPS=n changes the first figure; 0: no limit. */
+#ifndef HBNF_MAX_STEPS
+#define HBNF_MAX_STEPS (1u << 26)
+#endif
 
 typedef struct {
     const char *text;
@@ -417,6 +422,7 @@ typedef struct {
     size_t err_found_len;
     int err_is_lit;
     unsigned depth, err_depth;   /* the rules being read, and when the farthest error was seen */
+    size_t steps;   /* recursive rules entered: see HBNF_MAX_STEPS */
     unsigned short stk[24], err_stk[24];
     size_t stkpos[24], err_stkpos[24];   /* where each began */
     /* what else could have stood at err_pos: the failures there, each told once */
@@ -772,6 +778,7 @@ static bool (parse_rule_form_2)(parser_t *p, struct form_2_list *out) {
 }
 static bool parse_body_form_2(parser_t *p, struct form_2_list *out) {
     if (p->quiet) HBNF_STACK_GUARD(p);
+    if (HBNF_MAX_STEPS && ++p->steps > (size_t)HBNF_MAX_STEPS + 1024 * p->len) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     struct form_2_list head;
     struct form_2_s *bh_ = NULL, **bt_ = &bh_;
     hbnf_chunk *ac_ = NULL; size_t au_ = 0; int open_ = 0;
@@ -995,6 +1002,11 @@ fail_:
     goto err;
 err:
     if (p.err_pos != (size_t)-1) line_col(&p, p.err_pos, &p.err_line, &p.err_col);
+    if (HBNF_MAX_STEPS && p.steps > (size_t)HBNF_MAX_STEPS + 1024 * p.len) {
+        snprintf(err, errlen, "the parse takes more steps than the limit (HBNF_MAX_STEPS)");
+        *err_line = p.err_line; *err_col = p.err_col;
+        return false;
+    }
     { const char *f = p.err_found ? p.err_found : "end of input";
       int at_end = p.err_pos >= p.len;
       if (at_end) f = "end of input";

@@ -12007,6 +12007,7 @@ package body HBNF_C is
                "    unsigned depth, err_depth;   /* the rules being read, "
                & "and when the farthest error was seen */"
                & ASCII.LF
+               & "    size_t steps;   /* recursive rules entered: see HBNF_MAX_STEPS */" & ASCII.LF
                & "    unsigned short stk[24], err_stk[24];" & ASCII.LF
                & "    size_t stkpos[24], err_stkpos[24];   /* where each began */"
                & ASCII.LF),
@@ -12434,6 +12435,10 @@ package body HBNF_C is
                        & (if Cycle_Target (I)
                           then (if Valued then "    HBNF_STACK_GUARD(p);" & LF
                                 else "    if (p->quiet) HBNF_STACK_GUARD(p);" & LF)
+                               --  in the body: the first pass calls it without the wrapper
+                               & "    if (HBNF_MAX_STEPS && ++p->steps > (size_t)HBNF_MAX_STEPS + 1024 * p->len) {"
+                               & " fail(p, ""a parse within the step limit"", 0, p->text + p->pos, p->pos < p->len ? 1 : 0);"
+                               & " return false; }" & LF
                           else ""));
                   else
                      Append (Res, Fill ("c_rule_head",
@@ -12764,6 +12769,12 @@ package body HBNF_C is
               & "        line_col(&p, op_, &p.err_line, &p.err_col);" & LF
               & "    }" & LF);
          end if;
+         --  the step budget ran out: that, and not the failure that reached farthest, is what to say
+         Append (Res, "    if (HBNF_MAX_STEPS && p.steps > (size_t)HBNF_MAX_STEPS + 1024 * p.len) {" & LF
+           & "        snprintf(err, errlen, ""the parse takes more steps than the limit (HBNF_MAX_STEPS)"");" & LF
+           & "        *err_line = p.err_line; *err_col = p.err_col;" & LF
+           & "        return false;" & LF
+           & "    }" & LF);
          --  Found at the end of the input: say what ends there (a statement,
          --  with `statements`; else the input).
          Append (Res, "    { const char *f = p.err_found ? p.err_found"

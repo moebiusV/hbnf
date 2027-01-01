@@ -113,8 +113,8 @@ run macros-hide macro-use
 run fn ''
 run escape doc rza
 
-# a rewrite that never ends runs as long as it runs (the standards set no limit: HBNF_MAX_REREAD and HBNF_MAX_REWORK are 0 unless a user sets them
-# with -D); with them set it stops, with `=>` and with `=>>`, on a short text and on a long one, in a few seconds
+# a rewrite that never ends stops at HBNF_MAX_REREAD or HBNF_MAX_REWORK (16 million and 1 TiB unless set with -D); with them set low it stops, with
+# `=>` and with `=>>`, on a short text and on a long one, in a few seconds
 for g in loop loop-rewind; do
 	"$CLI" tests/consequence/$g.hbnf --backend=c > "$W/$g.c" 2> "$W/$g.err" || { echo "consequence: FAIL ($g does not generate)"; fail=1; continue; }
 	lroot=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/$g.c")

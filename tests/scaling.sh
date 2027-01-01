@@ -66,5 +66,14 @@ if build corpus/yaml/yaml-tape.hbnf yaml; then
 else
 	fail=1
 fi
+# A grammar that is exponential by construction (`e` and `f` are the same rule, so each level is tried twice) is stopped by the step budget
+printf 'whitespace ws\nprefix none\ndoc = e\ne = "(" e "!" | "(" f "?" | int\nf = e\nws = *" "\n' > "$W/exp.hbnf"
+if build "$W/exp.hbnf" doc; then
+	printf '%s1%s' "$(rep '(' 60)" "$(rep '?' 60)" > "$W/in"
+	got=$(timeout 60 "$W/p" "$W/in")
+	case $got in "REJECT "*) n=$((n + 1)) ;; *) echo "scaling: FAIL (the step budget: wanted REJECT, got ${got:-no answer in 60 s})"; fail=1 ;; esac
+else
+	fail=1
+fi
 [ $fail = 0 ] && echo "scaling: ok ($n shapes)"
 exit $fail

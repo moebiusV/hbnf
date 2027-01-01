@@ -18,7 +18,7 @@ static void hbnf_sb_tag(hbnf_sb *b, const char *text, const char *s, size_t n) {
     hbnf_sb_add(b, s, n);
 }
 #ifndef HBNF_MAX_REREAD
-#define HBNF_MAX_REREAD 0           /* rewrites in one parse; 0: no limit (-DHBNF_MAX_REREAD=n stops a rewrite that never ends at n) */
+#define HBNF_MAX_REREAD (1u << 24)  /* rewrites in one parse, so that one that never ends stops; 0: no limit (-DHBNF_MAX_REREAD=n) */
 #endif
 static int hbnf_rr;                           /* a rewrite is waiting to be made */
 static int hbnf_rr_cont;                      /* ... and it goes on reading where the text it replaces began (`=>`); 0: the parse starts over (`=>>`) */
@@ -31,7 +31,8 @@ static unsigned hbnf_rr_n;                    /* rewrites made in this parse */
 static unsigned hbnf_rr_count(void) { return hbnf_rr_n; }
 static int hbnf_rr_pending(void) { return hbnf_rr; }   /* a rewrite is waiting: the alternatives that are tried after the one that asked for it are not heard */
 #ifndef HBNF_MAX_REWORK
-#define HBNF_MAX_REWORK 0           /* bytes a parse reads again (`=>>`) or moves (`=>`) because of rewrites; 0: no limit (-DHBNF_MAX_REWORK=n) */
+#define HBNF_MAX_REWORK (sizeof(size_t) > 4 ? 1ull << 40 : 1ull << 31)   /* bytes a parse reads again (`=>>`) or moves (`=>`) because of
+                                                                           rewrites; 0: no limit (-DHBNF_MAX_REWORK=n) */
 #endif
 static size_t hbnf_rr_work;
 static char *hbnf_rr_buf;                     /* the text of the last rewrite */

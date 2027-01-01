@@ -425,6 +425,11 @@ static size_t __attribute__((unused)) jet_str(const char *s, size_t pos, size_t 
 #ifndef HBNF_MAX_DEPTH
 #define HBNF_MAX_DEPTH 4096
 #endif
+/* Recursive rules entered in one pass over the input, so that a grammar whose search is exponential in the nesting fails instead of
+   running for hours: this many, and 1024 more for each byte of input.  -DHBNF_MAX_STEPS=n changes the first figure; 0: no limit. */
+#ifndef HBNF_MAX_STEPS
+#define HBNF_MAX_STEPS (1u << 26)
+#endif
 
 typedef struct {
     const char *text;
@@ -435,6 +440,7 @@ typedef struct {
     size_t err_found_len;
     int err_is_lit;
     unsigned depth, err_depth;   /* the rules being read, and when the farthest error was seen */
+    size_t steps;   /* recursive rules entered: see HBNF_MAX_STEPS */
     unsigned short stk[24], err_stk[24];
     size_t stkpos[24], err_stkpos[24];   /* where each began */
     /* what else could have stood at err_pos: the failures there, each told once */
@@ -890,7 +896,7 @@ static void hbnf_sb_tag(hbnf_sb *b, const char *text, const char *s, size_t n) {
     hbnf_sb_add(b, s, n);
 }
 #ifndef HBNF_MAX_REREAD
-#define HBNF_MAX_REREAD 0           /* rewrites in one parse; 0: no limit (-DHBNF_MAX_REREAD=n stops a rewrite that never ends at n) */
+#define HBNF_MAX_REREAD (1u << 24)  /* rewrites in one parse, so that one that never ends stops; 0: no limit (-DHBNF_MAX_REREAD=n) */
 #endif
 static int hbnf_rr;                           /* a rewrite is waiting to be made */
 static int hbnf_rr_cont;                      /* ... and it goes on reading where the text it replaces began (`=>`); 0: the parse starts over (`=>>`) */
@@ -903,7 +909,8 @@ static unsigned hbnf_rr_n;                    /* rewrites made in this parse */
 static unsigned hbnf_rr_count(void) { return hbnf_rr_n; }
 static int hbnf_rr_pending(void) { return hbnf_rr; }   /* a rewrite is waiting: the alternatives that are tried after the one that asked for it are not heard */
 #ifndef HBNF_MAX_REWORK
-#define HBNF_MAX_REWORK 0           /* bytes a parse reads again (`=>>`) or moves (`=>`) because of rewrites; 0: no limit (-DHBNF_MAX_REWORK=n) */
+#define HBNF_MAX_REWORK (sizeof(size_t) > 4 ? 1ull << 40 : 1ull << 31)   /* bytes a parse reads again (`=>>`) or moves (`=>`) because of
+                                                                           rewrites; 0: no limit (-DHBNF_MAX_REWORK=n) */
 #endif
 static size_t hbnf_rr_work;
 static char *hbnf_rr_buf;                     /* the text of the last rewrite */
@@ -1824,6 +1831,7 @@ static bool (parse_rule_items)(parser_t *p, items_t *out) {
 }
 static bool parse_body_items(parser_t *p, items_t *out) {
     if (p->quiet) HBNF_STACK_GUARD(p);
+    if (HBNF_MAX_STEPS && ++p->steps > (size_t)HBNF_MAX_STEPS + 1024 * p->len) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
     hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark();
 
@@ -2276,6 +2284,11 @@ err:
         size_t op_ = hbnf_origin(p.err_pos, rr_rules, &rr_n, &rr_after);
         p.text = hbnf_rr_orig;  p.len = hbnf_rr_origlen;  p.err_pos = op_;
         line_col(&p, op_, &p.err_line, &p.err_col);
+    }
+    if (HBNF_MAX_STEPS && p.steps > (size_t)HBNF_MAX_STEPS + 1024 * p.len) {
+        snprintf(err, errlen, "the parse takes more steps than the limit (HBNF_MAX_STEPS)");
+        *err_line = p.err_line; *err_col = p.err_col;
+        return false;
     }
     { const char *f = p.err_found ? p.err_found : "end of input";
       int at_end = p.err_pos >= p.len;
