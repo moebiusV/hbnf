@@ -1,0 +1,6 @@
+; A `word` that builds a structure is renamed `word-rule`, and the literals are then read without a word scanner.
+whitespace ws
+doc = "a" word ";"
+word = "q" tail
+tail = "t" | "u"
+ws = *( " " | 0x0A )

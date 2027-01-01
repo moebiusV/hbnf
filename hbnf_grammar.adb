@@ -270,6 +270,16 @@ package body HBNF_Grammar is
    --  Parse_File nesting: 0 outside any call, 1 for the top-level schema.
    File_Depth : Natural := 0;
 
+   --  Does any rule name `word` or `atom`?
+   function Names_A_Word (Rules : Rule_Vectors.Vector) return Boolean is
+      function Names_Word (Els : Element_Vectors.Vector) return Boolean is
+        (for some E of Els =>
+           (E.Kind = Name and then To_String (E.Name) in "word" | "atom")
+           or else (E.Kind = Group and then Names_Word (E.Items)));
+   begin
+      return (for some R of Rules => Names_Word (R.Pattern));
+   end Names_A_Word;
+
    --  The whole text of the last schema error.  GNAT keeps only the first
    --  200 characters of an exception's message, and a message that quotes
    --  its line, or lists several problems, runs longer (Error_Message).
@@ -12390,16 +12400,7 @@ package body HBNF_Grammar is
 
       --  Do keywords exist here?  (See Keywords_Apply.)  Said first: whether a
       --  rule is a character rule depends on it.
-      declare
-         function Names_Word (Els : Element_Vectors.Vector) return Boolean is
-           (for some E of Els =>
-              (E.Kind = Name
-               and then (To_String (E.Name) = "word"
-                         or else To_String (E.Name) = "atom"))
-              or else (E.Kind = Group and then Names_Word (E.Items)));
-      begin
-         Words_Used := (for some R of Rules => Names_Word (R.Pattern));
-      end;
+      Words_Used := Names_A_Word (Rules);
 
       --  The built-in lexical scanner actions: the classic word/int/str scanners and the
       --  default whitespace, as hand-written `%scan{}` code a grammar
@@ -12546,6 +12547,14 @@ package body HBNF_Grammar is
             end;
          end loop;
       end;
+
+      --  A `word` that was renamed and is more than text (it builds a structure) reads no keywords: unless `word` or `atom` is
+      --  still named, the grammar is one without them.
+      if (for some R of Rules => To_String (R.Name) = "word-rule")
+        and then not Is_Char_Rule (Rules, "word-rule")
+      then
+         Words_Used := Names_A_Word (Rules);
+      end if;
 
       --  A notation whose names are case-sensitive (yacc's: `name` the rule, `NAME` the token)
       --  may use two names that differ only in case; here they would be one name, and so

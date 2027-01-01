@@ -1,0 +1,7 @@
+; A rule whose name is one the generated C takes: `node_kind_t` is the type of the visit and map functions.
+prefix none
+whitespace ws
+doc = "a" node ";"
+node = "q" t | "u" t
+t = "t" | "v"
+ws = *( " " | 0x0A )

@@ -132,6 +132,10 @@ package body HBNF_C is
    --  forms, and any other non-printable byte becomes a 3-digit octal escape
    --  (C's `\x` is greedy over the following hex digits; `\NNN` is exactly
    --  three, so it can never swallow what comes after).
+   --  The enum type of the alternatives of the rule Name.  `node_kind_t` is the fixed type of the visit and map functions, so a rule
+   --  `node` under `prefix none` names its enum otherwise.
+   function Kind_Type (Name : String) return String is (if Name = "node" then "node_alt_kind_t" else Name & "_kind_t");
+
    --  The grammar's comment inside a C one: "/*" there is warned about.
    function In_Comment (S : String) return String is
       R : U := To_Unbounded_String (S);
@@ -2448,7 +2452,7 @@ package body HBNF_C is
             Append (Items, LF);
          end loop;
          return Fill ("c_enum",
-           (H ("name", Pfx & CN & "_kind_t"),
+           (H ("name", Kind_Type (Pfx & CN)),
             H ("items", To_String (Items)))) & LF;
       end Kind_Enum;
 
@@ -2577,7 +2581,7 @@ package body HBNF_C is
                   end if;
                   if not Info.Tags.Is_Empty then
                      Append (Pre, Fill ("c_kind",
-                       (1 => H ("kind", Pfx & CN & "_kind_t"))));
+                       (1 => H ("kind", Kind_Type (Pfx & CN)))));
                      Append (Pre, LF);
                   end if;
                   if Ast_On and then not Rule_Alts (R, False).Is_Empty then
@@ -2642,7 +2646,7 @@ package body HBNF_C is
                   end if;
                   if not Info.Tags.Is_Empty then
                      Append (Pre, Fill ("c_kind",
-                       (1 => H ("kind", Pfx & CN & "_kind_t"))));
+                       (1 => H ("kind", Kind_Type (Pfx & CN)))));
                      Append (Pre, LF);
                   end if;
                   Append (Items, Fill ("c_entry",
@@ -5249,7 +5253,9 @@ package body HBNF_C is
    --  A grammar's `word` that is a regular expression or holds a group under a repetition is renamed `word-rule`
    --  (it would be the built-in type otherwise): it is still the rule that says where a keyword ends.
    function Word_Rule (Rules : Rule_Vectors.Vector) return String is
-     (if Find (Rules, "word") = 0 and then Find (Rules, "word-rule") /= 0 then "word-rule" else "word");
+     (if Find (Rules, "word") = 0 and then Find (Rules, "word-rule") /= 0
+        and then (Is_Char_Rule (Rules, "word-rule") or else Rules (Find (Rules, "word-rule")).Jet_Code /= Null_Unbounded_String)
+      then "word-rule" else "word");
 
    function Word_Scanner (Rules : Rule_Vectors.Vector) return String is
      ((if Find (Rules, Word_Rule (Rules)) /= 0
@@ -13920,7 +13926,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
          Append (Buf, Ind & "n->id = _m.id; n->parent = _m.parent;");
          Append (Buf, LF);
          if not Info.Tags.Is_Empty then
-            Append (Buf, Ind & "n->kind = (" & Pfx & CN & "_kind_t)_m.kind;");
+            Append (Buf, Ind & "n->kind = (" & Kind_Type (Pfx & CN) & ")_m.kind;");
             Append (Buf, LF);
          end if;
          if Bare then

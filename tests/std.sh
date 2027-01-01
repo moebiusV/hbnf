@@ -56,6 +56,8 @@ tests/consequence/fn.hbnf
 tests/charset/plain.hbnf
 tests/charset/ebcdic.hbnf
 tests/inside/host.hbnf
+tests/names/node.hbnf
+tests/names/word.hbnf
 GRAMMARS
 [ $fail = 0 ] && echo "std: ok ($n grammars as C99, C17$([ $cxx = 1 ] && echo ' and C++'))"
 exit $fail
