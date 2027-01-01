@@ -83,6 +83,22 @@ if [ -x "$ZIG" ]; then
 else
 	echo "std: SKIP (no zig: the 32-bit step budget)"
 fi
+# a number read before a part that is then given up keeps its value
+printf 'prefix none\ndoc = "f" "port" int "auth" word | "f" "port" int "dot" | "f" "port" int\n' > "$W/num.hbnf"
+"$CLI" "$W/num.hbnf" --backend=c > "$W/num.c" 2> "$W/err" || { echo "std: FAIL (the kept number grammar does not generate)"; fail=1; }
+root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/num.c")
+cat >> "$W/num.c" <<-EOC
+int main(void) {
+    const char *in[] = { "f port 5353", "f port 5353 dot", "f port 5353 auth x" };
+    char err[256]; size_t l = 0, c = 0; int i;
+    for (i = 0; i < 3; i++) {
+        $root out;
+        if (!parse_text(in[i], &out, err, sizeof err, &l, &c) || out.hyper_int != 5353) return 1;
+    }
+    return 0;
+}
+EOC
+cc -std=gnu99 -D_XOPEN_SOURCE=700 -I runtime "$W/num.c" $HBNF_RT -o "$W/num" 2> "$W/cc" && "$W/num" || { echo "std: FAIL (a number before a part given up: $(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
 # two parsers, each with its --prefix, link into one program
 cat > "$W/two.c" <<'EOC'
 #include <string.h>

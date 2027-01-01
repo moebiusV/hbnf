@@ -13865,7 +13865,7 @@ static inline bool parse_body_quoted(parser_t *p, quoted_t *out) {
     r.kind = QUOTED_OP1;
     goto ok;
 sfail_r1_1:
-    p->pos = pf_r1_; hbnf_reset (&cm_r1_); memset(&r.qname, 0, sizeof r.qname);; hbnf_arena_back(p->x, pa_r1_);
+    p->pos = pf_r1_; hbnf_reset (&cm_r1_); memset(&r.qname, 0, sizeof r.qname); hbnf_arena_back(p->x, pa_r1_);
     { __typeof__(*r.sdata) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_sdata(p, &t_)) { goto alt_fail_2; } r.sdata = (__typeof__(r.sdata))hbnf_alloc(p->x, sizeof t_); *r.sdata = t_; }
     r.kind = QUOTED_OP1;
     goto ok;

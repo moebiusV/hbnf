@@ -4943,11 +4943,11 @@ static inline bool parse_core_prefixed(parser_t *p, prefixed_t *out) {
     { __typeof__(*r.dr) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_dr(p, &t_)) { goto sfail_r1_1; } r.dr = (__typeof__(r.dr))hbnf_alloc(p->x, sizeof t_); *r.dr = t_; }
     goto ok;
 sfail_r1_1:
-    p->pos = pf_r1_; hbnf_reset (&cm_r1_); memset(&r.pgap, 0, sizeof r.pgap); memset(&r.dr, 0, sizeof r.dr);; hbnf_arena_back(p->x, pa_r1_);
+    p->pos = pf_r1_; hbnf_reset (&cm_r1_); memset(&r.pgap, 0, sizeof r.pgap); memset(&r.dr, 0, sizeof r.dr); hbnf_arena_back(p->x, pa_r1_);
     { __typeof__(*r.dr) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_dr(p, &t_)) { goto sfail_r1_2; } r.dr = (__typeof__(r.dr))hbnf_alloc(p->x, sizeof t_); *r.dr = t_; }
     goto ok;
 sfail_r1_2:
-    p->pos = pf_r1_; hbnf_reset (&cm_r1_); memset(&r.dr, 0, sizeof r.dr);; hbnf_arena_back(p->x, pa_r1_);
+    p->pos = pf_r1_; hbnf_reset (&cm_r1_); memset(&r.dr, 0, sizeof r.dr); hbnf_arena_back(p->x, pa_r1_);
     goto ok;
 alt_fail_3: __attribute__((unused));
     (void) hm38_;
@@ -5033,7 +5033,7 @@ static inline bool parse_core_hashpre(parser_t *p, hashpre_t *out) {
     { __typeof__(*r.dr) t_; memset(&t_, 0, sizeof t_); if (!parse_rule_dr(p, &t_)) { goto sfail_r1_1; } r.dr = (__typeof__(r.dr))hbnf_alloc(p->x, sizeof t_); *r.dr = t_; }
     goto ok;
 sfail_r1_1:
-    p->pos = pf_r1_; hbnf_reset (&cm_r1_); memset(&r.dr, 0, sizeof r.dr);; hbnf_arena_back(p->x, pa_r1_);
+    p->pos = pf_r1_; hbnf_reset (&cm_r1_); memset(&r.dr, 0, sizeof r.dr); hbnf_arena_back(p->x, pa_r1_);
     goto ok;
 alt_fail_2: __attribute__((unused));
     (void) hm42_;

@@ -8649,13 +8649,15 @@ package body HBNF_C is
                                              Done.Append (F);
                                              Append (Buf, " memset(&" & Acc & To_String (F) & ", 0, sizeof "
                                                & Acc & To_String (F) & ");");
+                                             --  a number the shared part read stays; this one is the kid's
+                                             if Ada.Strings.Fixed.Index (Clears, "num_" & To_String (F) & " =") > 0 then
+                                                Append (Buf, " num_" & To_String (F) & " = NULL;");
+                                             end if;
                                           end if;
                                        end loop;
                                     end if;
                                  end loop;
                               end;
-                              Append (Buf, Clears);
-                              Append (Buf, ";");
                               if Unwind then
                                  --  what the kid took after the shared part is garbage; the shared part stays
                                  Append (Buf, " hbnf_arena_back(p->x, pa_" & Id & "_);");
@@ -9912,7 +9914,7 @@ package body HBNF_C is
             return N;
          end Leaves;
 
-         --  The fields the item sets, numbers apart (they are deferred).
+         --  The fields the item sets.
          procedure Fields_Of (Item : HBNF_IR.Node_Access; Done : in out String_Vectors.Vector) is
          begin
             if HBNF_IR.Op (Item) = "seq" then
@@ -9920,7 +9922,7 @@ package body HBNF_C is
                   declare
                      F : constant String := HBNF_IR.Word_After (S, "into");
                   begin
-                     if F /= "" and then not Is_Number (F) and then not Done.Contains (To_Unbounded_String (C_Field (F)))
+                     if F /= "" and then not Done.Contains (To_Unbounded_String (C_Field (F)))
                      then
                         Done.Append (To_Unbounded_String (C_Field (F)));
                      end if;
@@ -10017,10 +10019,15 @@ package body HBNF_C is
                            Append (Buf, " hbnf_reset (&cm_" & Id & "_);");
                         end if;
                         Fields_Of (Item.Kids (K), Done);
+                        --  Only what the part given up set: a number read before the fallback point stays.
                         for F of Done loop
-                           Append (Buf, " memset(&" & Acc & To_String (F) & ", 0, sizeof " & Acc & To_String (F) & ");");
+                           if Ada.Strings.Fixed.Index (Clears, "num_" & To_String (F) & " =") > 0 then
+                              Append (Buf, " num_" & To_String (F) & " = NULL;");
+                           else
+                              Append (Buf, " memset(&" & Acc & To_String (F) & ", 0, sizeof " & Acc & To_String (F) & ");");
+                           end if;
                         end loop;
-                        Append (Buf, Clears & ";" & (if Unwind then " hbnf_arena_back(p->x, pa_" & Id & "_);" else ""));
+                        Append (Buf, (if Unwind then " hbnf_arena_back(p->x, pa_" & Id & "_);" else ""));
                         Append (Buf, LF);
                      end;
                   else
