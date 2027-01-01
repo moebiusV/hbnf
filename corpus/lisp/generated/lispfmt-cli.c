@@ -1164,7 +1164,7 @@ static size_t scan_operand_1_1(const char *s, size_t pos, size_t len);
 /* Recursive rules entered in one pass over the input, so that a grammar whose search is exponential in the nesting fails instead of
    running for hours: this many, and 1024 more for each byte of input.  -DHBNF_MAX_STEPS=n changes the first figure; 0: no limit. */
 #ifndef HBNF_MAX_STEPS
-#define HBNF_MAX_STEPS (1u << 26)
+#define HBNF_MAX_STEPS (1u << 24)
 #endif
 
 typedef struct {

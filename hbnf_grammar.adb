@@ -11051,6 +11051,137 @@ package body HBNF_Grammar is
      (Rules : Rule_Vectors.Vector; Els : Element_Vectors.Vector; Depth : Natural;
       Parting : Boolean := False) return Boolean;
 
+   --  --lint: two alternatives that, after what they begin with in common (which is read once), can both begin by reading the same
+   --  rule, and that rule leads back to this one.  A failure of the first makes the second read it again, at every level of the
+   --  nesting: the time doubles with each level.
+   procedure Lint_Repeated_Prefix (Rules : Rule_Vectors.Vector; Look : HBNF_Lookahead.Analysis) is
+      N : constant Natural := Natural (Rules.Length);
+
+      type Rule_Set is array (1 .. N) of Boolean;
+      type Rule_Sets is array (1 .. N) of Rule_Set;
+      type Sets_Access is access Rule_Sets;
+
+      Refers : constant Sets_Access := new Rule_Sets'(others => [others => False]);   --  rule -> the rules it leads to
+      Starts : constant Sets_Access := new Rule_Sets'(others => [others => False]);   --  rule -> the rules it can begin by reading
+
+      function Index_Of (Name : Unbounded_String) return Natural is
+      begin
+         for J in 1 .. N loop
+            if Rules (J).Name = Name then
+               return J;
+            end if;
+         end loop;
+         return 0;
+      end Index_Of;
+
+      procedure Note_Refers (From : Positive; V : Element_Vectors.Vector) is
+      begin
+         for E of V loop
+            if E.Kind = Name and then Index_Of (E.Name) > 0 then
+               Refers (From) (Index_Of (E.Name)) := True;
+            elsif E.Kind = Group then
+               Note_Refers (From, E.Items);
+            end if;
+         end loop;
+      end Note_Refers;
+
+      --  Add to Set the rules that V (First .. Last) can begin by reading
+      procedure Note_Starts (V : Element_Vectors.Vector; First, Last : Natural; Set : in out Rule_Set) is
+      begin
+         for K in First .. Last loop
+            declare
+               E : constant Element_Access := V (K);
+            begin
+               if E.Kind = Name then
+                  declare
+                     J : constant Natural := Index_Of (E.Name);
+                  begin
+                     if J > 0 then
+                        Set (J) := True;
+                        for M in 1 .. N loop
+                           Set (M) := Set (M) or Starts (J) (M);
+                        end loop;
+                     end if;
+                  end;
+               elsif E.Kind = Group then
+                  for B of HBNF_Lookahead.Branches (E.Items) loop
+                     Note_Starts (E.Items, B.First, B.Last, Set);
+                  end loop;
+               end if;
+               exit when E.Kind /= Block and then not HBNF_Lookahead.El_Nullable (Rules, Look.Nullable, E);
+            end;
+         end loop;
+      end Note_Starts;
+
+      Changed : Boolean := True;
+   begin
+      for J in 1 .. N loop
+         Note_Refers (J, Rules (J).Pattern);
+      end loop;
+      for M in 1 .. N loop          --  Warshall: every rule a rule leads to
+         for J in 1 .. N loop
+            if Refers (J) (M) then
+               for K in 1 .. N loop
+                  Refers (J) (K) := Refers (J) (K) or Refers (M) (K);
+               end loop;
+            end if;
+         end loop;
+      end loop;
+      while Changed loop
+         Changed := False;
+         for J in 1 .. N loop
+            declare
+               Set : Rule_Set := Starts (J);
+            begin
+               for B of HBNF_Lookahead.Branches (Rules (J).Pattern) loop
+                  Note_Starts (Rules (J).Pattern, B.First, B.Last, Set);
+               end loop;
+               if Set /= Starts (J) then
+                  Starts (J) := Set;
+                  Changed := True;
+               end if;
+            end;
+         end loop;
+      end loop;
+
+      for J in 1 .. N loop
+         declare
+            V    : constant Element_Vectors.Vector := Rules (J).Pattern;
+            Brs  : constant HBNF_Lookahead.Bounds_Vectors.Vector := HBNF_Lookahead.Branches (V);
+            Nm   : constant String := To_String (Rules (J).Name);
+         begin
+            for A in 1 .. Natural (Brs.Length) loop
+               for B in A + 1 .. Natural (Brs.Length) loop
+                  declare
+                     I      : Natural := Brs (A).First;
+                     K      : Natural := Brs (B).First;
+                     SA, SB : Rule_Set := [others => False];
+                  begin
+                     while I <= Brs (A).Last and then K <= Brs (B).Last and then Same_Element (V (I), V (K)) loop
+                        I := I + 1;
+                        K := K + 1;
+                     end loop;
+                     Note_Starts (V, I, Brs (A).Last, SA);
+                     Note_Starts (V, K, Brs (B).Last, SB);
+                     for R in 1 .. N loop
+                        if SA (R) and then SB (R) and then Refers (R) (J) then
+                           declare
+                              Rn : constant String := To_String (Rules (R).Name);
+                           begin
+                              Lint (Nm & ":repeated-prefix", "`" & Nm & "`: alternatives" & A'Image & " and" & B'Image
+                                    & " can both begin by reading `" & Rn & "`, which leads back to `" & Nm
+                                    & "`; when the first fails it is read again, and nesting multiplies that");
+                           end;
+                           exit;
+                        end if;
+                     end loop;
+                  end;
+               end loop;
+            end loop;
+         end;
+      end loop;
+   end Lint_Repeated_Prefix;
+
    procedure Finish (Rules : in out Rule_Vectors.Vector) is
       use Ada.Characters.Handling;
 
@@ -12745,6 +12876,9 @@ package body HBNF_Grammar is
       Right_Recursion_To_Loops;
       Assign_Enum_Values (Rules);
       Look := new HBNF_Lookahead.Analysis'(HBNF_Lookahead.Analyze (Rules));
+      if Lint_On then
+         Lint_Repeated_Prefix (Rules, Look.all);
+      end if;
       declare
          Used  : constant Rule_Vectors.Vector := Reachable (Rules);
          Lower : Index_Maps.Map;

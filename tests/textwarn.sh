@@ -7,6 +7,8 @@ set -u
 cd "$(dirname "$0")/.."
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
+W=$(mktemp -d)
+trap 'rm -rf "$W"' EXIT
 for b in c rust zig ada; do
 	if "$CLI" tests/textwarn/lookahead.hbnf --backend=$b --package=Tw 2>&1 > /dev/null | grep -q 'lookahead'; then
 		echo "textwarn: FAIL ($b warns about a text rule with a lookahead, which it scans)"; exit 1
@@ -24,4 +26,9 @@ for b in c rust zig ada; do
 done
 "$CLI" tests/textwarn/flag.hbnf --backend=c 2> /dev/null | grep -q 'flag_rule_t' \
     || { echo "textwarn: FAIL (a rule named flag is not read as the grammar's own)"; exit 1; }
+# --lint names alternatives that read the same recursive rule again; a shared beginning that is factored is not one
+printf 'whitespace ws\nprefix none\ndoc = e\ne = "(" e "!" | "(" f "?" | int\nf = e\nws = *" "\n' > "$W/again.hbnf"
+printf 'whitespace ws\nprefix none\ndoc = e\ne = p "!" | p\np = "(" e ")" | int\nws = *" "\n' > "$W/once.hbnf"
+"$CLI" "$W/again.hbnf" --backend=c --lint 2>&1 > /dev/null | grep -q 'read again' || { echo "textwarn: FAIL (--lint says nothing of a rule read twice at every level)"; exit 1; }
+"$CLI" "$W/once.hbnf" --backend=c --lint 2>&1 > /dev/null | grep -q 'read again' && { echo "textwarn: FAIL (--lint warns of a shared beginning that is read once)"; exit 1; }
 echo "textwarn: OK"

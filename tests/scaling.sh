@@ -31,7 +31,7 @@ build() {
 	    return 0;
 	}
 	EOC
-	cc -O2 -std=gnu99 -D_XOPEN_SOURCE=700 "$W/p.c" -o "$W/p" $HBNF_RT 2> "$W/cc" || { echo "scaling: FAIL ($1: $(grep -m1 error "$W/cc" | cut -c1-160))"; return 1; }
+	cc -O1 -std=gnu99 -D_XOPEN_SOURCE=700 -I runtime "$W/p.c" -o "$W/p" $HBNF_RT 2> "$W/cc" || { echo "scaling: FAIL ($1: $(grep -m1 error "$W/cc" | cut -c1-160))"; return 1; }
 }
 
 rep() { i=0; r=; while [ $i -lt "$2" ]; do r=$r$1; i=$((i + 1)); done; printf '%s' "$r"; }
@@ -66,6 +66,51 @@ if build corpus/yaml/yaml-tape.hbnf yaml; then
 else
 	fail=1
 fi
+# every other corpus grammar with a construct that nests
+NL='
+'
+grammar() { build "$1" "$2" || { fail=1; return 1; }; }
+if grammar corpus/json/json.hbnf json; then
+	shape 'json arrays'                  OK     '' '['       '' ']' ''
+	shape 'json objects'                 OK     '' '{"k":'   '1' '}' ''
+	shape 'json unclosed arrays'         REJECT '' '['       '' '' ''
+fi
+if grammar corpus/toml/toml.hbnf toml; then
+	shape 'toml arrays'                  OK     'a = ' '['      ''  ']' "$NL"
+	shape 'toml inline tables'           OK     'a = ' '{k = '  '1' '}' "$NL"
+fi
+grammar corpus/xml/xml.hbnf document && shape 'xml elements'    OK '' '<a>' 'x' '</a>' ''
+grammar corpus/html/html.hbnf document && shape 'html elements' OK '<!DOCTYPE html><html><body>' '<div>' 'x' '</div>' '</body></html>'
+grammar corpus/sgml/sgml.hbnf document && shape 'sgml elements' OK '' '<a>' 'x' '</a>' ''
+grammar corpus/css/css.hbnf stylesheet && shape 'css functions' OK 'a{b:' 'f(' '1' ')' ';}'
+if grammar corpus/js/js.hbnf script; then
+	shape 'js arrays'                    OK     'x = ' '['      ''  ']' ';'
+	shape 'js parentheses'               OK     'x = ' '('      '1' ')' ';'
+	shape 'js object literals'           OK     'x = ' '{a: '   '1' '}' ';'
+	shape 'js blocks'                    OK     ''     '{'      ''  '}' ''
+fi
+# js.hbnf is exponential on unclosed parentheses (ROADMAP 3.5; the arrow and assignment forms begin alike): the step budget ends it
+if build corpus/js/js.hbnf script; then
+	printf 'x = %s1' "$(rep '(' 40)" > "$W/in"
+	got=$(timeout 60 "$W/p" "$W/in")
+	case $got in "REJECT "*) n=$((n + 1)) ;; *) echo "scaling: FAIL (js unclosed parentheses: wanted REJECT, got ${got:-no answer in 60 s})"; fail=1 ;; esac
+fi
+for c in c89 c99 c11 gnu99 pcc99; do
+	grammar corpus/c/$c.hbnf translation-unit || continue
+	shape "$c parentheses"           OK 'int x = ' '(' '1' ')' ";$NL"
+	shape "$c blocks"                OK 'void f(void) {' '{' ';' '}' "}$NL"
+	shape "$c unclosed parentheses"  REJECT 'int x = ' '(' '1' '' ''
+done
+if grammar corpus/c/c79.hbnf translation-unit; then
+	shape 'c79 parentheses'              OK     'int x '    '('  '1' ')' ";$NL"
+	shape 'c79 blocks'                   OK     'f() {'     '{'  ';' '}' "}$NL"
+fi
+grammar corpus/c/cpp.hbnf cpp && shape 'cpp conditionals'        OK '' "#if 1$NL" "${NL}x$NL" "#endif$NL" ''
+grammar corpus/graphql/graphql.hbnf document && shape 'graphql selections' OK 'query ' '{a ' '{b}' '}' ''
+grammar corpus/markdown/markdown.hbnf document && shape 'markdown quotes'  OK '' '> ' 'x' '' "$NL"
+grammar corpus/algol60/algol60.hbnf program && shape 'algol60 blocks'      OK "'BEGIN' " "'BEGIN' " 'x := 1' " 'END'" " 'END'"
+grammar corpus/posix/shell-native.hbnf program && shape 'shell subshells'  OK '' '( ' 'x' ' )' "$NL"
+
 # A grammar that is exponential by construction (`e` and `f` are the same rule, so each level is tried twice) is stopped by the step budget
 printf 'whitespace ws\nprefix none\ndoc = e\ne = "(" e "!" | "(" f "?" | int\nf = e\nws = *" "\n' > "$W/exp.hbnf"
 if build "$W/exp.hbnf" doc; then
