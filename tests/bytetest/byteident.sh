@@ -76,13 +76,14 @@ gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$here/byteident/getad
 gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$scratch/parse_y.c" -o "$scratch/parse_y.o"
 gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc -I "$repo/runtime" "$scratch/parse.c" -o "$scratch/parse.o"
 gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_conf.c" -o "$scratch/hbnf_conf.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_skalibs.c" -o "$scratch/hbnf_skalibs.o"
 
 echo "== linking =="
 wrap="-Wl,--wrap=getaddrinfo -Wl,--wrap=inet_pton"
 common="$scratch/config.o $scratch/log.o $scratch/shims.o \
         $scratch/dump.o $scratch/harness.o $scratch/gaiwrap.o"
 gcc -o "$scratch/ntpd_yy" "$scratch/parse_y.o" $common -lm $wrap
-gcc -o "$scratch/ntpd_hbnf" "$scratch/parse.o" "$scratch/hbnf_conf.o" $common -lm $wrap
+gcc -o "$scratch/ntpd_hbnf" "$scratch/parse.o" "$scratch/hbnf_conf.o" "$scratch/hbnf_skalibs.o" $common -lm $wrap
 
 echo "== comparing =="
 fail=0; n=0

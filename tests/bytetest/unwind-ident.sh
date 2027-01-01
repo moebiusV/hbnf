@@ -80,12 +80,13 @@ gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc -include stdlib.h -inc
 	"$scratch/parse_y.c" -o "$scratch/parse_y.o"
 gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc -I "$scratch" -I "$repo/runtime" "$scratch/parse.c" -o "$scratch/parse.o"
 gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_conf.c" -o "$scratch/hbnf_conf.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_skalibs.c" -o "$scratch/hbnf_skalibs.o"
 
 echo "== linking =="
 wrap="-Wl,--wrap=getaddrinfo -Wl,--wrap=inet_pton"
 common="$scratch/log.o $scratch/harness.o $scratch/shims.o $scratch/gaiwrap.o"
 gcc -o "$scratch/unwind_yy" "$scratch/parse_y.o" $common $wrap
-gcc -o "$scratch/unwind_hbnf" "$scratch/parse.o" "$scratch/hbnf_conf.o" $common $wrap
+gcc -o "$scratch/unwind_hbnf" "$scratch/parse.o" "$scratch/hbnf_conf.o" "$scratch/hbnf_skalibs.o" $common $wrap
 
 echo "== comparing =="
 fail=0; n=0

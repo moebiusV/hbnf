@@ -58,6 +58,7 @@ for f in imsg imsg-buffer; do
 done
 gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc -I "$repo/runtime" "$scratch/parse.c" -o "$scratch/parse.o"
 gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_conf.c" -o "$scratch/hbnf_conf.o"
+gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c -I "$repo/runtime" "$repo/runtime/hbnf_skalibs.c" -o "$scratch/hbnf_skalibs.o"
 gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$here/ntpd-shims.c" -o "$scratch/shims.o"
 # glibc fills sockaddrs in its own layout (no sin_len, AF_INET6 = 10); the
 # wrappers rewrite them into OpenBSD's, as byteident.sh does, so host() and
@@ -68,13 +69,13 @@ gcc -Wall -Werror -Wno-unused-function -std=gnu11 -c $inc "$here/byteident/getad
 echo "== what the rest of ntpd needs from its parser =="
 # Link everything but the parser: what is left undefined is what parse.y
 # gives the rest of the daemon, so the generated parser must define it.
-need=$(gcc -o /dev/null $(ls "$scratch"/*.o | grep -v '/parse\.o$\|/hbnf_conf\.o$') -lm \
+need=$(gcc -o /dev/null $(ls "$scratch"/*.o | grep -v '/parse\.o$\|/hbnf_conf\.o$\|/hbnf_skalibs\.o$') -lm \
 	-Wl,--wrap=getaddrinfo -Wl,--wrap=inet_pton 2>&1 \
 	| sed -n "s/.*undefined reference to \`\([^']*\)'.*/\1/p" | sort -u)
 [ -n "$need" ] || { echo "ntpd-proof: nothing left undefined without the parser?" >&2; exit 1; }
 miss=0
 for sym in $need; do
-	if nm -g --defined-only "$scratch/parse.o" "$scratch/hbnf_conf.o" | grep -q " $sym\$"; then
+	if nm -g --defined-only "$scratch/parse.o" "$scratch/hbnf_conf.o" "$scratch/hbnf_skalibs.o" | grep -q " $sym\$"; then
 		echo "  $sym: defined by the generated parser or its runtime"
 	else
 		echo "  $sym: MISSING from the generated parser and its runtime"; miss=1

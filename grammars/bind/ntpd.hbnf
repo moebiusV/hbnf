@@ -36,11 +36,11 @@ action entry {
         serveropts_t *so;
         TAILQ_FOREACH(so, &n->serveropts, _link) {
             if (so->serveropt.kind == SERVEROPT_WEIGHT) {
-                if (so->serveropt.int_ < 1 || so->serveropt.int_ > 10) {
-                    bind_error("weight must be between 1 and 10");
+                if (so->serveropt.hyper_int < 1 || so->serveropt.hyper_int > 10) {
+                    bind_error(hbnf_x, "weight must be between 1 and 10");
                     return;
                 }
-                weight = so->serveropt.int_;
+                weight = so->serveropt.hyper_int;
             } else
                 trusted = 1;
         }
@@ -52,15 +52,15 @@ action entry {
         listenopts_t *lo;
         int rtable = 0;
         TAILQ_FOREACH(lo, &n->listenopts, _link) {
-            if (lo->rtable.int_ < 0 || lo->rtable.int_ > RT_TABLEID_MAX) {
-                bind_error("rtable must be between 1 and RT_TABLEID_MAX");
+            if (lo->rtable.hyper_int < 0 || lo->rtable.hyper_int > RT_TABLEID_MAX) {
+                bind_error(hbnf_x, "rtable must be between 1 and RT_TABLEID_MAX");
                 return;
             }
-            rtable = (int)lo->rtable.int_;
+            rtable = (int)lo->rtable.hyper_int;
         }
         host(n->address, &h);
         if (h == NULL && (host_dns(n->address, 0, &h) == -1 || !h)) {
-            bind_error("could not resolve \"%s\"", n->address);
+            bind_error(hbnf_x, "could not resolve \"%s\"", n->address);
             return;
         }
         for (; h != NULL; h = next) {
@@ -90,7 +90,7 @@ action entry {
             memcpy(&query_addr6, &sin6, sin6.sin6_len);
         else {
             /* parse.y's message, trailing newline included */
-            bind_error("invalid IPv4 or IPv6 address: %s\n", n->address);
+            bind_error(hbnf_x, "invalid IPv4 or IPv6 address: %s\n", n->address);
             return;
         }
         break;
@@ -103,7 +103,7 @@ action entry {
                 next = h->next;
                 if (h->ss.ss_family != AF_INET &&
                     h->ss.ss_family != AF_INET6) {
-                    bind_error("IPv4 or IPv6 address or hostname expected");
+                    bind_error(hbnf_x, "IPv4 or IPv6 address or hostname expected");
                     free(h);
                     return;
                 }
@@ -134,7 +134,7 @@ action entry {
         for (; h != NULL; h = next) {
             next = h->next;
             if (h->ss.ss_family != AF_INET && h->ss.ss_family != AF_INET6) {
-                bind_error("IPv4 or IPv6 address or hostname expected");
+                bind_error(hbnf_x, "IPv4 or IPv6 address or hostname expected");
                 free(h);
                 free(p);
                 return;
@@ -181,7 +181,7 @@ action entry {
                 next = h->next;
                 if (h->ss.ss_family != AF_INET &&
                     h->ss.ss_family != AF_INET6) {
-                    bind_error("IPv4 or IPv6 address or hostname expected");
+                    bind_error(hbnf_x, "IPv4 or IPv6 address or hostname expected");
                     free(h);
                     free(name);
                     free(path);
@@ -223,7 +223,7 @@ action entry {
             }
             if (inet_pton(AF_INET, sl->address, &ina) != 1 &&
                 inet_pton(AF_INET6, sl->address, &in6a) != 1) {
-                bind_error("url can only be followed by IP addresses");
+                bind_error(hbnf_x, "url can only be followed by IP addresses");
                 return;
             }
         }
@@ -261,7 +261,7 @@ action entry {
         *tail = NULL;
         for (h = p->addr; h != NULL; h = h->next)
             if (h->ss.ss_family != AF_INET && h->ss.ss_family != AF_INET6) {
-                bind_error("IPv4 or IPv6 address or hostname expected");
+                bind_error(hbnf_x, "IPv4 or IPv6 address or hostname expected");
                 free(name);
                 free(path);
                 return;
@@ -282,11 +282,11 @@ action entry {
         const char *refid = NULL;
         int strusted = 0;
         TAILQ_FOREACH(so, &n->sensoropts, _link) {
-            long long v = so->sensoropt.int_;
+            long long v = so->sensoropt.hyper_int;
             switch (so->sensoropt.kind) {
             case SENSOROPT_CORRECTION:
                 if (v < -127000000 || v > 127000000) {
-                    bind_error("correction must be between "
+                    bind_error(hbnf_x, "correction must be between "
                         "-127000000 and 127000000 microseconds");
                     return;
                 }
@@ -295,7 +295,7 @@ action entry {
             case SENSOROPT_REFID: {
                 size_t l = strlen(so->sensoropt.string);
                 if (l < 1 || l > 4) {
-                    bind_error("refid must be 1 to 4 characters");
+                    bind_error(hbnf_x, "refid must be 1 to 4 characters");
                     return;
                 }
                 refid = so->sensoropt.string;
@@ -303,14 +303,14 @@ action entry {
             }
             case SENSOROPT_STRATUM:
                 if (v < 1 || v > 15) {
-                    bind_error("stratum must be between 1 and 15");
+                    bind_error(hbnf_x, "stratum must be between 1 and 15");
                     return;
                 }
                 stratum = v;
                 break;
             case SENSOROPT_WEIGHT:
                 if (v < 1 || v > 10) {
-                    bind_error("weight must be between 1 and 10");
+                    bind_error(hbnf_x, "weight must be between 1 and 10");
                     return;
                 }
                 sweight = v;

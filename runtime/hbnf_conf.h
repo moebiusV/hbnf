@@ -69,13 +69,13 @@ static int hbnf_conf_run(const char *filename) {
         conf_error(0, "cannot open file");
         return -1;
     }
-    bind_report = hbnf_conf_report;
+    hbnf_def.bind_report = hbnf_conf_report;
     hbnf_report = hbnf_conf_report;
     hbnf_src_file(&src, f);
     ok = hbnf_stmts(&src, NULL, err, sizeof err, &line, &col);
     hbnf_src_done(&src);
     hbnf_report = NULL;
-    bind_report = NULL;
+    hbnf_def.bind_report = NULL;
     fclose(f);
     return ok ? 0 : -1;
 }

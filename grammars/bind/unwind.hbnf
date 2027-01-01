@@ -82,18 +82,18 @@ static int pref_started, pref_failed, fwd_failed;
 /* In the epilogue: they read the generated tree types. */
 struct prefopt_s;
 static enum uw_resolver_type uw_type(const struct prefopt_s *);
-static void uw_pref(const struct prefopt_s *);
+static void uw_pref(hbnf_ctx *, const struct prefopt_s *);
 }
 
 include "../obconf_unwind.hbnf"
 
 action prefopts {
-    uw_pref(&n->prefopt);
+    uw_pref(hbnf_x, &n->prefopt);
 }
 
 action preference {
     if (TAILQ_EMPTY(&n->prefopts))
-        uw_pref(&n->prefopt);
+        uw_pref(hbnf_x, n->prefopt);
     pref_started = pref_failed = 0;
 }
 
@@ -106,37 +106,37 @@ action forwarderopt {
         return;
     fwd_failed = 1;
     if ((ss = host_ip(n->address)) == NULL) {
-        bind_error("%s is not an ip-address", n->address);
+        bind_error(hbnf_x, "%s is not an ip-address", n->address);
         return;
     }
     free(ss);
     if ((uw_fwd = calloc(1, sizeof(*uw_fwd))) == NULL)
         err(1, NULL);
-    if (n->int_ < 0 || n->int_ > (int)USHRT_MAX) {
-        bind_error("invalid port: %lld", n->int_);
+    if (n->hyper_int < 0 || n->hyper_int > (int)USHRT_MAX) {
+        bind_error(hbnf_x, "invalid port: %lld", n->hyper_int);
         free(uw_fwd);
         return;
     }
-    if (n->int_ == 0)
+    if (n->hyper_int == 0)
         uw_fwd->port = n->dot != NULL ? 853 : 53;
     else
-        uw_fwd->port = n->int_;
+        uw_fwd->port = n->hyper_int;
     if (n->string != NULL && n->dot == NULL) {
-        bind_error("authentication name can only be used with DoT");
+        bind_error(hbnf_x, "authentication name can only be used with DoT");
         free(uw_fwd);
         return;
     }
     if (strlcpy(uw_fwd->ip, n->address, sizeof(uw_fwd->ip))
         >= sizeof(uw_fwd->ip)) {
         free(uw_fwd);
-        bind_error("forwarder %s too long", n->address);
+        bind_error(hbnf_x, "forwarder %s too long", n->address);
         return;
     }
     if (n->dot != NULL && n->string != NULL) {
         if (strlcpy(uw_fwd->auth_name, n->string,
             sizeof(uw_fwd->auth_name)) >= sizeof(uw_fwd->auth_name)) {
             free(uw_fwd);
-            bind_error("authentication name %s too long", n->string);
+            bind_error(hbnf_x, "authentication name %s too long", n->string);
             return;
         }
     }
@@ -155,7 +155,7 @@ action forwarder {
 ; parse.y's block_list: BLOCK LIST STRING log.
 action block_list {
     if (conf->blocklist_file != NULL) {
-        bind_error("block list already configured");
+        bind_error(hbnf_x, "block list already configured");
         return;
     }
     conf->blocklist_file = strdup(n->string);
@@ -181,13 +181,13 @@ action force {
             err(1, NULL);
         if (strlcpy(e->domain, d->string, sizeof(e->domain)) >=
             sizeof(e->domain)) {
-            bind_error("force %s too long", d->string);
+            bind_error(hbnf_x, "force %s too long", d->string);
             return;
         }
         if (len == 0 || e->domain[len - 1] != '.') {
             if (strlcat(e->domain, ".", sizeof(e->domain)) >=
                 sizeof(e->domain)) {
-                bind_error("force %s too long", d->string);
+                bind_error(hbnf_x, "force %s too long", d->string);
                 return;
             }
         }
@@ -203,7 +203,7 @@ action force {
         conf->enabled_resolvers[t] = 1;
         RB_REMOVE(force_tree, &list, e);
         if (RB_INSERT(force_tree, &conf->force, e)) {
-            bind_error("%s already in a force list", e->domain);
+            bind_error(hbnf_x, "%s already in a force list", e->domain);
             error = 1;
         }
     }
@@ -246,7 +246,7 @@ uw_type(const struct prefopt_s *p)
 /* parse.y's prefoptsl: one preference, after the PREFERENCE mid-rule
    action has emptied the list. */
 static void
-uw_pref(const struct prefopt_s *p)
+uw_pref(hbnf_ctx *hbnf_x, const struct prefopt_s *p)
 {
 	enum uw_resolver_type t = uw_type(p);
 	int i;
@@ -261,13 +261,13 @@ uw_pref(const struct prefopt_s *p)
 		return;
 	for (i = 0; i < conf->res_pref.len; i++)
 		if (conf->res_pref.types[i] == t) {
-			bind_error("%s is already in the preference list",
+			bind_error(hbnf_x, "%s is already in the preference list",
 			    uw_resolver_type_str[t]);
 			pref_failed = 1;
 			return;
 		}
 	if (conf->res_pref.len >= UW_RES_NONE) {
-		bind_error("preference list too long");
+		bind_error(hbnf_x, "preference list too long");
 		pref_failed = 1;
 		return;
 	}

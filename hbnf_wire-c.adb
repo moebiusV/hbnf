@@ -888,6 +888,9 @@ package body HBNF_Wire.C is
       Has_Actions : constant Boolean :=
         (for some R of G.Rules => R.Action /= Null_Unbounded_String);
 
+      --  A walk the text parser calls is given its context.
+      Walk_Arg : constant String := (if Hosted then "hbnf_x, " else "");
+
       procedure Gen_Walk_Alts
         (Alts : Seq_Vectors.Vector; Lv : String; Ind : Natural);
 
@@ -900,12 +903,12 @@ package body HBNF_Wire.C is
                case It.Kind is
                   when S_Ref =>
                      if Is_Record (To_String (It.Ref)) then
-                        L (Ind, "walk_" & To_String (It.Ref) & " (&" & Lw & ");");
+                        L (Ind, "walk_" & To_String (It.Ref) & " (" & Walk_Arg & "&" & Lw & ");");
                      end if;
                   when S_Array =>
                      if Is_Record (To_String (It.Ref)) then
                         L (Ind, "for (size_t i_ = 0; i_ < " & Lw
-                           & ".n; i_++) walk_" & To_String (It.Ref) & " (&"
+                           & ".n; i_++) walk_" & To_String (It.Ref) & " (" & Walk_Arg & "&"
                            & Lw & ".items[i_]);");
                      end if;
                   when S_Choice =>
@@ -1422,7 +1425,7 @@ package body HBNF_Wire.C is
          --  the walk of each bit rule it holds.
          for R of G.Rules loop
             if not Is_Value_Set (R) then
-               L (0, "static void walk_" & To_String (R.Name) & " ("
+               L (0, "static void walk_" & To_String (R.Name) & " (hbnf_ctx *, "
                   & Type_Of (To_String (R.Name)) & " *n);");
             end if;
          end loop;
@@ -1621,7 +1624,7 @@ package body HBNF_Wire.C is
          if Hosted then
             --  A failure is the text parser's own: the walk carries on and the
             --  parse fails once it ends, with this as the message.
-            L (0, "#define HBNF_FAIL(msg) bind_error (""%s"", (msg))");
+            L (0, "#define HBNF_FAIL(msg) bind_error (hbnf_x, ""%s"", (msg))");
             L (0, "/* The warnings the actions of the bit rules gave: n of them, i from 0. */");
             L (0, "__attribute__((unused)) static unsigned hbnf_warnings (void)"
                & " { return bnf_act_nwarn; }");
@@ -1646,22 +1649,24 @@ package body HBNF_Wire.C is
                begin
                   if R.Action /= Null_Unbounded_String then
                      L (0, "static void action_" & Nm & " ("
+                        & (if Hosted then "hbnf_ctx *hbnf_x, " else "")
                         & Type_Of (Nm) & " *n) {");
-                     L (1, "(void)n;");
+                     L (1, "(void)n;" & (if Hosted then " (void)hbnf_x;" else ""));
                      Put (To_String (R.Action));
                      L (0, "");
                      L (0, "}");
                   end if;
-                  L (0, "static void walk_" & Nm & " (" & Type_Of (Nm)
+                  L (0, "static void walk_" & Nm & " ("
+                     & (if Hosted then "hbnf_ctx *hbnf_x, " else "") & Type_Of (Nm)
                      & " *n) {");
-                  L (1, "(void)n;");
+                  L (1, "(void)n;" & (if Hosted then " (void)hbnf_x;" else ""));
                   if Natural (R.Alts.Length) = 1 then
                      Gen_Walk_Seq (R.Alts.First_Element.all, "n->", 1);
                   else
                      Gen_Walk_Alts (R.Alts, "n->", 1);
                   end if;
                   if R.Action /= Null_Unbounded_String then
-                     L (1, "action_" & Nm & " (n);");
+                     L (1, "action_" & Nm & " (" & Walk_Arg & "n);");
                   end if;
                   L (0, "}");
                end;

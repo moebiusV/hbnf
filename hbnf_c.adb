@@ -3024,14 +3024,14 @@ package body HBNF_C is
             case Ref_Kind (Name) is
                when Struct | List =>
                   Append (Buf, Ind & "bind_"
-                    & C_Name (Alias_Target (Rules, Name)) & "(" & Ref & ");");
+                    & C_Name (Alias_Target (Rules, Name)) & "(hbnf_x, " & Ref & ");");
                   Append (Buf, LF);
                when others =>
                   --  A bit rule's record is a field of its own: its actions
                   --  (the readers are in the wire emitter's code) run here.
                   if HBNF_Grammar.Is_Wire_Rule (Alias_Target (Rules, Name)) then
                      Append (Buf, Ind & "walk_"
-                       & C_Name (Alias_Target (Rules, Name)) & "(&n->" & F
+                       & C_Name (Alias_Target (Rules, Name)) & "(hbnf_x, &n->" & F
                        & ");");
                      Append (Buf, LF);
                   end if;
@@ -3060,7 +3060,7 @@ package body HBNF_C is
             Act  : constant String := To_String (Rules (Idx).Action_Code);
          begin
             if Info.Kind = Struct then
-               Append (Buf, "static void bind_" & CN & "(" & TN & " *n) {");
+               Append (Buf, "static void bind_" & CN & "(hbnf_ctx *hbnf_x, " & TN & " *n) {" & LF & "    (void)hbnf_x;");
                Append (Buf, LF);
                if Act /= "" then
                   --  A struct is embedded in its parent whether or not the
@@ -3076,14 +3076,14 @@ package body HBNF_C is
                   Recurse (Idx, To_String (M.Name), Buf, "    ");
                end loop;
                if Act /= "" then
-                  Append (Buf, "    bind_line = n->_line;");
+                  Append (Buf, "    hbnf_x->bind_line = n->_line;");
                   Append (Buf, LF);
                   Append (Buf, "    " & Act);
                   Append (Buf, LF);
                end if;
             else
-               Append (Buf, "static void bind_" & CN & "(struct " & Pfx & CN
-                 & "_list *head) {");
+               Append (Buf, "static void bind_" & CN & "(hbnf_ctx *hbnf_x, struct " & Pfx & CN
+                 & "_list *head) {" & LF & "    (void)hbnf_x;");
                Append (Buf, LF);
                Append (Buf, "    " & TN & " *n;");
                Append (Buf, LF);
@@ -3091,7 +3091,7 @@ package body HBNF_C is
                Append (Buf, LF);
                Recurse_Elem (Idx, Info, Buf, "        ");
                if Act /= "" then
-                  Append (Buf, "        bind_line = n->_line;");
+                  Append (Buf, "        hbnf_x->bind_line = n->_line;");
                   Append (Buf, LF);
                   Append (Buf, "        " & Act);
                   Append (Buf, LF);
@@ -3107,30 +3107,27 @@ package body HBNF_C is
          Append (Buf, "/* ---- bind (run action jets bottom-up, children first) ---- */");
          Append (Buf, LF);
          Append (Buf,
-           "/* An action reports a semantic error with bind_error(""fmt"", ...)," & LF &
+           "/* An action reports a semantic error with bind_error(hbnf_x, ""fmt"", ...)," & LF &
            "   as a parse.y action calls yyerror: the walk carries on, and the" & LF &
            "   parse fails once it ends.  The message is tagged with the line the" & LF &
-           "   action's node starts on.  bind_report, when set, sees every error" & LF &
+           "   action's node starts on.  The context's bind_report, when set, sees every error" & LF &
            "   (a config grammar's epilogue points it at conf_error); otherwise the first" & LF &
            "   becomes the parse error. */" & LF &
            "#include <stdarg.h>" & LF &
            "#include <stdio.h>" & LF &
-           "static size_t bind_errors, bind_line, bind_err_line;" & LF &
-           "static char bind_err_msg[512];" & LF &
-           "static void (*bind_report)(size_t line, const char *msg);" & LF &
-           "static void bind_error(const char *fmt, ...)" & LF &
-           "    __attribute__((format(printf, 1, 2), unused));" & LF &
-           "static void bind_error(const char *fmt, ...) {" & LF &
+           "static void bind_error(hbnf_ctx *x, const char *fmt, ...)" & LF &
+           "    __attribute__((format(printf, 2, 3), unused));" & LF &
+           "static void bind_error(hbnf_ctx *x, const char *fmt, ...) {" & LF &
            "    char msg[512];" & LF &
            "    va_list ap;" & LF &
            "    va_start(ap, fmt);" & LF &
            "    vsnprintf(msg, sizeof msg, fmt, ap);" & LF &
            "    va_end(ap);" & LF &
-           "    if (bind_errors++ == 0) {" & LF &
-           "        bind_err_line = bind_line;" & LF &
-           "        snprintf(bind_err_msg, sizeof bind_err_msg, ""%s"", msg);" & LF &
+           "    if (x->bind_errors++ == 0) {" & LF &
+           "        x->bind_err_line = x->bind_line;" & LF &
+           "        snprintf(x->bind_err_msg, sizeof x->bind_err_msg, ""%s"", msg);" & LF &
            "    }" & LF &
-           "    if (bind_report) bind_report(bind_line, msg);" & LF &
+           "    if (x->bind_report) x->bind_report(x->bind_line, msg);" & LF &
            "}" & LF & LF);
          for I in 1 .. N loop
             if Infos (I).Kind = Struct or else Infos (I).Kind = List then
@@ -3140,10 +3137,10 @@ package body HBNF_C is
                     C_Type_Name (To_String (Rules (I).Name));
                begin
                   if Infos (I).Kind = List then
-                     Append (Buf, "static void bind_" & CN & "(struct " & Pfx
+                     Append (Buf, "static void bind_" & CN & "(hbnf_ctx *hbnf_x, struct " & Pfx
                        & CN & "_list *head);");
                   else
-                     Append (Buf, "static void bind_" & CN & "(" & TN & " *n);");
+                     Append (Buf, "static void bind_" & CN & "(hbnf_ctx *hbnf_x, " & TN & " *n);");
                   end if;
                   Append (Buf, LF);
                end;
@@ -4622,6 +4619,7 @@ package body HBNF_C is
 
       Append (Res, "/* generated by hbnf -- do not edit */");
       Append (Res, LF);
+      Append (Res, "typedef struct hbnf_ctx hbnf_ctx;   /* the parser's context: the grammar's own code may name it */" & LF);
       if Preamble ("C") /= "" then
          Append (Res, Preamble ("C"));
          Append (Res, LF);
@@ -4699,7 +4697,7 @@ package body HBNF_C is
       end if;
       Append (Res, "/* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use" & LF
         & "   hbnf_def, which each thread has its own of. */" & LF
-        & "typedef struct hbnf_ctx {" & LF
+        & "struct hbnf_ctx {" & LF
         & "    hbnf_chunk *arena, *spare;" & LF
         & "    size_t arena_hint;   /* the bytes the first chunk should hold, from the input's length; 0: none */" & LF
         & "    size_t line_base;    /* the line the text being parsed starts on: 1, or a statement's first line */" & LF
@@ -4714,9 +4712,14 @@ package body HBNF_C is
                 & "    size_t no_rule_at, no_rule_len;   /* where none matched, +1 */" & LF
            else "")
         & (if HBNF_Grammar.Uses_Switch then "    hbnf_ev_t *ev;  size_t cev;   /* the switches in force */" & LF else "")
+        & (if Has_Action
+           then "    size_t bind_errors, bind_line, bind_err_line;   /* what actions reported (bind_error) */" & LF
+                & "    char bind_err_msg[512];" & LF
+                & "    void (*bind_report)(size_t line, const char *msg);" & LF
+           else "")
         & (if Memo_On then "    hbnf_memo_t *memo;  unsigned memo_gen;   /* the failures of this pass (hbnf_memo_start) */" & LF else "")
         & (if Forks_On then "    size_t fork_start, fork_used;   /* the alternative to try, and the one that matched */" & LF else "")
-        & "} hbnf_ctx;" & LF
+        & "};" & LF
         & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };");
       Append (Res, LF);
       Append (Res, "/* A chunk past the first is 1 MiB and doubles up to 8 MiB.  On Linux those are mapped, not");
@@ -10976,7 +10979,7 @@ package body HBNF_C is
          Line ("/* A bind failure an action jet has already reported. */");
          if Has_Action then
             Line ("static int hbnf_bind_reported(void) {"
-                  & " return bind_errors && bind_report; }");
+                  & " return hbnf_def.bind_errors && hbnf_def.bind_report; }");
          else
             Line ("static int hbnf_bind_reported(void) { return 0; }");
          end if;
@@ -12484,7 +12487,7 @@ package body HBNF_C is
                           then (if Valued then "    HBNF_STACK_GUARD(p);" & LF
                                 else "    if (p->quiet) HBNF_STACK_GUARD(p);" & LF)
                                --  in the body: the first pass calls it without the wrapper
-                               & "    if (HBNF_MAX_STEPS && ++p->steps > hbnf_step_budget(p->len)) {"
+                               & "    if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) {"
                                & " fail(p, ""a parse within the step limit"", 0, p->text + p->pos, p->pos < p->len ? 1 : 0);"
                                & " return false; }" & LF
                           else ""));
@@ -12728,20 +12731,20 @@ package body HBNF_C is
          if (Analyze (Rules, 1).Kind in Struct | List
              or else Wire_Alias_Root /= "") and then Has_Action
          then
-            Append (Res, "    bind_errors = 0; bind_line = 0; bind_err_line = 0;"
-              & " bind_err_msg[0] = '\0';"
+            Append (Res, "    p.x->bind_errors = 0; p.x->bind_line = 0; p.x->bind_err_line = 0;"
+              & " p.x->bind_err_msg[0] = '\0';"
               & (if Hosted_Actions then " bnf_act_nwarn = 0;" else ""));
             Append (Res, LF);
             Append (Res, (if Wire_Alias_Root /= ""
                           then "    walk_" & Wire_Alias_Root
                           else "    bind_" & C_Name (To_String (Rules (1).Name)))
-              & "(out);");
+              & "(p.x, out);");
             Append (Res, LF);
-            Append (Res, "    if (bind_errors) {");
+            Append (Res, "    if (p.x->bind_errors) {");
             Append (Res, LF);
-            Append (Res, "        snprintf(err, errlen, ""%s"", bind_err_msg);");
+            Append (Res, "        snprintf(err, errlen, ""%s"", p.x->bind_err_msg);");
             Append (Res, LF);
-            Append (Res, "        *err_line = bind_err_line; *err_col = 0;");
+            Append (Res, "        *err_line = p.x->bind_err_line; *err_col = 0;");
             Append (Res, LF);
             Append (Res, "        return false;");
             Append (Res, LF);
@@ -12804,7 +12807,7 @@ package body HBNF_C is
               & "    }" & LF);
          end if;
          --  the step budget ran out: that, and not the failure that reached farthest, is what to say
-         Append (Res, "    if (HBNF_MAX_STEPS && p.steps > hbnf_step_budget(p.len)) {" & LF
+         Append (Res, "    if (HBNF_MAX_STEPS != 0 && p.steps > hbnf_step_budget(p.len)) {" & LF
            & "        snprintf(err, errlen, ""the parse takes more steps than the limit (HBNF_MAX_STEPS)"");" & LF
            & "        *err_line = p.err_line; *err_col = p.err_col;" & LF
            & "        return false;" & LF
