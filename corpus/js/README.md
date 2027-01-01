@@ -153,7 +153,7 @@ The C backend, `-O2`, one core (pinned to core 5), best of five, the parse only:
 
 ## In an island
 
-Section 27 of CONTEXTS.md: this grammar is to be an island in HTML, `include "../js/js.hbnf" as js` and `js.script` after
+This grammar is to be an island in HTML, `include "../js/js.hbnf" as js` and `js.script` after
 `<script>`.  The rule is `script`; for an attribute value (`onclick="..."`) it is `function-body` (a rule of its own, so
 `--root=function-body` generates it and a host calls `js.function-body`).  Nothing in the grammar refers to a host, and its
 `ws` is the rule `ws` of the tokens file.  It cannot be included today: `include ... as js` gives
@@ -162,13 +162,13 @@ Section 27 of CONTEXTS.md: this grammar is to be an island in HTML, `include "..
 hbnf: rule `no-expression-start` is not defined in grammar `js` (it is used by `js--statement(R in "fn" | "top")`) ...
 ```
 
-the island limit of CONTEXTS.md 26.27 (a lookahead on a guest rule), and the next one would be the guest's own `ws` rule (the
+the island limit (a lookahead on a guest rule), and the next one would be the guest's own `ws` rule (the
 white space of a scope is the host's or none).  What the host must also do: HTML ends a script at the first `</script`, which
 no JavaScript token may hold and which JavaScript does not know; and `<!--` in a script (Annex B) is a comment to JavaScript.
 
 ## Findings: what the notation or the generator could not do
 
-Found while writing this grammar; none is fixed, and none is in CONTEXTS.md 26 (items 27 to 33 there are the HTML grammar's).
+Found while writing this grammar; none is fixed, (items 27 to 33 are the HTML grammar's).
 Each has the smallest grammar that shows it.
 
 1. **A lookahead is evaluated after the blanks are skipped**; only `bol` and `eol` see where the previous element ended.  So a
@@ -202,7 +202,7 @@ Each has the smallest grammar that shows it.
    `f(function () { f(function () { ... x }) })` with a line end after each `)` and no `;`, 5 deep, takes minutes.  C reads both
    16 and 22 deep in a millisecond.  The tests keep the nesting at 4 or less.
 8. **`!` and `&` take no code point**: `program = "a" !0x7B "b"` is refused ("looks at a literal, a rule or alternatives of those");
-   a rule (`lbrace = 0x7B`) is needed (CONTEXTS.md 26.1 makes `'c'` a literal).
+   a rule (`lbrace = 0x7B`) is needed (because `'c'` is a character literal).
 9. **No way to say "this token takes the blanks of its line"** once: every token that can end a statement says `*inl` itself
    (`bare(K)`, `nolt(K)`, `rpar`, `rbrk`, `rbrace`, `incr`, `identifier`, `number`, `string` ...), a dozen rules that a notation
    for the position after a token would not need.

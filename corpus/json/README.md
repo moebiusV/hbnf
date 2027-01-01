@@ -56,6 +56,5 @@ JSON; override with `-DHBNF_MAX_DEPTH=n`) and reports "shallower nesting" as an 
 a document of 50,000 `[` ran the stack out and the parser died of a segmentation fault, which a program
 reading JSON off a network cannot afford.
 
-Not done: decoding `\uXXXX` (and surrogate pairs) into code points is the UTF-16 step of
-`CHARLAYER.md`, which is not built; the parser reads a `\u` followed by four hex digits as
+Not done: decoding `\uXXXX` (and surrogate pairs) into code points is not built; the parser reads a `\u` followed by four hex digits as
 the text it is, which is all RFC 8259's grammar asks.

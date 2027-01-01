@@ -85,11 +85,11 @@ itself advises that conditional assignment be used "whenever possible".
 | **Output** | assembly for an interpreter | object code through typed objects | none (strings) | a typed tree; round-trip printing; values and flat tapes written as the parse proceeds (`%emit`, `layout tape`); the rewrite rules `->`, `->>`, `=>` and `=>>` (a grammar that writes its output: COBOL `COPY`, the C preprocessor) |
 | **Fresh names** | `*1`, `*2` per run of an equation | `LOCAL R IN "..."`: a unique name per use | n/a | none yet |
 | **Grammar grows** | edit the compiler's own source | syntax statements inside the program | patterns built at run time | `include`, `dialect`, `%grammar "file"` |
-| **Self-hosting** | yes | yes | no | not yet (`hbnf_schema.hbnf` is a grammar for config files, not for HyperBNF's own notation); decided 2026-11-14 that the language back ends become hbnf rewrite grammars compiled by hbnf itself (`LANGUAGES.md`, R708 to R712; partly built, for Rust); decided the same day that the Ada reader also becomes an hbnf grammar plus an epilogue (R722), so hbnf describes its own notation, with one reader per BNF variant: ebnf, abnf, ybnf, hbnf and others (R723, R724); not built |
+| **Self-hosting** | yes | yes | no | not yet (`hbnf_schema.hbnf` is a grammar for config files, not for HyperBNF's own notation); decided 2026-11-14 that the language back ends become hbnf rewrite grammars compiled by hbnf itself (R708 to R712; partly built, for Rust); decided the same day that the Ada reader also becomes an hbnf grammar plus an epilogue (R722), so hbnf describes its own notation, with one reader per BNF variant: ebnf, abnf, ybnf, hbnf and others (R723, R724); not built |
 
 ## Your hunch about `%scan` and `%action`: yes, and the names are precedent
 
-The three levels hbnf already distinguishes (decision 8 in `RFCPLAN.md`) each
+The three levels hbnf already distinguishes each
 have an old counterpart.
 
 - **`%scan{ }` (lexical, runs at a position and returns how much it took)** is
@@ -273,13 +273,17 @@ its effects are the author's.
 What hbnf can take: the per-rule choice of `token` against `rule` (ratchet and white space set for one rule, where hbnf sets
 white space per file), and the slang, a change of the language for a scope, which is the model for `=> grammar(x)`.
 
-## Tree parsing and unification: Prolog, newLISP, BURG and TXL
+## Binary formats: DaeDaLus
+
+**DaeDaLus** (Galois and University of Pennsylvania, PLDI 2024, `doi:10.1145/3656410`) is a typed, parameterized, bit-accurate data-description language compiling to C++ and Haskell, notable for non-contiguous stream combinators (`GetStream`, `SetStream`, `Offset`, `Take`, `Chunk`).  HyperBNF differs by unifying text, binary, and tree rules in one standalone notation targeting C, Rust, Zig, and Ada.
+
+## Tree parsing and matching: Prolog, newLISP, BURG and TXL
 
 There is no seam between parsing text and parsing trees: a string is a flat one-dimensional tree of characters (as `WIRE.md` treats octets and bits as flat one-dimensional streams), and parsing an AST or IR tree is the same operation with child descent as well as sibling advance.  HyperBNF's `layout tape` already linearizes trees into flat tagged streams.  Separating "parser generator" from "tree-rewriting engine" is a historical artifact of tools that could only read a flat token stream.
 
 Four prior traditions inform HyperBNF's unified tree parsing and rewriting (`ROADMAP.md`, 3.9):
 
-- **Prolog** — J. A. Robinson's unification algorithm, structured term matching, and Definite Clause Grammars (DCGs) over terms.  A repeated variable in a pattern (`sub(X, X)`) requires structural equality across both subtrees rather than merely binding twice.  HyperBNF carries that directly into its existing back-reference `$X` over trees, while keeping rule evaluation compiled and deterministic rather than running full Horn-clause search.
+- **Prolog** — structured term matching and Definite Clause Grammars (DCGs) over terms.  A repeated variable in a pattern (`sub(X, X)`) requires structural equality across both subtrees rather than merely binding twice.  HyperBNF carries that structural equality check into its existing back-reference `$X` over trees, keeping rule evaluation compiled and deterministic (no unbound logic variables or full Horn-clause search).
 - **newLISP (Lutz Mueller)** — Mueller's compact C runtime pairs two S-expression tree-matching primitives directly suited to IR and AST transforms: `match`, which provides structural list matching with single-node (`?`) and zero-or-more-sibling (`*`) wildcards over nested lists, and `unify`, which adapts Prolog's unification (with occurs check and substitution association lists), paired with `bind` (template instantiation) and `ref-all` / `set-ref-all` (locating and replacing matching subtrees across a tree).
 - **BURG / iburg and ANTLR tree grammars** — compiled tree grammars that walk and select over already-parsed trees with the same recursive-descent discipline as text grammars.
 - **TXL and Stratego** — concrete-syntax rewriting (`ROADMAP.md`, 3.8), where replacement patterns stay in the object language's own syntax and the compiler lowers them statically into direct AST construction and moves.
@@ -294,8 +298,7 @@ In order of how much it would change hbnf.
    `DEFINE`d functions.  hbnf deliberately does not pick one.  A hook is code in
    whatever language a backend targets, and that is open-ended: C, Rust, Zig and
    Ada today; D, Fortran, Free Pascal, Nim, Odin, Objective-C, ATS and V planned
-   next, then the garbage-collected languages (`COMPILER-COMPILER.md`, "Backend
-   spectrum"); and nothing stops a backend for assembly, or past it for raw
+   next, then the garbage-collected languages; and nothing stops a backend for assembly, or past it for raw
    machine-code bytes.  Assembly is what META II emitted, and what makes a
    compiler-compiler a *true* metacompiler is that its product is a translator to
    a machine's own language, whose hooks can be that language's instructions.

@@ -5,7 +5,7 @@ the generated parser takes a buffer.  There is no binary mode and no separate
 file type: a field of N bits (`ttl:8`) is an element like a literal or a rule
 name, and a rule that holds one is a **bit rule**.  A file may hold text rules
 and bit rules side by side (a bit rule can read the numbered words of a text
-rule as its bits: `bitsof`, below).  This is `RFCPLAN.md` step 7b.  **Status:**
+rule as its bits: `bitsof`, below).  **Status:**
 the C, Rust, Zig and Ada backends read and write bit rules (the writing direction is the
 same grammar).  Enum numbers (`"icmp"@1`) work in all four
 backends already.  Text elements and bit fields already work in the same rule (see *Text and bit
@@ -446,5 +446,5 @@ RFC 791 packet diagrams (1981), Ada representation clauses (offset verification,
 Presentation Language (`select`, RFC 2246/8446, 1999), Erlang bit syntax
 (`Name:Size/unit`, 1999), PacketTypes/DataScript (2000–2002), Nail
 (`choose`/`transform`, OSDI 2014), GNU Poke (`#b`/`#B` units, 2019),
-EverParse/3D (`switch`/`where`, USENIX Security 2019), and `vi`/`ed`
+EverParse/3D (`switch`/`where`, USENIX Security 2019), DaeDaLus (non-contiguous streams and `bitdata`, PLDI 2024, `doi:10.1145/3656410`), and `vi`/`ed`
 `.`/`$`/`$-N` end addressing (1969).

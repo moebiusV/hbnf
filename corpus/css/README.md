@@ -126,7 +126,7 @@ nothing fits, at `</style`: no rule begins with `<` and a CDO is `<!--`), for th
 skipping `ws`: its `ws` is an ordinary rule (`whitespace none`), so the known limit of an island with its own white space rule is not the
 one met.  **What stops it today is the other one**: a hyperrule defined in an included-as grammar cannot be used (`rule N is not defined in
 grammar css (it is used by css--at(N))`), and this grammar is made of hyperrules (`rule(K)`, `block(K)`, `selectors(K)`, `at(N)`,
-`condition(P)`, `qualified(X)`, `enclosed(O, C)`, `quoted(Q)`); the smallest case is in `CONTEXTS.md` section 26 (27).  With
+`condition(P)`, `qualified(X)`, `enclosed(O, C)`, `quoted(Q)`); the smallest case is `§26/27`.  With
 `sensitivity string %i` in the guest the message names the line of that directive instead (`corpus/css/css-tokens.hbnf: 6: 13`).
 
 ## The tests
@@ -168,7 +168,7 @@ for the typed tree (27.0 ms), 48 MB/s for `--layout=tape` (21.9 ms, with `ws` re
 generated sheets (more comments and escapes, fewer rules): 69 MB/s for the tree (15.3 ms), 61 for the tape (17.2 ms).  Real sheets are
 mostly long runs of plain declarations and go faster: bootstrap 5 (281046 bytes) in 2.0 ms, **144 MB/s**; bulma (763189 bytes) in 5.2 ms, 147 MB/s.
 
-## Limits met writing it (not in `CONTEXTS.md` section 26)
+## Limits met writing it
 
 1. **`--layout=tape` and a rule called `ws`**: the C does not compile (`parse_rule_ws` undefined in `parse_loud_keyframe`); the same
    grammar with `ws` renamed compiles and runs.  Not shrunk: a small grammar with a hidden `ws` is fine.

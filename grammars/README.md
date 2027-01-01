@@ -67,7 +67,7 @@ language C
   In a rule that is not a character rule, a single character (`','`, `0x2C`) is the
   one-character literal: `'{'` and `"{"` are the same there.  Write a
   single character in `'…'` and a longer literal in `"…"`.  A range in such
-  a rule is refused until the character model (RFCPLAN.md step 4); name it
+  a rule is refused until the character model; name it
   in a rule of its own.
 - **Values at recognition** — a rule that declares a value, `name :: type = ...`, is
   generated as a function that runs its pattern as written and yields that value, with no
@@ -91,7 +91,7 @@ language C
   Any other name is a directory of `layouts/` (found by `$HBNF_LAYOUTS`, else beside
   the templates; the `--layouts=DIR` option is ignored today, see `REFERENCE.md`): `layout tailq` gives lists the daemons' `TAILQ`, and `layout rb` keeps each list in
   OpenBSD's red-black tree (`RB_*`, the real `sys/tree.h`) in the order of a key the grammar names,
-  `layout_ops { key { HBNF_RB_STR((@e@)->word) } }` (compile with `-Ilayouts/rb`).  These two are C macro tables read by the C backend; it is decided that layouts become rewrite grammars over the generator's intermediate representation (`LANGUAGES.md`, R708 to R712; these two are not yet moved).
+  `layout_ops { key { HBNF_RB_STR((@e@)->word) } }` (compile with `-Ilayouts/rb`).  These two are C macro tables read by the C backend; it is decided that layouts become rewrite grammars over the generator's intermediate representation (R708 to R712; these two are not yet moved).
 
 - **Jets** — a rule whose body is hand-written scanner code instead of a
   token sequence:
@@ -181,7 +181,7 @@ emits a self-contained C parser that compiles and parses a sample config.
 `common.hbnf`, `obconf.hbnf` and `ascii.hbnf` are
 include-only, not daemon grammars: each is pulled in with `include "…"`.
 `obconf_roundtrip.hbnf` is obconf with its comments kept (`tests/writer.sh`), and `template.hbnf` the
-Mustache grammar the project renders its code templates with, as it does today (the templates are decided to be replaced by language rewrite grammars, `LANGUAGES.md`; `scripts/gen-template-syntax.sh`
+Mustache grammar the project renders its code templates with, as it does today (the templates are decided to be replaced by language rewrite grammars; `scripts/gen-template-syntax.sh`
 regenerates `hbnf_template_syntax*.ad[sb]` from it); neither is a daemon.
 `common.hbnf` holds the RFC 5234 character classes and core rules (`DIGIT`,
 `ALPHA`, `HEXDIG`, `WSP`, `CRLF`, …), and includes `ascii.hbnf` for the

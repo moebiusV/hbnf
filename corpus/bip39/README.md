@@ -3,7 +3,7 @@
 The ten official word lists of BIP-39, "Mnemonic code for generating
 deterministic keys", unchanged, and the test that hbnf reads each of them with
 every word at its right index.  Test data for the wire layer
-(`RFCPLAN.md`, step 7b), in the way `corpus/rfc/` and `corpus/posix/` are.
+in the way `corpus/rfc/` and `corpus/posix/` are.
 
     corpus/bip39/
       README.md        this file

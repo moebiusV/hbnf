@@ -133,7 +133,7 @@ Three experiments, in `experiments/` (not in the suite; their outcomes are the c
   the version that is accepted gives up on `]]]>`.
 - **A change of delimiters is refused.**  A grammar `alt` that redefines the token rules `stago` and `tagc`, switched
   to after `SYNTAX`, is refused: "`alt.stago` is defined, and the including grammar has a rule `stago` too ... a grammar
-  a parser switches to replaces white space only so far".  That is CONTEXTS.md section 22 as written; token rules are
+  a parser switches to replaces white space only so far".  Token rules are
   its next step.  Even then only a *named* syntax could be a switch (`SYNTAX PUBLIC "ISO 8879:1986//SYNTAX Reference//EN"`
   could pick the grammar `reference`); a declaration that spells its own delimiters (`DELIM GENERAL SGMLREF STAGO "["`)
   is a grammar made while the parser runs, which no `=> grammar(x)` of a grammar written beforehand can be.

@@ -14,7 +14,7 @@ declarative, block-structured form OpenBSD daemons have shared since `pf.conf` (
 `bgpd` (2002): keyword arguments, `{ }` blocks, double-quoted strings, `#` comments, no shell
 interpolation and no evaluation.  A parser generated from obconf reads the comments and skips
 them.  Keeping them, and putting them back in the right places when the source is re-emitted,
-is the pretty printer of RFCPLAN.md step 13.
+is the pretty printer.
 
 ## The name
 
@@ -72,7 +72,7 @@ files, and `tests/schema.sh` runs them through all four backends.
 
 What the tree keeps is what the grammar names.  Comments are skipped, not kept, and a decimal is
 a `word` with no fixed-point value.  The comment-keeping round trip the old reader had comes
-back with the pretty printer (RFCPLAN.md step 13); `tests/schema.sh` already prints a tree and
+back with the pretty printer; `tests/schema.sh` already prints a tree and
 checks the print is a fixed point.  (There used to be an Ada package `HBNF_Config` here, a
 hand-written obconf reader.  Its job is done by a parser generated from `hbnf_schema.hbnf`.)
 

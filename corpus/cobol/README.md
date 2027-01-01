@@ -7,7 +7,7 @@ string, white space and comments) and `reserved.hbnf` the reserved words, genera
 `tools/cobol_reserved.py` from GnuCOBOL 3.2's `cobc/reserved.c` (the words its comments mark as the 1985, 2002,
 2014 or 2023 standard; vendor extensions are left out, so a program may name a field with one).
 
-The aim is the one of `RFCPLAN.md` step 20: a grammar that reads like the BNF of the standard.  What stays
+The aim is a grammar that reads like the BNF of the standard.  What stays
 simple:
 
 - **Noise words and the many optional phrases** are brackets: `[ "IS" ]`, `[ "ROUNDED" ]`, `[ "ON" ] "SIZE" "ERROR"`.
@@ -45,7 +45,7 @@ that derives the type from them is where the exactness is kept.
 goes further: it takes the programs of GnuCOBOL's own test suite, which `tools/cobol_fetch.sh` fetches and
 `tools/cobol_extract.py` writes out in free format (they are fixed format and GPL, so they are fetched and not
 kept here; a tab goes to the next multiple of 8 columns and a continuation line is joined to the line before it, a continued literal going on after the quote that opens the continuation), and counts those `cobc` accepts that the parser refuses.  The programs that change their format with a `>>SOURCE FORMAT` directive are left out: switching format in a file is what a switch of grammar is for.  The same scan runs over the NIST COBOL-85 validation suite (public domain), which `tools/cobol_fetch.sh` also fetches: `tools/cobol_extract_nist.py` replaces the suite's `XXXXXnnn` placeholders and applies the line patches GnuCOBOL's own tests give it, as EXEC85 does, and converts the 459 programs (`tests/cobol/nist-baseline.txt` is its number).  The ProLeap and Koopa test sources were looked at and add nothing: Koopa's COBOL-85 files are this same suite, and of ProLeap's 252 small test programs `cobc` accepts 16.  The number of them is
-`tests/cobol/scan-baseline.txt`; it must not grow, and `scripts/cobol-scan.sh` lists them.  A program that uses `COPY` or `REPLACE` is listed apart, not counted: they rewrite the text before the grammar sees it (the preprocessor layer of `RFCPLAN.md`).
+`tests/cobol/scan-baseline.txt`; it must not grow, and `scripts/cobol-scan.sh` lists them.  A program that uses `COPY` or `REPLACE` is listed apart, not counted: they rewrite the text before the grammar sees it (the preprocessor layer).
 
 The other side of the comparison, programs the parser accepts and `cobc` refuses, is almost all semantic: an undefined
 or ambiguous name, a redefinition, a `MOVE` between incompatible items, `OCCURS` under a variable-length group, a

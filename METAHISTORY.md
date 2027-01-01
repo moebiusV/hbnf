@@ -130,7 +130,7 @@ inside the syntax. Yacc put its actions at the end of a production, ANTLR
 and its successors built a tree and walked it afterwards, and hbnf did the
 same — a `%action{ }` block had to end its rule, so there was nowhere to put
 `.OUT` where META II puts it. That is being repaired rather than admired:
-the block positions are a notation decision in `RFCPLAN.md` step 12, and
+the block positions are an explicit notation decision, and
 `%emit{ }` — the generative sibling of `%scan{ }` and `%action{ }` — is the
 `.OUT` directive sixty years on, one level up, writing a target language
 instead of one machine's assembly. Schorre's loop closed because the
@@ -213,7 +213,7 @@ Bilofsky, *IMP72 Reference Manual*, Yale, 1973 (see `METACOMPILERS.md`).
 
 **How hbnf makes the two-level grammar work for real.** By keeping the part that is decidable
 and cheap, and handing the rest to tools that already exist (`METACOMPILERS.md`, section on
-W-grammars, has the argument; `RFCPLAN.md` has the decisions):
+W-grammars, has the argument):
 - *Parameterised rules over a finite set* are expanded when the parser is generated, so a
   hyperrule becomes the ordinary rules it stands for, and the parser is the one you would have
   written by hand. No runtime cost, no new parsing algorithm, no undecidability. Domains are
@@ -383,7 +383,7 @@ that was also a guarantee.
 - *Choice is ordered, so nothing backtracks without being asked.* Prolog tries every way
   until one works; HyperBNF takes the first alternative that matches, as PEG does, and refuses
   a shadowed alternative when the grammar is read. There is no shift/reduce conflict to
-  resolve and no exponential search to meet. Left recursion is read as a loop.
+  resolve, and shared prefixes are factored where recognized (though unfactored ordered choice without memoization can still backtrack exponentially). Left recursion is read as a loop.
 - *The family is expanded before the parser exists.* A small table of instances becomes
   ordinary rules at generation time and costs nothing at run time; a large or open one is
   compiled as a guard on a stored number. Either way the output is the parser one would have
@@ -683,7 +683,7 @@ renderer is the project's own: `HBNF_Template` reads a template with the parser 
 `grammars/template.hbnf`, so the generator now depends on a parser it generated, and the external
 mustache-ada library it used from 3 October is gone.
 
-*Forward note, 2026-11-14 (the paragraph above stays as the history of 31 October): the Mustache templates are not the end state.  It is decided that the templates and the per-language Ada emitters are replaced by layout and language rewrite grammars run by one emitter back end (`LANGUAGES.md`, R708 to R712); not built, details tbd.*
+*Forward note, 2026-11-14 (the paragraph above stays as the history of 31 October): the Mustache templates are not the end state.  It is decided that the templates and the per-language Ada emitters are replaced by layout and language rewrite grammars run by one emitter back end (R708 to R712); not built, details tbd.*
 
 **Where it could do better.** It has no incremental parse; an edit means parsing
 the file again. It has no error recovery; bad input fails instead of producing a
@@ -856,7 +856,7 @@ supplies, from outside, the structure a flat predictor lacks.
 HyperBNF is a notation for that grammar which already compiles to parsers in four languages. One
 file can then give the program its parser and the decoder its grammar, so that the program reads
 exactly what the model was allowed to write and the two cannot drift apart, unlike a daemon's
-`parse.y` and an editor's tree-sitter grammar, which are written twice and drift. The emitter for decoders is planned (`RFCPLAN.md`, step 14)
+`parse.y` and an editor's tree-sitter grammar, which are written twice and drift. The emitter for decoders is planned
 and not built, and nothing measured in this document shows a gain in a model's accuracy from
 HyperBNF itself.
 

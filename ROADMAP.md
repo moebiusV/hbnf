@@ -124,7 +124,7 @@ Today, `hbnf` runs ~32,000 lines of hand-written Ada emitters (`hbnf_c.adb` 13,1
 
 ## 3. Open Engine Defects & Hygiene (`[ ]` Verified Bugs)
 
-Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code comments and tests.
+Numbers like `§26/50` preserve historical section IDs cited in code comments and tests.
 
 ### 3.1 Hard Blockers (Fix First)
 
@@ -164,7 +164,7 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
 - [ ] Deduplicate `Class_Kind` (declared 5× instead of once in `hbnf_shape.ads`).
 - [ ] Clean up `tests/consequence.sh` unused `MODE r` branch; verify `hbnf_compilable.ads:7-15` bounds comments.
 - [ ] Refresh [`USENIXSUBMISSION-v2.md`](USENIXSUBMISSION-v2.md) against quiet benchmark figures (`USENIXSUBMISSION.md` stays the v1 snapshot).
-- [ ] External / disk housekeeping: remove loose `hbnf-*.tar.gz` tarballs, core dumps, and 14 finished worktrees; archive loose `.txt` notes to an Attic (`R119`); fold or delete untracked `HISTORY.draft.md`, `RESUME-9b.md`, `RESUME-9c.md`; bump Alpine `testing/hbnf/APKBUILD` pin (drop stale `mustache-ada` dep and `libhbnf-sources.patch`) and update `buildabook`.
+- [ ] External / disk housekeeping: remove loose `hbnf-*.tar.gz` tarballs, core dumps, and 14 finished worktrees; archive loose `.txt` notes to an Attic (`R119`); bump Alpine `testing/hbnf/APKBUILD` pin (drop stale `mustache-ada` dep and `libhbnf-sources.patch`) and update `buildabook`.
 
 ### 3.4 Already Closed `§26` Items (Do Not Re-Work)
 
@@ -283,10 +283,10 @@ Numbers like `§26/50` preserve original `CONTEXTS.md` §26 IDs cited in code co
    - **Node & child matching ("the dot goes in, the caret goes out", `REFERENCE.md` §6):** `op.(p1 p2 ...)` matches a tree node tagged `op` and its child sequence using existing operators (`a b`, `*x`, `[x]`, `|`, `/`, `-`, `as X`, `facts`, `%where`); single-child / path shorthand `op.x` equals `op.(x)` (e.g., `num."0"`, `neg.num`, `rref.call.frame`); `.(any as Op *any)` matches a dynamic/wildcard op tag.  The same `op.(...)` / `op.x` form works on both LHS and RHS.  `^` stays exclusively **UP / OUT** (`$K^`, `^.name`, `=> grammar(^)`), `'c'` stays character literals, `( a | b )` stays **grouping**, `name(...)` stays **hyperrules** (LHS) and **template functions** (RHS), and bare `name` stays **grammar rules** (no collision with `ralias = ralias.(...)` or RHS `rs_boxing(O, N)`).
    - **Literal atoms:** `"..."` matches a literal atom's spelling (zero new sigil); when atom kind matters at the same position, write `sym."..."`, `str."..."`, or `num."..."`.  (`'sym` Lisp symbol quote is deferred unless real tree grammars show a need for it.)
    - **Structural wildcards** (following Lutz Mueller's newLISP `match`): `any`, `_`, and `?` are equivalent single-node/atom wildcards (`any` primary readable word, `_` standard wildcard, `?` honoring newLISP `match`; `*any` / `*_` / `*?` for zero-or-more siblings).  `any of (...)` remains distinct from bare `any`.
-   - **Non-linear unification:** reuses the existing back-reference `$X` to require two subtrees or atoms to be structurally equal (e.g., `sub.(any as X $X) =>> num."0"` directly without C helpers).
+   - **Non-linear structural matching:** reuses the existing back-reference `$X` to require two subtrees or atoms to be structurally equal (e.g., `sub.(any as X $X) =>> num."0"` directly without C helpers; deterministic structural equality rather than full bidirectional Prolog unification).
    - **String-atom descent:** tree rules descend seamlessly from a string or symbol atom directly into character or token rules.
    - **2x2 arrow matrix over trees:** `->` (tree to text), `->>` (tree to tree with compile-time structural/type checking and move-on-last-use / clone-on-earlier-uses ownership), `=>` (in-place tree rewrite, continue), and `=>>` (fixed-point tree rewrite, **bottom-up** by default so outer patterns match normalized subtrees in one pass without quadratic restarts).
-   - **Lineage & credit:** **Prolog** (Robinson unification, term matching, DCGs over terms) and **Lutz Mueller / newLISP** (`match`, `unify`, `bind`, `ref-all` / `set-ref-all` over S-expression trees), alongside ANTLR tree grammars, BURG/iburg, and TXL/Stratego (`METACOMPILERS.md`).
+   - **Lineage & credit:** **Prolog** (term matching, DCGs over terms; deterministic structural equality via `$X` rather than full Horn-clause search) and **Lutz Mueller / newLISP** (`match`, `unify`, `bind`, `ref-all` / `set-ref-all` over S-expression trees), alongside ANTLR tree grammars, BURG/iburg, and TXL/Stratego (`METACOMPILERS.md`).
 
 ### Phase 4 — Error Recovery, Performance, Constrained Decoding & Release
 

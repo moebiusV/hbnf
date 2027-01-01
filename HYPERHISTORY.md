@@ -3,7 +3,7 @@
 
 [← overview](README.md) · [precursor survey (METAHISTORY.md)](METAHISTORY.md)
 
-This is the history of HyperBNF told through its ideas: what each one is, when it came in, why, what happened to it, and where it stands. It is separate from [`METAHISTORY.md`](METAHISTORY.md), which surveys parser generators and metacompilers from 1943 to 2014. The decisions themselves are in `decision-register.md`, `decisions-and-status.md`, `obconf.md`, `WHY.md`, and `ROADMAP.md`, which govern where this page disagrees with them.
+This is the history of HyperBNF told through its ideas: what each one is, when it came in, why, what happened to it, and where it stands. It is separate from [`METAHISTORY.md`](METAHISTORY.md), which surveys parser generators and metacompilers from 1943 to 2014. The current design and plans are in `obconf.md`, `WHY.md`, and `ROADMAP.md`, which govern where this page disagrees with them.
 
 **How to read it.** Quotations are mine, copied as typed, spelling slips included, unless another speaker is named. Times of day are left out and dates are UTC (the universal clock, so an evening here can carry the next day's date). Where a reason is written down it is given; where I have had to infer one it says *inferred*; where there is none it says "no reason recorded".
 
@@ -11,7 +11,7 @@ This is the history of HyperBNF told through its ideas: what each one is, when i
 
 **Where I started.** Inside an Ada trading harness, on 2026-09-19, wanting a parser for OpenBSD-style server configuration files (`httpd.conf`, `pf.conf` — "somewhere between C and tcl") broken out "as a standalone bit of kit that noone will suspect comes from the harness".
 
-**Where I am.** At `99bc280` (992 commits, 2026-12-27; documentation commit `234c5ab` adds this page, renames `HISTORY.md` to `METAHISTORY.md`, updates `USENIXSUBMISSION.md`, and adds `USENIXSUBMISSION-v2.md`): 74,788 lines of Ada (`*.adb`/`*.ads`), 23 language corpora, 128 test scripts, five back ends (C, Rust, Zig, Ada, Tree-sitter), four output layouts (`ast`, `tape`, `tailq`, `rb`), full text and wire `--writer` round-tripping, C FFI bindings (`bindings/{python,ruby,perl,newlisp}`), a self-generated CLI (`cli/hbnf-cli.c`), `man/` reference pages, `skalibs`-backed checked C memory helpers, bit-level wire rules, contexts and named scopes, set-logic, production rewrites (`=>`, `=>>`, `->`, `->>`), an S-expression Parser IR that dumps 373 grammars, `layouts/` IR rewrites (`ast`, `nocompact`, `nooverlay`), `builders/make`, a self-rewriting `languages/rust` back end, and use inside six other projects (`filsys`, `9share`, `wincan`, `pdp64`, `biblevoice`, `yt-transcribe`).
+**Where I am.** At `99bc280` (992 commits, 2026-12-27; documentation commit `234c5ab` adds this page, `METAHISTORY.md`, updates `USENIXSUBMISSION.md`, and adds `USENIXSUBMISSION-v2.md`): 74,788 lines of Ada (`*.adb`/`*.ads`), 23 language corpora, 128 test scripts, five back ends (C, Rust, Zig, Ada, Tree-sitter), four output layouts (`ast`, `tape`, `tailq`, `rb`), full text and wire `--writer` round-tripping, C FFI bindings (`bindings/{python,ruby,perl,newlisp}`), a self-generated CLI (`cli/hbnf-cli.c`), `man/` reference pages, `skalibs`-backed checked C memory helpers, bit-level wire rules, contexts and named scopes, set-logic, production rewrites (`=>`, `=>>`, `->`, `->>`), an S-expression Parser IR that dumps 373 grammars, `layouts/` IR rewrites (`ast`, `nocompact`, `nooverlay`), `builders/make`, a self-rewriting `languages/rust` back end, and use inside six other projects (`filsys`, `9share`, `wincan`, `pdp64`, `biblevoice`, `yt-transcribe`).
 
 **What I keep circling.** The name and scope; keeping the grammar as the source of truth against raw host-code blocks; speed against conformance and readability; flat syntax against context-sensitive languages; Mustache templates against rewrite grammars over IR; and C-first drift against parity across all four native back ends. The [last two sections](#what-i-have-circled-around) list these.
 
@@ -105,7 +105,7 @@ If the grammar is still smaller after `gzip -9` removes the repetition, the diff
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | `corpus/json/json.hbnf` | 702 B | 4,202 B (4) | 1,928 B | 72,704 B | 14,375 B | 17.3× | **3.42×** | **7.46×** |
 | `corpus/toml/toml.hbnf` | 561 B | 5,799 B (4) | 2,402 B | 192,485 B | 21,795 B | 33.2× | **3.76×** | **9.07×** |
-| `corpus/yaml/yaml.hbnf` | 5,379 B | 10,650 B (4) | 3,744 B | 41,803 B | 11,271 B | 3.9× | **1.06×** | **3.01×** |
+| `corpus/yaml/yaml.hbnf` | 5,379 B | 10,650 B (4) | 3,744 B | 683,746 B | 57,201 B | 64.2× | **5.37×** | **15.28×** |
 | `corpus/c/c11.hbnf` | 10,471 B | 28,108 B (4) | 7,183 B | 960,343 B | 80,622 B | 34.2× | **2.87×** | **11.22×** |
 | `corpus/c/gnu99.hbnf` | 11,519 B | 17,885 B (4) | 5,539 B | 1,151,175 B | 90,578 B | 64.4× | **5.06×** | **16.35×** |
 | `corpus/algol60/algol60.hbnf` | 6,532 B | 8,968 B (3) | 3,353 B | 335,717 B | 36,341 B | 37.4× | **4.05×** | **10.84×** |
@@ -114,7 +114,7 @@ If the grammar is still smaller after `gzip -9` removes the repetition, the diff
 | `grammars/obconf_httpd.hbnf` | 8,802 B | 15,636 B (4) | 5,491 B | 315,643 B | 39,317 B | 20.2× | **2.51×** | **7.16×** |
 | `grammars/obconf_pfctl.hbnf` | 24,098 B | 30,932 B (4) | 9,410 B | 676,787 B | 72,190 B | 21.9× | **2.33×** | **7.67×** |
 
-Every uncompressed closure is smaller than the `gzip -9` C parser it produces (1.06× on YAML up to 6.23× on COBOL). Comparing `gzip -9` on both sides gives 3.01× on YAML, 4.55×–11.22× on the daemons, JSON, TOML, ALGOL 60, and C11, 16.35× on GNU99, and 21.40× on COBOL. Single-file ratios are higher (`json.hbnf` is 702 B against 14,375 B of gzipped C; `toml.hbnf` is 561 B against 21,795 B), but the closure column is the conservative figure.
+Every uncompressed closure is smaller than the `gzip -9` C parser it produces (1.94× on `obconf_ntpd.hbnf` and 5.37× on YAML up to 6.23× on COBOL). Comparing `gzip -9` on both sides gives 4.55×–11.22× on the daemons, JSON, TOML, ALGOL 60, and C11, 15.28× on YAML, 16.35× on GNU99, and 21.40× on COBOL. Single-file ratios are higher (`json.hbnf` is 702 B against 14,375 B of gzipped C; `toml.hbnf` is 561 B against 21,795 B), but the closure column is the conservative figure.
 
 ### Dialects, literals, and the angle-bracket reversal
 
@@ -231,7 +231,7 @@ Two repository audits (2026-11-28 and 2026-12-09/10) checked the tree at `35603f
 
 | Finding | Checked at `35603f4` |
 |---|---|
-| None of the `R708`–`R724` rewrite pipeline built while nine Ada emitters grew to ~42,000 lines and 71 Mustache templates (4 dead); `"in C first, in the others when asked"` added to `LANGUAGES.md` and `TODO.md` | confirmed; violates `R698`, `R702` |
+| None of the `R708`–`R724` rewrite pipeline built while nine Ada emitters grew to ~42,000 lines and 71 Mustache templates (4 dead); `"in C first, in the others when asked"` added to the planning notes | confirmed; violates `R698`, `R702` |
 | `layout-backend` (`0f869a2`) added 786 lines of Ada `hbnf_layout.adb`, more `%` sigils (`%role`, `%title`, `%TARGET{}`), and Mustache arithmetic `{{(a+b*2)}}` / `{{#(w>1)}}` | confirmed; contradicts `R583`, `R516` |
 | `corpus/c/cpp.hbnf` was ~85% raw C (~1,190 of 1,409 lines) while its header claimed "about 120 lines" until `4e75130`; `xml.hbnf` embedded ~40 lines of GNU statement-expressions; `cobol-copy.hbnf` held 161 lines of C-only file I/O | confirmed |
 | 83 test scripts passed `-w` to GCC/CC and 20+ Rust tests passed `-A warnings` | confirmed |
@@ -247,7 +247,7 @@ Other confirmed discrepancies resolved afterward:
 
 * `R687`–`R689`: an arbitrary 30-member cap on `any of` broke COBOL `VALIDATE-STATUS` until removed.
 * `R696`: `soja/PORTING.md` claimed HyperBNF could not parse IRC, disproved in one line in `686a99f`.
-* `R724`: `ybnf` was marked undefined despite already being defined in `R279`, `ABNF.md`, and `hbnf_grammar.adb`.
+* `R724`: `ybnf` was marked undefined despite already being defined in `R279` and `hbnf_grammar.adb`.
 * `R627`–`R629`: a tape-rewrite fix was prematurely marked refused before review.
 * `R706`: `cpp.hbnf` work stopped early and was labelled as a scope decision.
 
@@ -375,5 +375,5 @@ Fast generated C still fails if it carries unchecked allocations, integer wrap o
 
 Design logs and notes, by date and subject: the standalone OpenBSD config parser (2026-09-19); naming `hbnf` and folding `astbnf` (2026-09-20 to 09-21); wire syntax and bit-field design (2026-10-17 to 10-18); COBOL rules comparison against `cobc` (2026-10-31); `pdp64` grammar-as-source-of-truth (2026-11-04); SNOBOL4 production rewrites and the rewrite pipeline (2026-11); the two repository audits (2026-11-28, 2026-12-09 to 12-10); and the history guidelines from `pdp64`.
 
-In the repository (at `99bc280`, docs at `234c5ab`): `METAHISTORY.md`, `WHY.md`, `README.md`, `ROADMAP.md`, `WIRE.md`, `obconf.md`, `USENIXSUBMISSION.md` (v1 snapshot), `USENIXSUBMISSION-v2.md`, `decision-register.md` (`R1`–`R724`), `decisions-and-status.md`, `corpus/lisp/README.md`, and `bench/results/{headline,notation,parsey,libs,cspeed,ntpd,pfctl_yacc}.md`. Grammar-versus-`gzip -9`-C compression figures were measured directly at `99bc280` with `./hbnf <grammar> --backend=c --templates=templates` and Python `gzip` level 9 over the full transitive `include` closure.
+In the repository (at `99bc280`, docs at `234c5ab`): `METAHISTORY.md`, `WHY.md`, `README.md`, `ROADMAP.md`, `WIRE.md`, `obconf.md`, `USENIXSUBMISSION.md` (v1 snapshot), `USENIXSUBMISSION-v2.md`, `corpus/lisp/README.md`, and `bench/results/{headline,notation,parsey,libs,cspeed,ntpd,pfctl_yacc}.md`. Grammar-versus-`gzip -9`-C compression figures were measured directly at `99bc280` with `./hbnf <grammar> --backend=c --templates=templates` and Python `gzip` level 9 over the full transitive `include` closure.
 <!-- {% endraw %} -->

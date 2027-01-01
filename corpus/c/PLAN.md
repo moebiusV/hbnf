@@ -45,5 +45,5 @@
    - Verify C typedef contexts in Rust, Zig, and Ada (`ROADMAP.md` Phase 4).
    - Reduce native C in `cpp.hbnf` (currently ~1,190 of 1,409 lines) once rewrite/pipeline facilities mature (generated tables do not count toward the line limit; the author, 2026-12-23).
 4. [ ] **Downstream compiler experiments (after front ends):**
-   - Wire C grammar `%action`/`%emit` into LLVM ORC JIT and `liblld` (`RFCPLAN` step 16).
+   - Wire C grammar `%action`/`%emit` into LLVM ORC JIT and `liblld`.
    - Exploratory: `c79` front end targeting C4.

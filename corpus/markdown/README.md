@@ -27,7 +27,7 @@ A mark does not open before a space (`2 * 3 * 4` is text), and an underscore ins
 - The text ends with a line feed; the driver adds one (`eol` is zero-width and makes a rule no longer pure text, so `hidden` refuses it).
 - A fence closes at the first line that starts with three backticks, so a fence of four that holds a fence of three is cut short.
   The closing ticks should be the opening ones; that needs the opening ticks to be visible to the rule that reads a line of code
-  (an up reference, `CONTEXTS.md` section 25).
+  (an up reference).
 - An inline mark (`**bold**`, a link) does not run over a line end; each line of a paragraph is read alone, so a mark that starts on one line and
   ends on the next stays as the plain characters.
 - A list whose markers are indented one to three columns is read; four columns is code.
@@ -44,7 +44,7 @@ A mark does not open before a space (`2 * 3 * 4` is text), and an underscore ins
 | `markdown.hbnf` | 44 | 46 | 439 | 2,161 |
 | `typst.c`, comments out | 13 functions | 202 | 1,437 | 7,780 |
 
-The walker is three times the grammar.  `CONTEXTS.md` section 25 works the same conversion as rewrite rules in the grammar itself:
+The walker is three times the grammar.  The same conversion can be written as rewrite rules in the grammar itself:
 about 540 symbols for both, with no walker.
 
 <!-- {% endraw %} -->

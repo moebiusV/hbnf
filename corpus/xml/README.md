@@ -80,7 +80,7 @@ needs `e` declared before it).
 In C the constraints cost 14% of the tree parse and 24% of the tape (below).  The grammar is C only now: the contexts are in the C, Rust and Zig backends, but the
 walk of the entities is code (`%where { }`, `%bind { }`), which only C has, so the Rust and Zig backends refuse the grammar (`compile_error!` at the
 code) and Ada, which has no contexts, no longer generates it; before the walk the Rust and Zig parsers passed every test.  Tree-sitter leaves a context out and
-never took this grammar.  Moving the walk out of the grammar needs a value kept with a name in a context (`CONTEXTS.md` section 13) in those backends.
+never took this grammar.  Moving the walk out of the grammar needs a value kept with a name in a context in those backends.
 
 ## Not checked
 
@@ -99,7 +99,7 @@ file in `corpus/xml/tests/loose`:
   decoder's, not the grammar's; a NUL byte ends the text of the C parser (a C string), so `<a/>` followed by a NUL and
   anything is accepted by it.
 
-What these need is the text of an entity read as markup where the entity is used: a bounded island (`CONTEXTS.md` section 27: parse the
+What these need is the text of an entity read as markup where the entity is used: a bounded island (parse the
 replacement text as `content`, with the declared entities and the entities being expanded in a context), or a value kept with a name in a context
 (section 13), which the parser then expands and checks.  Neither is built.  The oracle (`tests/xml/oracle.py`) marks the documents they decide
 (`L`), so the test counts them apart.

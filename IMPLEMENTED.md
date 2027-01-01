@@ -137,7 +137,7 @@
 
 ### Protocols, Utilities & OpenBSD Daemons
 - [x] **RFCs & codecs:** RFC 3986, 5234, 5322, 9112 (`corpus/rfc/`); BIP-39 10 word lists (`corpus/bip39/`); Bech32 & Bech32m (`corpus/bech32/`); ZNC log transducer (`corpus/znclog/`, 30,000 fuzzed cases); wire packet demos (`tests/wire/`).
-- [x] **OpenBSD `obconf` daemons** (`grammars/`, `bindings/`, `tests/bytetest/`): `bgpd`, `httpd`, `ldpd`, `ntpd`, `ospfd`, `pfctl`, `relayd`, `smtpd`, `vmctl` — byte-identical against OpenBSD `parse.y`, with C/Rust/Zig/Ada FFI bindings.
+- [ ] **OpenBSD `obconf` daemons** (`grammars/`, `bindings/`, `tests/bytetest/`): 9 grammars on disk (`bgpd`, `dhcpleased`, `httpd`, `ldpd`, `ntpd`, `pfctl`, `relayd`, `snmpd`, `unwind`); byte-identical harnesses currently on `ntpd` and `unwind`; `ospfd`, `smtpd`, `vmctl` and full 12-daemon drop-in parity plus `tape`/`ast` variants are queued in `ROADMAP.md`.
 
 ### Test, Benchmark & Packaging Tooling
 - [x] **Warnings on in tests:** the suites compile generated C with `-Wall -Werror -Wno-unused-function` (`std.sh` checks its warnings itself), and `tests/warnings.sh` fails on a bare `-w` to a C compiler.

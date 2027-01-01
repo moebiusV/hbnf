@@ -88,7 +88,7 @@ look past its first operand (`--no-ladder` turns it off).  Neither changes what 
 What the parser builds is the grammar's choice, not the generator's: `--layout=ast|tape|tailq|rb|NAME`
 picks the typed tree (`ast`, the default), a flat tape of words (`runtime/hbnf_tape.h`), or a daemon's
 own `sys/queue.h` or `sys/tree.h` container, and a layout is a directory,
-`layouts/NAME/layout.hbnf` (today a layout other than `ast` and `tape` is a table of C macros read by the C backend; it is decided that layouts become rewrite grammars over the generator's intermediate representation, `LANGUAGES.md`, R708 to R712; the engine for that is built, these layouts are not yet moved to it).  `%emit` blocks and `rollback { }` write a tape by hand where a layout does
+`layouts/NAME/layout.hbnf` (today a layout other than `ast` and `tape` is a table of C macros read by the C backend; it is decided that layouts become rewrite grammars over the generator's intermediate representation (R708 to R712); the engine for that is built, these layouts are not yet moved to it).  `%emit` blocks and `rollback { }` write a tape by hand where a layout does
 not fit; the tape grammars of JSON, TOML and YAML (`corpus/*/*-tape.hbnf`) do.
 
 Ordered choice keeps the PEG property that makes conflicts impossible, and hbnf
@@ -539,12 +539,11 @@ at runtime.
 
 The remaining gap is narrow. ALL(*) parses genuinely ambiguous grammars, and
 ANTLR runs actions during the parse and lets them steer recognition with
-semantic predicates; hbnf is ordered choice, so it is never ambiguous, and its
-actions run after the parse and never steer it. Indirect left recursion is a
-temporary gap: hbnf reads direct left recursion as a loop, and the standard
-elimination algorithm turns indirect into direct before the same loop. The
-permanent differences are parse-time semantic feedback and ambiguity, which
-hbnf refuses on purpose, plus the ecosystem around ANTLR (grammar libraries,
+semantic predicates; hbnf is ordered choice, so it is never ambiguous, and handles
+parse-time context declaratively (contexts, named scopes, `%where`/`%bind`, and
+rewrites) while keeping `%action` post-parse. Both direct and indirect left
+recursion (inlined up to 8 steps) are lowered into loops. The permanent
+difference is general ambiguity, which hbnf avoids by default, plus the ecosystem around ANTLR (grammar libraries,
 IDE support, incremental parsing) that hbnf does not aim to replace. hbnf is
 a meta-compiler: configuration files are where it started, and the config-file
 shape (scanner actions, a parse.y-shaped `parse_config`, id-ref output) is something ANTLR does not address, but
@@ -607,8 +606,7 @@ the other way: 18 scanner actions left and falling as the character layer absorb
 toward a parser with no hand-written scanner, where a scanner action is an optimisation
 one may drop rather than the only way to say what a token is.
 
-Where tree-sitter is better: error recovery, which RFCPLAN step 8 borrows
-from deliberately. And it is the right tool for the other job — if `pf.conf`
+Where tree-sitter is better: error recovery, which HyperBNF's roadmap plans to adopt. And it is the right tool for the other job — if `pf.conf`
 ever wants editor highlighting, that is a tree-sitter grammar, a separate
 artifact from the daemon's parser.
 
