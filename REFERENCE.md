@@ -56,6 +56,20 @@ indented line, newlines inside `( )` and `[ ]`, and `<prose-val>`.
 
 **Same spelling, different meaning from RFC 5234:** alternation `|` is ordered choice (PEG), not ABNF's unordered union (`/` is union); string literals are case-sensitive by default (use `i"..."` or `sensitivity string %i` for case-insensitive matching); a rule referenced in a sequence names a typed field in the output tree.
 
+## Core semantics
+
+**Ordered choice, `|`.**  The alternatives are tried in the order written, from the same place, and the first that matches is taken.  A rule that has matched is finished: a failure later does not send it back to try its other alternatives.  With `y = "a" | "a" "b"`, `y "b"` reads `a b`, and `a b b` is refused.  Write the longer alternative first.
+
+**Union, `/`.**  The same language as ABNF's unordered choice: hbnf finds an order of the alternatives in which no earlier one takes text a later one would take more of, and refuses the grammar if there is none (§3.2).
+
+**Repetition** takes every item it can and gives none back, so `*x x` can never match and is refused unless the repetition is guarded (`*( !x ... ) x`, `A - B`).  A repetition stops at an item that reads nothing.
+
+**Lookahead**, `&x` and `!x`, reads nothing: it asks whether `x` matches here.
+
+**What a failure undoes.**  An alternative that fails gives back its input and its part of the tree, the facts it bound (`%bind`) and the rewrites it made.  A scalar's value and code of your own are not undone: state that `%emit{ }` changes is put back only if `rollback { }` names it.
+
+**Order of rewrites.**  A consequence runs when the pattern of its alternative has matched.  `=>` puts its template in place of the matched text and reading goes on from where that text began; `=>>` reads the whole input again.  `->` and `->>` leave the input alone: the rewrites inside a rule are done before its own, and its template sees what they made.
+
 ## 2. Language constructs and backend support
 
 | Construct | Syntax / Form | Semantics and current support |
