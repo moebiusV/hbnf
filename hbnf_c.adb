@@ -9808,7 +9808,7 @@ package body HBNF_C is
          end Lead;
 
          function Kinded (X : Positive) return Boolean is
-           (not Tags.Is_Empty and then HBNF_IR.Op (Lead (X)) = "lit");
+           (not Tags.Is_Empty and then Count (X) > 0 and then HBNF_IR.Op (Lead (X)) = "lit");
 
          --  How many elements of the rule come before the branch X.
          function Offset (X : Positive) return Natural is
@@ -9854,7 +9854,7 @@ package body HBNF_C is
          end Fields_Of;
 
          --  The alternative is matched: say which it was.
-         procedure Matched (Br : HBNF_IR.Node_Access; X : Positive) is
+         procedure Matched (Br : HBNF_IR.Node_Access; X : Positive; Failg : String) is
             N : constant Positive := Positive'Value (HBNF_IR.Text (Br, 1)) - Earlier;
          begin
             --  a branch that ends in `->>` has the choice of the tree it became
@@ -9869,6 +9869,11 @@ package body HBNF_C is
                  (H ("ind", Ind), H ("acc", Acc), H ("prefix", C_Ident (C_Name (To_String (R.Name)))),
                   H ("tag", Tag_Name (Tags, To_Unbounded_String (HBNF_IR.Text (Lead (X), 1)))))));
                Append (Buf, LF);
+            end if;
+            --  First match wins: a guarded branch is taken only if what follows can follow the choice.
+            if HBNF_IR.Has (Br, "follow") then
+               Append (Buf, Ind & "{ size_t g_sv = p->pos;" & (if Ws then " skip_ws(p);" else "") & " bool g_ok = guard_"
+                 & HBNF_IR.Word_After (Br, "follow") & "(p); p->pos = g_sv; if (!g_ok) " & Failg & " }" & LF);
             end if;
             Append (Buf, Ind & "goto " & Ok & ";");
             Append (Buf, LF);
@@ -9887,7 +9892,7 @@ package body HBNF_C is
          begin
             if HBNF_IR.Op (Item) = "branch" then
                Steps_Of (Item.Kids (1), False);
-               Matched (Item, X);
+               Matched (Item, X, Failg);
                return;
             end if;
             Run_Seq := Run_Seq + 1;
@@ -9976,7 +9981,7 @@ package body HBNF_C is
             Append (Buf, LF);
          end Put_Back;
       begin
-         if NBr >= 3 then
+         if NBr >= 3 and then (for all Br of Flat.Kids => not HBNF_IR.Has (Br, "follow")) then
             for X in 1 .. NBr loop
                declare
                   Br  : constant HBNF_IR.Node_Access := Flat.Kids (X);
@@ -10091,7 +10096,7 @@ package body HBNF_C is
                if HBNF_IR.Op (Item) = "branch" then
                   Lower_Sequence (Owner, Item.Kids (1), Acc, Buf, "goto " & Label & "alt_fail_" & Img (X) & ";", Offset (X), Skipped => Hoist,
                                   Ind => Ind);
-                  Matched (Item, X);
+                  Matched (Item, X, "goto " & Label & "alt_fail_" & Img (X) & ";");
                   Append (Buf, Label & "alt_fail_" & Img (X) & ": __attribute__((unused));");
                   Append (Buf, LF);
                   Next := X + 1;

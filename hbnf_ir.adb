@@ -1509,17 +1509,22 @@ package body HBNF_IR is
 
    function Plain_Sequence (Rules : Rule_Vectors.Vector; Idx : Positive) return Node_Access is
       R      : constant Rule := Rules (Idx);
+      --  a rule that is one group, once, reads as what the group holds
+      Wrapped : constant Boolean :=
+        Natural (R.Pattern.Length) = 1 and then R.Pattern (1).Kind = Group and then R.Pattern (1).Min = 1
+        and then R.Pattern (1).Max = 1 and then (for all E of R.Pattern (1).Items => E.Kind /= Alt);
+      Els : constant Element_Vectors.Vector := (if Wrapped then R.Pattern (1).Items else R.Pattern);
    begin
       if R.Jet_Code /= Null_Unbounded_String
-        or else R.Pattern.Is_Empty
+        or else Els.Is_Empty
         or else Is_Char_Rule (Rules, To_String (R.Name))
-        or else not (for all E of R.Pattern => Plain_Element (E))
-        or else (R.Pattern (1).Kind = Block and then R.Pattern (1).Op in B_As | B_Test | B_Not_Test | B_Where | B_Bind_Code)
-        or else (Natural (R.Pattern.Length) = 1 and then R.Pattern (1).Kind = Name)
+        or else not (for all E of Els => Plain_Element (E))
+        or else (Els (1).Kind = Block and then Els (1).Op in B_As | B_Test | B_Not_Test | B_Where | B_Bind_Code)
+        or else (Natural (Els.Length) = 1 and then Els (1).Kind = Name)
       then
          return null;
       end if;
-      return Steps (Rules, R, R.Pattern, 1, Natural (R.Pattern.Length));
+      return Steps (Rules, R, Els, 1, Natural (Els.Length));
    end Plain_Sequence;
 
    function Image_Of (T : Byte_Set) return String is
@@ -1733,6 +1738,13 @@ package body HBNF_IR is
             Sym (Br, "then");
             Str (Br, Image_Of (Second));
          end if;
+         --  a guard: the branch is taken only if what follows can follow the choice
+         if Bs (Nd.Br).Last < Natural (Els.Length) and then Els (Bs (Nd.Br).Last + 1).Kind = Alt
+           and then Els (Bs (Nd.Br).Last + 1).Guard /= 0
+         then
+            Sym (Br, "follow");
+            Num (Br, Els (Bs (Nd.Br).Last + 1).Guard);
+         end if;
          Add (Br, Steps (Rules, R, Els, Nd.First, Nd.Last));
          return Br;
       end;
@@ -1776,10 +1788,7 @@ package body HBNF_IR is
       Offset : Natural := 0) return Node_Access
    is
    begin
-      if (for some E of Els =>
-            (E.Kind = Alt and then E.Guard /= 0)
-            or else (E.Kind /= Alt and then not Plain_Element (E)))
-      then
+      if (for some E of Els => E.Kind /= Alt and then not Plain_Element (E)) then
          return null;
       end if;
       declare
@@ -1787,8 +1796,8 @@ package body HBNF_IR is
          Pl : constant HBNF_Lookahead.Plan := HBNF_Lookahead.Factor (Els);
          N  : constant Node_Access := Make ("choose");
       begin
-         if (for some B of Bs => B.Last < B.First)
-           or else (for some B of Bs => Els (B.First).Kind = Block and then Els (B.First).Op in B_As | B_Test | B_Not_Test | B_Where | B_Bind_Code)
+         if (for some B of Bs => B.Last >= B.First and then Els (B.First).Kind = Block
+               and then Els (B.First).Op in B_As | B_Test | B_Not_Test | B_Where | B_Bind_Code)
          then
             return null;
          end if;

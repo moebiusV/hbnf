@@ -3064,6 +3064,9 @@ package body HBNF_Rust is
          HBNF_IR.Sym (Body_Node, NM);
          HBNF_IR.Str (Body_Node, (if Assigns (R.Pattern) then "let mut" else "let"));
          HBNF_IR.Str (Body_Node, Rust_Type (NM));
+         if (for some E of R.Pattern => E.Kind = Block and then E.Op = B_Any_Order and then HBNF_Grammar.Pick_Kind (E) = 'S') then
+            raise Parse_Error with "rule `" & NM & "` has `choose ... with replacement`, which only the C backend generates";
+         end if;
          if Node = null then
             HBNF_IR.Add (Body_Node, Element_Run (Idx, R.Pattern, 1, Natural (R.Pattern.Length), "r.", False));
          else
@@ -3157,7 +3160,18 @@ package body HBNF_Rust is
                      HBNF_IR.Str (T, Acc);
                      HBNF_IR.Sym (T, HBNF_IR.Text (Item, 1));
                   end if;
-                  HBNF_IR.Add (F, HBNF_IR.Make ("qfree"));
+                  if HBNF_IR.Has (Item, "follow") then
+                     --  taken only if what follows can follow the choice
+                     declare
+                        G : constant HBNF_IR.Node_Access :=
+                          HBNF_IR.Make (if Rules (Idx).Whitespace /= Null_Unbounded_String then "qfollowskip" else "qfollow");
+                     begin
+                        HBNF_IR.Sym (G, HBNF_IR.Word_After (Item, "follow"));
+                        HBNF_IR.Add (F, G);
+                     end;
+                  else
+                     HBNF_IR.Add (F, HBNF_IR.Make ("qfree"));
+                  end if;
                   HBNF_IR.Add (F, T);
                   Next := Next + 1;
                end;
