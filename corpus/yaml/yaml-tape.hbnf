@@ -13,6 +13,7 @@
 ; second line is seen.  A form that is given up has run emits, and `rollback { tape_n }` says what
 ; they changed: the generated parser puts the tape back to where it was, one store.
 prefix none
+root yaml
 {
 enum { T_DOC = 1, T_MAP, T_SEQ, T_PLAIN, T_DQ, T_SQ, T_BLOCK, T_ALIAS, T_ANCHOR, T_TAG, T_NULL };
 /* which tags hold a link to the position after them, and which a text (see hbnf_tape.h) */

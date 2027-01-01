@@ -1,0 +1,3 @@
+ok	go abc
+bad	abc
+bad	goabc

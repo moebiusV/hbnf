@@ -1,0 +1,6 @@
+; `root NAME` starts there, not at the first rule.
+root doc
+whitespace ws
+name = 1*( 0x61..0x7A )
+doc = "go" name
+ws = *( " " | 0x0A )

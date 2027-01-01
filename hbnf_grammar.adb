@@ -1872,12 +1872,14 @@ package body HBNF_Grammar is
                      if K >= 1 and then Natural (Toks.Length) >= K
                        and then Toks (K).Line = Line
                        and then Toks (K).Kind = T_Name
-                       and then To_String (Toks (K).Text) in
+                       and then (To_String (Toks (K).Text) in
                                   "dialect" | "include" | "language"
                                   | "sensitivity" | "whitespace" | "keywords"
                                   | "statements" | "macros" | "includes"
                                   | "context" | "rollback" | "layout" | "layout_ops" | "flat"
                                   | "prefix" | "wordchars" | "charset"
+                                 or else (To_String (Toks (K).Text) = "root" and then Natural (Toks.Length) = K + 1
+                                          and then Toks (K + 1).Kind = T_Name))
                      then
                         Emit (T_Newline);
                      elsif K >= 1 and then Natural (Toks.Length) >= K
@@ -12075,7 +12077,7 @@ package body HBNF_Grammar is
                begin
                   if not Is_Bit_Rule then
                      raise Parse_Error with
-                       "--root=" & To_String (Root_Rule) & ": the schema has no rule"
+                       "root " & To_String (Root_Rule) & " (the `root` directive or --root=): the schema has no rule"
                        & " of that name";
                   end if;
                end;
@@ -14447,6 +14449,9 @@ package body HBNF_Grammar is
                               or else To_String (Cur (P).Text) = "dialect"
                               or else To_String (Cur (P).Text) = "whitespace"
                               or else To_String (Cur (P).Text) = "keywords"
+                              or else (To_String (Cur (P).Text) = "root"
+                                       and then P.Pos + 1 <= Natural (P.Toks.Length)
+                                       and then P.Toks (P.Pos + 1).Kind = T_Name)
                               or else (To_String (Cur (P).Text) in "hidden" | "phrase"
                                        and then P.Pos + 2 <= Natural (P.Toks.Length)
                                        and then P.Toks (P.Pos + 1).Kind = T_Name
@@ -14838,6 +14843,18 @@ package body HBNF_Grammar is
                      end if;
                      File_Charset_Name := Cur (P).Text;
                   end;
+                  Next (P);
+               elsif Cur (P).Kind = T_Name
+                 and then To_String (Cur (P).Text) = "root"
+                 and then P.Pos + 1 <= Natural (P.Toks.Length)
+                 and then P.Toks (P.Pos + 1).Kind = T_Name
+               then
+                  --  `root NAME`: the rule to start from when it is not the first one.  Of the file that hbnf is given only: a
+                  --  file that includes this one has its own start.  --root= wins.
+                  Next (P);
+                  if File_Depth = 1 and then Root_Rule = Null_Unbounded_String then
+                     Root_Rule := Cur (P).Text;
+                  end if;
                   Next (P);
                elsif Cur (P).Kind = T_Name
                  and then To_String (Cur (P).Text) = "prefix"
