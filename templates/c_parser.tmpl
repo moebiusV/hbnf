@@ -20,6 +20,10 @@
 #ifndef HBNF_MAX_STEPS
 #define HBNF_MAX_STEPS (1u << 24)
 #endif
+/* The steps allowed for len bytes, held at the largest size_t: where size_t has 32 bits, 1024 * len wraps from 4 MiB. */
+static inline size_t hbnf_step_budget(size_t len) {
+    return len > ((size_t)-1 - (size_t)HBNF_MAX_STEPS) / 1024 ? (size_t)-1 : (size_t)HBNF_MAX_STEPS + 1024 * len;
+}
 
 typedef struct {
     const char *text;

@@ -61,6 +61,28 @@ tests/names/word.hbnf
 tests/names/int.hbnf
 tests/names/str.hbnf
 GRAMMARS
+# the step budget where size_t has 32 bits: 1024 bytes of it for each byte of a 4 MiB input wraps to nothing (built with zig cc, if there)
+ZIG=${ZIG:-$(command -v zig || echo "$HOME/.local/bin/zig")}
+if [ -x "$ZIG" ]; then
+	printf 'prefix none\ndoc = *e\ne = "(" e ")" | "x"\n' > "$W/steps.hbnf"
+	"$CLI" "$W/steps.hbnf" --backend=c > "$W/steps.c" 2> "$W/err" || { echo "std: FAIL (the step budget grammar does not generate)"; fail=1; }
+	root=$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$/\1/p' "$W/steps.c")
+	cat >> "$W/steps.c" <<-EOC
+	int main(void) {
+	    size_t n = (size_t)4 << 20, l = 0, c = 0;
+	    char *text = (char *)malloc(n + 1), err[256];
+	    $root out;
+	    if (!text) return 2;
+	    memset(text, 'x', n);  text[n] = 0;
+	    if (parse_text(text, &out, err, sizeof err, &l, &c)) return 0;
+	    puts(err);  return 1;
+	}
+	EOC
+	"$ZIG" cc -target x86-linux-musl -O1 -std=gnu99 -D_XOPEN_SOURCE=700 -DHBNF_MAX_STEPS=1 -I runtime "$W/steps.c" runtime/hbnf_skalibs.c -o "$W/steps" 2> "$W/cc" \
+		&& "$W/steps" > "$W/out" 2>&1 || { echo "std: FAIL (the step budget on a 32-bit host: $(head -c 200 "$W/out" 2> /dev/null)$(grep -m1 error "$W/cc" | cut -c1-160))"; fail=1; }
+else
+	echo "std: SKIP (no zig: the 32-bit step budget)"
+fi
 # two parsers, each with its --prefix, link into one program
 cat > "$W/two.c" <<'EOC'
 #include <string.h>

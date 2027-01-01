@@ -187,8 +187,8 @@ Numbers like `§26/50` preserve historical section IDs cited in code comments an
 - [ ] **String views pack the pointer into 48 bits** (`hbnf_c.adb:4630`, `4930`): a `(const char *, size_t)` pair is the default, the packed word `-DHBNF_PACKED_STR` only.
 - [x] **Rules named `word`, `int` or `str` whose body is only literals made C that does not compile** (`scan_int` undeclared): such a rule is renamed `int-rule`, as one that builds a structure is (`tests/names/int.hbnf`, `str.hbnf`).  Fixed 2027-01-01.
 - [ ] **`corpus/js/js.hbnf` is exponential on unclosed parentheses** (about 5× a level); `HBNF_MAX_STEPS` is no repair.
-- [ ] **The step limit overflows on 32-bit hosts:** `HBNF_MAX_STEPS + 1024 * len` wraps from 4 MiB of input.
-- [ ] **The chunk mapper knows only `MAP_ANONYMOUS` on Linux;** `MAP_ANON` (BSD, macOS) takes the `malloc` path.
+- [x] **The step limit overflowed on 32-bit hosts** (`HBNF_MAX_STEPS + 1024 * len` wraps from 4 MiB of input): the budget is held at the largest `size_t` (`tests/std.sh`).  Fixed 2027-01-01.
+- [x] **The chunk mapper knew only `MAP_ANONYMOUS`, on Linux:** `MAP_ANON` is used where that is what the headers show (BSD, macOS), and `malloc` where neither is.  Fixed 2027-01-01; not run on a BSD or macOS host.
 - [ ] **The recursion guard does arithmetic on `__builtin_frame_address`,** which is undefined behaviour.
 
 ---

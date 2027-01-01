@@ -4697,19 +4697,23 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "   that takes 12 ms takes 40 to 100.  Where the memory is clean the request saves a quarter of the time. */");
       Append (Res, LF);
-      Append (Res, "#if defined(__linux__)");
+      Append (Res, "/* Where no anonymous map is shown (a strict ISO build, a host without one) every chunk is malloc'd. */");
+      Append (Res, LF);
+      Append (Res, "#if defined(__unix__) || defined(__APPLE__)");
       Append (Res, LF);
       Append (Res, "#include <sys/mman.h>");
       Append (Res, LF);
+      Append (Res, "#if !defined(MAP_ANONYMOUS) && defined(MAP_ANON)");
+      Append (Res, LF);
+      Append (Res, "#define MAP_ANONYMOUS MAP_ANON");
+      Append (Res, LF);
+      Append (Res, "#endif");
+      Append (Res, LF);
+      Append (Res, "#endif");
+      Append (Res, LF);
+      Append (Res, "#if defined(MAP_ANONYMOUS)");
+      Append (Res, LF);
       Append (Res, "static hbnf_chunk *hbnf_map_chunk(size_t cap) {");
-      Append (Res, LF);
-      Append (Res, "#if !defined(MAP_ANONYMOUS)");
-      Append (Res, LF);
-      Append (Res, "    (void)cap;");
-      Append (Res, LF);
-      Append (Res, "    return NULL;   /* a strict ISO build may be shown no anonymous map: the chunk is malloc'd */");
-      Append (Res, LF);
-      Append (Res, "#else");
       Append (Res, LF);
       Append (Res, "    const size_t huge = (size_t)2 << 20;");
       Append (Res, LF);
@@ -4734,8 +4738,6 @@ package body HBNF_C is
       Append (Res, "    c->cap = c->hard;");
       Append (Res, LF);
       Append (Res, "    return c;");
-      Append (Res, LF);
-      Append (Res, "#endif");
       Append (Res, LF);
       Append (Res, "}");
       Append (Res, LF);
@@ -4799,7 +4801,7 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "    }");
       Append (Res, LF);
-      Append (Res, "#if defined(__linux__)");
+      Append (Res, "#if defined(MAP_ANONYMOUS)");
       Append (Res, LF);
       Append (Res, "    if (cap >= ((size_t)1 << 20)) c = hbnf_map_chunk(cap);");
       Append (Res, LF);
@@ -4829,7 +4831,7 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "    c->next = x->arena; c->used = 0; c->cap = cap;");
       Append (Res, LF);
-      Append (Res, "#if defined(__linux__)");
+      Append (Res, "#if defined(MAP_ANONYMOUS)");
       Append (Res, LF);
       Append (Res, "    if (c->map) {");
       Append (Res, LF);
@@ -4984,7 +4986,7 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "        hbnf_chunk *n = x->arena->next;");
       Append (Res, LF);
-      Append (Res, "#if defined(__linux__)");
+      Append (Res, "#if defined(MAP_ANONYMOUS)");
       Append (Res, LF);
       Append (Res, "        if (x->arena->map) munmap(x->arena->map, x->arena->map_len);");
       Append (Res, LF);
@@ -12439,7 +12441,7 @@ package body HBNF_C is
                           then (if Valued then "    HBNF_STACK_GUARD(p);" & LF
                                 else "    if (p->quiet) HBNF_STACK_GUARD(p);" & LF)
                                --  in the body: the first pass calls it without the wrapper
-                               & "    if (HBNF_MAX_STEPS && ++p->steps > (size_t)HBNF_MAX_STEPS + 1024 * p->len) {"
+                               & "    if (HBNF_MAX_STEPS && ++p->steps > hbnf_step_budget(p->len)) {"
                                & " fail(p, ""a parse within the step limit"", 0, p->text + p->pos, p->pos < p->len ? 1 : 0);"
                                & " return false; }" & LF
                           else ""));
@@ -12775,7 +12777,7 @@ package body HBNF_C is
               & "    }" & LF);
          end if;
          --  the step budget ran out: that, and not the failure that reached farthest, is what to say
-         Append (Res, "    if (HBNF_MAX_STEPS && p.steps > (size_t)HBNF_MAX_STEPS + 1024 * p.len) {" & LF
+         Append (Res, "    if (HBNF_MAX_STEPS && p.steps > hbnf_step_budget(p.len)) {" & LF
            & "        snprintf(err, errlen, ""the parse takes more steps than the limit (HBNF_MAX_STEPS)"");" & LF
            & "        *err_line = p.err_line; *err_col = p.err_col;" & LF
            & "        return false;" & LF
