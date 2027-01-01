@@ -150,4 +150,26 @@ static inline void tape_close (uint64_t at)
 {
     tape[at] |= tape_n;
 }
+/* Open a part around what is on the tape from `at` on, for a grammar that learns only after reading something that it was the first
+   member of a part (the key before a ":").  The words move up one; the links among them move with them.  The cost is what is moved. */
+__attribute__((unused)) static void tape_wrap (uint64_t at, uint64_t tag)
+{
+    size_t i = (size_t) at;
+    tape_put (0);
+    memmove (tape + at + 1, tape + at, (tape_n - 1 - (size_t) at) * sizeof *tape);
+    tape[at] = TAPE_TAG (tag);
+    for (i++; i < tape_n; ) {
+        uint64_t t = tape[i] >> 56;
+        size_t words = 1;
+        if (TAPE_IS_OPENER (t)) tape[i]++;   /* an open part holds no link yet; it is closed after this call */
+        else if (TAPE_IS_TEXT (t)) {
+            size_t len = (size_t) ((tape[i] >> 40) & 0xFFFF);
+            if (len == TAPE_LONG) { len = (size_t) tape[i + 1];  words = 2; }
+#ifdef HBNF_TAPE_INLINE
+            if ((tape[i] & 0xFFFFFFFFFFull) == TAPE_INLINE_START) words += (len + 7) / 8;
+#endif
+        }
+        i += words;
+    }
+}
 #endif

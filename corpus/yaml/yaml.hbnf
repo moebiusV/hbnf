@@ -10,7 +10,7 @@ whitespace none
 prefix none
 include "yaml-tokens.hbnf"
 flat ikey mapent mval inl ptl ptlt ptla child child0 body body0 val valn   ; under `layout tape`: the node they hold stands for them
-flat fgap fnode fval fvaln fkeyj fkeyp fmitem fempty
+flat fgap fnode fval fvaln fkeyj fkeyp fmitem fempty fnodep
 
 ; ---- line breaks inside a node: the next line is indented M or more
 brk(M in 0..) := lines !marker %spaces M *WSP
@@ -34,14 +34,17 @@ fvaln(M in 0..) := fseq(M) | fmap(M) | dq(M) | sq(M) | fplain(M)
 fnode(M in 0..) := props [ 1*( WSP | fbrk(M) ) fvaln(M) ] | fval(M)
 fkeyj(M in 0..) := [ props 1*( WSP | fbrk(M) ) ] ( dq(M) | sq(M) | fseq(M) | fmap(M) )
 fkeyp(M in 0..) := [ props 1*( WSP | fbrk(M) ) ] fplain(M) | alias | props
-fitem(M in 0..) := fkeyj(M) *WSP ":" fgap(M) [ fnode(M) ]
+; An entry reads its key once: a quoted or bracketed key is the whole entry when no ":" follows, and the last alternative (fnodep) takes
+; only what those cannot begin.  Reading the node again there would double the time at every level of nesting (tests/scaling.sh).
+fnodep(M in 0..) := props [ 1*( WSP | fbrk(M) ) fplain(M) ] | alias | fplain(M)
+fitem(M in 0..) := fkeyj(M) [ *WSP ":" fgap(M) [ fnode(M) ] ]
                  | fkeyp(M) *WSP ":" &( WSP | nl | flow-ind ) fgap(M) [ fnode(M) ]
                  | fempty(M)
-                 | fnode(M)
-fmitem(M in 0..) := fkeyj(M) fgap(M) ":" fgap(M) [ fnode(M) ]
+                 | fnodep(M)
+fmitem(M in 0..) := fkeyj(M) [ fgap(M) ":" fgap(M) [ fnode(M) ] ]
                   | fkeyp(M) fgap(M) ":" &( WSP | nl | flow-ind ) fgap(M) [ fnode(M) ]
                   | fempty(M)
-                  | fnode(M)
+                  | fnodep(M)
 fempty(M in 0..) := ":" &( WSP | nl | flow-ind ) fgap(M) [ fnode(M) ]
                   | "?" &( WSP | nl ) fgap(M) [ fnode(M) fgap(M) ] [ ":" fgap(M) [ fnode(M) ] ]
 fseq(M in 0..) := "[" fgap(M) [ fitem(M) fgap(M) *( "," fgap(M) fitem(M) fgap(M) ) [ "," fgap(M) ] ] "]"

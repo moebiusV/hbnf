@@ -54,14 +54,18 @@ fnode(M in 0..) :: int := props ( 1*( WSP | fbrk(M) ) fvaln(M) | "" %emit{ EMIT_
 fkeyj(M in 0..) :: int := [ props 1*WSP ] ( dq(M) | sq(M) | fseq(M) | fmap(M) )
 fkeyp(M in 0..) :: int := [ props 1*WSP ] fplain(M) | alias %emit{ tape_text_of (T_ALIAS, p->pos, hbnf_sn (alias)); } | props "" %emit{ EMIT_NULL; }
 fpair(M in 0..) :: int := ( fnode(M) | "" %emit{ EMIT_NULL; } )
-fitem(M in 0..) :: uint64_t := %emit{ $$ = tape_open (T_MAP); } fkeyj(M) *WSP ":" fgap(M) fpair(M) %emit{ tape_close ($$); }
+; An entry reads its key once (yaml.hbnf says why): the mapping of a quoted or bracketed key is opened around the key once the ":" is seen
+; (tape_wrap), and the last alternative takes only what those keys cannot begin.
+fnodep(M in 0..) :: int := props ( 1*( WSP | fbrk(M) ) fplain(M) | "" %emit{ EMIT_NULL; } )
+                         | alias %emit{ tape_text_of (T_ALIAS, p->pos, hbnf_sn (alias)); } | fplain(M)
+fitem(M in 0..) :: uint64_t := %emit{ $$ = tape_n; } fkeyj(M) [ *WSP ":" %emit{ tape_wrap ($$, T_MAP); } fgap(M) fpair(M) %emit{ tape_close ($$); } ]
                              | %emit{ $$ = tape_open (T_MAP); } fkeyp(M) *WSP ":" &( WSP | nl | flow-ind ) fgap(M) fpair(M) %emit{ tape_close ($$); }
                              | %emit{ $$ = tape_open (T_MAP); } fempty(M) %emit{ tape_close ($$); }
-                             | fnode(M)
-fmitem(M in 0..) :: int := fkeyj(M) fgap(M) ":" fgap(M) fpair(M)
+                             | fnodep(M)
+fmitem(M in 0..) :: int := fkeyj(M) ( fgap(M) ":" fgap(M) fpair(M) | "" %emit{ EMIT_NULL; } )
                          | fkeyp(M) fgap(M) ":" &( WSP | nl | flow-ind ) fgap(M) fpair(M)
                          | fempty(M)
-                         | fnode(M) "" %emit{ EMIT_NULL; }
+                         | fnodep(M) "" %emit{ EMIT_NULL; }
 fempty(M in 0..) :: int := ":" %emit{ EMIT_NULL; } &( WSP | nl | flow-ind ) fgap(M) fpair(M)
                          | "?" &( WSP | nl ) fgap(M) ( fnode(M) fgap(M) | "" %emit{ EMIT_NULL; } ) ( ":" fgap(M) fpair(M) | "" %emit{ EMIT_NULL; } )
 fseq(M in 0..) :: uint64_t := "[" %emit{ $$ = tape_open (T_SEQ); } fgap(M) [ fitem(M) fgap(M) *( "," fgap(M) fitem(M) fgap(M) ) [ "," fgap(M) ] ] "]" %emit{ tape_close ($$); }
