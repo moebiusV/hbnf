@@ -103,8 +103,8 @@ for f in $(git ls-files '*.hbnf' | sort); do
 	if "$W/print" nocompact < "$W/in" > "$W/out" 2> "$W/err" && [ "$(cat "$W/want")" = "$(cat "$W/out")" ]; then :; else
 		echo "layout-ir: FAIL (nocompact on $f: $(head -1 "$W/err"))"; fail=1
 	fi
-	if "$W/print" nooverlay < "$W/in" > "$W/out" 2> "$W/err" && ! grep -q '(alt' "$W/out" \
-	   && { grep -q '(alt' "$W/in" || [ "$(cat "$W/in")" = "$(cat "$W/out")" ]; } && "$W/print" ast < "$W/out" > /dev/null 2>&1; then :; else
+	if "$W/print" nooverlay < "$W/in" > "$W/out" 2> "$W/err" && ! grep -qE '^ *\(alt([ )]|$)' "$W/out" \
+	   && { grep -qE '^ *\(alt([ )]|$)' "$W/in" || [ "$(cat "$W/in")" = "$(cat "$W/out")" ]; } && "$W/print" ast < "$W/out" > /dev/null 2>&1; then :; else
 		echo "layout-ir: FAIL (nooverlay on $f: $(head -1 "$W/err"))"; fail=1
 	fi
 done

@@ -54,9 +54,17 @@ mkdir -p "$R/logs"
 SUITES="wire abnf syntax schema rfc enumval leftrec daemons writer ast spans tutorial errors forks
 lookahead blanks phrase value annex scopes cpp-ambig zignest boundary ir valued utf8 consequence pattern paths stmt recursive context params commalist compare algol60 numbers backref upref upscope tapecap compact heredoc
 posix hidden emit layout views textwarn c c79 c89 c99 c-pp c-cpp gnu99 pcc99 toml yaml params-modes
-e2e lang-ir json-diff toml-diff yaml-suite yaml-diff xml xml-diff html html-diff sqlite scalar factor ladder nest lint warnings template cobol cobol-scan cobol-copy cpp znclog operators nocase island switch wslook lit optarg cli unicode std inside charset lisp-fmt parseneral markdown graphql graphql-diff scanlook column lexer setlogic sgml css css-diff js js-diff js262 builders ws-rules scaling"
+e2e lang-ir json-diff toml-diff yaml-suite yaml-diff xml xml-diff html html-diff sqlite scalar factor ladder nest lint warnings template cobol cobol-scan cobol-copy cpp znclog operators nocase island switch wslook lit optarg cli unicode std inside charset lisp-fmt parseneral markdown graphql graphql-diff scanlook column lexer setlogic sgml css css-diff js js-diff js262 builders ws-rules scaling
+algol60-diff algol60-pp layout-ir literal mustache-diff parsen scope-facts tailrec treesitter treesitter-diff"
+# the scripts of tests/ that are not suites: they are sourced, or run by one.  A script in neither list stops the run, so none is forgotten.
+NOT_SUITES="check cpp-regen have portable rt suite ts-build utf8-test"
 ARGS_json_diff=3000; ARGS_toml_diff=3000; ARGS_yaml_diff=1000; ARGS_xml_diff=3000; ARGS_html_diff=1500; ARGS_graphql_diff=20000; ARGS_css_diff=2000; ARGS_js_diff=3000
 BACKENDS_ALL="c ada rust zig"
+
+for f in tests/*.sh; do
+	s=${f#tests/}; s=${s%.sh}
+	case " $(echo $SUITES $NOT_SUITES) " in *" $s "*) ;; *) echo "check.sh: $f is in neither SUITES nor NOT_SUITES" >&2; exit 2 ;; esac
+done
 
 if [ "${1:-}" = --list ]; then
 	for s in $SUITES; do [ -f "tests/$s.sh" ] && echo "$s"; done

@@ -411,6 +411,7 @@ One step at a time: each built, tested on silentpc, committed and pushed before 
 | Removal of the term "jets" (`R352`) | **Withdrawn** (`R713`): "jets" stays as a term of art. |
 | IMP72 as an HBNF corpus target | **Cancelled** (`corpus/imp72/README.md`): IMP72 gets its own compiler. |
 | Refusing foreign jets in backends of another language | **Rejected for now (2027-01-01):** only the `{}` boundary is read; the author writes the target's language.  Revisit when there is a grammar for each. |
+| Requiring every grammar to emit every language | **Rejected (the author, 2027-01-01):** a grammar may emit one language only; the OpenBSD `parse.y` replacements are expected to be C only.  Another language that builds a compatible `.o` to link in is welcome later, not owed. |
 | A recursion depth limit | **Rejected (2027-01-01):** tail calls and iteration where possible; no arbitrary cap. |
 | Forbidding `uN`/`iN` of other than powers of two | **Rejected (2027-01-01):** 18-bit and 36-bit code needs them; widen and range-check. |
 | Dropping the missing OpenBSD daemons | **Rejected (2027-01-01):** all twelve stay, as proof of a yacc superset. |

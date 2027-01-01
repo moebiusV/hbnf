@@ -12,6 +12,13 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 fail=0
 
+# passed LABEL OUTPUT: the line for a driver that ran.  One that read no file has tested nothing, so it fails.
+passed() {
+	ok=$(echo "$2" | grep -c ': ok'); skipped=$(echo "$2" | grep -c SKIP)
+	[ "$ok" -gt 0 ] || { echo "FAIL $1: no file round-tripped, $skipped not parsed"; fail=$((fail+1)); return; }
+	echo "PASS $1: $ok files round-tripped, $skipped not parsed"
+}
+
 # round NAME GRAMMAR INPUT...
 round() {
 	n=$1; g=$2; shift 2
@@ -29,7 +36,7 @@ round() {
 		echo "FAIL $n: cc"; head -8 "$W/$n.cc"; fail=$((fail+1)); return
 	fi
 	out=$("$W/$n" "$@" 2>&1) || { echo "FAIL $n"; echo "$out" | cut -c1-400 | head -30; fail=$((fail+1)); return; }
-	echo "PASS $n: $(echo "$out" | grep -c ': ok') files round-tripped, $(echo "$out" | grep -c SKIP) not parsed (the .bad ones)"
+	passed "$n" "$out"
 }
 
 round obconf grammars/obconf_roundtrip.hbnf tests/accept/*.conf
@@ -62,7 +69,7 @@ rt_rust() {
 		echo "FAIL $n (rust): rustc"; head -8 "$d/cc.txt"; fail=$((fail+1)); return
 	fi
 	out=$("$d/m" "$@" 2>&1) || { echo "FAIL $n (rust)"; echo "$out" | cut -c1-300 | head -20; fail=$((fail+1)); return; }
-	echo "PASS $n (rust): $(echo "$out" | grep -c ': ok') files round-tripped, $(echo "$out" | grep -c SKIP) not parsed"
+	passed "$n (rust)" "$out"
 }
 
 rt_zig() {
@@ -84,7 +91,7 @@ rt_zig() {
 		echo "FAIL $n (zig): zig"; head -8 "$d/cc.txt"; fail=$((fail+1)); return
 	fi
 	out=$("$d/m" 2>&1) || { echo "FAIL $n (zig)"; echo "$out" | cut -c1-300 | head -20; fail=$((fail+1)); return; }
-	echo "PASS $n (zig): $(echo "$out" | grep -c ': ok') files round-tripped, $(echo "$out" | grep -c SKIP) not parsed"
+	passed "$n (zig)" "$out"
 }
 
 rt_ada() {
@@ -100,7 +107,7 @@ rt_ada() {
 		echo "FAIL $n (ada): gnat"; grep -v warning "$d/cc.txt" | head -8; fail=$((fail+1)); return
 	fi
 	out=$("$d/m" "$@" 2>&1) || { echo "FAIL $n (ada)"; echo "$out" | cut -c1-300 | head -20; fail=$((fail+1)); return; }
-	echo "PASS $n (ada): $(echo "$out" | grep -c ': ok') files round-tripped, $(echo "$out" | grep -c SKIP) not parsed"
+	passed "$n (ada)" "$out"
 }
 
 others() { rt_rust "$@"; rt_zig "$@"; rt_ada "$@"; }
@@ -113,6 +120,8 @@ rt_rust algol60 corpus/algol60/algol60.hbnf corpus/algol60/tests/good/*.a60
 rt_zig algol60 corpus/algol60/algol60.hbnf corpus/algol60/tests/good/*.a60
 for d in tests/daemons/*/; do
 	g=$(basename "$d")
+	# bgpd and unwind are C grammars: a scanner of theirs is written in C, and a daemon's grammar need not emit another language
+	case $g in bgpd|unwind) echo "note: $g is round-tripped in C only (a scanner of its grammar is C)"; continue ;; esac
 	others "$g" "grammars/obconf_$g.hbnf" "$d"*.conf
 done
 

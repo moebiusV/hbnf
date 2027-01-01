@@ -82,7 +82,7 @@ static void fn_cond_assign(statement_t *s) {
         return;
     e = &g->statement_1_1.head->statement;
     if (e->_alt != ST_PLAIN) return;
-    u1 = &g->unconditional_statement;
+    u1 = g->unconditional_statement;
     u2 = e->unconditional_statement;
     if (u1->_alt != UN_ASSIGN || u2->_alt != UN_ASSIGN) return;
     if (count_variables(&u1->unconditional_statement_1, &v1) != 1
@@ -94,7 +94,7 @@ static void fn_cond_assign(statement_t *s) {
     x = hbnf_alloc(sizeof *x);
     memset(x, 0, sizeof *x);
     x->_alt = EX_COND;
-    x->if_clause = *s->if_clause;
+    x->if_clause = s->if_clause;
     x->equivalence = u1->expression->equivalence;
     x->expression = u2->expression;
     copy = hbnf_alloc(sizeof *copy);
@@ -108,7 +108,7 @@ static void fn_cond_assign(statement_t *s) {
  *  inside must be a plain statement that is neither labelled (a label belongs to
  *  its block) nor empty, so no ELSE can change hands and no scope is merged. */
 static void fn_strip(unconditional_statement_t *u) {
-    block_t *b = &u->block;
+    block_t *b = u->block;
     unconditional_statement_t *inner;
 
     if (b->block_1.head || b->block_2.head || b->block_3.head) return;
@@ -122,22 +122,22 @@ static void fn_strip(unconditional_statement_t *u) {
 static void fn_split(block_t *b) {
     block_2_t *d;
     for (d = b->block_2.head; d; d = d->_link) {
-        struct identifiers_1_s *rest = d->declaration.identifiers.identifiers_1.head;
+        struct identifiers_1_s *rest;
         block_2_t *first = d, *last = d;
-        if (d->declaration._alt != DC_VARS || !rest) continue;
-        d->declaration.identifiers.identifiers_1.head = NULL;
-        d->declaration.identifiers.identifiers_1.tail = &d->declaration.identifiers.identifiers_1.head;
+        if (d->declaration._alt != DC_VARS || !(rest = d->declaration.identifiers->identifiers_1.head)) continue;
+        d->declaration.identifiers->identifiers_1.head = NULL;
         for (; rest; rest = rest->_link) {
             block_2_t *n = hbnf_alloc(sizeof *n);
             *n = *d;
-            n->declaration.identifiers.identifier = rest->identifier;
+            n->declaration.identifiers = hbnf_alloc(sizeof *n->declaration.identifiers);   /* the names are held by pointer */
+            *n->declaration.identifiers = *d->declaration.identifiers;
+            n->declaration.identifiers->identifier = rest->identifier;
             n->_link = last->_link;
             last->_link = n;
             last = n;
         }
         for (d = first; d != last; d = d->_link) {        /* remarks go with the last one */
             d->block_2_1.head = NULL;
-            d->block_2_1.tail = &d->block_2_1.head;
         }
     }
 }
@@ -146,7 +146,7 @@ static void fn_block(block_t *b) {
     block_2_t *d;
     block_3_t *t;
     for (d = b->block_2.head; d; d = d->_link)
-        if (d->declaration._alt == DC_PROC) fn_stmt(&d->declaration.statement);
+        if (d->declaration._alt == DC_PROC) fn_stmt(d->declaration.statement);
     fn_stmt(b->statement);
     for (t = b->block_3.head; t; t = t->_link) fn_stmt(&t->statement);
     fn_split(b);
@@ -155,7 +155,7 @@ static void fn_block(block_t *b) {
 static void fn_unc(unconditional_statement_t *u) {
     switch (u->_alt) {
     case UN_LABELLED: fn_unc(u->unconditional_statement); break;
-    case UN_BLOCK: fn_block(&u->block); fn_strip(u); break;
+    case UN_BLOCK: fn_block(u->block); fn_strip(u); break;
     default: break;
     }
 }
@@ -166,9 +166,9 @@ static void fn_stmt(statement_t *s) {
     case ST_COND: {
         statement_1_t *g = s->statement_1;
         struct statement_1_1_s *el;
-        if (g->_alt == G_FOR) fn_stmt(&g->for_statement.statement);
+        if (g->_alt == G_FOR) fn_stmt(&g->for_statement->statement);
         else {
-            fn_unc(&g->unconditional_statement);
+            fn_unc(g->unconditional_statement);
             for (el = g->statement_1_1.head; el; el = el->_link) fn_stmt(&el->statement);
         }
         fn_cond_assign(s);

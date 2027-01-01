@@ -43,6 +43,7 @@
 - [ ] **OpenBSD `parse.y` daemons (`grammars/obconf_*.hbnf`, `bindings/`, `tests/bytetest/`):** each `parse.y` replaced by a grammar whose output is byte-identical, to show that HyperBNF covers what yacc does (jets can emit the same code, or yacc-style state machines, beside the default parsers).
   - On disk (9): `bgpd`, `dhcpleased`, `httpd`, `ldpd`, `ntpd`, `pfctl`, `relayd`, `snmpd`, `unwind`; byte-identical harnesses on `ntpd` and `unwind` only.
   - Missing (3): `ospfd`, `smtpd`, `vmctl`.
+  - These grammars are C only, and that is fine (the author, 2027-01-01).
   - For each daemon also a `tape` and an `ast` variant, measured for speed and memory against OpenBSD's `parse.y`.
 - [ ] **OpenBSD `imsg` wire grammar (`R58`):** Add an `imsg` header grammar with explicit magic numbers as the canonical binary-protocol test case.
 - [ ] **RFC corpus (`corpus/rfc/`):** Add `LWSP` to `grammars/common.hbnf` (removing duplicate in `corpus/rfc/rfc5234-1.hbnf:42`) and expand RFC copy-paste conformance vectors as new dialects/features land.
