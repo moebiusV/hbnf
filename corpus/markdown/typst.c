@@ -18,12 +18,12 @@ typedef struct { int tag; size_t end; const char *s; size_t n; size_t next; } No
 
 static Node node (size_t i)
 {
-    uint64_t w = tape[i];
+    uint64_t w = tape_of(parse_ctx())->w[i];
     Node r = { (int) (w >> 56), 0, 0, 0, i + 1 };
     if (TAPE_IS_OPENER (r.tag)) r.end = w & ((1ull << 40) - 1);
     else if (TAPE_IS_TEXT (r.tag)) {
         size_t len = (w >> 40) & 0xFFFF;
-        if (len == TAPE_LONG) len = tape[r.next++];
+        if (len == TAPE_LONG) len = tape_of(parse_ctx())->w[r.next++];
         r.s = src + (w & ((1ull << 40) - 1));
         r.n = len;
     }

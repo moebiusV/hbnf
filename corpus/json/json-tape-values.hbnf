@@ -18,10 +18,10 @@ static size_t tape_sbn, tape_sbc;
 
 /* A string token, quotes included, that ends at `end` in the input: its own text where it lies if it has no
    escape, else unescaped into the buffer.  (An escape that is wrong makes an empty string.) */
-static inline void tape_string_of (uint64_t raw, uint64_t unesc, const char *quoted, size_t n, size_t end, const char *input_end)
+static inline void tape_string_of (hbnf_ctx *hbnf_x, uint64_t raw, uint64_t unesc, const char *quoted, size_t n, size_t end, const char *input_end)
 {
     size_t m;
-    if (!hbnf_has_escape_in (quoted + 1, n - 2, (size_t) (input_end - (quoted + 1)))) { tape_text_of (raw, end, n); return; }
+    if (!hbnf_has_escape_in (quoted + 1, n - 2, (size_t) (input_end - (quoted + 1)))) { tape_text_of (hbnf_x, raw, end, n); return; }
     if (tape_sbn + n > tape_sbc) {
         tape_sbc = (tape_sbc + n) * 2;
         tape_sb = (char *) realloc (tape_sb, tape_sbc);
@@ -29,23 +29,23 @@ static inline void tape_string_of (uint64_t raw, uint64_t unesc, const char *quo
     }
     m = hbnf_unescape (quoted + 1, n - 2, tape_sb + tape_sbn);
     if (m == (size_t) -1) m = 0;
-    tape_text_of (unesc, tape_sbn + m, m);
+    tape_text_of (hbnf_x, unesc, tape_sbn + m, m);
     tape_sbn += m;
 }
 
 /* A number: the tag, then the integer, or the bits of the double. */
-static inline void tape_number (const char *s, size_t n)
+static inline void tape_number (hbnf_ctx *hbnf_x, const char *s, size_t n)
 {
     int64_t iv;
     double dv = 0;
     uint64_t bits;
     if (hbnf_parse_number (s, n, &iv, &dv) == 1) {
-        tape_put (TAPE_TAG (T_INT));
-        tape_put ((uint64_t) iv);
+        tape_put (hbnf_x, TAPE_TAG (T_INT));
+        tape_put (hbnf_x, (uint64_t) iv);
     } else {
         memcpy (&bits, &dv, 8);
-        tape_put (TAPE_TAG (T_DBL));
-        tape_put (bits);
+        tape_put (hbnf_x, TAPE_TAG (T_DBL));
+        tape_put (hbnf_x, bits);
     }
 }
 }
@@ -54,13 +54,13 @@ include "json-tokens.hbnf"
 
 json  :: int = value
 value :: int = object | array
-             | string %emit{ tape_string_of (T_STR, T_STRU, hbnf_sp (string), hbnf_sn (string), p->pos, p->text + p->len); }
-             | number %emit{ tape_number (hbnf_sp (number), hbnf_sn (number)); }
-             | literal-true  %emit{ tape_put (TAPE_TAG (T_TRUE)); }
-             | literal-false %emit{ tape_put (TAPE_TAG (T_FALSE)); }
-             | literal-null  %emit{ tape_put (TAPE_TAG (T_NULL)); }
-object :: uint64_t = "{" %emit{ $$ = tape_open (T_OBJ); } [ member *( "," member ) ] "}" %emit{ tape_close ($$); }
-member :: int = string %emit{ tape_string_of (T_KEY, T_KEYU, hbnf_sp (string), hbnf_sn (string), p->pos, p->text + p->len); } ":" value
-array  :: uint64_t = "[" %emit{ $$ = tape_open (T_ARR); } [ value *( "," value ) ] "]" %emit{ tape_close ($$); }
+             | string %emit{ tape_string_of (hbnf_x, T_STR, T_STRU, hbnf_sp (string), hbnf_sn (string), p->pos, p->text + p->len); }
+             | number %emit{ tape_number (hbnf_x, hbnf_sp (number), hbnf_sn (number)); }
+             | literal-true  %emit{ tape_put (hbnf_x, TAPE_TAG (T_TRUE)); }
+             | literal-false %emit{ tape_put (hbnf_x, TAPE_TAG (T_FALSE)); }
+             | literal-null  %emit{ tape_put (hbnf_x, TAPE_TAG (T_NULL)); }
+object :: uint64_t = "{" %emit{ $$ = tape_open (hbnf_x, T_OBJ); } [ member *( "," member ) ] "}" %emit{ tape_close (hbnf_x, $$); }
+member :: int = string %emit{ tape_string_of (hbnf_x, T_KEY, T_KEYU, hbnf_sp (string), hbnf_sn (string), p->pos, p->text + p->len); } ":" value
+array  :: uint64_t = "[" %emit{ $$ = tape_open (hbnf_x, T_ARR); } [ value *( "," value ) ] "]" %emit{ tape_close (hbnf_x, $$); }
 
 ws = *( SP / HTAB / LF / CR )

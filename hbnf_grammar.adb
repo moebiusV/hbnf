@@ -18277,10 +18277,10 @@ package body HBNF_Grammar is
                         declare
                            Code : constant String :=
                              (if R = Token
-                              then "tape_text_of (" & Tag_Of (J) & ", p->pos, hbnf_sn ($@));"
+                              then "tape_text_of (hbnf_x, " & Tag_Of (J) & ", p->pos, hbnf_sn ($@));"
                               elsif R = Num
-                              then "tape_put (TAPE_TAG (" & Tag_Of (J) & ") | ((uint64_t) $@ & 0xFFFFFFFFFFull));"
-                              else "tape_put (TAPE_TAG (" & Tag_Of (J) & ") | (uint64_t) $@);");
+                              then "tape_put (hbnf_x, TAPE_TAG (" & Tag_Of (J) & ") | ((uint64_t) $@ & 0xFFFFFFFFFFull));"
+                              else "tape_put (hbnf_x, TAPE_TAG (" & Tag_Of (J) & ") | (uint64_t) $@);");
                         begin
                            if E.Min = 1 and then E.Max = 1 then
                               Out_V.Append (E);
@@ -18570,7 +18570,7 @@ package body HBNF_Grammar is
                   begin
                      P.Append (Emit ("$$ = p->pos;"));
                      P.Append (Inner);
-                     P.Append (Emit ("tape_text_of (" & Tag_Of (J) & ", p->pos, p->pos - $$);"));
+                     P.Append (Emit ("tape_text_of (hbnf_x, " & Tag_Of (J) & ", p->pos, p->pos - $$);"));
                      R.Pattern := P;
                   end;
                elsif Roles (J) = Opener then
@@ -18581,9 +18581,9 @@ package body HBNF_Grammar is
                        new Element'(Kind => Group, Min => 1, Max => 1, Items => Body_Items);
                      P : Element_Vectors.Vector;
                   begin
-                     P.Append (Emit ("$$ = tape_open (" & Tag_Of (J) & ");"));
+                     P.Append (Emit ("$$ = tape_open (hbnf_x, " & Tag_Of (J) & ");"));
                      P.Append (Inner);
-                     P.Append (Emit ("tape_close ($$);"));
+                     P.Append (Emit ("tape_close (hbnf_x, $$);"));
                      R.Pattern := P;
                   end;
                else

@@ -11,14 +11,14 @@ int main(int argc, char **argv) {
     OUT_T v;
     if (!parse_text(buf, &v, err, sizeof err, &l, &c)) { printf("error\n"); return 1; }
     printf("tape\n");
-    for (i = 0; i < tape_n; i++) {
-        uint64_t w = tape[i], t = w >> 56, len = (w >> 40) & 0xFFFF, at = w & ((1ull << 40) - 1);
+    for (i = 0; i < tape_len(parse_ctx()); i++) {
+        uint64_t w = tape_of(parse_ctx())->w[i], t = w >> 56, len = (w >> 40) & 0xFFFF, at = w & ((1ull << 40) - 1);
         if (t == 0 || t >= sizeof tape_tag_names / sizeof *tape_tag_names) { printf("bad tag at %zu\n", i); return 3; }
         if (TAPE_IS_OPENER(t)) {
-            if (at <= i || at > tape_n) { printf("bad link at %zu\n", i); return 3; }
+            if (at <= i || at > tape_len(parse_ctx())) { printf("bad link at %zu\n", i); return 3; }
             printf("%s\n", tape_tag_names[t]);
         } else if (TAPE_IS_TEXT(t)) {
-            if (len == TAPE_LONG) len = tape[++i];
+            if (len == TAPE_LONG) len = tape_of(parse_ctx())->w[++i];
             if (at + len > (uint64_t) n) { printf("text leaves the input at %zu\n", i); return 3; }
             printf("%s %.*s\n", tape_tag_names[t], (int) len, buf + at);
         } else printf("%s %llu\n", tape_tag_names[t], (unsigned long long) at);

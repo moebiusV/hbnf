@@ -7,14 +7,14 @@ int main(int argc, char **argv) {
     char err[512]; size_t l, c; toml_t v = 0;
     if (!parse_text(buf, &v, err, sizeof err, &l, &c)) { printf("error %zu:%zu\n", l, c); return 1; }
     size_t cnt[16] = {0}, i;
-    for (i = 0; i < tape_n; i++) {
-        uint64_t w = tape[i], t = w >> 56, len = (w >> 40) & 0xFFFF, at = w & ((1ull << 40) - 1);
+    for (i = 0; i < tape_len(parse_ctx()); i++) {
+        uint64_t w = tape_of(parse_ctx())->w[i], t = w >> 56, len = (w >> 40) & 0xFFFF, at = w & ((1ull << 40) - 1);
         if (t < T_TABLE || t > T_KEY) { printf("bad tag at %zu\n", i); return 3; }
         cnt[t]++;
         if (TAPE_IS_OPENER(t)) {
-            if (at <= i || at > tape_n) { printf("bad link at %zu\n", i); return 3; }
+            if (at <= i || at > tape_len(parse_ctx())) { printf("bad link at %zu\n", i); return 3; }
         } else if (TAPE_IS_TEXT(t)) {
-            if (len == TAPE_LONG) len = tape[++i];
+            if (len == TAPE_LONG) len = tape_of(parse_ctx())->w[++i];
             if (len == 0 || at + len > (uint64_t) n) { printf("text leaves the input at %zu\n", i); return 3; }
         }
     }

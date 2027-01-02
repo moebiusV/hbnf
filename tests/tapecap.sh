@@ -101,8 +101,8 @@ cat > "$W/dump.c" <<'EOC'
 int main(int argc, char **argv) {
     char err[256]; size_t l, c, i; OUT_T out; int ok;
     ok = parse_text(argv[1], &out, err, sizeof err, &l, &c);
-    printf("%s %lu", ok ? "ok" : "bad", (unsigned long)(ok ? tape_n : 0));
-    for (i = 0; ok && i < tape_n; i++) printf(" %llx", (unsigned long long)tape[i]);
+    printf("%s %lu", ok ? "ok" : "bad", (unsigned long)(ok ? tape_len(parse_ctx()) : 0));
+    for (i = 0; ok && i < tape_len(parse_ctx()); i++) printf(" %llx", (unsigned long long)tape_of(parse_ctx())->w[i]);
     printf("\n");
     return 0;
 }
@@ -129,7 +129,7 @@ cat > "$W/tags.c" <<'EOC'
 int main(int argc, char **argv) {
     char err[256]; size_t l, c, i; OUT_T out; int ok;
     ok = parse_text(argv[1], &out, err, sizeof err, &l, &c);
-    for (i = 0; ok && i < tape_n; i++) printf("%s ", tape_tag_names[tape[i] >> 56]);
+    for (i = 0; ok && i < tape_len(parse_ctx()); i++) printf("%s ", tape_tag_names[tape_of(parse_ctx())->w[i] >> 56]);
     printf("\n");
     return 0;
 }

@@ -21,20 +21,20 @@ include "toml-tokens.hbnf"
 
 toml   :: int = [ expr ] *( newline [ expr ] )
 expr   :: int = keyval / table
-keyval :: uint64_t = %emit{ $$ = tape_open (T_KEYVAL); } key "=" value %emit{ tape_close ($$); }
+keyval :: uint64_t = %emit{ $$ = tape_open (hbnf_x, T_KEYVAL); } key "=" value %emit{ tape_close (hbnf_x, $$); }
 key    :: int = simple *( "." simple )
-simple :: int = quoted-key %emit{ tape_text_of (T_KEY, p->pos, hbnf_sn (quoted_key)); }
-              / bare-key %emit{ tape_text_of (T_KEY, p->pos, hbnf_sn (bare_key)); }
-table  :: uint64_t = "[[" %emit{ $$ = tape_open (T_ATABLE); } key "]]" %emit{ tape_close ($$); }
-                   / "[" %emit{ $$ = tape_open (T_TABLE); } key "]" %emit{ tape_close ($$); }
-value  :: int = string %emit{ tape_text_of (T_STR, p->pos, hbnf_sn (string)); }
-              / boolean %emit{ tape_put (TAPE_TAG (boolean == BOOLEAN_TRUE ? T_TRUE : T_FALSE)); }
-              / date-time %emit{ tape_text_of (T_DATE, p->pos, hbnf_sn (date_time)); }
-              / real %emit{ tape_text_of (T_FLOAT, p->pos, hbnf_sn (real)); }
-              / integer %emit{ tape_text_of (T_INT, p->pos, hbnf_sn (integer)); }
+simple :: int = quoted-key %emit{ tape_text_of (hbnf_x, T_KEY, p->pos, hbnf_sn (quoted_key)); }
+              / bare-key %emit{ tape_text_of (hbnf_x, T_KEY, p->pos, hbnf_sn (bare_key)); }
+table  :: uint64_t = "[[" %emit{ $$ = tape_open (hbnf_x, T_ATABLE); } key "]]" %emit{ tape_close (hbnf_x, $$); }
+                   / "[" %emit{ $$ = tape_open (hbnf_x, T_TABLE); } key "]" %emit{ tape_close (hbnf_x, $$); }
+value  :: int = string %emit{ tape_text_of (hbnf_x, T_STR, p->pos, hbnf_sn (string)); }
+              / boolean %emit{ tape_put (hbnf_x, TAPE_TAG (boolean == BOOLEAN_TRUE ? T_TRUE : T_FALSE)); }
+              / date-time %emit{ tape_text_of (hbnf_x, T_DATE, p->pos, hbnf_sn (date_time)); }
+              / real %emit{ tape_text_of (hbnf_x, T_FLOAT, p->pos, hbnf_sn (real)); }
+              / integer %emit{ tape_text_of (hbnf_x, T_INT, p->pos, hbnf_sn (integer)); }
               / array / inline
-array  :: uint64_t = "[" %emit{ $$ = tape_open (T_ARR); } *newline
-                     [ value *newline *( "," *newline ( value *newline / &"]" ) ) ] "]" %emit{ tape_close ($$); }
-inline :: uint64_t = "{" %emit{ $$ = tape_open (T_INL); } [ keyval *( "," keyval ) ] "}" %emit{ tape_close ($$); }
+array  :: uint64_t = "[" %emit{ $$ = tape_open (hbnf_x, T_ARR); } *newline
+                     [ value *newline *( "," *newline ( value *newline / &"]" ) ) ] "]" %emit{ tape_close (hbnf_x, $$); }
+inline :: uint64_t = "{" %emit{ $$ = tape_open (hbnf_x, T_INL); } [ keyval *( "," keyval ) ] "}" %emit{ tape_close (hbnf_x, $$); }
 
 ws = *( SP / HTAB / comment )

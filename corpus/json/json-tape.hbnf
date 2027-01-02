@@ -15,13 +15,13 @@ include "json-tokens.hbnf"
 
 json  :: int = value
 value :: int = object | array
-             | string %emit{ tape_text_of (T_STR, p->pos, hbnf_sn (string)); }
-             | number %emit{ tape_text_of (T_NUM, p->pos, hbnf_sn (number)); }
-             | literal-true  %emit{ tape_put (TAPE_TAG (T_TRUE)); }
-             | literal-false %emit{ tape_put (TAPE_TAG (T_FALSE)); }
-             | literal-null  %emit{ tape_put (TAPE_TAG (T_NULL)); }
-object :: uint64_t = "{" %emit{ $$ = tape_open (T_OBJ); } [ member *( "," member ) ] "}" %emit{ tape_close ($$); }
-member :: int = string %emit{ tape_text_of (T_KEY, p->pos, hbnf_sn (string)); } ":" value
-array  :: uint64_t = "[" %emit{ $$ = tape_open (T_ARR); } [ value *( "," value ) ] "]" %emit{ tape_close ($$); }
+             | string %emit{ tape_text_of (hbnf_x, T_STR, p->pos, hbnf_sn (string)); }
+             | number %emit{ tape_text_of (hbnf_x, T_NUM, p->pos, hbnf_sn (number)); }
+             | literal-true  %emit{ tape_put (hbnf_x, TAPE_TAG (T_TRUE)); }
+             | literal-false %emit{ tape_put (hbnf_x, TAPE_TAG (T_FALSE)); }
+             | literal-null  %emit{ tape_put (hbnf_x, TAPE_TAG (T_NULL)); }
+object :: uint64_t = "{" %emit{ $$ = tape_open (hbnf_x, T_OBJ); } [ member *( "," member ) ] "}" %emit{ tape_close (hbnf_x, $$); }
+member :: int = string %emit{ tape_text_of (hbnf_x, T_KEY, p->pos, hbnf_sn (string)); } ":" value
+array  :: uint64_t = "[" %emit{ $$ = tape_open (hbnf_x, T_ARR); } [ value *( "," value ) ] "]" %emit{ tape_close (hbnf_x, $$); }
 
 ws = *( SP / HTAB / LF / CR )

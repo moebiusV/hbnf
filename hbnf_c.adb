@@ -1368,6 +1368,8 @@ package body HBNF_C is
       return False;
    end Holds_Emit;
 
+   Tape_Length : constant String := "tape_of (p->x)->n";
+
    --  The C lvalues of `rollback { a, b }`, split at the commas that are not inside brackets.
    function Rollback_Items return String_Vectors.Vector is
       T     : constant String := HBNF_Grammar.Rollback_State;
@@ -1399,6 +1401,14 @@ package body HBNF_C is
          end case;
       end loop;
       Add (From, T'Last);
+      --  `rollback { tape_n }` is the length of the tape of hbnf_tape.h, which is the context's.
+      if Ada.Strings.Fixed.Index (Preamble ("C"), "hbnf_tape.h") > 0 then
+         for I in 1 .. Natural (Res.Length) loop
+            if To_String (Res (I)) = "tape_n" then
+               Res.Replace_Element (I, To_Unbounded_String (Tape_Length));
+            end if;
+         end loop;
+      end if;
       return Res;
    end Rollback_Items;
 
@@ -4713,6 +4723,9 @@ package body HBNF_C is
       Append (Res, "/* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use" & LF
         & "   hbnf_def, which each thread has its own of. */" & LF
         & "struct hbnf_ctx {" & LF
+        & "#ifdef HBNF_TAPE_H" & LF
+        & "    hbnf_tape tape;      /* first: hbnf_tape.h reaches it through the context's address */" & LF
+        & "#endif" & LF
         & "    hbnf_chunk *arena, *spare;" & LF
         & "    size_t arena_hint;   /* the bytes the first chunk should hold, from the input's length; 0: none */" & LF
         & "    size_t line_base;    /* the line the text being parsed starts on: 1, or a statement's first line */" & LF
@@ -4737,7 +4750,11 @@ package body HBNF_C is
         & (if Ctx_On then "    hbnf_cx_t cx;        /* the context sets */" & LF else "")
         & (if Ctx_On and then HBNF_Grammar.Uses_Scopes then "    hbnf_sc_t sc;        /* the named scopes */" & LF else "")
         & "};" & LF
-        & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };");
+        & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };" & LF
+        & "#ifdef HBNF_TAPE_H" & LF
+        & "/* The context parse_text reads with, each thread's own: its tape is tape_of (" & Pfx & "parse_ctx ())->w. */" & LF
+        & "static __attribute__((unused)) hbnf_ctx *" & Pfx & "parse_ctx(void) { return &hbnf_def; }" & LF
+        & "#endif");
       Append (Res, LF);
       Append (Res, "/* A chunk past the first is 1 MiB and doubles up to 8 MiB.  On Linux those are mapped, not");
       Append (Res, LF);
@@ -7132,19 +7149,19 @@ package body HBNF_C is
             Append (Buf, LF);
             if Tape then
                if Rule_Opens_Tape (Rules, Owner) then
-                  Append (Buf, Ind & "    if (p->quiet) tape_n = (*out);   /* back to the opener of the rule */");
+                  Append (Buf, Ind & "    if (p->quiet) tape_of (p->x)->n = (*out);   /* back to the opener of the rule */");
                   Append (Buf, LF);
                elsif Alt_Tape /= "" then
-                  Append (Buf, Ind & "    tape_n = " & Alt_Tape & ";   /* back to where the alternative began */");
+                  Append (Buf, Ind & "    tape_of (p->x)->n = " & Alt_Tape & ";   /* back to where the alternative began */");
                   Append (Buf, LF);
                end if;
             else
                Append (Buf, Ind & "    memset (&r, 0, sizeof r);");
                Append (Buf, LF);
             end if;
-            Append (Buf, Ind & "    { int ok_;" & (if Tape then "  const char *ib_ = tape_ibase;  tape_ibase = t_;" else "")
+            Append (Buf, Ind & "    { int ok_;" & (if Tape then "  const char *ib_ = tape_of (p->x)->ibase;  tape_of (p->x)->ibase = t_;" else "")
               & "  hbnf_td++;  ok_ = parse_rule_" & RN & " (&sp_, out) && sp_.pos == sp_.len;  hbnf_td--;"
-              & (if Tape then "  tape_ibase = ib_;" else ""));
+              & (if Tape then "  tape_of (p->x)->ibase = ib_;" else ""));
             Append (Buf, LF);
             Append (Buf, Ind & "      if (!ok_) { fail(p, ""a tree that is as `" & RN & "`"", 0, p->text + p->pos, 0); " & Fail & " } }");
             Append (Buf, LF);
@@ -9100,7 +9117,8 @@ package body HBNF_C is
                --  the code runs in the quiet pass only: the body the pass that reads a
                --  failure again uses has none
                if Quiet then
-                  Append (Buf, Ind & "{" & LF & Ind & "    " & Code_Of (HBNF_IR.Text (X, 1)) & LF & Ind & "}" & LF);
+                  Append (Buf, Ind & "{ hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;" & LF & Ind & "    " & Code_Of (HBNF_IR.Text (X, 1))
+                    & LF & Ind & "}" & LF);
                end if;
             end if;
          end One;
@@ -9297,7 +9315,7 @@ package body HBNF_C is
                Saved_Alt_Tape := Cur_Alt_Tape;
                Cur_Alt_Tape := Null_Unbounded_String;
                for K in 1 .. Natural (Rb.Length) loop
-                  if To_String (Rb (K)) = "tape_n" then
+                  if To_String (Rb (K)) = Tape_Length then
                      Cur_Alt_Tape := To_Unbounded_String ("rba" & Id & "_" & Img (K));
                   end if;
                end loop;

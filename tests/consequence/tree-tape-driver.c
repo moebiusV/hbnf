@@ -6,13 +6,13 @@
 
 static void canon(const char *input, char *buf, size_t cap) {
     size_t i, o = 0;
-    for (i = 0; i < tape_n && o + 200 < cap; i++) {
-        uint64_t w = tape[i];
+    for (i = 0; i < tape_len(parse_ctx()) && o + 200 < cap; i++) {
+        uint64_t w = tape_of(parse_ctx())->w[i];
         unsigned tag = (unsigned)(w >> 56);
         const char *name = tape_tag_names[tag];
         if (TAPE_IS_TEXT(tag)) {
             size_t n, words;
-            const char *s = tape_text_ptr(tape, i, input, &n, &words);
+            const char *s = tape_text_ptr(tape_of(parse_ctx())->w, i, input, &n, &words);
             o += (size_t)snprintf(buf + o, cap - o, "%s=%.*s;", name, (int)n, s);
             i += words - 1;
         } else if (TAPE_IS_OPENER(tag)) {
@@ -28,7 +28,7 @@ static int one(const char *t, char *buf, size_t cap) {
     ROOT_T v;
     char err[256];
     size_t l, c;
-    tape_n = 0;
+    tape_clear(parse_ctx());
     if (!parse_text(t, &v, err, sizeof err, &l, &c)) { snprintf(buf, cap, "error"); return 0; }
     canon(t, buf, cap);
     return 1;

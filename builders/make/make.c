@@ -80,6 +80,9 @@ typedef struct { unsigned n; } hbnf_mark_t;
 /* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use
    hbnf_def, which each thread has its own of. */
 struct hbnf_ctx {
+#ifdef HBNF_TAPE_H
+    hbnf_tape tape;      /* first: hbnf_tape.h reaches it through the context's address */
+#endif
     hbnf_chunk *arena, *spare;
     size_t arena_hint;   /* the bytes the first chunk should hold, from the input's length; 0: none */
     size_t line_base;    /* the line the text being parsed starts on: 1, or a statement's first line */
@@ -88,6 +91,10 @@ struct hbnf_ctx {
     hbnf_cx_t cx;        /* the context sets */
 };
 static __thread hbnf_ctx hbnf_def = { .line_base = 1 };
+#ifdef HBNF_TAPE_H
+/* The context parse_text reads with, each thread's own: its tape is tape_of (parse_ctx ())->w. */
+static __attribute__((unused)) hbnf_ctx *parse_ctx(void) { return &hbnf_def; }
+#endif
 /* A chunk past the first is 1 MiB and doubles up to 8 MiB.  On Linux those are mapped, not
    malloc'd: the kernel hands out zeroed pages, so the chunk needs no clearing, and it starts on a
    2 MiB boundary, so the kernel can back it with huge pages where it has them.  It does not ask for

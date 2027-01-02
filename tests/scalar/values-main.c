@@ -15,21 +15,21 @@ int main(int argc, char **argv)
     buf = (char *)malloc((size_t)len + 1);
     if (fread(buf, 1, (size_t)len, f) != (size_t)len) return 2;
     buf[len] = 0; fclose(f);
-    tape_reserve((size_t)len);
+    tape_reserve(parse_ctx(), (size_t)len);
     if (!parse_text(buf, &out, err, sizeof err, &line, &col)) { printf("refused: %s\n", err); return 1; }
-    for (i = 0; i < tape_n; i++) {
-        uint64_t w = tape[i], t = w >> 56, n = (w >> 40) & 0xFFFF, at = w & ((1ULL << 40) - 1);
+    for (i = 0; i < tape_len(parse_ctx()); i++) {
+        uint64_t w = tape_of(parse_ctx())->w[i], t = w >> 56, n = (w >> 40) & 0xFFFF, at = w & ((1ULL << 40) - 1);
         switch (t) {
         case T_OBJ: puts("obj"); break;
         case T_ARR: puts("arr"); break;
         case T_TRUE: puts("true"); break;
         case T_FALSE: puts("false"); break;
         case T_NULL: puts("null"); break;
-        case T_INT: printf("int %lld\n", (long long)(int64_t)tape[++i]); break;
-        case T_DBL: { double d; memcpy(&d, &tape[++i], 8); printf("dbl %.17g\n", d); break; }
+        case T_INT: printf("int %lld\n", (long long)(int64_t)tape_of(parse_ctx())->w[++i]); break;
+        case T_DBL: { double d; memcpy(&d, &tape_of(parse_ctx())->w[++i], 8); printf("dbl %.17g\n", d); break; }
         case T_STR: case T_KEY: case T_STRU: case T_KEYU: {
             const char *base = (t == T_STR || t == T_KEY) ? buf + at + 1 : tape_sb + at;
-            if (n == TAPE_LONG) n = tape[++i];
+            if (n == TAPE_LONG) n = tape_of(parse_ctx())->w[++i];
             if (t == T_STR || t == T_KEY) n -= 2;
             printf("%s ", (t == T_KEY || t == T_KEYU) ? "key" : "str");
             fwrite(base, 1, n, stdout);

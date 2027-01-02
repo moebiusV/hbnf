@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
         total += n;
     }
 #ifdef TAPE
-    { size_t most = 0; for (i = 1; i < argc; i++) { size_t m = strlen(text[i]); if (m > most) most = m; } tape_reserve(most); }
+    { size_t most = 0; for (i = 1; i < argc; i++) { size_t m = strlen(text[i]); if (m > most) most = m; } tape_reserve(parse_ctx(), most); }
 #endif
     clock_gettime(CLOCK_MONOTONIC, &t0);
     for (i = 1; i < argc; i++) {
@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
         size_t line, col;
         OUT_T tree;
 #ifdef TAPE
-        tape_n = 0;
+        tape_clear(parse_ctx());
 #endif
         if (!parse_text(text[i], &tree, err, sizeof err, &line, &col)) refused++;
     }

@@ -41,21 +41,21 @@ int main(int argc, char **argv) {
     if (fread(buf, 1, len, f) != (size_t)len) return 2;
     buf[len] = 0; fclose(f);
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    tape_reserve((size_t)len);
+    tape_reserve(parse_ctx(), (size_t)len);
     ok = parse_text(buf, &out, err, sizeof err, &line, &col);
     clock_gettime(CLOCK_MONOTONIC, &t1);
     ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
     getrusage(RUSAGE_SELF, &ru);
-    if (ok && tape_n == 0) { strcpy(err, "the tape is empty"); ok = 0; }
-    for (i = 0; ok && i < tape_n; i++) {
-        uint64_t w = tape[i], t = w >> 56;
+    if (ok && tape_len(parse_ctx()) == 0) { strcpy(err, "the tape is empty"); ok = 0; }
+    for (i = 0; ok && i < tape_len(parse_ctx()); i++) {
+        uint64_t w = tape_of(parse_ctx())->w[i], t = w >> 56;
         size_t n = (w >> 40) & 0xFFFF, at = w & ((1ull << 40) - 1);
         if (TAPE_IS_OPENER(t)) {
-            if (at <= i || at > tape_n) { strcpy(err, "a link leaves the tape"); ok = 0; }
+            if (at <= i || at > tape_len(parse_ctx())) { strcpy(err, "a link leaves the tape"); ok = 0; }
             if (t == T_element) nel++;
             if (t == T_attribute) pend = 1;
         } else if (TAPE_IS_TEXT(t)) {
-            if (n == TAPE_LONG) n = tape[++i];
+            if (n == TAPE_LONG) n = tape_of(parse_ctx())->w[++i];
             if (at + n > (size_t)len) { strcpy(err, "a text leaves the input"); ok = 0; break; }
             if (t == T_qname && pend) { nat += !!strncmp(buf + at, "xmlns", n < 5 ? n : 5); pend = 0; }
             else if (t == T_chardata || t == T_till_x93x93x62) ntx += blank(buf + at, n);

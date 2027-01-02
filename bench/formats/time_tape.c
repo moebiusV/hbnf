@@ -28,15 +28,15 @@ int main(int argc, char **argv) {
     if (fread(buf, 1, len, f) != (size_t)len) return 2;
     buf[len] = 0; fclose(f);
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    tape_reserve((size_t)len);       /* the room for the tape is part of the cost */
+    tape_reserve(parse_ctx(), (size_t)len);       /* the room for the tape is part of the cost */
     ok = parse_text(buf, &out, err, sizeof err, &line, &col);
     clock_gettime(CLOCK_MONOTONIC, &t1);
     ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
     getrusage(RUSAGE_SELF, &ru);
-    if (ok && tape_n == 0) { strcpy(err, "the tape is empty"); ok = 0; }
-    for (i = 0; ok && i < tape_n; i++) {
-        uint64_t w = tape[i], t = w >> 56;
-        if (TAPE_IS_OPENER(t) && ((w & ((1ull << 40) - 1)) <= i || (w & ((1ull << 40) - 1)) > tape_n)) {
+    if (ok && tape_len(parse_ctx()) == 0) { strcpy(err, "the tape is empty"); ok = 0; }
+    for (i = 0; ok && i < tape_len(parse_ctx()); i++) {
+        uint64_t w = tape_of(parse_ctx())->w[i], t = w >> 56;
+        if (TAPE_IS_OPENER(t) && ((w & ((1ull << 40) - 1)) <= i || (w & ((1ull << 40) - 1)) > tape_len(parse_ctx()))) {
             strcpy(err, "a link leaves the tape"); ok = 0;
         } else if (TAPE_IS_TEXT(t) && ((w >> 40) & 0xFFFF) == TAPE_LONG) {
             i++;                       /* the length of a long text is in the word after */
