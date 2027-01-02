@@ -204,6 +204,34 @@ Plan, in order:
 2. **Threads** (with A6).  Context sets, then the tape (ahead of macros and rewrites, since a user needs it), then the rest; `hbnf_def` loses `__thread` and `NAME_ctx_new` / `NAME_parse` arrive.  Test: two threads, each with its context, parsing with a tape grammar and a context grammar under ThreadSanitizer; `nm` shows no writable engine symbol.
 3. **Memory** (after the caller-owned context, which gives the failure somewhere to go).  Every allocation failure makes the parse return false with "out of memory": `longjmp` to a `jmp_buf` in the context from `hbnf_oom`, `die` and the two `abort()` sites, with allocations outside the arena listed in the context so they are reclaimed.  Test: an allocator that fails at the Nth call, for every N, under the address and leak sanitizers; the parse after it succeeds.
 
+### 3.7 Large literal maps (the author, 2027-01-01)
+
+A fixed map is written today with no new syntax, one pair to a line, as a choice of literals with a `->` each
+(`entity = "&gt;" -> ">" | "&lt;" -> "<" | "&" -> "&"`), and the rewritten text is what the rule above holds
+(`doc = *piece as ALL -> ALL`).  The lookup behind it does not scale:
+
+- [ ] **A choice of literals is tried one entry after another** (C: `expect_lit`, then a mark reset on a miss), so a
+  map of n entries costs up to n tries at each place.
+- [ ] **Generating a large one is far too slow:** the HTML5 entities (2,123 entries with a `;`) had written no C after
+  2 minutes 16 seconds, at 30 MB resident.  Find what grows faster than the list, before or with the lookup.
+
+Plan:
+
+1. **Measure first:** generation time, C size, compile time and parse speed (`taskset -c 5`) for maps of 10, 100,
+   1,000 and 2,123 entries; fix the generator's growth.
+2. **A byte trie as nested `switch`** for a choice whose alternatives are all literals (each with or without a `->`).
+   It needs no end marker, so it serves literals in running text, and takes no new syntax.  The parser means what it
+   meant: where the order of the choice picks a shorter literal before a longer one, it still does.  The wanted-text
+   list of an error message stays, cut short for a long one.
+3. **A perfect hash, measured against the trie:** for a large fixed table of keys with a known end (here the `;`), a
+   hash with no collisions, chosen when the parser is generated (djb's `cdb` is the model for a constant table, though
+   it probes).  Keep it only where it beats the trie on size or speed.
+4. **Keys added while parsing** (XML's declared entities) stay in the context's red-black tree.
+
+Test: the same accepted text, output and refusals as the tried-in-order code for generated maps with shared prefixes
+and literals that are prefixes of each other.  C first; the Rust emitter that replaces `hbnf_rust.adb` takes it from
+the same place, and the retiring emitters get nothing.
+
 ---
 
 ## 4. Master Engine Implementation Roadmap (Strict Dependency Order)
