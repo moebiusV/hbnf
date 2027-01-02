@@ -212,8 +212,9 @@ A fixed map is written today with no new syntax, one pair to a line, as a choice
 
 - [ ] **A choice of literals is tried one entry after another** (C: `expect_lit`, then a mark reset on a miss), so a
   map of n entries costs up to n tries at each place.
-- [ ] **Generating a large one is far too slow:** the HTML5 entities (2,123 entries with a `;`) had written no C after
-  2 minutes 16 seconds, at 30 MB resident.  Find what grows faster than the list, before or with the lookup.
+- [ ] **A large one is far too costly to build:** the HTML5 entities (2,123 entries with a `;`) take hbnf 272 s and
+  41 MB, give 36,224 lines of C (1.6 MB), and `cc -O2` takes 50 s and 1 GB on them.  The output is right.  Find what
+  grows faster than the list, before or with the lookup.
 
 Plan:
 
