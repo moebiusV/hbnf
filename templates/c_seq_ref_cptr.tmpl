@@ -1,1 +1,1 @@
-{{&ind}}{ __typeof__(*{{&acc}}{{&field}}) t_; memset(&t_, 0, sizeof t_); if (!{{&call}}) { {{&fail}} } {{&acc}}{{&field}} = (__typeof__({{&acc}}{{&field}}))hbnf_alloc(p->x, sizeof t_); *{{&acc}}{{&field}} = t_; }
+{{&ind}}{ {{&type}} t_; memset(&t_, 0, sizeof t_); if (!{{&call}}) { {{&fail}} } {{&acc}}{{&field}} = ({{&type}} *)hbnf_alloc(p->x, sizeof t_); *{{&acc}}{{&field}} = t_; }

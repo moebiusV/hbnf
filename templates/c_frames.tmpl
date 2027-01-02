@@ -1,18 +1,27 @@
 /* ---- frames: the numbers of a rule with parameters worked out while parsing ----
-   A reference to such a rule makes a frame from its arguments (hbnf_fpush), the rule
+   A reference to such a rule makes a frame from its arguments (hbnf_fnext), the rule
    and the rules lifted from its groups read it with HF, and the reference ends it
-   (hbnf_fpop).  The frames are a stack that grows as deep as the text nests. */
+   (hbnf_fleave).  The frames are a stack that grows as deep as the text nests. */
 #define HF(i) (p->x->fs[p->x->fb + (i)])
 static void hbnf_fgrow(hbnf_ctx *x, size_t need) {
     x->fs = (long *)hbnf_cgrow(x, x->fs, &x->fcap, need, sizeof *x->fs);
 }
-/* Inline, so the size is a constant at each call and the clearing is a store or two. */
-static inline __attribute__((always_inline, unused)) size_t hbnf_fpush(hbnf_ctx *x, size_t n) {
-    size_t ob = x->fb, i;
-    x->fb = x->fsp;
-    x->fsp += n;
-    if (__builtin_expect(x->fsp > x->fcap, 0)) hbnf_fgrow(x, x->fsp);
-    for (i = 0; i < n; i++) x->fs[x->fb + i] = 0;
-    return ob;
+/* Inline, so the sizes are constants at each call and it is a few stores.  A call makes room above the frames and clears it
+   (hbnf_fnext), puts the numbers there, worked out in the caller's frame (hbnf_fset), and then the new frame begins
+   (hbnf_fenter), with the base of the one below kept under it; hbnf_fleave ends it and passes on what the rule said. */
+static inline __attribute__((always_inline, unused)) void hbnf_fnext(hbnf_ctx *x, size_t n) {
+    size_t i, at = x->fsp + 1;
+    if (__builtin_expect(at + n > x->fcap, 0)) hbnf_fgrow(x, at + n);
+    for (i = 0; i < n; i++) x->fs[at + i] = 0;
 }
-static inline __attribute__((unused)) void hbnf_fpop(hbnf_ctx *x, size_t ob) { x->fsp = x->fb; x->fb = ob; }
+static inline __attribute__((unused)) void hbnf_fset(hbnf_ctx *x, size_t i, long v) { x->fs[x->fsp + 1 + i] = v; }
+static inline __attribute__((unused)) void hbnf_fenter(hbnf_ctx *x, size_t n) {
+    x->fs[x->fsp] = (long)x->fb;
+    x->fb = x->fsp + 1;
+    x->fsp = x->fb + n;
+}
+static inline __attribute__((unused)) bool hbnf_fleave(hbnf_ctx *x, bool r) {
+    x->fsp = x->fb - 1;
+    x->fb = (size_t)x->fs[x->fsp];
+    return r;
+}

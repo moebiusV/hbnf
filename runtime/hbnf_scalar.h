@@ -50,21 +50,26 @@ static inline uint32_t hbnf_parse_eight (uint64_t v)    /* the number the eight 
 /* w * 10^q as the double nearest to it; 1 when decided, 0 when only strtod can say */
 static inline int hbnf_eisel_lemire (int64_t q, uint64_t w, double *out)
 {
-    unsigned __int128 pr;
+#if !defined(__SIZEOF_INT128__)
+    (void) q;  (void) w;  (void) out;
+    return 0;   /* no 128-bit integer (MSVC, 32-bit): strtod says */
+#else
+    __extension__ typedef unsigned __int128 hbnf_u128;
+    hbnf_u128 pr;
     uint64_t lo, hi, mant, bits;
     int lz, upper;
     int64_t power2;
     if (w == 0 || q < HBNF_POW5_MIN) { *out = 0.0; return 1; }
-    if (q > HBNF_POW5_MAX) { *out = INFINITY; return 1; }
+    if (q > HBNF_POW5_MAX) { *out = HUGE_VAL; return 1; }
     lz = __builtin_clzll (w);
     w <<= lz;
     {
         const uint64_t *t = &hbnf_pow5[2 * (q - HBNF_POW5_MIN)];
-        pr = (unsigned __int128) w * t[0];
+        pr = (hbnf_u128) w * t[0];
         lo = (uint64_t) pr;
         hi = (uint64_t) (pr >> 64);
         if ((hi & 0x1FF) == 0x1FF) {                    /* the high word may still change: add the low word's carry */
-            unsigned __int128 pr2 = (unsigned __int128) w * t[1];
+            hbnf_u128 pr2 = (hbnf_u128) w * t[1];
             lo += (uint64_t) (pr2 >> 64);
             if ((uint64_t) (pr2 >> 64) > lo) hi++;
         }
@@ -86,11 +91,12 @@ static inline int hbnf_eisel_lemire (int64_t q, uint64_t w, double *out)
         mant += (mant & 1);
         mant >>= 1;
         if (mant >= (2ULL << 52)) { mant = 1ULL << 52; power2++; }
-        if (power2 >= 0x7FF) { *out = INFINITY; return 1; }
+        if (power2 >= 0x7FF) { *out = HUGE_VAL; return 1; }
     }
     bits = (mant & ((1ULL << 52) - 1)) | ((uint64_t) power2 << 52);
     memcpy (out, &bits, 8);
     return 1;
+#endif
 }
 
 static const double hbnf_p10[23] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,

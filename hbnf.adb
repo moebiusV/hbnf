@@ -79,6 +79,7 @@ procedure Hbnf is
    Tree_Tools   : Boolean := False;   --  --writer or --ast: they walk the tree
    Compare      : Boolean := False;
    Forks        : Boolean := False;
+   Lint         : Boolean := False;   --  --lint given
    Compact      : Boolean := True;
    No_Overlay   : Boolean := False;
    Views        : Boolean := False;   --  --views given
@@ -201,6 +202,45 @@ procedure Hbnf is
          & " [--ts-conflicts=a,b;c,d] [--ts-ordered] [--ts-scanner=FILE]" & " | hbnf -v | --version");
    end Usage;
 
+   --  --lint: the parser hbnf writes is strict C17, so a GNU form outside its strings and comments is the grammar's own C
+   procedure Note_GNU (C : String) is
+      I            : Positive := C'First;
+      Expr, Typeof : Boolean := False;
+
+      function At_I (Mark : String) return Boolean is
+        (I + Mark'Length - 1 <= C'Last and then C (I .. I + Mark'Length - 1) = Mark);
+   begin
+      while I <= C'Last loop
+         if C (I) in '"' | ''' then
+            declare
+               Quote : constant Character := C (I);
+            begin
+               I := I + 1;
+               while I <= C'Last and then C (I) /= Quote and then C (I) /= ASCII.LF loop
+                  I := I + (if C (I) = '\' then 2 else 1);
+               end loop;
+            end;
+         elsif At_I ("/*") then
+            while I < C'Last and then not At_I ("*/") loop
+               I := I + 1;
+            end loop;
+         elsif At_I ("//") then
+            while I < C'Last and then C (I) /= ASCII.LF loop
+               I := I + 1;
+            end loop;
+         else
+            Expr := Expr or else At_I ("({");
+            Typeof := Typeof or else At_I ("__typeof__");
+         end if;
+         I := I + 1;
+      end loop;
+      if Expr or else Typeof then
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
+           "hbnf: lint: the grammar's own C uses " & (if Expr then "a statement expression" else "__typeof__")
+           & ": the parser is not strict C17 there");
+      end if;
+   end Note_GNU;
+
 begin
    if Ada.Command_Line.Argument_Count = 0 then
       Usage;
@@ -279,6 +319,7 @@ begin
          elsif A = "--compact" then
             Compact := True;
          elsif A = "--lint" then
+            Lint := True;
             HBNF_Grammar.Set_Lint (True);
          elsif A = "--no-tail-loop" then
             HBNF_Grammar.Set_Tail_Loop (False);
@@ -756,12 +797,27 @@ begin
          Put (HBNF_IR.Image (HBNF_IR.Dump (Rules)));
       elsif B = "c" then
          Lap ("grammar read");
-         Put (HBNF_C.Emit (Rules, Idref));
-         Lap ("types written");
-         Put (HBNF_C.Emit_Parser (Rules));
-         Lap ("parser written");
-         Put (HBNF_C.Emit_Lexer (Rules));
-         Lap ("lexer written");
+         declare
+            Types : constant String := HBNF_C.Emit (Rules, Idref);
+         begin
+            Put (Types);
+            Lap ("types written");
+            declare
+               Parser : constant String := HBNF_C.Emit_Parser (Rules);
+            begin
+               Put (Parser);
+               Lap ("parser written");
+               declare
+                  Lexer : constant String := HBNF_C.Emit_Lexer (Rules);
+               begin
+                  Put (Lexer);
+                  Lap ("lexer written");
+                  if Lint then
+                     Note_GNU (Types & Parser & Lexer);
+                  end if;
+               end;
+            end;
+         end;
          if Header_File /= Null_Unbounded_String then
             declare
                Path : constant String := To_String (Header_File);
