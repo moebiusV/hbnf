@@ -37,14 +37,14 @@ static int lint_elisp(void) { return !strcmp(lint_dialect(), "elisp"); }
 
 #include <stdio.h>
 #include <string.h>
-static int hbnf_rr_pending(void);
-static size_t hbnf_orig_place(const char *s, const char **file);
+static int hbnf_rr_pending(hbnf_ctx *x);
+static size_t hbnf_orig_place(hbnf_ctx *x, const char *s, const char **file);
 static int lint_plain(const char *s, size_t n);
 static int lint_proc(const char *s, size_t n);
-static int lint_say(const char *code, const char *msg, const char *at);
-static int lint_say_head(const char *code, const char *msg, const char *at);
-static int lint_say_ret(const char *at);
-static int lint_say_eta(const char *at);
+static int lint_say(hbnf_ctx *hbnf_x, const char *code, const char *msg, const char *at);
+static int lint_say_head(hbnf_ctx *hbnf_x, const char *code, const char *msg, const char *at);
+static int lint_say_ret(hbnf_ctx *hbnf_x, const char *at);
+static int lint_say_eta(hbnf_ctx *hbnf_x, const char *at);
 static int lint_not_same(const char *s, size_t n);
 
 
@@ -99,6 +99,52 @@ typedef struct {
     int bucket[HBNF_NCTX][256];
 } hbnf_cx_t;
 typedef struct { unsigned n; } hbnf_mark_t;
+typedef struct { size_t ns, nlen, os, oe; const char *rule; const char *file, *src; const size_t *map; size_t nmap; int macro; } hbnf_rr_rec;   /* map: where text was taken out (pairs: place in the new text, how much) */   /* file, src: the text is that of an included file */
+typedef struct { size_t ss, os, n; } hbnf_cpy;
+typedef struct { size_t s, e; char *name; size_t nlen; } hbnf_hide_t;
+typedef struct { size_t at, nlog, pos, line, incoff; const char *inc, *src; int made; } hbnf_walk_t;   /* at: the place + 1, 0 for none */
+typedef struct { size_t ps, no; const char *file; } hbnf_line_rec;
+enum { HBNF_WALKS = 8192 };
+
+/* What the rewrites of a parse keep.  Code in the grammar has it as hbnf_x->rw: after a parse, the text it read is
+   hbnf_x->rw.rr_n ? hbnf_x->rw.rr_buf : hbnf_x->rw.text0. */
+typedef struct {
+    int rr;                           /* a rewrite is waiting to be made */
+    int rr_cont;                      /* ... and it goes on reading where the text it replaces began (`=>`); 0: the parse starts over (`=>>`) */
+    size_t rr_len0;                   /* the length of the text before it, which the parser was made to see as cut short */
+    unsigned rd;                      /* the rules being read, and where each began: a continuing rewrite is made by the outermost one */
+    size_t *rs;
+    size_t rr_s, rr_e;                /* the text it replaces: [s, e) */
+    char *rr_t;  size_t rr_tn;        /* and what it replaces it with */
+    unsigned rr_n;                    /* rewrites made in this parse */
+    size_t rr_work;                   /* the bytes read again or moved because of them */
+    char *rr_buf;                     /* the text of the last rewrite */
+    size_t rr_cap;                    /* the room in it, when a continuing rewrite made it */
+    hbnf_rr_rec *rr_log;  size_t rr_nlog, rr_caplog;   /* the splices */
+    const char *rr_orig;              /* the text before the first rewrite */
+    size_t rr_origlen;                /* its length (it may hold a NUL) */
+    size_t rr_nlen;                   /* the length of the text hbnf_splice made last */
+    const char *rr_rule_;             /* the rule that asked for the rewrite waiting to be made */
+    hbnf_cpy *cp_new, *cp_now;  size_t ncp_new, capcp_new, ncp_now;   /* the text a template copied, and where to */
+    size_t tpl_base;                  /* where in the template the result of the function being called begins */
+    const char *tpl_text;             /* the text being read, for that function */
+    void (*arity_hook)(hbnf_ctx *x, const char *at, const char *name, size_t nl, int np, int na, int variadic);   /* told of a call whose number of arguments is not the macro's */
+    void (*paste_hook)(hbnf_ctx *x, const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn);   /* told of a paste that is no token, in the macro of that name */
+    const char *cur_macro;  size_t cur_macro_len;   /* the macro being expanded: its name */
+    const char *cur_file, *cur_src, *rr_file, *rr_src;   /* the file the text of a rewrite is from */
+    char **srcs;  size_t nsrcs, capsrcs;   /* strings kept until the next parse */
+    char *rr_hn;  size_t rr_hnl;      /* the name the rewrite waiting to be made hides, copied */
+    int rr_macro;                     /* it hides a name (`hiding`): its text is a macro's expansion */
+    const size_t *cur_map, *rr_map;  size_t cur_nmap, rr_nmap;   /* where text was taken out (hbnf_map_from) */
+    const char *cur_slice, *rr_slice;  /* the replacement is a copy of this matched text */
+    unsigned td;                      /* `->`: templates being read inside one another */
+    hbnf_hide_t *hide;  size_t nhide, caphide;   /* the places where a name is not read again */
+    char **keep;  size_t nkeep, capkeep;   /* the texts a continuing rewrite left behind */
+    hbnf_walk_t *walks;               /* what hbnf_walk answered, kept */
+    const char *text0;                /* the text parse_text was given */
+    hbnf_line_rec *lines;  size_t nlines, caplines;   /* `#line` places */
+    const char *walk_src;             /* the contents of the included file the last walk ended in */
+} hbnf_rw;
 /* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use
    hbnf_def, which each thread has its own of. */
 struct hbnf_ctx {
@@ -110,13 +156,12 @@ struct hbnf_ctx {
     size_t line_base;    /* the line the text being parsed starts on: 1, or a statement's first line */
     char *scratch;       /* a quoted string as it is unescaped */
     size_t scratch_len, scratch_cap;
+    hbnf_rw rw;          /* the rewrites */
     hbnf_cx_t cx;        /* the context sets */
 };
 static __thread hbnf_ctx hbnf_def = { .line_base = 1 };
-#ifdef HBNF_TAPE_H
-/* The context parse_text reads with, each thread's own: its tape is tape_of (parse_ctx ())->w. */
+/* The context parse_text reads with, each thread's own: what a parse left is read from it. */
 static __attribute__((unused)) hbnf_ctx *parse_ctx(void) { return &hbnf_def; }
-#endif
 /* A chunk past the first is 1 MiB and doubles up to 8 MiB.  On Linux those are mapped, not
    malloc'd: the kernel hands out zeroed pages, so the chunk needs no clearing, and it starts on a
    2 MiB boundary, so the kernel can back it with huge pages where it has them.  It does not ask for
@@ -3000,35 +3045,35 @@ static bool where_2 (parser_t *p, const char *text, size_t len, proc_t *n) {
 }
 static bool where_3 (parser_t *p, const char *text, size_t len, eta_t *n) {
     hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
- return lint_not_same(text, len) && lint_say_eta(text); 
+ return lint_not_same(text, len) && lint_say_eta(hbnf_x, text); 
 }
 static bool where_4 (parser_t *p, const char *text, size_t len, beta_t *n) {
     hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
- return lint_say("beta-reduction", "a lambda applied in place is a let", text); 
+ return lint_say(hbnf_x, "beta-reduction", "a lambda applied in place is a let", text); 
 }
 static bool where_5 (parser_t *p, const char *text, size_t len, letret_t *n) {
     hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
- return lint_say_ret(text); 
+ return lint_say_ret(hbnf_x, text); 
 }
 static bool where_6 (parser_t *p, const char *text, size_t len, letret2_t *n) {
     hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
- return lint_say_ret(text); 
+ return lint_say_ret(hbnf_x, text); 
 }
 static bool where_7 (parser_t *p, const char *text, size_t len, letret3_t *n) {
     hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
- return lint_say_ret(text); 
+ return lint_say_ret(hbnf_x, text); 
 }
 static bool where_8 (parser_t *p, const char *text, size_t len, letret4_t *n) {
     hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
- return lint_say_ret(text); 
+ return lint_say_ret(hbnf_x, text); 
 }
 static bool where_9 (parser_t *p, const char *text, size_t len, letempty_t *n) {
     hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
- return lint_say("let-simplification", "a `let` with no bindings is the body; drop the scope", text); 
+ return lint_say(hbnf_x, "let-simplification", "a `let` with no bindings is the body; drop the scope", text); 
 }
 static bool where_10 (parser_t *p, const char *text, size_t len, letstar_t *n) {
     hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
- return lint_say_head("let-simplification", "a `let*` with one binding binds it once; `let` says so", text); 
+ return lint_say_head(hbnf_x, "let-simplification", "a `let*` with one binding binds it once; `let` says so", text); 
 }
 static bool where_11 (parser_t *p, const char *text, size_t len, echar_t *n) {
     hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
@@ -3047,75 +3092,55 @@ static void hbnf_sb_add(hbnf_sb *b, const char *s, size_t n) {
     hbnf_readyplus(&b->s, &b->cap, b->n, n + 1);
     memcpy(b->s + b->n, s, n);  b->n += n;  b->s[b->n] = 0;
 }
-static void hbnf_cp_add(size_t ss, size_t os, size_t n);
+static void hbnf_cp_add(hbnf_ctx *x, size_t ss, size_t os, size_t n);
 /* the text of a tag, put in a template: the place it was is noted */
-static void hbnf_sb_tag(hbnf_sb *b, const char *text, const char *s, size_t n) {
-    if (s >= text && n) hbnf_cp_add((size_t)(s - text), b->n, n);
+static void hbnf_sb_tag(hbnf_ctx *x, hbnf_sb *b, const char *text, const char *s, size_t n) {
+    if (s >= text && n) hbnf_cp_add(x, (size_t)(s - text), b->n, n);
     hbnf_sb_add(b, s, n);
 }
 #ifndef HBNF_MAX_REREAD
 #define HBNF_MAX_REREAD (1u << 24)  /* rewrites in one parse, so that one that never ends stops; 0: no limit (-DHBNF_MAX_REREAD=n) */
 #endif
-static int hbnf_rr;                           /* a rewrite is waiting to be made */
-static int hbnf_rr_cont;                      /* ... and it goes on reading where the text it replaces began (`=>`); 0: the parse starts over (`=>>`) */
-static size_t hbnf_rr_len0;                   /* the length of the text before it, which the parser was made to see as cut short */
-static unsigned hbnf_rd;                      /* the rules being read, and where each began: a continuing rewrite is made by the outermost one */
-static size_t hbnf_rs[4096 + 8] __attribute__((unused));
-static size_t hbnf_rr_s, hbnf_rr_e;           /* the text it replaces: [s, e) */
-static char *hbnf_rr_t;  static size_t hbnf_rr_tn;   /* and what it replaces it with */
-static unsigned hbnf_rr_n;                    /* rewrites made in this parse */
-static unsigned hbnf_rr_count(void) { return hbnf_rr_n; }
-static int hbnf_rr_pending(void) { return hbnf_rr; }   /* a rewrite is waiting: the alternatives that are tried after the one that asked for it are not heard */
+static unsigned hbnf_rr_count(hbnf_ctx *x) { return x->rw.rr_n; }
+static int hbnf_rr_pending(hbnf_ctx *x) { return x->rw.rr; }   /* a rewrite is waiting: the alternatives that are tried after the one that asked for it are not heard */
 #ifndef HBNF_MAX_REWORK
 #define HBNF_MAX_REWORK (sizeof(size_t) > 4 ? 1ull << 40 : 1ull << 31)   /* bytes a parse reads again (`=>>`) or moves (`=>`) because of
                                                                            rewrites; 0: no limit (-DHBNF_MAX_REWORK=n) */
 #endif
-static size_t hbnf_rr_work;
-static char *hbnf_rr_buf;                     /* the text of the last rewrite */
 /* The chain of rewrites, so that an error is reported against the text the user wrote (CONTEXTS.md section 30, R591): each
    splice is logged with where its text stands in the text it made, where the text it replaced stood in the text before, and
-   the rule whose `=>` made it.  hbnf_rr_orig is the text before the first rewrite. */
-typedef struct { size_t ns, nlen, os, oe; const char *rule; const char *file, *src; const size_t *map; size_t nmap; int macro; } hbnf_rr_rec;   /* map: where text was taken out (pairs: place in the new text, how much) */   /* file, src: the text is that of an included file */
-static hbnf_rr_rec *hbnf_rr_log;  static size_t hbnf_rr_nlog, hbnf_rr_caplog;
-static const char *hbnf_rr_orig;
-static size_t hbnf_rr_origlen;                /* its length (it may hold a NUL) */
-static size_t hbnf_rr_nlen;                   /* the length of the text hbnf_splice made last */
-static const char *hbnf_rr_rule_;            /* the rule that asked for the rewrite waiting to be made */
+   the rule whose `=>` made it.  hbnf_x->rw.rr_orig is the text before the first rewrite. */
 /* where hbnf_subst copied an argument's text from: a place inside that text (a name that is hidden there) goes with the copy, as gcc
    keeps a name it has painted unexpandable wherever the token goes.  A run is [ss, ss + n) of the text being read, now at os in the text made. */
-typedef struct { size_t ss, os, n; } hbnf_cpy;
-static hbnf_cpy *hbnf_cp_new, *hbnf_cp_now;  static size_t hbnf_ncp_new, hbnf_capcp_new, hbnf_ncp_now;
 /* A template copies text of the text being read (a tag) or has a native function make some (a function of a tag): where each piece came from is noted, so that a
-   name that is hidden in it is hidden where it goes (hbnf_cp_add, below).  hbnf_tpl_base is where in the template the result of the function being called
-   begins, and hbnf_tpl_text the text being read, for the function to note what it took from it (hbnf_cp_note). */
-static size_t hbnf_tpl_base;  static const char *hbnf_tpl_text;
-static void hbnf_cp_add(size_t ss, size_t os, size_t n);
-static void hbnf_cp_note(const char *src, size_t n, size_t out_in_result) {
-    if (hbnf_tpl_text && src >= hbnf_tpl_text) hbnf_cp_add((size_t)(src - hbnf_tpl_text), hbnf_tpl_base + out_in_result, n);
+   name that is hidden in it is hidden where it goes (hbnf_cp_add, below).  x->rw.tpl_base is where in the template the result of the function being called
+   begins, and hbnf_x->rw.tpl_text the text being read, for the function to note what it took from it (hbnf_cp_note). */
+static void hbnf_cp_add(hbnf_ctx *x, size_t ss, size_t os, size_t n);
+static void hbnf_cp_note(hbnf_ctx *x, const char *src, size_t n, size_t out_in_result) {
+    if (x->rw.tpl_text && src >= x->rw.tpl_text) hbnf_cp_add(x, (size_t)(src - x->rw.tpl_text), x->rw.tpl_base + out_in_result, n);
 }
-static void (*hbnf_arity_hook)(const char *at, const char *name, size_t nl, int np, int na, int variadic);   /* told of a call whose number of arguments is not the macro's */
-static void hbnf_cp_add(size_t ss, size_t os, size_t n) {
-    if (hbnf_ncp_new > 0 && hbnf_cp_new[hbnf_ncp_new - 1].ss + hbnf_cp_new[hbnf_ncp_new - 1].n == ss
-        && hbnf_cp_new[hbnf_ncp_new - 1].os + hbnf_cp_new[hbnf_ncp_new - 1].n == os) { hbnf_cp_new[hbnf_ncp_new - 1].n += n;  return; }
-    if (hbnf_ncp_new == hbnf_capcp_new) {
-        hbnf_cp_new = (hbnf_cpy *)hbnf_grow(hbnf_cp_new, &hbnf_capcp_new, hbnf_ncp_new + 1, sizeof *hbnf_cp_new);
+static void hbnf_cp_add(hbnf_ctx *x, size_t ss, size_t os, size_t n) {
+    if (x->rw.ncp_new > 0 && x->rw.cp_new[x->rw.ncp_new - 1].ss + x->rw.cp_new[x->rw.ncp_new - 1].n == ss
+        && x->rw.cp_new[x->rw.ncp_new - 1].os + x->rw.cp_new[x->rw.ncp_new - 1].n == os) { x->rw.cp_new[x->rw.ncp_new - 1].n += n;  return; }
+    if (x->rw.ncp_new == x->rw.capcp_new) {
+        x->rw.cp_new = (hbnf_cpy *)hbnf_grow(x->rw.cp_new, &x->rw.capcp_new, x->rw.ncp_new + 1, sizeof *x->rw.cp_new);
     }
-    hbnf_cp_new[hbnf_ncp_new].ss = ss;  hbnf_cp_new[hbnf_ncp_new].os = os;  hbnf_cp_new[hbnf_ncp_new].n = n;  hbnf_ncp_new++;
+    x->rw.cp_new[x->rw.ncp_new].ss = ss;  x->rw.cp_new[x->rw.ncp_new].os = os;  x->rw.cp_new[x->rw.ncp_new].n = n;  x->rw.ncp_new++;
 }
 /* A splice that has a line of a block to itself: the indent of that line goes before every line of the value that is not
    empty, an empty value takes the line with it, and the line's line feed is not added after a value that ends in one.
    What is noted of where the value's text came from is set aside while the value is made, and moves with it. */
 typedef struct { hbnf_cpy *cp; size_t n, cap; } hbnf_cps;
-static hbnf_cps __attribute__((unused)) hbnf_cp_aside(void) {
+static hbnf_cps __attribute__((unused)) hbnf_cp_aside(hbnf_ctx *x) {
     hbnf_cps a;
-    a.cp = hbnf_cp_new;  a.n = hbnf_ncp_new;  a.cap = hbnf_capcp_new;
-    hbnf_cp_new = NULL;  hbnf_ncp_new = 0;  hbnf_capcp_new = 0;
+    a.cp = x->rw.cp_new;  a.n = x->rw.ncp_new;  a.cap = x->rw.capcp_new;
+    x->rw.cp_new = NULL;  x->rw.ncp_new = 0;  x->rw.capcp_new = 0;
     return a;
 }
-static void __attribute__((unused)) hbnf_sb_add_ind(hbnf_sb *b, hbnf_sb *v, const hbnf_cps *a, const char *ind, size_t ni, int nl) {
-    hbnf_cpy *cp = hbnf_cp_new;
-    size_t ncp = hbnf_ncp_new, i = 0, k;
-    hbnf_cp_new = a->cp;  hbnf_ncp_new = a->n;  hbnf_capcp_new = a->cap;
+static void __attribute__((unused)) hbnf_sb_add_ind(hbnf_ctx *x, hbnf_sb *b, hbnf_sb *v, const hbnf_cps *a, const char *ind, size_t ni, int nl) {
+    hbnf_cpy *cp = x->rw.cp_new;
+    size_t ncp = x->rw.ncp_new, i = 0, k;
+    x->rw.cp_new = a->cp;  x->rw.ncp_new = a->n;  x->rw.capcp_new = a->cap;
     while (i < v->n) {
         size_t e = i, at;
         while (e < v->n && v->s[e] != '\n') e++;
@@ -3125,7 +3150,7 @@ static void __attribute__((unused)) hbnf_sb_add_ind(hbnf_sb *b, hbnf_sb *v, cons
         hbnf_sb_add(b, v->s + i, e - i);
         for (k = 0; k < ncp; k++) {
             size_t lo = cp[k].os > i ? cp[k].os : i, hi = cp[k].os + cp[k].n < e ? cp[k].os + cp[k].n : e;
-            if (lo < hi) hbnf_cp_add(cp[k].ss + (lo - cp[k].os), at + (lo - i), hi - lo);
+            if (lo < hi) hbnf_cp_add(x, cp[k].ss + (lo - cp[k].os), at + (lo - i), hi - lo);
         }
         i = e;
     }
@@ -3135,78 +3160,67 @@ static void __attribute__((unused)) hbnf_sb_add_ind(hbnf_sb *b, hbnf_sb *v, cons
 /* Text that is a file's (an `#include`): native code building a template says so with hbnf_text_from (file name and contents; hbnf_src_keep
    hands it a string to keep until the next parse), and the rewrite that is made records it, so that a place in that text is known by the
    file and the line in it (`__LINE__`, `__FILE__`). */
-static const char *hbnf_cur_file, *hbnf_cur_src, *hbnf_rr_file, *hbnf_rr_src;
-static char **hbnf_srcs;  static size_t hbnf_nsrcs, hbnf_capsrcs;
-static size_t hbnf_nlines;                    /* the `#line` places (below), cleared with the rest */
-static char *hbnf_src_keep(char *p) {
-    if (hbnf_nsrcs == hbnf_capsrcs) {
-        hbnf_srcs = (char **)hbnf_grow(hbnf_srcs, &hbnf_capsrcs, hbnf_nsrcs + 1, sizeof *hbnf_srcs);
+static char *hbnf_src_keep(hbnf_ctx *x, char *p) {
+    if (x->rw.nsrcs == x->rw.capsrcs) {
+        x->rw.srcs = (char **)hbnf_grow(x->rw.srcs, &x->rw.capsrcs, x->rw.nsrcs + 1, sizeof *x->rw.srcs);
     }
-    hbnf_srcs[hbnf_nsrcs++] = p;
+    x->rw.srcs[x->rw.nsrcs++] = p;
     return p;
 }
-static void hbnf_text_from(const char *file, const char *src) { hbnf_cur_file = file;  hbnf_cur_src = src; }
+static void hbnf_text_from(hbnf_ctx *x, const char *file, const char *src) { x->rw.cur_file = file;  x->rw.cur_src = src; }
 /* a rewrite that takes text out here and there (`\`-newline, a trigraph made one character): native code gives the places, as pairs (place in the new
    text, how much was taken out there), so that a place after them is known by where it was in the text before */
-static char *hbnf_rr_hn;                      /* the name the rewrite waiting to be made hides (below) */
-static int hbnf_rr_macro;                    /* the rewrite that is waiting hides a name (`hiding`): its text is a macro's expansion */
-static const size_t *hbnf_cur_map, *hbnf_rr_map;  static size_t hbnf_cur_nmap, hbnf_rr_nmap;
-static void hbnf_map_from(const size_t *map, size_t n) { hbnf_cur_map = map;  hbnf_cur_nmap = n; }
+static void hbnf_map_from(hbnf_ctx *x, const size_t *map, size_t n) { x->rw.cur_map = map;  x->rw.cur_nmap = n; }
 /* the replacement is a copy of the matched text at s (a conditional's group): a place in it is then known by where it stood, not only as somewhere
    in what was replaced.  Said by a bare tag (`=> A`) and by native code; checked when the rewrite is made. */
-static const char *hbnf_cur_slice, *hbnf_rr_slice;
-static void hbnf_slice_of(const char *s) { hbnf_cur_slice = s; }
-static void hbnf_reread(size_t s, size_t e, hbnf_sb *b, const char *rule, int cont) {
+static void hbnf_slice_of(hbnf_ctx *x, const char *s) { x->rw.cur_slice = s; }
+static void hbnf_reread(hbnf_ctx *x, size_t s, size_t e, hbnf_sb *b, const char *rule, int cont) {
     /* a rewrite is waiting already: the rest of the rules, reading the text as cut short, try again and come to the same place; the first
        request is the one that counts */
-    if (hbnf_rr) { free(b->s);  hbnf_ncp_new = 0;  hbnf_cur_file = hbnf_cur_src = NULL;  hbnf_cur_map = NULL;  hbnf_cur_nmap = 0;  hbnf_cur_slice = NULL;  return; }
+    if (x->rw.rr) { free(b->s);  x->rw.ncp_new = 0;  x->rw.cur_file = x->rw.cur_src = NULL;  x->rw.cur_map = NULL;  x->rw.cur_nmap = 0;  x->rw.cur_slice = NULL;  return; }
     /* the copies hbnf_subst made go with the rewrite that is made */
-    free(hbnf_cp_now);  hbnf_cp_now = hbnf_cp_new;  hbnf_ncp_now = hbnf_ncp_new;  hbnf_cp_new = NULL;  hbnf_ncp_new = 0;  hbnf_capcp_new = 0;
-    hbnf_rr_file = hbnf_cur_file;  hbnf_rr_src = hbnf_cur_src;  hbnf_cur_file = hbnf_cur_src = NULL;
-    hbnf_rr_macro = hbnf_rr_hn != NULL;
-    hbnf_rr_map = hbnf_cur_map;  hbnf_rr_nmap = hbnf_cur_nmap;  hbnf_cur_map = NULL;  hbnf_cur_nmap = 0;
-    hbnf_rr_slice = hbnf_cur_slice;  hbnf_cur_slice = NULL;
-    hbnf_rr = 1;  hbnf_rr_cont = cont;  hbnf_rr_s = s;  hbnf_rr_e = e;  hbnf_rr_rule_ = rule;
-    free(hbnf_rr_t);
-    hbnf_rr_t = b->s ? b->s : (char *)memset(hbnf_new(1, 1), 0, 1);
-    hbnf_rr_tn = b->n;
+    free(x->rw.cp_now);  x->rw.cp_now = x->rw.cp_new;  x->rw.ncp_now = x->rw.ncp_new;  x->rw.cp_new = NULL;  x->rw.ncp_new = 0;  x->rw.capcp_new = 0;
+    x->rw.rr_file = x->rw.cur_file;  x->rw.rr_src = x->rw.cur_src;  x->rw.cur_file = x->rw.cur_src = NULL;
+    x->rw.rr_macro = x->rw.rr_hn != NULL;
+    x->rw.rr_map = x->rw.cur_map;  x->rw.rr_nmap = x->rw.cur_nmap;  x->rw.cur_map = NULL;  x->rw.cur_nmap = 0;
+    x->rw.rr_slice = x->rw.cur_slice;  x->rw.cur_slice = NULL;
+    x->rw.rr = 1;  x->rw.rr_cont = cont;  x->rw.rr_s = s;  x->rw.rr_e = e;  x->rw.rr_rule_ = rule;
+    free(x->rw.rr_t);
+    x->rw.rr_t = b->s ? b->s : (char *)memset(hbnf_new(1, 1), 0, 1);
+    x->rw.rr_tn = b->n;
 }
 /* `->`: how many templates are being read inside one another (the quiet bodies of the rules do not count the depth of
    a read): a `->` whose template comes back to the rule that rewrites it stops here. */
 #ifndef HBNF_MAX_TREE_DEPTH
 #define HBNF_MAX_TREE_DEPTH 200
 #endif
-static unsigned hbnf_td;
 /* `=> ... hiding N`: where a rewrite made text, the name N is not read again by `x not in hidden` (a macro is not expanded in its own
    expansion, which would never end).  A place is a range of the text, and moves with it as later rewrites change the text before it. */
-typedef struct { size_t s, e; char *name; size_t nlen; } hbnf_hide_t;
-static hbnf_hide_t *hbnf_hide;  static size_t hbnf_nhide, hbnf_caphide;
-static size_t hbnf_rr_hnl;     /* the name the rewrite waiting to be made hides, copied */
-static void hbnf_rr_hide(const char *s, size_t n) {
-    free(hbnf_rr_hn);  hbnf_rr_hn = (char *)hbnf_new(n + 1, 1);
-    memcpy(hbnf_rr_hn, s, n);  hbnf_rr_hn[n] = 0;  hbnf_rr_hnl = n;
+static void hbnf_rr_hide(hbnf_ctx *x, const char *s, size_t n) {
+    free(x->rw.rr_hn);  x->rw.rr_hn = (char *)hbnf_new(n + 1, 1);
+    memcpy(x->rw.rr_hn, s, n);  x->rw.rr_hn[n] = 0;  x->rw.rr_hnl = n;
 }
-static int hbnf_hidden(const parser_t *p, size_t pos, size_t len) {
+static int hbnf_hidden(hbnf_ctx *x, const parser_t *p, size_t pos, size_t len) {
     size_t i;
-    for (i = 0; i < hbnf_nhide; i++)
-        if (hbnf_hide[i].s <= pos && pos < hbnf_hide[i].e && hbnf_hide[i].nlen == len && memcmp(p->text + pos, hbnf_hide[i].name, len) == 0) return 1;
+    for (i = 0; i < x->rw.nhide; i++)
+        if (x->rw.hide[i].s <= pos && pos < x->rw.hide[i].e && x->rw.hide[i].nlen == len && memcmp(p->text + pos, x->rw.hide[i].name, len) == 0) return 1;
     return 0;
 }
 /* a rewrite replaced [s, e) by tn bytes: the places move with the text, a place the replaced text is inside grows or shrinks with it, and
    a place that was in the replaced text, or that the parse has gone past (when it goes on: it does not come back), is dropped */
-static void hbnf_hide_move(const char *text, size_t s, size_t e, size_t tn, int cont) {
+static void hbnf_hide_move(hbnf_ctx *x, const char *text, size_t s, size_t e, size_t tn, int cont) {
     size_t i, k = 0, nadd = 0, capadd = 0, keep = 0;
     int keep_known = 0;
     hbnf_hide_t *add = NULL;
-    for (i = 0; i < hbnf_nhide; i++) {
-        hbnf_hide_t h = hbnf_hide[i];
+    for (i = 0; i < x->rw.nhide; i++) {
+        hbnf_hide_t h = x->rw.hide[i];
         if (h.s >= e) { h.s = h.s - (e - s) + tn;  h.e = h.e - (e - s) + tn; }
         else if (h.s <= s && e <= h.e) h.e = h.e - (e - s) + tn;
         else if (h.e <= s) {
             /* before the rewrite, and a continuing parse does not come back to it: dropped, unless an argument that is still being read
                may yet be copied into a body (a macro call is \001 NAME \002 ... \004 until it is replaced), and the names painted
                in it go with the copy; the places are kept until there are so many that they are worth sorting out */
-            if (cont && hbnf_nhide > 256) {
+            if (cont && x->rw.nhide > 256) {
                 if (!keep_known) {
                     size_t q;  int depth = 0;
                     keep = s;  keep_known = 1;
@@ -3221,62 +3235,63 @@ static void hbnf_hide_move(const char *text, size_t s, size_t e, size_t tn, int 
         else {
             /* inside the text that is replaced: where it was copied to, it is a place of its own */
             size_t c;
-            for (c = 0; c < hbnf_ncp_now; c++) {
-                size_t lo = h.s > hbnf_cp_now[c].ss ? h.s : hbnf_cp_now[c].ss;
-                size_t hi = h.e < hbnf_cp_now[c].ss + hbnf_cp_now[c].n ? h.e : hbnf_cp_now[c].ss + hbnf_cp_now[c].n;
+            for (c = 0; c < x->rw.ncp_now; c++) {
+                size_t lo = h.s > x->rw.cp_now[c].ss ? h.s : x->rw.cp_now[c].ss;
+                size_t hi = h.e < x->rw.cp_now[c].ss + x->rw.cp_now[c].n ? h.e : x->rw.cp_now[c].ss + x->rw.cp_now[c].n;
                 if (lo < hi) {
                     if (nadd == capadd) add = (hbnf_hide_t *)hbnf_grow(add, &capadd, nadd + 1, sizeof *add);
-                    add[nadd].s = s + hbnf_cp_now[c].os + (lo - hbnf_cp_now[c].ss);  add[nadd].e = add[nadd].s + (hi - lo);
+                    add[nadd].s = s + x->rw.cp_now[c].os + (lo - x->rw.cp_now[c].ss);  add[nadd].e = add[nadd].s + (hi - lo);
                     add[nadd].name = (char *)hbnf_new(h.nlen + 1, 1);
                     memcpy(add[nadd].name, h.name, h.nlen);  add[nadd].name[h.nlen] = 0;  add[nadd].nlen = h.nlen;  nadd++;
                 }
             }
             free(h.name);  continue;
         }
-        hbnf_hide[k++] = h;
+        x->rw.hide[k++] = h;
     }
-    hbnf_nhide = k;
+    x->rw.nhide = k;
     for (i = 0; i < nadd; i++) {
-        if (hbnf_nhide == hbnf_caphide) {
-            hbnf_hide = (hbnf_hide_t *)hbnf_grow(hbnf_hide, &hbnf_caphide, hbnf_nhide + 1, sizeof *hbnf_hide);
+        if (x->rw.nhide == x->rw.caphide) {
+            x->rw.hide = (hbnf_hide_t *)hbnf_grow(x->rw.hide, &x->rw.caphide, x->rw.nhide + 1, sizeof *x->rw.hide);
         }
-        hbnf_hide[hbnf_nhide++] = add[i];
+        x->rw.hide[x->rw.nhide++] = add[i];
     }
     free(add);
-    if (hbnf_rr_hn) {
-        if (hbnf_nhide == hbnf_caphide) {
-            hbnf_hide = (hbnf_hide_t *)hbnf_grow(hbnf_hide, &hbnf_caphide, hbnf_nhide + 1, sizeof *hbnf_hide);
+    if (x->rw.rr_hn) {
+        if (x->rw.nhide == x->rw.caphide) {
+            x->rw.hide = (hbnf_hide_t *)hbnf_grow(x->rw.hide, &x->rw.caphide, x->rw.nhide + 1, sizeof *x->rw.hide);
         }
-        hbnf_hide[hbnf_nhide].s = s;  hbnf_hide[hbnf_nhide].e = s + tn;
-        hbnf_hide[hbnf_nhide].name = hbnf_rr_hn;  hbnf_hide[hbnf_nhide].nlen = hbnf_rr_hnl;  hbnf_nhide++;
-        hbnf_rr_hn = NULL;
+        x->rw.hide[x->rw.nhide].s = s;  x->rw.hide[x->rw.nhide].e = s + tn;
+        x->rw.hide[x->rw.nhide].name = x->rw.rr_hn;  x->rw.hide[x->rw.nhide].nlen = x->rw.rr_hnl;  x->rw.nhide++;
+        x->rw.rr_hn = NULL;
     }
 }
 /* the texts a continuing rewrite left behind: what was read from them (the strings of the tree) stays valid until the next parse */
-static char **hbnf_keep;  static size_t hbnf_nkeep, hbnf_capkeep;
 /* what hbnf_walk answered, kept (below) */
-typedef struct { size_t at, nlog, pos, line, incoff; const char *inc, *src; int made; } hbnf_walk_t;   /* at: the place + 1, 0 for none */
-static hbnf_walk_t hbnf_walks[8192];
-static void hbnf_reread_clear(void) {
+static void hbnf_reread_clear(hbnf_ctx *x) {
     size_t i;
-    hbnf_ncp_new = 0;  hbnf_ncp_now = 0;
-    memset(hbnf_walks, 0, sizeof hbnf_walks);      /* another text */
-    for (i = 0; i < hbnf_nsrcs; i++) free(hbnf_srcs[i]);
-    hbnf_nlines = 0;  hbnf_nsrcs = 0;  hbnf_cur_slice = hbnf_rr_slice = NULL;  hbnf_cur_map = hbnf_rr_map = NULL;  hbnf_cur_nmap = hbnf_rr_nmap = 0;  hbnf_cur_file = hbnf_cur_src = hbnf_rr_file = hbnf_rr_src = NULL;
-    for (i = 0; i < hbnf_nkeep; i++) free(hbnf_keep[i]);
-    hbnf_nkeep = 0;
-    for (i = 0; i < hbnf_nhide; i++) free(hbnf_hide[i].name);
-    hbnf_nhide = 0;  free(hbnf_rr_hn);  hbnf_rr_hn = NULL;
-    hbnf_rr = 0;  hbnf_rr_cont = 0;  hbnf_rd = 0;  hbnf_rr_n = 0;  hbnf_rr_work = 0;  hbnf_rr_buf = NULL;  hbnf_td = 0;  hbnf_rr_nlog = 0;  hbnf_rr_orig = NULL;  hbnf_rr_origlen = 0;
+    x->rw.ncp_new = 0;  x->rw.ncp_now = 0;
+    if (!x->rw.walks) {                              /* both are large: made for a context that rewrites */
+        x->rw.walks = (hbnf_walk_t *)hbnf_new(HBNF_WALKS, sizeof *x->rw.walks);
+        x->rw.rs = (size_t *)hbnf_new(4096 + 8, sizeof *x->rw.rs);
+    }
+    memset(x->rw.walks, 0, HBNF_WALKS * sizeof *x->rw.walks);      /* another text */
+    for (i = 0; i < x->rw.nsrcs; i++) free(x->rw.srcs[i]);
+    x->rw.nlines = 0;  x->rw.nsrcs = 0;  x->rw.cur_slice = x->rw.rr_slice = NULL;  x->rw.cur_map = x->rw.rr_map = NULL;  x->rw.cur_nmap = x->rw.rr_nmap = 0;  x->rw.cur_file = x->rw.cur_src = x->rw.rr_file = x->rw.rr_src = NULL;
+    for (i = 0; i < x->rw.nkeep; i++) free(x->rw.keep[i]);
+    x->rw.nkeep = 0;
+    for (i = 0; i < x->rw.nhide; i++) free(x->rw.hide[i].name);
+    x->rw.nhide = 0;  free(x->rw.rr_hn);  x->rw.rr_hn = NULL;
+    x->rw.rr = 0;  x->rw.rr_cont = 0;  x->rw.rd = 0;  x->rw.rr_n = 0;  x->rw.rr_work = 0;  x->rw.rr_buf = NULL;  x->rw.td = 0;  x->rw.rr_nlog = 0;  x->rw.rr_orig = NULL;  x->rw.rr_origlen = 0;
 }
 /* Where position pos of the text being read stood in the text the user wrote; rules[0 .. *nr) are the rules whose
    expansions held it, the newest first.  The log is walked back, newest first: a position after a splice moves by what
    the splice changed, one inside the text a splice made goes to the start of the text it replaced. */
-static size_t hbnf_origin(size_t pos, const char *rules[4], int *nr, const char **after) {
-    size_t i = hbnf_rr_nlog;
+static size_t hbnf_origin(hbnf_ctx *x, size_t pos, const char *rules[4], int *nr, const char **after) {
+    size_t i = x->rw.rr_nlog;
     *nr = 0;  *after = NULL;
     while (i > 0) {
-        const hbnf_rr_rec *r = &hbnf_rr_log[--i];
+        const hbnf_rr_rec *r = &x->rw.rr_log[--i];
         if (pos == r->ns + r->nlen && r->nlen > 0 && !*after && !*nr) *after = r->rule;   /* just after the text a rewrite made */
         if (pos >= r->ns + r->nlen) pos = pos - r->nlen + (r->oe - r->os);
         else if (pos >= r->ns) {
@@ -3290,30 +3305,26 @@ static size_t hbnf_origin(size_t pos, const char *rules[4], int *nr, const char 
     return pos;
 }
 /* The file and line, in the text the user wrote, of the place s of the text being read (`__LINE__`, `__FILE__`: that of the macro call a place
-   came from, and for the text of an included file the line in it).  The text parse_text was given is hbnf_text0; the text being read is the one
+   came from, and for the text of an included file the line in it).  The text parse_text was given is x->rw.text0; the text being read is the one
    the last rewrite made, or that one before any.  *file is NULL for the text parse_text was given. */
-static const char *hbnf_text0;
 /* `#line N "file"` (native code says it with hbnf_line_add): from place ps of the text the user wrote, the lines are numbered from no, and the file
    is called file */
-typedef struct { size_t ps, no; const char *file; } hbnf_line_rec;
-static hbnf_line_rec *hbnf_lines;  static size_t hbnf_caplines;
-static void hbnf_line_add(size_t ps, size_t no, const char *file) {
-    if (hbnf_nlines == hbnf_caplines) {
-        hbnf_lines = (hbnf_line_rec *)hbnf_grow(hbnf_lines, &hbnf_caplines, hbnf_nlines + 1, sizeof *hbnf_lines);
+static void hbnf_line_add(hbnf_ctx *x, size_t ps, size_t no, const char *file) {
+    if (x->rw.nlines == x->rw.caplines) {
+        x->rw.lines = (hbnf_line_rec *)hbnf_grow(x->rw.lines, &x->rw.caplines, x->rw.nlines + 1, sizeof *x->rw.lines);
     }
-    hbnf_lines[hbnf_nlines].ps = ps;  hbnf_lines[hbnf_nlines].no = no;  hbnf_lines[hbnf_nlines].file = file;  hbnf_nlines++;
+    x->rw.lines[x->rw.nlines].ps = ps;  x->rw.lines[x->rw.nlines].no = no;  x->rw.lines[x->rw.nlines].file = file;  x->rw.nlines++;
 }
 /* where the place s of the text being read stands in the text the user wrote; *inc is the file and *line the line in it when it is in the text of an
    included file (then the result is not an offset) */
-static const char *hbnf_walk_src;              /* the contents of the included file the last walk ended in */
-static size_t hbnf_walk_log(const char *s, const char **inc, size_t *line, size_t *incoff, int *made) {
-    const char *base = hbnf_rr_n ? hbnf_rr_buf : hbnf_text0;
-    size_t pos, i = hbnf_rr_nlog, j;
+static size_t hbnf_walk_log(hbnf_ctx *x, const char *s, const char **inc, size_t *line, size_t *incoff, int *made) {
+    const char *base = x->rw.rr_n ? x->rw.rr_buf : x->rw.text0;
+    size_t pos, i = x->rw.rr_nlog, j;
     *inc = NULL;  *line = 1;  *incoff = 0;  *made = 0;
-    if (!base || !hbnf_text0 || s < base) return 0;
+    if (!base || !x->rw.text0 || s < base) return 0;
     pos = (size_t)(s - base);
     while (i > 0) {
-        const hbnf_rr_rec *r = &hbnf_rr_log[--i];
+        const hbnf_rr_rec *r = &x->rw.rr_log[--i];
         if (pos >= r->ns + r->nlen) pos = pos - r->nlen + (r->oe - r->os);
         else if (pos >= r->ns) {
             if (r->file) {                                  /* inside the text of an included file */
@@ -3321,7 +3332,7 @@ static size_t hbnf_walk_log(const char *s, const char **inc, size_t *line, size_
                 if (r->map) for (q = 0; q < r->nmap; q++) if (r->map[2 * q] <= k) extra += r->map[2 * q + 1];   /* splices taken out of it: back to the file as it is */
                 k += extra;
                 for (j = 0; j < k && r->src[j]; j++) if (r->src[j] == '\n') (*line)++;
-                *inc = r->file;  *incoff = k;  hbnf_walk_src = r->src;
+                *inc = r->file;  *incoff = k;  x->rw.walk_src = r->src;
                 return pos;
             }
             if (r->map) {                                   /* text was taken out of it here and there: a place is where it was, plus that */
@@ -3338,30 +3349,30 @@ static size_t hbnf_walk_log(const char *s, const char **inc, size_t *line, size_
 }
 /* A walk goes through the whole log of rewrites, and a parser that backtracks asks about the same places again and again: the answers are kept.
    One holds while nothing more is rewritten. */
-static size_t hbnf_walk(const char *s, const char **inc, size_t *line, size_t *incoff, int *made) {
-    const char *base = hbnf_rr_n ? hbnf_rr_buf : hbnf_text0;
+static size_t hbnf_walk(hbnf_ctx *x, const char *s, const char **inc, size_t *line, size_t *incoff, int *made) {
+    const char *base = x->rw.rr_n ? x->rw.rr_buf : x->rw.text0;
     size_t at;
     hbnf_walk_t *c;
-    if (!base || s < base) return hbnf_walk_log(s, inc, line, incoff, made);
-    at = (size_t)(s - base);  c = &hbnf_walks[at & 8191];
-    if (c->at != at + 1 || c->nlog != hbnf_rr_nlog) {
-        hbnf_walk_src = NULL;
-        c->pos = hbnf_walk_log(s, &c->inc, &c->line, &c->incoff, &c->made);
-        c->src = hbnf_walk_src;  c->at = at + 1;  c->nlog = hbnf_rr_nlog;
+    if (!base || s < base) return hbnf_walk_log(x, s, inc, line, incoff, made);
+    at = (size_t)(s - base);  c = &x->rw.walks[at & (HBNF_WALKS - 1)];
+    if (c->at != at + 1 || c->nlog != x->rw.rr_nlog) {
+        x->rw.walk_src = NULL;
+        c->pos = hbnf_walk_log(x, s, &c->inc, &c->line, &c->incoff, &c->made);
+        c->src = x->rw.walk_src;  c->at = at + 1;  c->nlog = x->rw.rr_nlog;
     }
-    hbnf_walk_src = c->src;
+    x->rw.walk_src = c->src;
     *inc = c->inc;  *line = c->line;  *incoff = c->incoff;  *made = c->made;
     return c->pos;
 }
 /* For writing a program back as it was written: the text the tree was read from, and where its n bytes at `at` stand in the text the user gave.
    0: they are an included file's, or were put in front of the text; 1: *from .. *to are those bytes; 2: a rewrite made them (a macro's expansion),
    and *from .. *to is what it replaced. */
-static const char *hbnf_text_read(void) { return hbnf_rr_n ? hbnf_rr_buf : hbnf_text0; }
-static int hbnf_source_span(const char *at, size_t n, size_t *from, size_t *to) {
-    size_t s = (size_t)(at - hbnf_text_read()), e = s + n, i = hbnf_rr_nlog, q;
+static const char *hbnf_text_read(hbnf_ctx *x) { return x->rw.rr_n ? x->rw.rr_buf : x->rw.text0; }
+static int hbnf_source_span(hbnf_ctx *x, const char *at, size_t n, size_t *from, size_t *to) {
+    size_t s = (size_t)(at - hbnf_text_read(x)), e = s + n, i = x->rw.rr_nlog, q;
     int made = 0;
     while (i > 0) {
-        const hbnf_rr_rec *r = &hbnf_rr_log[--i];
+        const hbnf_rr_rec *r = &x->rw.rr_log[--i];
         size_t was = r->oe - r->os;
         if (s >= r->ns + r->nlen) { s = s - r->nlen + was;  e = e - r->nlen + was; }
         else if (e > r->ns) {
@@ -3381,13 +3392,13 @@ static int hbnf_source_span(const char *at, size_t n, size_t *from, size_t *to) 
     return made ? 2 : 1;
 }
 /* how many included files the place s of the text being read is in (`__INCLUDE_LEVEL__`) */
-static size_t hbnf_inc_depth(const char *s) {
-    const char *base = hbnf_rr_n ? hbnf_rr_buf : hbnf_text0;
-    size_t pos, i = hbnf_rr_nlog, depth = 0;
-    if (!base || !hbnf_text0 || s < base) return 0;
+static size_t hbnf_inc_depth(hbnf_ctx *x, const char *s) {
+    const char *base = x->rw.rr_n ? x->rw.rr_buf : x->rw.text0;
+    size_t pos, i = x->rw.rr_nlog, depth = 0;
+    if (!base || !x->rw.text0 || s < base) return 0;
     pos = (size_t)(s - base);
     while (i > 0) {
-        const hbnf_rr_rec *r = &hbnf_rr_log[--i];
+        const hbnf_rr_rec *r = &x->rw.rr_log[--i];
         if (pos >= r->ns + r->nlen) pos = pos - r->nlen + (r->oe - r->os);
         else if (pos >= r->ns) {
             if (r->file) depth++;
@@ -3400,86 +3411,85 @@ static size_t hbnf_inc_depth(const char *s) {
     }
     return depth;
 }
-static size_t hbnf_orig_offset(const char *s) { const char *f; size_t l, o; int m; return hbnf_walk(s, &f, &l, &o, &m); }
+static size_t hbnf_orig_offset(hbnf_ctx *x, const char *s) { const char *f; size_t l, o; int m; return hbnf_walk(x, s, &f, &l, &o, &m); }
 /* whether the place s of the text being read is the start of a line (the built-in `bol`, when a grammar rewrites its text).  A place is judged by where
    it stood in the text the user wrote (or in the included file it came from): after `EMPTY`, a `#` is still where it was.  What a macro made (a
    name that `hiding` hid) is no start of a line, and what another rewrite put back is judged by the text as it is now. */
-static int hbnf_orig_bol(const char *s) {
-    const char *f, *src, *base = hbnf_rr_n ? hbnf_rr_buf : hbnf_text0;
+static int hbnf_orig_bol(hbnf_ctx *x, const char *s) {
+    const char *f, *src, *base = x->rw.rr_n ? x->rw.rr_buf : x->rw.text0;
     size_t line, off, pos;
     int made;
-    pos = hbnf_walk(s, &f, &line, &off, &made);
+    pos = hbnf_walk(x, s, &f, &line, &off, &made);
     if (made == 2) return 0;
-    if (made == 1 || !hbnf_text0) return s == base || s[-1] == '\n' || s[-1] == '\r';
+    if (made == 1 || !x->rw.text0) return s == base || s[-1] == '\n' || s[-1] == '\r';
     if (f) {
-        src = hbnf_walk_src;
+        src = x->rw.walk_src;
         return !src || off == 0 || src[off - 1] == '\n' || src[off - 1] == '\r';
     }
-    return pos == 0 || hbnf_text0[pos - 1] == '\n' || hbnf_text0[pos - 1] == '\r';
+    return pos == 0 || x->rw.text0[pos - 1] == '\n' || x->rw.text0[pos - 1] == '\r';
 }
-static size_t hbnf_orig_place(const char *s, const char **file) {
+static size_t hbnf_orig_place(hbnf_ctx *x, const char *s, const char **file) {
     size_t pos, line, i, from = 0, no = 1, best = 0;
     int have = 0;
-    { size_t o; int m; pos = hbnf_walk(s, file, &line, &o, &m); }
+    { size_t o; int m; pos = hbnf_walk(x, s, file, &line, &o, &m); }
     if (*file) return line;
-    for (i = 0; i < hbnf_nlines; i++) if (hbnf_lines[i].ps <= pos && (!have || hbnf_lines[i].ps >= best)) { best = hbnf_lines[i].ps;  have = 1;  *file = hbnf_lines[i].file;  no = hbnf_lines[i].no;  from = best; }
+    for (i = 0; i < x->rw.nlines; i++) if (x->rw.lines[i].ps <= pos && (!have || x->rw.lines[i].ps >= best)) { best = x->rw.lines[i].ps;  have = 1;  *file = x->rw.lines[i].file;  no = x->rw.lines[i].no;  from = best; }
     line = no;
-    for (i = from; i < pos && hbnf_text0[i]; i++) if (hbnf_text0[i] == '\n') line++;
+    for (i = from; i < pos && x->rw.text0[i]; i++) if (x->rw.text0[i] == '\n') line++;
     return line;
 }
 /* The text with [s, e) replaced; the text of the rewrite before is given back, the caller's own is not. */
-static size_t hbnf_rr_cap;                    /* the room in hbnf_rr_buf, when a continuing rewrite made it */
 /* The text with [s, e) replaced.  cont = 0 (the parse starts over): a new text, and the one before is given back (the caller's own is not).
    cont = 1 (the parse goes on): the text before s is not moved, and the strings of the tree that point into it stay valid; the text
    is made in the room that is there, and a new, larger one is made when it is not (the old one is kept until the next parse). */
-static const char *hbnf_splice2(const char *text, size_t len, int cont) {
-    size_t tail = len - hbnf_rr_e, nl = hbnf_rr_s + hbnf_rr_tn + tail;
+static const char *hbnf_splice2(hbnf_ctx *x, const char *text, size_t len, int cont) {
+    size_t tail = len - x->rw.rr_e, nl = x->rw.rr_s + x->rw.rr_tn + tail;
     char *r;
-    if (hbnf_rr_n == 0) { hbnf_rr_orig = text;  hbnf_rr_origlen = len; }
-    if (hbnf_rr_slice && !hbnf_rr_map && !hbnf_rr_file && !hbnf_rr_macro
-        && hbnf_rr_slice >= text + hbnf_rr_s && hbnf_rr_slice + hbnf_rr_tn <= text + hbnf_rr_e && memcmp(hbnf_rr_slice, hbnf_rr_t, hbnf_rr_tn) == 0) {
+    if (x->rw.rr_n == 0) { x->rw.rr_orig = text;  x->rw.rr_origlen = len; }
+    if (x->rw.rr_slice && !x->rw.rr_map && !x->rw.rr_file && !x->rw.rr_macro
+        && x->rw.rr_slice >= text + x->rw.rr_s && x->rw.rr_slice + x->rw.rr_tn <= text + x->rw.rr_e && memcmp(x->rw.rr_slice, x->rw.rr_t, x->rw.rr_tn) == 0) {
         size_t *m = (size_t *)hbnf_new(2, sizeof *m);
-        m[0] = 0;  m[1] = (size_t)(hbnf_rr_slice - text) - hbnf_rr_s;
-        hbnf_rr_map = (const size_t *)(void *)hbnf_src_keep((char *)m);  hbnf_rr_nmap = 1;
+        m[0] = 0;  m[1] = (size_t)(x->rw.rr_slice - text) - x->rw.rr_s;
+        x->rw.rr_map = (const size_t *)(void *)hbnf_src_keep(x, (char *)m);  x->rw.rr_nmap = 1;
     }
-    hbnf_rr_slice = NULL;
-    if (hbnf_rr_nlog == hbnf_rr_caplog) {
-        hbnf_rr_log = (hbnf_rr_rec *)hbnf_grow(hbnf_rr_log, &hbnf_rr_caplog, hbnf_rr_nlog + 1, sizeof *hbnf_rr_log);
+    x->rw.rr_slice = NULL;
+    if (x->rw.rr_nlog == x->rw.rr_caplog) {
+        x->rw.rr_log = (hbnf_rr_rec *)hbnf_grow(x->rw.rr_log, &x->rw.rr_caplog, x->rw.rr_nlog + 1, sizeof *x->rw.rr_log);
     }
-    hbnf_rr_log[hbnf_rr_nlog].ns = hbnf_rr_s;  hbnf_rr_log[hbnf_rr_nlog].nlen = hbnf_rr_tn;
-    hbnf_rr_log[hbnf_rr_nlog].os = hbnf_rr_s;  hbnf_rr_log[hbnf_rr_nlog].oe = hbnf_rr_e;
-    hbnf_rr_log[hbnf_rr_nlog].rule = hbnf_rr_rule_;
-    hbnf_rr_log[hbnf_rr_nlog].file = hbnf_rr_file;  hbnf_rr_log[hbnf_rr_nlog].src = hbnf_rr_src;  hbnf_rr_file = hbnf_rr_src = NULL;
-    hbnf_rr_log[hbnf_rr_nlog].map = hbnf_rr_map;  hbnf_rr_log[hbnf_rr_nlog].nmap = hbnf_rr_nmap;  hbnf_rr_map = NULL;  hbnf_rr_nmap = 0;
-    hbnf_rr_log[hbnf_rr_nlog].macro = hbnf_rr_macro;  hbnf_rr_macro = 0;  hbnf_rr_nlog++;
-    if (cont && text == hbnf_rr_buf && nl + 1 <= hbnf_rr_cap) {
-        r = hbnf_rr_buf;
-        memmove(r + hbnf_rr_s + hbnf_rr_tn, r + hbnf_rr_e, tail);
-        memcpy(r + hbnf_rr_s, hbnf_rr_t, hbnf_rr_tn);
+    x->rw.rr_log[x->rw.rr_nlog].ns = x->rw.rr_s;  x->rw.rr_log[x->rw.rr_nlog].nlen = x->rw.rr_tn;
+    x->rw.rr_log[x->rw.rr_nlog].os = x->rw.rr_s;  x->rw.rr_log[x->rw.rr_nlog].oe = x->rw.rr_e;
+    x->rw.rr_log[x->rw.rr_nlog].rule = x->rw.rr_rule_;
+    x->rw.rr_log[x->rw.rr_nlog].file = x->rw.rr_file;  x->rw.rr_log[x->rw.rr_nlog].src = x->rw.rr_src;  x->rw.rr_file = x->rw.rr_src = NULL;
+    x->rw.rr_log[x->rw.rr_nlog].map = x->rw.rr_map;  x->rw.rr_log[x->rw.rr_nlog].nmap = x->rw.rr_nmap;  x->rw.rr_map = NULL;  x->rw.rr_nmap = 0;
+    x->rw.rr_log[x->rw.rr_nlog].macro = x->rw.rr_macro;  x->rw.rr_macro = 0;  x->rw.rr_nlog++;
+    if (cont && text == x->rw.rr_buf && nl + 1 <= x->rw.rr_cap) {
+        r = x->rw.rr_buf;
+        memmove(r + x->rw.rr_s + x->rw.rr_tn, r + x->rw.rr_e, tail);
+        memcpy(r + x->rw.rr_s, x->rw.rr_t, x->rw.rr_tn);
     } else {
         size_t cap = cont ? nl * 2 + 64 : nl + 1;
         r = (char *)hbnf_new(cap, 1);
-        memcpy(r, text, hbnf_rr_s);
-        memcpy(r + hbnf_rr_s, hbnf_rr_t, hbnf_rr_tn);
-        memcpy(r + hbnf_rr_s + hbnf_rr_tn, text + hbnf_rr_e, tail);
-        if (text == hbnf_rr_buf) {
-            if (!cont) free(hbnf_rr_buf);
+        memcpy(r, text, x->rw.rr_s);
+        memcpy(r + x->rw.rr_s, x->rw.rr_t, x->rw.rr_tn);
+        memcpy(r + x->rw.rr_s + x->rw.rr_tn, text + x->rw.rr_e, tail);
+        if (text == x->rw.rr_buf) {
+            if (!cont) free(x->rw.rr_buf);
             else {
-                if (hbnf_nkeep == hbnf_capkeep) {
-                    hbnf_keep = (char **)hbnf_grow(hbnf_keep, &hbnf_capkeep, hbnf_nkeep + 1, sizeof *hbnf_keep);
+                if (x->rw.nkeep == x->rw.capkeep) {
+                    x->rw.keep = (char **)hbnf_grow(x->rw.keep, &x->rw.capkeep, x->rw.nkeep + 1, sizeof *x->rw.keep);
                 }
-                hbnf_keep[hbnf_nkeep++] = hbnf_rr_buf;
+                x->rw.keep[x->rw.nkeep++] = x->rw.rr_buf;
             }
         }
-        hbnf_rr_cap = cap;
+        x->rw.rr_cap = cap;
     }
-    r[nl] = 0;  hbnf_rr_nlen = nl;
-    hbnf_hide_move(text, hbnf_rr_s, hbnf_rr_e, hbnf_rr_tn, cont);
-    free(hbnf_rr_t);  hbnf_rr_t = NULL;
-    hbnf_rr_buf = r;  hbnf_rr = 0;  hbnf_rr_n++;
+    r[nl] = 0;  x->rw.rr_nlen = nl;
+    hbnf_hide_move(x, text, x->rw.rr_s, x->rw.rr_e, x->rw.rr_tn, cont);
+    free(x->rw.rr_t);  x->rw.rr_t = NULL;
+    x->rw.rr_buf = r;  x->rw.rr = 0;  x->rw.rr_n++;
     return r;
 }
-static const char *hbnf_splice(const char *text, size_t len) { return hbnf_splice2(text, len, 0); }
+static const char *hbnf_splice(hbnf_ctx *x, const char *text, size_t len) { return hbnf_splice2(x, text, len, 0); }
 /* `with tag.params = tag2`: the buffer holds a macro's body; the parameters (the comma-separated list ps: names, the last one `...` or
    `name...` for the rest) are replaced by the arguments (the list as), as the C standard says (6.10.3):
      - a parameter after `#` becomes the string literal of the argument as it was written (blanks collapsed, `"` and `\` inside a string
@@ -3581,7 +3591,7 @@ static void hbnf_stringify(hbnf_sb *o, const char *s, size_t n) {
 }
 /* an argument put where a parameter stood: a blank between it and the text next to it where the two would otherwise make one operator
    (`-` and `-1` are `--1`); a pasted argument is joined on purpose, and has none */
-static void hbnf_putarg(hbnf_sb *o, const char *s, size_t n, int join, const char *base) {
+static void hbnf_putarg(hbnf_ctx *x, hbnf_sb *o, const char *s, size_t n, int join, const char *base) {
     size_t i;
     int q = 0, esc = 0;
     if (n == 0) return;
@@ -3598,7 +3608,7 @@ static void hbnf_putarg(hbnf_sb *o, const char *s, size_t n, int join, const cha
         if (!q && s[i] == '/' && i + 1 < n && s[i + 1] == '/') { while (i + 1 < n && s[i + 1] != '\n') i++;  hbnf_sb_add(o, " ", 1);  continue; }
         if (q) { if (esc) esc = 0; else if (s[i] == '\\') esc = 1; else if (s[i] == q) q = 0; }
         else if (s[i] == '"' || s[i] == '\'') q = s[i];
-        if (base && s + i >= base) hbnf_cp_add((size_t)(s + i - base), o->n, 1);
+        if (base && s + i >= base) hbnf_cp_add(x, (size_t)(s + i - base), o->n, 1);
         hbnf_sb_add(o, s + i, 1);
     }
 }
@@ -3639,8 +3649,7 @@ static size_t hbnf_tok_len(const char *s, size_t n) {
     for (k = 0; k < sizeof p2 / sizeof *p2; k++) if (n >= 2 && s[0] == p2[k][0] && s[1] == p2[k][1]) return 2;
     return 1;
 }
-static void (*hbnf_paste_hook)(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn);   /* told of a paste that is no token, in the macro of that name */
-static void hbnf_set_paste_hook(void (*hook)(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn)) { hbnf_paste_hook = hook; }
+static void hbnf_set_paste_hook(hbnf_ctx *x, void (*hook)(hbnf_ctx *x, const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn)) { x->rw.paste_hook = hook; }
 /* the last token of what is made so far (the text of a paste's left side), where it begins: the longest end of out that is one token */
 static size_t hbnf_last_tok(const char *s, size_t n) {
     size_t st;
@@ -3651,8 +3660,7 @@ static size_t hbnf_last_tok(const char *s, size_t n) {
     return n;
 }
 /* a paste of out's last token and the first token of r: the result must be one token; if not it is said, and the two stay apart (a blank between) */
-static const char *hbnf_cur_macro;  static size_t hbnf_cur_macro_len;   /* the macro being expanded: its name */
-static void hbnf_paste_check(hbnf_sb *o, const char *r, size_t rn, const char *at) {
+static void hbnf_paste_check(hbnf_ctx *x, hbnf_sb *o, const char *r, size_t rn, const char *at) {
     size_t st, tl, ln;
     char *j;
     if (rn == 0 || o->n == 0) return;
@@ -3664,15 +3672,15 @@ static void hbnf_paste_check(hbnf_sb *o, const char *r, size_t rn, const char *a
     j = (char *)hbnf_new(ln + tl + 1, 1);
     memcpy(j, o->s + st, ln);  memcpy(j + ln, r, tl);  j[ln + tl] = 0;
     if (hbnf_tok_len(j, ln + tl) != ln + tl) {
-        if (hbnf_paste_hook) hbnf_paste_hook(at, hbnf_cur_macro, hbnf_cur_macro_len, o->s + st, ln, r, tl);
+        if (x->rw.paste_hook) x->rw.paste_hook(x, at, x->rw.cur_macro, x->rw.cur_macro_len, o->s + st, ln, r, tl);
         hbnf_sb_add(o, " ", 1);
     }
     free(j);
 }
-static void hbnf_subst(hbnf_sb *b, const char *ps, size_t pn, const char *as, size_t an, const char *base, size_t st, size_t en) {
-    hbnf_ncp_new = 0;
-    if (st < strlen(base) && base[st] == '\001') { const char *e = base + st + 1; hbnf_cur_macro = e; while (*e && *e != '\002') e++; hbnf_cur_macro_len = (size_t)(e - hbnf_cur_macro); }
-    else { hbnf_cur_macro = base + st;  hbnf_cur_macro_len = en - st; }
+static void hbnf_subst(hbnf_ctx *x, hbnf_sb *b, const char *ps, size_t pn, const char *as, size_t an, const char *base, size_t st, size_t en) {
+    x->rw.ncp_new = 0;
+    if (st < strlen(base) && base[st] == '\001') { const char *e = base + st + 1; x->rw.cur_macro = e; while (*e && *e != '\002') e++; x->rw.cur_macro_len = (size_t)(e - x->rw.cur_macro); }
+    else { x->rw.cur_macro = base + st;  x->rw.cur_macro_len = en - st; }
     const char *rs = as, *xs = as;
     size_t rn = an, xn = an, i, bn = b->n;
     const char *body = b->s;
@@ -3717,11 +3725,11 @@ static void hbnf_subst(hbnf_sb *b, const char *ps, size_t pn, const char *as, si
         xa[nx - 1].s = p;  xa[nx - 1].n = 0;
     }
     /* a call with too few or too many arguments is said so (the macro is expanded all the same) */
-    if (hbnf_arity_hook && st < strlen(base) && base[st] == '\001') {
+    if (x->rw.arity_hook && st < strlen(base) && base[st] == '\001') {
         const char *nm = base + st + 1, *ne = nm;
         int zero_ok = (npf == 0 && !variadic && na == 1 && ra[0].n == 0);
         while (*ne && *ne != '\002') ne++;
-        if (!zero_ok && (variadic ? na < npf : na != npf)) hbnf_arity_hook(base + st, nm, (size_t)(ne - nm), npf, na, variadic);
+        if (!zero_ok && (variadic ? na < npf : na != npf)) x->rw.arity_hook(x, base + st, nm, (size_t)(ne - nm), npf, na, variadic);
     }
     /* `__VA_OPT__(x)` in the body of a macro that has `...`: x if the `...` has an argument that is any tokens, and nothing if not (x then goes through the
        rest as the rest of the body does: its `#` and `##`, and its parameters) */
@@ -3767,7 +3775,7 @@ static void hbnf_subst(hbnf_sb *b, const char *ps, size_t pn, const char *as, si
             size_t j = i + 1;
             while (j < bn && body[j] != (char)c) { if (body[j] == '\\' && j + 1 < bn) j++; j++; }
             if (j < bn) j++;
-            if (paste_next == 1) hbnf_paste_check(&out, body + i, j - i, base + st);
+            if (paste_next == 1) hbnf_paste_check(x, &out, body + i, j - i, base + st);
             hbnf_sb_add(&out, body + i, j - i);  i = j;  paste_next = 0;  lhs_empty = 0;
         } else if (c == '/' && i + 1 < bn && body[i + 1] == '*') {         /* a comment in a body is one blank */
             size_t j = i + 2;
@@ -3781,7 +3789,7 @@ static void hbnf_subst(hbnf_sb *b, const char *ps, size_t pn, const char *as, si
             size_t j = i + 1;
             while (j < bn && (hbnf_id((unsigned char)body[j]) || body[j] == '.'
                               || ((body[j] == '+' || body[j] == '-') && (body[j - 1] == 'e' || body[j - 1] == 'E' || body[j - 1] == 'p' || body[j - 1] == 'P')))) j++;
-            if (paste_next == 1) hbnf_paste_check(&out, body + i, j - i, base + st);
+            if (paste_next == 1) hbnf_paste_check(x, &out, body + i, j - i, base + st);
             hbnf_sb_add(&out, body + i, j - i);  i = j;  paste_next = 0;  lhs_empty = 0;
         } else if (hbnf_hash2(body + i, bn - i)) {     /* ## (or its digraph %:%:) */
             size_t j = i + hbnf_hash2(body + i, bn - i), e;
@@ -3833,17 +3841,17 @@ static void hbnf_subst(hbnf_sb *b, const char *ps, size_t pn, const char *as, si
                 join = paste_next || (e < bn && hbnf_hash2(body + e, bn - e));
                 if (join) HB_ARG(ra, na, hit, t, tn); else HB_ARG(xa, nx, hit, t, tn);
                 /* (`, ## args`, with args the `...` of the macro, is gcc's way to have a comma that goes when there is nothing after it: no paste, so no check) */
-                if (paste_next == 1 && tn > 0 && !(variadic && hit == npf)) hbnf_paste_check(&out, t, tn, base + st);
-                hbnf_putarg(&out, t, tn, join, base);
+                if (paste_next == 1 && tn > 0 && !(variadic && hit == npf)) hbnf_paste_check(x, &out, t, tn, base + st);
+                hbnf_putarg(x, &out, t, tn, join, base);
                 /* an empty left operand leaves the blank before it standing; an empty one that is itself the right side of a `##` is joined to what is before it */
                 lhs_empty = (tn == 0 && !was_paste && e < bn && hbnf_hash2(body + e, bn - e));
-            } else { if (paste_next == 1) hbnf_paste_check(&out, body + i, j - i, base + st);  hbnf_sb_add(&out, body + i, j - i);  lhs_empty = 0; }
+            } else { if (paste_next == 1) hbnf_paste_check(x, &out, body + i, j - i, base + st);  hbnf_sb_add(&out, body + i, j - i);  lhs_empty = 0; }
             i = j;  paste_next = 0;
         } else if (hbnf_ws(c)) { hbnf_sb_add(&out, body + i, 1);  i++; }
         else {                                                               /* a punctuator (or any other character): one token */
             size_t tl = hbnf_tok_len(body + i, bn - i);
             if (tl == 0) tl = 1;
-            if (paste_next == 1) hbnf_paste_check(&out, body + i, tl, base + st);
+            if (paste_next == 1) hbnf_paste_check(x, &out, body + i, tl, base + st);
             hbnf_sb_add(&out, body + i, tl);  i += tl;  paste_next = 0;  lhs_empty = 0;
         }
     }
@@ -3864,7 +3872,7 @@ static void hbnf_subst(hbnf_sb *b, const char *ps, size_t pn, const char *as, si
         trail = last > first && base[en] != 0 && hbnf_glue_at(out.s, last - 1, (unsigned char)base[en]);
         if (!lead) {                                      /* the blank put in before the loop is not needed: out moves left, and the places recorded with it */
             memmove(out.s, out.s + 1, out.n);  out.n--;
-            for (q = 0; q < hbnf_ncp_new; q++) hbnf_cp_new[q].os--;
+            for (q = 0; q < x->rw.ncp_new; q++) x->rw.cp_new[q].os--;
         }
         if (trail) hbnf_sb_add(&out, " ", 1);
     }
@@ -3873,17 +3881,17 @@ static void hbnf_subst(hbnf_sb *b, const char *ps, size_t pn, const char *as, si
 }
 /* where a rule that began at pos begins its text: after the white space it skips */
 static size_t hbnf_norm(parser_t *p, size_t pos) {
-    size_t sp_ = p->pos, sl_ = p->len, r_;  p->pos = pos;  p->len = hbnf_rr_len0;  skip_ws(p);  r_ = p->pos;  p->pos = sp_;  p->len = sl_;
+    size_t sp_ = p->pos, sl_ = p->len, r_;  p->pos = pos;  p->len = p->x->rw.rr_len0;  skip_ws(p);  r_ = p->pos;  p->pos = sp_;  p->len = sl_;
     return r_;
 }
 static int hbnf_rr_mine(parser_t *p, size_t s0, unsigned d) {
-    return hbnf_norm(p, s0) == hbnf_rr_s && (d == 0 || hbnf_norm(p, hbnf_rs[d - 1]) != hbnf_rr_s);
+    return hbnf_norm(p, s0) == p->x->rw.rr_s && (d == 0 || hbnf_norm(p, p->x->rw.rs[d - 1]) != p->x->rw.rr_s);
 }
 /* make the rewrite: the text is the text with [s, e) replaced, the old text stays (the tree's strings are slices of it) */
 static void hbnf_rr_apply(parser_t *p) {
-    size_t len = hbnf_rr_len0, nl = len - (hbnf_rr_e - hbnf_rr_s) + hbnf_rr_tn;
-    hbnf_rr_work += len - hbnf_rr_e;   /* the text after it that moves */
-    p->text = hbnf_splice2(p->text, len, 1);  p->len = nl;
+    size_t len = p->x->rw.rr_len0, nl = len - (p->x->rw.rr_e - p->x->rw.rr_s) + p->x->rw.rr_tn;
+    p->x->rw.rr_work += len - p->x->rw.rr_e;   /* the text after it that moves */
+    p->text = hbnf_splice2 (p->x, p->text, len, 1);  p->len = nl;
     p->wc_n = 0;  p->ws_at1 = 0;   /* what was remembered about the old text */
 }
 static bool parse_body_lisp(parser_t *p, struct lisp_list *out);
@@ -3917,17 +3925,17 @@ have:
 #undef r
 
 static bool parse_body_lisp(parser_t *p, struct lisp_list *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_lisp(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -3959,17 +3967,17 @@ static inline bool parse_core_kw_lambda(parser_t *p, kw_lambda_t *out) {
 #undef r
 
 static bool parse_body_kw_lambda(parser_t *p, kw_lambda_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_kw_lambda(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4358,17 +4366,17 @@ ok:
 #undef r
 
 static bool parse_body_datum(parser_t *p, datum_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_datum(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4400,17 +4408,17 @@ static inline bool parse_core_kw_let(parser_t *p, kw_let_t *out) {
 #undef r
 
 static bool parse_body_kw_let(parser_t *p, kw_let_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_kw_let(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4433,17 +4441,17 @@ static inline bool parse_core_bl(parser_t *p, bl_t *out) {
 #undef r
 
 static bool parse_body_bl(parser_t *p, bl_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4467,17 +4475,17 @@ static inline bool parse_core_bl1(parser_t *p, bl1_t *out) {
 #undef r
 
 static bool parse_body_bl1(parser_t *p, bl1_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4508,17 +4516,17 @@ static inline bool parse_core_plain(parser_t *p, plain_t *out) {
 #undef r
 
 static bool parse_body_plain(parser_t *p, plain_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_plain(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4549,17 +4557,17 @@ static inline bool parse_core_proc(parser_t *p, proc_t *out) {
 #undef r
 
 static bool parse_body_proc(parser_t *p, proc_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_proc(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4616,28 +4624,28 @@ static inline bool parse_core_eta(parser_t *p, eta_t *out) {
       if (!where_3 (p, p->text + st_, k_ - st_, &r)) {
           p->pos = st_; fail(p, "a valid eta", 0, p->text + st_, 0); p->pos = k_; free_eta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg20_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_eta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_F_20, cl_F_20);
-    hbnf_slice_of (p->text + cp_F_20);
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "eta", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
+      if ((HBNF_MAX_REREAD && p->x->rw.rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && p->x->rw.rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_eta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_F_20, cl_F_20);
+    hbnf_slice_of (p->x, p->text + cp_F_20);
+      if (!p->x->rw.rr) p->x->rw.rr_len0 = p->len;
+      hbnf_reread (p->x, st_, k_, &sb_, "eta", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_eta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
 
 static bool parse_body_eta(parser_t *p, eta_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_eta(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4694,34 +4702,34 @@ static bool parse_core_beta(parser_t *p, beta_t *out) {
       if (!where_4 (p, p->text + st_, k_ - st_, &r)) {
           p->pos = st_; fail(p, "a valid beta", 0, p->text + st_, 0); p->pos = k_; free_beta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg21_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_beta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+      if ((HBNF_MAX_REREAD && p->x->rw.rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && p->x->rw.rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_beta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     hbnf_sb_add (&sb_, "(let ((", 7);
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_X_21, cl_X_21);
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_X_21, cl_X_21);
     hbnf_sb_add (&sb_, " ", 1);
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_V_21, cl_V_21);
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_V_21, cl_V_21);
     hbnf_sb_add (&sb_, ")) ", 3);
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_B1_21, cl_B1_21);
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_BR_21, cl_BR_21);
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_B1_21, cl_B1_21);
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_BR_21, cl_BR_21);
     hbnf_sb_add (&sb_, ")", 1);
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "beta", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
+      if (!p->x->rw.rr) p->x->rw.rr_len0 = p->len;
+      hbnf_reread (p->x, st_, k_, &sb_, "beta", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_beta_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
 
 static bool parse_body_beta(parser_t *p, beta_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_beta(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4780,28 +4788,28 @@ static bool parse_core_letret(parser_t *p, letret_t *out) {
       if (!where_5 (p, p->text + st_, k_ - st_, &r)) {
           p->pos = st_; fail(p, "a valid letret", 0, p->text + st_, 0); p->pos = k_; free_letret_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg22_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_E_22, cl_E_22);
-    hbnf_slice_of (p->text + cp_E_22);
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "letret", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
+      if ((HBNF_MAX_REREAD && p->x->rw.rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && p->x->rw.rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_E_22, cl_E_22);
+    hbnf_slice_of (p->x, p->text + cp_E_22);
+      if (!p->x->rw.rr) p->x->rw.rr_len0 = p->len;
+      hbnf_reread (p->x, st_, k_, &sb_, "letret", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letret_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
 
 static bool parse_body_letret(parser_t *p, letret_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_letret(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4860,28 +4868,28 @@ static bool parse_core_letret2(parser_t *p, letret2_t *out) {
       if (!where_6 (p, p->text + st_, k_ - st_, &r)) {
           p->pos = st_; fail(p, "a valid letret2", 0, p->text + st_, 0); p->pos = k_; free_letret2_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg23_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret2_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_E_23, cl_E_23);
-    hbnf_slice_of (p->text + cp_E_23);
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "letret2", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
+      if ((HBNF_MAX_REREAD && p->x->rw.rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && p->x->rw.rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret2_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_E_23, cl_E_23);
+    hbnf_slice_of (p->x, p->text + cp_E_23);
+      if (!p->x->rw.rr) p->x->rw.rr_len0 = p->len;
+      hbnf_reread (p->x, st_, k_, &sb_, "letret2", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letret2_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
 
 static bool parse_body_letret2(parser_t *p, letret2_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_letret2(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -4940,28 +4948,28 @@ static bool parse_core_letret3(parser_t *p, letret3_t *out) {
       if (!where_7 (p, p->text + st_, k_ - st_, &r)) {
           p->pos = st_; fail(p, "a valid letret3", 0, p->text + st_, 0); p->pos = k_; free_letret3_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg24_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret3_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_E_24, cl_E_24);
-    hbnf_slice_of (p->text + cp_E_24);
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "letret3", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
+      if ((HBNF_MAX_REREAD && p->x->rw.rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && p->x->rw.rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret3_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_E_24, cl_E_24);
+    hbnf_slice_of (p->x, p->text + cp_E_24);
+      if (!p->x->rw.rr) p->x->rw.rr_len0 = p->len;
+      hbnf_reread (p->x, st_, k_, &sb_, "letret3", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letret3_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
 
 static bool parse_body_letret3(parser_t *p, letret3_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_letret3(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5020,28 +5028,28 @@ static bool parse_core_letret4(parser_t *p, letret4_t *out) {
       if (!where_8 (p, p->text + st_, k_ - st_, &r)) {
           p->pos = st_; fail(p, "a valid letret4", 0, p->text + st_, 0); p->pos = k_; free_letret4_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg25_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret4_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_E_25, cl_E_25);
-    hbnf_slice_of (p->text + cp_E_25);
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "letret4", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
+      if ((HBNF_MAX_REREAD && p->x->rw.rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && p->x->rw.rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letret4_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_E_25, cl_E_25);
+    hbnf_slice_of (p->x, p->text + cp_E_25);
+      if (!p->x->rw.rr) p->x->rw.rr_len0 = p->len;
+      hbnf_reread (p->x, st_, k_, &sb_, "letret4", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letret4_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
 
 static bool parse_body_letret4(parser_t *p, letret4_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_letret4(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5080,28 +5088,28 @@ static bool parse_core_letempty(parser_t *p, letempty_t *out) {
       if (!where_9 (p, p->text + st_, k_ - st_, &r)) {
           p->pos = st_; fail(p, "a valid letempty", 0, p->text + st_, 0); p->pos = k_; free_letempty_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg26_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letempty_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_B_26, cl_B_26);
-    hbnf_slice_of (p->text + cp_B_26);
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "letempty", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
+      if ((HBNF_MAX_REREAD && p->x->rw.rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && p->x->rw.rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letempty_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_B_26, cl_B_26);
+    hbnf_slice_of (p->x, p->text + cp_B_26);
+      if (!p->x->rw.rr) p->x->rw.rr_len0 = p->len;
+      hbnf_reread (p->x, st_, k_, &sb_, "letempty", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letempty_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
 
 static bool parse_body_letempty(parser_t *p, letempty_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_letempty(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5142,29 +5150,29 @@ static bool parse_core_letstar(parser_t *p, letstar_t *out) {
       if (!where_10 (p, p->text + st_, k_ - st_, &r)) {
           p->pos = st_; fail(p, "a valid letstar", 0, p->text + st_, 0); p->pos = k_; free_letstar_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg27_; hbnf_sb sb_ = { 0, 0, 0 };
-      if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letstar_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
+      if ((HBNF_MAX_REREAD && p->x->rw.rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && p->x->rw.rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_letstar_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     hbnf_sb_add (&sb_, "(let", 4);
-    hbnf_sb_tag (&sb_, p->text, p->text + cp_T_27, cl_T_27);
+    hbnf_sb_tag (p->x, &sb_, p->text, p->text + cp_T_27, cl_T_27);
     hbnf_sb_add (&sb_, ")", 1);
-      if (!hbnf_rr) hbnf_rr_len0 = p->len;
-      hbnf_reread (st_, k_, &sb_, "letstar", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
+      if (!p->x->rw.rr) p->x->rw.rr_len0 = p->len;
+      hbnf_reread (p->x, st_, k_, &sb_, "letstar", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_letstar_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
     return true;
 }
 #undef r
 
 static bool parse_body_letstar(parser_t *p, letstar_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_letstar(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5191,17 +5199,17 @@ static inline bool parse_core_one_binding(parser_t *p, one_binding_t *out) {
 #undef r
 
 static bool parse_body_one_binding(parser_t *p, one_binding_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_one_binding(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5236,17 +5244,17 @@ ok:
 #undef r
 
 static bool parse_body_top(parser_t *p, top_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_top(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5271,17 +5279,17 @@ static inline bool parse_core_stray(parser_t *p, stray_t *out) {
 #undef r
 
 static bool parse_body_stray(parser_t *p, stray_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_stray(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5611,17 +5619,17 @@ ok:
 #undef r
 
 static bool parse_body_item(parser_t *p, item_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_item(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5645,17 +5653,17 @@ static inline bool parse_core_nl(parser_t *p, nl_t *out) {
 #undef r
 
 static bool parse_body_nl(parser_t *p, nl_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_nl(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5679,17 +5687,17 @@ static inline bool parse_core_sp(parser_t *p, sp_t *out) {
 #undef r
 
 static bool parse_body_sp(parser_t *p, sp_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_sp(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5713,17 +5721,17 @@ static inline bool parse_core_semi(parser_t *p, semi_t *out) {
 #undef r
 
 static bool parse_body_semi(parser_t *p, semi_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_semi(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5750,17 +5758,17 @@ static bool parse_core_prefixed(parser_t *p, prefixed_t *out) {
 #undef r
 
 static bool parse_body_prefixed(parser_t *p, prefixed_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_prefixed(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5803,17 +5811,17 @@ static inline bool parse_core_ptok(parser_t *p, ptok_t *out) {
 #undef r
 
 static bool parse_body_ptok(parser_t *p, ptok_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_ptok(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5839,17 +5847,17 @@ static inline bool parse_core_dcomment(parser_t *p, dcomment_t *out) {
 #undef r
 
 static bool parse_body_dcomment(parser_t *p, dcomment_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_dcomment(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5877,17 +5885,17 @@ static bool parse_core_plist(parser_t *p, plist_t *out) {
 #undef r
 
 static bool parse_body_plist(parser_t *p, plist_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_plist(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5915,17 +5923,17 @@ static bool parse_core_blist(parser_t *p, blist_t *out) {
 #undef r
 
 static bool parse_body_blist(parser_t *p, blist_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_blist(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5949,17 +5957,17 @@ static inline bool parse_core_chr(parser_t *p, chr_t *out) {
 #undef r
 
 static bool parse_body_chr(parser_t *p, chr_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_chr(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -5983,17 +5991,17 @@ static inline bool parse_core_strlit(parser_t *p, strlit_t *out) {
 #undef r
 
 static bool parse_body_strlit(parser_t *p, strlit_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_strlit(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6017,17 +6025,17 @@ static inline bool parse_core_bar(parser_t *p, bar_t *out) {
 #undef r
 
 static bool parse_body_bar(parser_t *p, bar_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bar(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6062,17 +6070,17 @@ ok:
 #undef r
 
 static bool parse_body_sym(parser_t *p, sym_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_sym(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6109,17 +6117,17 @@ static inline bool parse_core_echar(parser_t *p, echar_t *out) {
 #undef r
 
 static bool parse_body_echar(parser_t *p, echar_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_echar(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6143,17 +6151,17 @@ static inline bool parse_core_symch(parser_t *p, symch_t *out) {
 #undef r
 
 static bool parse_body_symch(parser_t *p, symch_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_symch(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6177,17 +6185,17 @@ static inline bool parse_core_bcomment(parser_t *p, bcomment_t *out) {
 #undef r
 
 static bool parse_body_bcomment(parser_t *p, bcomment_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bcomment(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6212,17 +6220,17 @@ static inline bool parse_core_kw_let_1(parser_t *p, kw_let_1_t *out) {
 #undef r
 
 static bool parse_body_kw_let_1(parser_t *p, kw_let_1_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_kw_let_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6260,17 +6268,17 @@ have:
 #undef r
 
 static bool parse_body_beta_1(parser_t *p, struct beta_1_list *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_beta_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6312,17 +6320,17 @@ ok:
 #undef r
 
 static bool parse_body_one_binding_1(parser_t *p, one_binding_1_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_one_binding_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6368,17 +6376,17 @@ ok:
 #undef r
 
 static bool parse_body_one_binding_1_1(parser_t *p, one_binding_1_1_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_one_binding_1_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6424,17 +6432,17 @@ ok:
 #undef r
 
 static bool parse_body_one_binding_1_2(parser_t *p, one_binding_1_2_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_one_binding_1_2(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6472,17 +6480,17 @@ have:
 #undef r
 
 static bool parse_body_one_binding_2(parser_t *p, struct one_binding_2_list *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_one_binding_2(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6521,17 +6529,17 @@ have:
 #undef r
 
 static bool parse_body_prefixed_1(parser_t *p, struct prefixed_1_list *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_prefixed_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6852,17 +6860,17 @@ have:
 #undef r
 
 static bool parse_body_dcomment_1(parser_t *p, struct dcomment_1_list *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_dcomment_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6901,17 +6909,17 @@ have:
 #undef r
 
 static bool parse_body_dcomment_2(parser_t *p, struct dcomment_2_list *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_dcomment_2(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6940,17 +6948,17 @@ static inline bool parse_core_plist_1(parser_t *p, plist_1_t *out) {
 #undef r
 
 static bool parse_body_plist_1(parser_t *p, plist_1_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_plist_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -6995,17 +7003,17 @@ have:
 #undef r
 
 static bool parse_body_plist_2(parser_t *p, struct plist_2_list *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_plist_2(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7038,17 +7046,17 @@ ok:
 #undef r
 
 static bool parse_body_plist_2_1(parser_t *p, plist_2_1_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_plist_2_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7071,17 +7079,17 @@ static inline bool parse_core_plist_3(parser_t *p, plist_3_t *out) {
 #undef r
 
 static bool parse_body_plist_3(parser_t *p, plist_3_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_plist_3(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7126,17 +7134,17 @@ have:
 #undef r
 
 static bool parse_body_blist_1(parser_t *p, struct blist_1_list *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_blist_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7169,17 +7177,17 @@ ok:
 #undef r
 
 static bool parse_body_blist_1_1(parser_t *p, blist_1_1_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_blist_1_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7202,17 +7210,17 @@ static inline bool parse_core_blist_2(parser_t *p, blist_2_t *out) {
 #undef r
 
 static bool parse_body_blist_2(parser_t *p, blist_2_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_blist_2(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7236,17 +7244,17 @@ static inline bool parse_core_sym_1(parser_t *p, sym_1_t *out) {
 #undef r
 
 static bool parse_body_sym_1(parser_t *p, sym_1_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_sym_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7270,17 +7278,17 @@ static inline bool parse_core_echar_1(parser_t *p, echar_1_t *out) {
 #undef r
 
 static bool parse_body_echar_1(parser_t *p, echar_1_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_echar_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7303,17 +7311,17 @@ static inline bool parse_core_bl_2(parser_t *p, bl_2_t *out) {
 #undef r
 
 static bool parse_body_bl_2(parser_t *p, bl_2_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_2(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7336,17 +7344,17 @@ static inline bool parse_core_bl_3(parser_t *p, bl_3_t *out) {
 #undef r
 
 static bool parse_body_bl_3(parser_t *p, bl_3_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_3(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7370,17 +7378,17 @@ static inline bool parse_core_bl1_2_1(parser_t *p, bl1_2_1_t *out) {
 #undef r
 
 static bool parse_body_bl1_2_1(parser_t *p, bl1_2_1_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_2_1(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7403,17 +7411,17 @@ static inline bool parse_core_bl_4(parser_t *p, bl_4_t *out) {
 #undef r
 
 static bool parse_body_bl_4(parser_t *p, bl_4_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_4(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7437,17 +7445,17 @@ static inline bool parse_core_bl1_3_2(parser_t *p, bl1_3_2_t *out) {
 #undef r
 
 static bool parse_body_bl1_3_2(parser_t *p, bl1_3_2_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_3_2(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7470,17 +7478,17 @@ static inline bool parse_core_bl_5(parser_t *p, bl_5_t *out) {
 #undef r
 
 static bool parse_body_bl_5(parser_t *p, bl_5_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_5(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7503,17 +7511,17 @@ static inline bool parse_core_bl_6(parser_t *p, bl_6_t *out) {
 #undef r
 
 static bool parse_body_bl_6(parser_t *p, bl_6_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_6(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7536,17 +7544,17 @@ static inline bool parse_core_bl_7(parser_t *p, bl_7_t *out) {
 #undef r
 
 static bool parse_body_bl_7(parser_t *p, bl_7_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_7(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7569,17 +7577,17 @@ static inline bool parse_core_bl_8(parser_t *p, bl_8_t *out) {
 #undef r
 
 static bool parse_body_bl_8(parser_t *p, bl_8_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_8(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7602,17 +7610,17 @@ static inline bool parse_core_bl_9(parser_t *p, bl_9_t *out) {
 #undef r
 
 static bool parse_body_bl_9(parser_t *p, bl_9_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_9(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7636,17 +7644,17 @@ static inline bool parse_core_bl1_4_3(parser_t *p, bl1_4_3_t *out) {
 #undef r
 
 static bool parse_body_bl1_4_3(parser_t *p, bl1_4_3_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_4_3(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7669,17 +7677,17 @@ static inline bool parse_core_bl_10(parser_t *p, bl_10_t *out) {
 #undef r
 
 static bool parse_body_bl_10(parser_t *p, bl_10_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_10(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7703,17 +7711,17 @@ static inline bool parse_core_bl1_5_4(parser_t *p, bl1_5_4_t *out) {
 #undef r
 
 static bool parse_body_bl1_5_4(parser_t *p, bl1_5_4_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_5_4(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7733,17 +7741,17 @@ static inline bool parse_core_datum_2(parser_t *p, datum_2_t *out) {
 #undef r
 
 static bool parse_body_datum_2(parser_t *p, datum_2_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_datum_2(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7766,17 +7774,17 @@ static inline bool parse_core_bl_11(parser_t *p, bl_11_t *out) {
 #undef r
 
 static bool parse_body_bl_11(parser_t *p, bl_11_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_11(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7799,17 +7807,17 @@ static inline bool parse_core_bl_12_5(parser_t *p, bl_12_5_t *out) {
 #undef r
 
 static bool parse_body_bl_12_5(parser_t *p, bl_12_5_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_12_5(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7832,17 +7840,17 @@ static inline bool parse_core_bl_13_6(parser_t *p, bl_13_6_t *out) {
 #undef r
 
 static bool parse_body_bl_13_6(parser_t *p, bl_13_6_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_13_6(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7866,17 +7874,17 @@ static inline bool parse_core_bl1_6_7(parser_t *p, bl1_6_7_t *out) {
 #undef r
 
 static bool parse_body_bl1_6_7(parser_t *p, bl1_6_7_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_6_7(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7899,17 +7907,17 @@ static inline bool parse_core_bl_14_8(parser_t *p, bl_14_8_t *out) {
 #undef r
 
 static bool parse_body_bl_14_8(parser_t *p, bl_14_8_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_14_8(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7932,17 +7940,17 @@ static inline bool parse_core_bl_15_9(parser_t *p, bl_15_9_t *out) {
 #undef r
 
 static bool parse_body_bl_15_9(parser_t *p, bl_15_9_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_15_9(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7966,17 +7974,17 @@ static inline bool parse_core_bl1_7_10(parser_t *p, bl1_7_10_t *out) {
 #undef r
 
 static bool parse_body_bl1_7_10(parser_t *p, bl1_7_10_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_7_10(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -7999,17 +8007,17 @@ static inline bool parse_core_bl_16_11(parser_t *p, bl_16_11_t *out) {
 #undef r
 
 static bool parse_body_bl_16_11(parser_t *p, bl_16_11_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_16_11(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8032,17 +8040,17 @@ static inline bool parse_core_bl_17_12(parser_t *p, bl_17_12_t *out) {
 #undef r
 
 static bool parse_body_bl_17_12(parser_t *p, bl_17_12_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_17_12(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8065,17 +8073,17 @@ static inline bool parse_core_bl_18_13(parser_t *p, bl_18_13_t *out) {
 #undef r
 
 static bool parse_body_bl_18_13(parser_t *p, bl_18_13_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_18_13(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8099,17 +8107,17 @@ static inline bool parse_core_bl1_8_14(parser_t *p, bl1_8_14_t *out) {
 #undef r
 
 static bool parse_body_bl1_8_14(parser_t *p, bl1_8_14_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_8_14(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8132,17 +8140,17 @@ static inline bool parse_core_bl_19_15(parser_t *p, bl_19_15_t *out) {
 #undef r
 
 static bool parse_body_bl_19_15(parser_t *p, bl_19_15_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_19_15(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8165,17 +8173,17 @@ static inline bool parse_core_bl_20(parser_t *p, bl_20_t *out) {
 #undef r
 
 static bool parse_body_bl_20(parser_t *p, bl_20_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_20(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8199,17 +8207,17 @@ static inline bool parse_core_bl1_9_16(parser_t *p, bl1_9_16_t *out) {
 #undef r
 
 static bool parse_body_bl1_9_16(parser_t *p, bl1_9_16_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_9_16(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8232,17 +8240,17 @@ static inline bool parse_core_bl_21(parser_t *p, bl_21_t *out) {
 #undef r
 
 static bool parse_body_bl_21(parser_t *p, bl_21_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_21(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8265,17 +8273,17 @@ static inline bool parse_core_bl_22(parser_t *p, bl_22_t *out) {
 #undef r
 
 static bool parse_body_bl_22(parser_t *p, bl_22_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_22(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8298,17 +8306,17 @@ static inline bool parse_core_bl_23(parser_t *p, bl_23_t *out) {
 #undef r
 
 static bool parse_body_bl_23(parser_t *p, bl_23_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_23(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8332,17 +8340,17 @@ static inline bool parse_core_bl1_10(parser_t *p, bl1_10_t *out) {
 #undef r
 
 static bool parse_body_bl1_10(parser_t *p, bl1_10_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_10(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8365,17 +8373,17 @@ static inline bool parse_core_bl_24(parser_t *p, bl_24_t *out) {
 #undef r
 
 static bool parse_body_bl_24(parser_t *p, bl_24_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_24(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8398,17 +8406,17 @@ static inline bool parse_core_bl_25(parser_t *p, bl_25_t *out) {
 #undef r
 
 static bool parse_body_bl_25(parser_t *p, bl_25_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_25(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8432,17 +8440,17 @@ static inline bool parse_core_bl1_11(parser_t *p, bl1_11_t *out) {
 #undef r
 
 static bool parse_body_bl1_11(parser_t *p, bl1_11_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_11(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8465,17 +8473,17 @@ static inline bool parse_core_bl_26(parser_t *p, bl_26_t *out) {
 #undef r
 
 static bool parse_body_bl_26(parser_t *p, bl_26_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_26(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8498,17 +8506,17 @@ static inline bool parse_core_bl_27(parser_t *p, bl_27_t *out) {
 #undef r
 
 static bool parse_body_bl_27(parser_t *p, bl_27_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_27(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8531,17 +8539,17 @@ static inline bool parse_core_bl_28(parser_t *p, bl_28_t *out) {
 #undef r
 
 static bool parse_body_bl_28(parser_t *p, bl_28_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_28(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8565,17 +8573,17 @@ static inline bool parse_core_bl1_12(parser_t *p, bl1_12_t *out) {
 #undef r
 
 static bool parse_body_bl1_12(parser_t *p, bl1_12_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_12(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8598,17 +8606,17 @@ static inline bool parse_core_bl_29(parser_t *p, bl_29_t *out) {
 #undef r
 
 static bool parse_body_bl_29(parser_t *p, bl_29_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_29(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8631,17 +8639,17 @@ static inline bool parse_core_bl_30(parser_t *p, bl_30_t *out) {
 #undef r
 
 static bool parse_body_bl_30(parser_t *p, bl_30_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_30(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8665,17 +8673,17 @@ static inline bool parse_core_bl1_13(parser_t *p, bl1_13_t *out) {
 #undef r
 
 static bool parse_body_bl1_13(parser_t *p, bl1_13_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl1_13(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8698,17 +8706,17 @@ static inline bool parse_core_bl_31(parser_t *p, bl_31_t *out) {
 #undef r
 
 static bool parse_body_bl_31(parser_t *p, bl_31_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_31(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8731,17 +8739,17 @@ static inline bool parse_core_bl_32(parser_t *p, bl_32_t *out) {
 #undef r
 
 static bool parse_body_bl_32(parser_t *p, bl_32_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_32(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8764,17 +8772,17 @@ static inline bool parse_core_bl_33(parser_t *p, bl_33_t *out) {
 #undef r
 
 static bool parse_body_bl_33(parser_t *p, bl_33_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_33(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8797,17 +8805,17 @@ static inline bool parse_core_bl_34(parser_t *p, bl_34_t *out) {
 #undef r
 
 static bool parse_body_bl_34(parser_t *p, bl_34_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_34(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8830,17 +8838,17 @@ static inline bool parse_core_bl_35(parser_t *p, bl_35_t *out) {
 #undef r
 
 static bool parse_body_bl_35(parser_t *p, bl_35_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_35(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8863,17 +8871,17 @@ static inline bool parse_core_bl_36(parser_t *p, bl_36_t *out) {
 #undef r
 
 static bool parse_body_bl_36(parser_t *p, bl_36_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_36(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8896,17 +8904,17 @@ static inline bool parse_core_bl_37(parser_t *p, bl_37_t *out) {
 #undef r
 
 static bool parse_body_bl_37(parser_t *p, bl_37_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_37(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8929,17 +8937,17 @@ static inline bool parse_core_bl_38(parser_t *p, bl_38_t *out) {
 #undef r
 
 static bool parse_body_bl_38(parser_t *p, bl_38_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_38(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8962,17 +8970,17 @@ static inline bool parse_core_bl_39(parser_t *p, bl_39_t *out) {
 #undef r
 
 static bool parse_body_bl_39(parser_t *p, bl_39_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_39(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -8995,17 +9003,17 @@ static inline bool parse_core_bl_40(parser_t *p, bl_40_t *out) {
 #undef r
 
 static bool parse_body_bl_40(parser_t *p, bl_40_t *out) {
-    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;
-    if (d < 4096) hbnf_rs[d] = s0;
-    hbnf_rd++;
+    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;
+    if (d < 4096) p->x->rw.rs[d] = s0;
+    p->x->rw.rd++;
     for (;;) {
         ok = parse_core_bl_40(p, out);
-        if (!hbnf_rr) break;
+        if (!p->x->rw.rr) break;
         ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */
-        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
+        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;
         hbnf_rr_apply(p);  p->pos = s0;
     }
-    hbnf_rd--;
+    p->x->rw.rd--;
     return ok;
 }
 
@@ -9289,7 +9297,7 @@ bool parse_text_n(const char *text, size_t len, struct lisp_list *out, char *err
 }
 static bool parse_text_n_u(const char *text, size_t len, struct lisp_list *out,
                   char *err, size_t errlen, size_t *err_line, size_t *err_col) {
-    hbnf_reread_clear();  hbnf_text0 = text;
+    hbnf_reread_clear(&hbnf_def);  hbnf_def.rw.text0 = text;
     parser_t p = { .text = text, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };
     hbnf_ctx_clear (p.x);
     p.x->arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */
@@ -9298,14 +9306,14 @@ static bool parse_text_n_u(const char *text, size_t len, struct lisp_list *out,
     p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;
 start_:
     if (!parse_rule_lisp(&p, out)) goto fail_;
-    if (hbnf_rr) goto fail_;   /* a rewrite stopped the read short */
+    if (p.x->rw.rr) goto fail_;   /* a rewrite stopped the read short */
     if (p.pos != p.len) { fail(&p, "end of config", 0, p.text + p.pos, 1); goto fail_; }
     return true;
 fail_:
-    if (hbnf_rr) {
+    if (p.x->rw.rr) {
         int q_ = p.quiet;
-        hbnf_rr_work += hbnf_rr_len0;   /* what a rewind reads again */
-        text = hbnf_splice(p.text, hbnf_rr_len0);  len = hbnf_rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */
+        p.x->rw.rr_work += p.x->rw.rr_len0;   /* what a rewind reads again */
+        text = hbnf_splice (p.x, p.text, p.x->rw.rr_len0);  len = p.x->rw.rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */
         hbnf_ctx_clear (p.x);
         memset(out, 0, sizeof *out);
         p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };
@@ -9314,20 +9322,20 @@ fail_:
         goto start_;
     }
     if (p.quiet) {
-        hbnf_reread_clear();   /* the rewrites of the first pass are made again by the second */
+        hbnf_reread_clear (p.x);   /* the rewrites of the first pass are made again by the second */
         hbnf_ctx_clear (p.x);
         memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */
         p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };
-        hbnf_text0 = text;   /* what a parse that starts over reads is the text it was given */
+        p.x->rw.text0 = text;   /* what a parse that starts over reads is the text it was given */
         goto start_;
     }
     goto err;
 err:
     if (p.err_pos != (size_t)-1) line_col(&p, p.err_pos, &p.err_line, &p.err_col);
     const char *rr_rules[4], *rr_after = NULL;  int rr_n = 0;
-    if (hbnf_rr_nlog && p.err_pos != (size_t)-1) {
-        size_t op_ = hbnf_origin(p.err_pos, rr_rules, &rr_n, &rr_after);
-        p.text = hbnf_rr_orig;  p.len = hbnf_rr_origlen;  p.err_pos = op_;
+    if (p.x->rw.rr_nlog && p.err_pos != (size_t)-1) {
+        size_t op_ = hbnf_origin (p.x, p.err_pos, rr_rules, &rr_n, &rr_after);
+        p.text = p.x->rw.rr_orig;  p.len = p.x->rw.rr_origlen;  p.err_pos = op_;
         line_col(&p, op_, &p.err_line, &p.err_col);
     }
     if (HBNF_MAX_STEPS != 0 && p.steps > hbnf_step_budget(p.len)) {
@@ -10610,13 +10618,13 @@ extern int lint_fix_wanted(const char *rule) __attribute__((weak));
 /* whether the fix of a rule is made: the one rule asked for (SC_ONLY), else the checkers selected (lispfmt.c) */
 static int sc_wanted(const char *rule) { const char *o = getenv("SC_ONLY"); return o ? !strcmp(o, rule) : lint_fix_wanted ? lint_fix_wanted(rule) : 1; }
 void lint_emit(size_t line, size_t col, const char *rule, const char *msg);   /* where a finding goes: the driver says (lintemit.inc prints it, lispfmt collects it) */
-static int lint_say(const char *code, const char *msg, const char *at) {
+static int lint_say(hbnf_ctx *hbnf_x, const char *code, const char *msg, const char *at) {
     const char *f = NULL;
-    size_t line, col = 1, o = hbnf_orig_offset(at);
+    size_t line, col = 1, o = hbnf_orig_offset(hbnf_x, at);
     const char *only = getenv("SC_ONLY"), *w = getenv("SC_AT");
     char t[64];
-    if (hbnf_rr_pending()) return 1;
-    line = hbnf_orig_place(at, &f);
+    if (hbnf_rr_pending(hbnf_x)) return 1;
+    line = hbnf_orig_place(hbnf_x, at, &f);
     for (size_t i = o; i > 0 && rewrite_text[i - 1] != '\n'; i--) if (((unsigned char)rewrite_text[i - 1] & 0xC0) != 0x80) col++;
     if (at != lint_last) { lint_last = at; lint_emit(line, col, code, msg); }
     snprintf(t, sizeof t, "%zu:%zu", line, col);       /* SC_ONLY and SC_AT: only the fix of the one finding a quickfix asks for */
@@ -10624,13 +10632,13 @@ static int lint_say(const char *code, const char *msg, const char *at) {
     return sc_wanted(code) && (!w || !strcmp(w, t));
 }
 /* the finding at the keyword after the opening parenthesis, where sift reports a form's head */
-static int lint_say_head(const char *code, const char *msg, const char *at) {
+static int lint_say_head(hbnf_ctx *hbnf_x, const char *code, const char *msg, const char *at) {
     const char *h = at + 1;
     while (*h == ' ' || *h == '\t' || *h == '\n' || *h == '\r') h++;
-    return lint_say(code, msg, h);
+    return lint_say(hbnf_x, code, msg, h);
 }
 /* (lambda (x) (f x)): the message quotes it */
-static int lint_say_eta(const char *at) {
+static int lint_say_eta(hbnf_ctx *hbnf_x, const char *at) {
     char m[300], x[100], f[100];
     const char *p = at + 1;
     size_t i = 0, j = 0;
@@ -10642,10 +10650,10 @@ static int lint_say_eta(const char *at) {
     while (*p && j < sizeof f - 1 && !strchr(" \t\r\n()[]", *p)) f[j++] = *p++;
     f[j] = 0;
     snprintf(m, sizeof m, "`(lambda (%s) (%s %s))` is `%s`; write the procedure itself", x, f, x, f);
-    return lint_say("eta-reduction", m, at);
+    return lint_say(hbnf_x, "eta-reduction", m, at);
 }
 /* (let ((x e)) x): sift names the variable in its message */
-static int lint_say_ret(const char *at) {
+static int lint_say_ret(hbnf_ctx *hbnf_x, const char *at) {
     char m[200], n[100];
     const char *p = at + 1;
     size_t k = 0;
@@ -10654,6 +10662,6 @@ static int lint_say_ret(const char *at) {
     while (*p && k < sizeof n - 1 && !strchr(" \t\r\n()[]", *p)) n[k++] = *p++;
     n[k] = 0;
     snprintf(m, sizeof m, "a `let` that binds `%s` to return it is its value", n);
-    return lint_say("let-simplification", m, at);
+    return lint_say(hbnf_x, "let-simplification", m, at);
 }
 

@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
     cpp_file = file;
     memset(&tree, 0, sizeof tree);
     if (parse_text(buf, &tree, err, sizeof err, &l, &c)) {
-        char *o = cpp_output(hbnf_rr_buf ? hbnf_rr_buf : buf, strlen(hbnf_rr_buf ? hbnf_rr_buf : buf));
+        char *o = cpp_output(parse_ctx()->rw.rr_buf ? parse_ctx()->rw.rr_buf : buf, strlen(parse_ctx()->rw.rr_buf ? parse_ctx()->rw.rr_buf : buf));
         fputs(o, stdout); free(o);
         return cpp_errors ? 1 : 0;
     }

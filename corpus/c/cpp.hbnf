@@ -31,7 +31,7 @@ include "cpp-gnu.hbnf"
 #include "hbnf_skalibs.h"   /* runtime/: compile and link hbnf_skalibs.c */
 static int cpp_c23 = 1;     /* a standard in which `true` and `false` are 1 and 0 in `#if` (set by cpp_predef from -std=) */
 static char *cpp_trim(const char *s, size_t n);
-static void cpp_diag(const char *at, const char *kind, const char *fmt, ...);   /* below */
+static void cpp_diag(hbnf_ctx *hbnf_x, const char *at, const char *kind, const char *fmt, ...);   /* below */
 /* copies of a text, on the checked allocation of runtime/hbnf_skalibs.c */
 static char *cpp_dup(const char *s, size_t n) { char *r = (char *)hbnf_new(n + 1, 1); memcpy(r, s, n); r[n] = 0; return r; }
 static char *cpp_sdup(const char *s) { return cpp_dup(s, strlen(s)); }
@@ -279,9 +279,9 @@ static char *cpp_if(hbnf_ctx *hbnf_x, const char *e, size_t n) { (void)hbnf_x;
    parse_text, or the path of the included file.  `#include "x"` looks in the directory of each file read so far, the newest first (the first
    is cpp_file's), then in the directories the host gave to cpp_add_incdir; `#include <x>` in those only.  A file that is not found is left as an
    #error, as a compiler stops. */
-static size_t hbnf_orig_place(const char *s, const char **file);   /* the runtime of the rewrites, below */
-static char *hbnf_src_keep(char *p);
-static void hbnf_text_from(const char *file, const char *src);
+static size_t hbnf_orig_place(hbnf_ctx *x, const char *s, const char **file);   /* the runtime of the rewrites, below */
+static char *hbnf_src_keep(hbnf_ctx *x, char *p);
+static void hbnf_text_from(hbnf_ctx *x, const char *file, const char *src);
 const char *cpp_file = "";
 static const char *cpp_incdirs[32];  static int cpp_nincdirs;
 void cpp_add_incdir(const char *d) { if (cpp_nincdirs < 32) cpp_incdirs[cpp_nincdirs++] = d; }
@@ -290,7 +290,7 @@ static char *cpp_line(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)hbnf_new(32, 1);
     const char *f;
     (void)n;
-    snprintf(r, 32, "%lu", (unsigned long)hbnf_orig_place(s, &f));
+    snprintf(r, 32, "%lu", (unsigned long)hbnf_orig_place(hbnf_x, s, &f));
     return r;
 }
 static char *cpp_file_lit(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
@@ -298,7 +298,7 @@ static char *cpp_file_lit(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbn
     size_t i, k = 0, m;
     char *r;
     (void)n;
-    hbnf_orig_place(s, &f);
+    hbnf_orig_place(hbnf_x, s, &f);
     name = f ? f : cpp_file;
     m = strlen(name);
     r = (char *)hbnf_new(m + 2, 2);
@@ -310,8 +310,8 @@ static char *cpp_file_lit(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbn
 static unsigned cpp_ctr;                                                   /* __COUNTER__ */
 static char cpp_datebuf[16] = "??? ?? ????", cpp_timebuf[16] = "??:??:??";  static int cpp_timeset;       /* __DATE__ and __TIME__: the time of the first use in a parse */
 static char *cpp_once[256];  static int cpp_nonce;                           /* the files `#pragma once` was read in */
-static void hbnf_line_add(size_t ps, size_t no, const char *file);
-static size_t hbnf_orig_offset(const char *s);
+static void hbnf_line_add(hbnf_ctx *x, size_t ps, size_t no, const char *file);
+static size_t hbnf_orig_offset(hbnf_ctx *x, const char *s);
 static char *cpp_counter(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char *r = (char *)hbnf_new(16, 1); (void)s; (void)n; snprintf(r, 16, "%u", cpp_ctr++); return r; }
 static char *cpp_datetime(int which) {
     char *r = (char *)hbnf_new(32, 1);
@@ -354,7 +354,7 @@ static void cpp_once_add(const char *path) {
 static char *cpp_pragma_once(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     const char *f;
     (void)n;
-    hbnf_orig_place(s, &f);
+    hbnf_orig_place(hbnf_x, s, &f);
     cpp_once_add(f ? f : cpp_file);
     return cpp_dup("\n", 1);
 }
@@ -380,13 +380,13 @@ static char *cpp_line_dir(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbn
     no = strtoul(t, &e, 10);
     if (e == t) {
         { char *w = t; while (*w && *w != ' ' && *w != '\t') w++;  *w = 0; }
-        if (t[0]) cpp_diag(s, "error", "'%s' after '#line' is not a positive integer", t); else cpp_diag(s, "error", "unexpected end of file after '#line'");
+        if (t[0]) cpp_diag(hbnf_x, s, "error", "'%s' after '#line' is not a positive integer", t); else cpp_diag(hbnf_x, s, "error", "unexpected end of file after '#line'");
         free(t);
         return cpp_dup("\n", 1);
     }
     while (*e == ' ' || *e == '\t') e++;
-    if (*e == '"') { size_t m = strlen(e);  cpp_linefile = hbnf_src_keep(cpp_destring(e, m)); }
-    hbnf_line_add(hbnf_orig_offset(after), (size_t)no, cpp_linefile);
+    if (*e == '"') { size_t m = strlen(e);  cpp_linefile = hbnf_src_keep(hbnf_x, cpp_destring(e, m)); }
+    hbnf_line_add(hbnf_x, hbnf_orig_offset(hbnf_x, after), (size_t)no, cpp_linefile);
     free(t);
     return cpp_dup("\n", 1);
 }
@@ -394,7 +394,7 @@ static char *cpp_assert_dir(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)h
     char *t = cpp_trim(s, n);
     char *lp = strchr(t, '('), *rp = lp ? strrchr(t, ')') : NULL;
     if (lp && rp && cpp_nas < 256) { cpp_as_pred[cpp_nas] = cpp_as_trim(t, (size_t)(lp - t));  cpp_as_ans[cpp_nas] = cpp_as_trim(lp + 1, (size_t)(rp - lp - 1));  cpp_nas++; }
-    else cpp_diag(s, "error", "missing '(' after predicate");
+    else cpp_diag(hbnf_x, s, "error", "missing '(' after predicate");
     free(t);
     return cpp_dup("\n", 1);
 }
@@ -411,14 +411,14 @@ static char *cpp_unassert_dir(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void
     free(pred);  free(ans);  free(t);
     return cpp_dup("\n", 1);
 }
-static void hbnf_map_from(const size_t *map, size_t n);
-static unsigned hbnf_rr_count(void);
-static int hbnf_rr_pending(void);   /* the runtime of the rewrites: a rewrite is waiting to be made */
-static void hbnf_set_paste_hook(void (*hook)(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn));   /* told of a paste that is no token */
-static void cpp_paste_bad(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn);
-static void cpp_arity(const char *at, const char *name, size_t nl, int np, int na, int variadic);   /* the epilogue: a call against what the macro takes */
+static void hbnf_map_from(hbnf_ctx *x, const size_t *map, size_t n);
+static unsigned hbnf_rr_count(hbnf_ctx *x);
+static int hbnf_rr_pending(hbnf_ctx *x);   /* the runtime of the rewrites: a rewrite is waiting to be made */
+static void hbnf_set_paste_hook(hbnf_ctx *x, void (*hook)(hbnf_ctx *x, const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn));   /* told of a paste that is no token */
+static void cpp_paste_bad(hbnf_ctx *hbnf_x, const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn);
+static void cpp_arity(hbnf_ctx *hbnf_x, const char *at, const char *name, size_t nl, int np, int na, int variadic);   /* the epilogue: a call against what the macro takes */
 static void cpp_define_check(hbnf_ctx *, const char *text, size_t len);   /* the epilogue: what a #define says, against what the name is */
-static size_t hbnf_inc_depth(const char *s);   /* the runtime of the rewrites: how many includes the place is in */
+static size_t hbnf_inc_depth(hbnf_ctx *x, const char *s);   /* the runtime of the rewrites: how many includes the place is in */
 static char *cpp_predef(hbnf_ctx *hbnf_x, const char *s, size_t n);   /* the epilogue: it seeds the macros every compiler has */
 /* Translation phases 1 and 2: trigraphs (when the host asks for them: cpp_trigraphs, as -trigraphs or -std=c11 does) and a backslash before a newline
    are taken out of the whole text first, once; the places that were taken out are kept, so that a line number is still the line the user wrote. */
@@ -478,7 +478,7 @@ static char *cpp_unsplice(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbn
     }
     r[k] = 0;
     /* a trigraph that made a backslash can make a splice: go round once more over what is left (the places of the second go are not kept apart) */
-    hbnf_map_from((const size_t *)hbnf_src_keep((char *)map), nm);
+    hbnf_map_from(hbnf_x, (const size_t *)hbnf_src_keep(hbnf_x, (char *)map), nm);
     return r;
 }
 /* A directive that is taken out of the text leaves a newline in its place, not nothing: two empty replacements in a row at one place are
@@ -490,15 +490,15 @@ static char *cpp_unsplice(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbn
 int cpp_errors = 0, cpp_warnings = 0;
 void (*cpp_diag_hook)(const char *file, size_t line, const char *kind, const char *msg) = NULL;
 static char *cpp_seen_diag[512];  static int cpp_nseen_diag;
-static void cpp_diag(const char *at, const char *kind, const char *fmt, ...) {
+static void cpp_diag(hbnf_ctx *hbnf_x, const char *at, const char *kind, const char *fmt, ...) {
     char msg[1024], key[1400];
     const char *f;
     size_t line;
     int i;
     va_list ap;
     /* a rewrite is waiting: what is read after the alternative that asked for it (and its template functions too) is not what is meant, and says nothing */
-    if (hbnf_rr_pending()) return;
-    line = hbnf_orig_place(at, &f);
+    if (hbnf_rr_pending(hbnf_x)) return;
+    line = hbnf_orig_place(hbnf_x, at, &f);
     va_start(ap, fmt);  vsnprintf(msg, sizeof msg, fmt, ap);  va_end(ap);
     snprintf(key, sizeof key, "%lu|%s|%s", (unsigned long)line, kind, msg);
     for (i = 0; i < cpp_nseen_diag; i++) if (strcmp(cpp_seen_diag[i], key) == 0) return;
@@ -507,11 +507,11 @@ static void cpp_diag(const char *at, const char *kind, const char *fmt, ...) {
     if (cpp_diag_hook) cpp_diag_hook(f ? f : cpp_file, line, kind, msg);
     else fprintf(stderr, "%s:%lu: %s: %s\n", f ? f : cpp_file, (unsigned long)line, kind, msg);
 }
-static void cpp_diag_at(const char *file, size_t line, const char *kind, const char *fmt, ...) {
+static void cpp_diag_at(hbnf_ctx *hbnf_x, const char *file, size_t line, const char *kind, const char *fmt, ...) {
     char msg[1024], key[1400];
     int i;
     va_list ap;
-    if (hbnf_rr_pending()) return;
+    if (hbnf_rr_pending(hbnf_x)) return;
     va_start(ap, fmt);  vsnprintf(msg, sizeof msg, fmt, ap);  va_end(ap);
     snprintf(key, sizeof key, "%s|%lu|%s|%s", file ? file : "", (unsigned long)line, kind, msg);
     for (i = 0; i < cpp_nseen_diag; i++) if (strcmp(cpp_seen_diag[i], key) == 0) return;
@@ -522,9 +522,9 @@ static void cpp_diag_at(const char *file, size_t line, const char *kind, const c
 }
 /* where each macro was defined (a message about its replacement is said there) */
 static char *cpp_def_name[4096];  static size_t cpp_def_nl[4096];  static size_t cpp_def_line[4096];  static const char *cpp_def_file[4096];  static int cpp_ndef;
-static void cpp_note_def(const char *name, size_t nl, const char *at) {
+static void cpp_note_def(hbnf_ctx *hbnf_x, const char *name, size_t nl, const char *at) {
     const char *f;
-    size_t line = hbnf_orig_place(at, &f);
+    size_t line = hbnf_orig_place(hbnf_x, at, &f);
     int i;
     for (i = cpp_ndef - 1; i >= 0; i--) if (cpp_def_nl[i] == nl && memcmp(cpp_def_name[i], name, nl) == 0) { cpp_def_line[i] = line;  cpp_def_file[i] = f ? f : cpp_file;  return; }
     if (cpp_ndef >= 4096) return;
@@ -537,7 +537,7 @@ static char *cpp_trim(const char *s, size_t n) {
     return cpp_dup(s, n);
 }
 /* reports that leave the text as it is (the directive is one the output has no more of: cpp_output takes out every line of directive that is left) */
-static void cpp_say(const char *at, const char *msg) { cpp_diag(at, "error", "%s", msg); }
+static void cpp_say(hbnf_ctx *hbnf_x, const char *at, const char *msg) { cpp_diag(hbnf_x, at, "error", "%s", msg); }
 /* `text` is the directive as far as the rule has read it, from its `#`: the keyword after the `#` and what follows it, blanks and comments passed over */
 static const char *cpp_dir_word(const char *s, size_t n, size_t *wl, const char **rest) {
     const char *e = s + n, *w;
@@ -554,28 +554,28 @@ static const char *cpp_dir_word(const char *s, size_t n, size_t *wl, const char 
     *rest = s > e ? e : s;
     return w;
 }
-static void cpp_say_text(const char *at, size_t n, const char *kind, const char *prefix) {   /* `#error text`, `#warning text`, `invalid preprocessing directive #name` */
+static void cpp_say_text(hbnf_ctx *hbnf_x, const char *at, size_t n, const char *kind, const char *prefix) {   /* `#error text`, `#warning text`, `invalid preprocessing directive #name` */
     size_t wl;
     const char *rest, *w = cpp_dir_word(at, n, &wl, &rest);
     char *t, *kw = cpp_dup(w, wl);
-    if (prefix[0] == '#') { t = cpp_trim(rest, (size_t)(at + n - rest)); cpp_diag(at, kind, "#%s %s", kw, t); free(t); }
-    else cpp_diag(at, kind, "%s%s", prefix, kw);
+    if (prefix[0] == '#') { t = cpp_trim(rest, (size_t)(at + n - rest)); cpp_diag(hbnf_x, at, kind, "#%s %s", kw, t); free(t); }
+    else cpp_diag(hbnf_x, at, kind, "%s%s", prefix, kw);
     free(kw);
 }
-static void cpp_say_stray(const char *at, size_t n) {
+static void cpp_say_stray(hbnf_ctx *hbnf_x, const char *at, size_t n) {
     size_t wl;
     const char *rest, *w = cpp_dir_word(at, n, &wl, &rest);
     char *kw = cpp_dup(w, wl);
-    cpp_diag(at, "error", "'#%s' without '#if'", kw);
+    cpp_diag(hbnf_x, at, "error", "'#%s' without '#if'", kw);
     free(kw);
 }
 /* a call whose argument list does not end: `text` is `NAME (`, what the rule has read */
-static void cpp_unterm_call(const char *text) {
+static void cpp_unterm_call(hbnf_ctx *hbnf_x, const char *text) {
     char name[256];
     size_t k = 0;
     while (k + 1 < sizeof name && (isalnum((unsigned char)text[k]) || text[k] == '_')) { name[k] = text[k]; k++; }
     name[k] = 0;
-    cpp_diag(text, "error", "unterminated argument list invoking macro '%s'", name);
+    cpp_diag(hbnf_x, text, "error", "unterminated argument list invoking macro '%s'", name);
 }
 static char *cpp_dirof(const char *path) {
     const char *sl = strrchr(path, '/');
@@ -628,7 +628,7 @@ static char *cpp_find(const char *name, int quoted, int from, int *idx) {
     return NULL;
 }
 /* the file the place s is in: an included file's path, or the main file's name */
-static const char *cpp_file_of(const char *s) { const char *f; hbnf_orig_place(s, &f); return f ? f : cpp_file; }
+static const char *cpp_file_of(hbnf_ctx *hbnf_x, const char *s) { const char *f; hbnf_orig_place(hbnf_x, s, &f); return f ? f : cpp_file; }
 /* `#include` (next: `#include_next`, once: `#import`): the text of the file, left for the grammar to read; a file `#pragma once` was read in is nothing */
 static char *cpp_include_k(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *at, int next, int once) {
     char name[4096];
@@ -637,16 +637,16 @@ static char *cpp_include_k(hbnf_ctx *hbnf_x, const char *s, size_t n, const char
     if (n < 3 || n >= sizeof name) return cpp_dup("#error invalid #include\n", 24);
     memcpy(name, s + 1, n - 2);  name[n - 2] = 0;
     if (cpp_ndirs == 0) cpp_dirs[cpp_ndirs++] = cpp_dirof(cpp_file);
-    found = cpp_find(name, quoted && !next, next ? cpp_file_idx(cpp_file_of(at)) + 1 : 0, &idx);
+    found = cpp_find(name, quoted && !next, next ? cpp_file_idx(cpp_file_of(hbnf_x, at)) + 1 : 0, &idx);
     if (found) text = cpp_slurp(found);
-    if (!text) { free(found);  cpp_diag(at, "fatal error", "%s: No such file or directory", name);  return cpp_dup("\n", 1); }
+    if (!text) { free(found);  cpp_diag(hbnf_x, at, "fatal error", "%s: No such file or directory", name);  return cpp_dup("\n", 1); }
     { char *d = cpp_dirof(found);  int i, seen = 0;
       for (i = 0; i < cpp_ndirs; i++) if (strcmp(cpp_dirs[i], d) == 0) seen = 1;
       if (!seen && cpp_ndirs < 64) cpp_dirs[cpp_ndirs++] = d; else free(d); }
     if (cpp_nf < 256 && cpp_file_idx(found) < 0) { cpp_fpath[cpp_nf] = cpp_sdup(found);  cpp_fidx[cpp_nf++] = idx; }
     if (cpp_once_has(found)) { free(text);  free(found);  return cpp_dup("\n", 1); }   /* `#pragma once` was read in it */
     if (once) cpp_once_add(found);
-    hbnf_text_from(hbnf_src_keep(found), hbnf_src_keep(cpp_sdup(text)));
+    hbnf_text_from(hbnf_x, hbnf_src_keep(hbnf_x, found), hbnf_src_keep(hbnf_x, cpp_sdup(text)));
     /* the file is read as the main file is: trigraphs and `\`-newline taken out first (phases 1 and 2), the places kept for its lines */
     if (cpp_needs_unsplice(text, strlen(text))) { char *proc = cpp_unsplice(hbnf_x, text, strlen(text));  free(text);  text = proc; }
     return text;
@@ -658,7 +658,7 @@ static char *cpp_include(hbnf_ctx *hbnf_x, const char *s, size_t n) { return cpp
 static int cpp_eval_int(const char *s, size_t n, intmax_t *out);
 typedef struct { char *path; intmax_t limit, offset; char *prefix, *suffix, *if_empty; int ok; } cpp_embed_t;
 static void cpp_embed_free(cpp_embed_t *e) { free(e->path); free(e->prefix); free(e->suffix); free(e->if_empty); }
-static int cpp_embed_parse(const char *s, size_t n, const char *at, cpp_embed_t *e) {
+static int cpp_embed_parse(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *at, cpp_embed_t *e) {
     char *t = cpp_trim(s, n);
     char *q = t;
     int quoted = *q == '"', idx;
@@ -706,7 +706,7 @@ static int cpp_embed_parse(const char *s, size_t n, const char *at, cpp_embed_t 
           else if (strcmp(w, "prefix") == 0) e->prefix = cpp_trim(args ? args : "", al);
           else if (strcmp(w, "suffix") == 0) e->suffix = cpp_trim(args ? args : "", al);
           else if (strcmp(w, "if_empty") == 0) e->if_empty = cpp_trim(args ? args : "", al);
-          else { cpp_diag(at, "error", "unknown '#embed' parameter '%s'", word); free(t); return -1; }
+          else { cpp_diag(hbnf_x, at, "error", "unknown '#embed' parameter '%s'", word); free(t); return -1; }
         }
     }
     free(t);
@@ -728,12 +728,12 @@ static void cpp_sadds(cpp_sbuf *b, const char *t) {
 }
 static char *cpp_embed(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     cpp_embed_t e;
-    int ok = cpp_embed_parse(s, n, s, &e);
+    int ok = cpp_embed_parse(hbnf_x, s, n, s, &e);
     FILE *f;
     long size, i;
     cpp_sbuf out = { 0, 0, 0 };
-    if (ok <= 0) { if (ok == 0) cpp_diag(s, "error", "'#embed' expects '\"FILENAME\"' or '<FILENAME>'"); cpp_embed_free(&e); return cpp_dup("\n", 1); }
-    if (!e.path || !(f = fopen(e.path, "rb"))) { cpp_diag(s, "fatal error", "%s: No such file or directory", e.path ? e.path : "file"); cpp_embed_free(&e); return cpp_dup("\n", 1); }
+    if (ok <= 0) { if (ok == 0) cpp_diag(hbnf_x, s, "error", "'#embed' expects '\"FILENAME\"' or '<FILENAME>'"); cpp_embed_free(&e); return cpp_dup("\n", 1); }
+    if (!e.path || !(f = fopen(e.path, "rb"))) { cpp_diag(hbnf_x, s, "fatal error", "%s: No such file or directory", e.path ? e.path : "file"); cpp_embed_free(&e); return cpp_dup("\n", 1); }
     size = cpp_embed_size(&e, f);
     if (size == 0) { if (e.if_empty) cpp_sadds(&out, e.if_empty); }
     else {
@@ -752,7 +752,7 @@ static char *cpp_embed(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x
 }
 static char *cpp_has_embed(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     cpp_embed_t e;
-    int ok = cpp_embed_parse(s, n, s, &e);
+    int ok = cpp_embed_parse(hbnf_x, s, n, s, &e);
     FILE *f;
     const char *r = "0";
     if (ok > 0 && e.path && (f = fopen(e.path, "rb"))) { r = cpp_embed_size(&e, f) == 0 ? "2" : "1"; fclose(f); }
@@ -770,7 +770,7 @@ static char *cpp_include_operand(hbnf_ctx *hbnf_x, const char *s, size_t n, int 
         for (i = 0; i < m; i++) { if (t[i] == ' ' || t[i] == '\t') continue; op[k++] = t[i]; if (t[i] == '>') { ok = 1; break; } }
         op[k] = 0;
     }
-    if (!ok) { cpp_diag(s, "error", "'#include' expects '\"FILENAME\"' or '<FILENAME>'"); free(t); free(op); return cpp_dup("\n", 1); }
+    if (!ok) { cpp_diag(hbnf_x, s, "error", "'#include' expects '\"FILENAME\"' or '<FILENAME>'"); free(t); free(op); return cpp_dup("\n", 1); }
     r = cpp_include_k(hbnf_x, op, strlen(op), s, next, once);
     free(t);  free(op);
     return r;
@@ -781,19 +781,19 @@ static char *cpp_import_macro(hbnf_ctx *hbnf_x, const char *s, size_t n) { retur
 static char *cpp_include_next(hbnf_ctx *hbnf_x, const char *s, size_t n) { return cpp_include_k(hbnf_x, s, n, s, 1, 0); }
 static char *cpp_import(hbnf_ctx *hbnf_x, const char *s, size_t n) { return cpp_include_k(hbnf_x, s, n, s, 0, 1); }
 /* `__has_include("x")`, `__has_include(<x>)` and `__has_include_next(...)`: 1 if the file is there, else 0 */
-static char *cpp_has_inc(const char *s, size_t n, int next) {
+static char *cpp_has_inc(hbnf_ctx *hbnf_x, const char *s, size_t n, int next) {
     char name[4096];
     char *found;
     int quoted = n > 0 && s[0] == '"', idx;
     if (n < 3 || n >= sizeof name) return cpp_dup("0", 1);
     memcpy(name, s + 1, n - 2);  name[n - 2] = 0;
     if (cpp_ndirs == 0) cpp_dirs[cpp_ndirs++] = cpp_dirof(cpp_file);
-    found = cpp_find(name, quoted && !next, next ? cpp_file_idx(cpp_file_of(s)) + 1 : 0, &idx);
+    found = cpp_find(name, quoted && !next, next ? cpp_file_idx(cpp_file_of(hbnf_x, s)) + 1 : 0, &idx);
     free(found);
     return cpp_dup(found ? "1" : "0", 1);
 }
-static char *cpp_has_include(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_inc(s, n, 0); }
-static char *cpp_has_include_next(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_inc(s, n, 1); }
+static char *cpp_has_include(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_inc(hbnf_x, s, n, 0); }
+static char *cpp_has_include_next(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_inc(hbnf_x, s, n, 1); }
 /* `__has_attribute(x)` and the others: what gcc answers for the name, from the tables gcc was asked for: 0 for a name it does not know.  A name is also
    known with `__` around it (`__noreturn__`), and a scope `gnu::` or `__gnu__::` is the attribute gnu has (the tables of the C and C++ attributes list
    gnu's with the scope, and the standard's without). */
@@ -852,7 +852,7 @@ static char *cpp_has_cppattr(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)
 static char *cpp_has_feat(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_feature(s, n, 4); }
 static char *cpp_has_ext(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_feature(s, n, 5); }
 /* `__INCLUDE_LEVEL__`, `__BASE_FILE__`, `__FILE_NAME__`, `__TIMESTAMP__` */
-static size_t hbnf_inc_depth(const char *s);
+static size_t hbnf_inc_depth(hbnf_ctx *x, const char *s);
 static char *cpp_quote(const char *v) {
     size_t i, k = 0, m = strlen(v);
     char *r = (char *)hbnf_new(m + 2, 2);
@@ -861,13 +861,13 @@ static char *cpp_quote(const char *v) {
     r[k++] = '"';  r[k] = 0;
     return r;
 }
-static char *cpp_incl_level(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char *r = (char *)hbnf_new(16, 1); (void)n; snprintf(r, 16, "%lu", (unsigned long)hbnf_inc_depth(s)); return r; }
+static char *cpp_incl_level(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char *r = (char *)hbnf_new(16, 1); (void)n; snprintf(r, 16, "%lu", (unsigned long)hbnf_inc_depth(hbnf_x, s)); return r; }
 static char *cpp_base_file(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; (void)s; (void)n; return cpp_quote(cpp_file); }
-static char *cpp_file_name(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; const char *f = cpp_file_of(s), *sl = strrchr(f, '/'); (void)n; return cpp_quote(sl ? sl + 1 : f); }
+static char *cpp_file_name(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; const char *f = cpp_file_of(hbnf_x, s), *sl = strrchr(f, '/'); (void)n; return cpp_quote(sl ? sl + 1 : f); }
 static char *cpp_timestamp(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     struct stat st;
     struct tm *tm;
-    const char *f = cpp_file_of(s);
+    const char *f = cpp_file_of(hbnf_x, s);
     char buf[64];
     (void)n;
     if (stat(f, &st) != 0 || !(tm = localtime(&st.st_mtime))) return cpp_dup("\"??? ??? ?? ??:??:?? ????\"", 26);
@@ -876,7 +876,7 @@ static char *cpp_timestamp(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hb
 }
 /* `(a, f(b, c), "x,y")` -> `(\005a\006,\005 f(b, c)\006,\005 "x,y"\006)`: each argument as the standard splits them (at the commas outside brackets,
    strings, characters and comments), bracketed, so that once its macros are expanded (which may add commas) it can still be told from the next */
-static void hbnf_cp_note(const char *src, size_t n, size_t out_in_result);   /* the runtime of the rewrites: this part of the result is that part of the text */
+static void hbnf_cp_note(hbnf_ctx *x, const char *src, size_t n, size_t out_in_result);   /* the runtime of the rewrites: this part of the result is that part of the text */
 static char *cpp_wrap(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)hbnf_new(n + 6, 3), *o = r;
     size_t i;
@@ -884,18 +884,18 @@ static char *cpp_wrap(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     *o++ = '(';  *o++ = '\005';
     for (i = 1; i + 1 < n; i++) {
         char c = s[i];
-        if (q) { hbnf_cp_note(s + i, 1, (size_t)(o - r));  *o++ = c; if (c == '\\' && i + 2 < n) { hbnf_cp_note(s + i + 1, 1, (size_t)(o - r));  *o++ = s[++i]; } else if (c == q) q = 0; continue; }
+        if (q) { hbnf_cp_note(hbnf_x, s + i, 1, (size_t)(o - r));  *o++ = c; if (c == '\\' && i + 2 < n) { hbnf_cp_note(hbnf_x, s + i + 1, 1, (size_t)(o - r));  *o++ = s[++i]; } else if (c == q) q = 0; continue; }
         if (c == '/' && i + 2 < n && s[i + 1] == '*') {
-            hbnf_cp_note(s + i, 1, (size_t)(o - r));  *o++ = c;  i++;  hbnf_cp_note(s + i, 1, (size_t)(o - r));  *o++ = s[i];
-            while (i + 2 < n && !(s[i] == '*' && s[i + 1] == '/')) { hbnf_cp_note(s + i, 1, (size_t)(o - r));  *o++ = s[i++]; }
-            if (i + 2 < n) { hbnf_cp_note(s + i, 1, (size_t)(o - r));  *o++ = s[i++];  hbnf_cp_note(s + i, 1, (size_t)(o - r));  *o++ = s[i]; }
+            hbnf_cp_note(hbnf_x, s + i, 1, (size_t)(o - r));  *o++ = c;  i++;  hbnf_cp_note(hbnf_x, s + i, 1, (size_t)(o - r));  *o++ = s[i];
+            while (i + 2 < n && !(s[i] == '*' && s[i + 1] == '/')) { hbnf_cp_note(hbnf_x, s + i, 1, (size_t)(o - r));  *o++ = s[i++]; }
+            if (i + 2 < n) { hbnf_cp_note(hbnf_x, s + i, 1, (size_t)(o - r));  *o++ = s[i++];  hbnf_cp_note(hbnf_x, s + i, 1, (size_t)(o - r));  *o++ = s[i]; }
             continue;
         }
         if (c == '"' || c == '\'') q = c;
         else if (c == '(') depth++;
         else if (c == ')') depth--;
         if (c == ',' && depth == 0) { *o++ = '\006'; *o++ = ','; *o++ = '\005'; continue; }
-        hbnf_cp_note(s + i, 1, (size_t)(o - r));
+        hbnf_cp_note(hbnf_x, s + i, 1, (size_t)(o - r));
         *o++ = c;
     }
     *o++ = '\006';  *o++ = ')';  *o = 0;
@@ -914,12 +914,12 @@ stray-line = bol *W stray-directive
 ; before anything else is read, the macros every compiler has (the epilogue puts them in the contexts); only once in a parse
 ; phases 1 and 2, once, over the whole text: the splices (and trigraphs) are taken out, and what is read after is the text that remains
 unsplice = *OCTET as T %where { return cpp_needs_unsplice(text, len); }                                           => cpp_unsplice(T)
-predefs = !"\000" as E %where { return hbnf_rr_count() == 0; }                                                     => cpp_predef(E)
+predefs = !"\000" as E %where { return hbnf_rr_count(hbnf_x) == 0; }                                                     => cpp_predef(E)
 item = !group-end ( line-directive | comment | unterm-comment | line-comment | string-lit | char-lit | pp-number | special-use | pragma-op | fun-use | obj-use | name | other )
 ; a character: a `#` after it in the line is part of it (a `#` in the middle of a line is a token, and one that begins a line is a directive: nothing here takes it)
 other = ~( "#" | CR | LF ) *"#" | CR | LF
 ; a comment that has no end takes the rest of the text, and is said (the line is where it begins)
-unterm-comment = "/*" rest-all %bind { cpp_say(text, "unterminated comment"); }
+unterm-comment = "/*" rest-all %bind { cpp_say(hbnf_x, text, "unterminated comment"); }
 rest-all = %scan{ return (int)(len - pos); }
 ; a directive is a `#` that begins a line in the text the user wrote, after blanks and comments (C11 6.10 p2: judged before macros are expanded, so
 ; `EMPTY # define X` is none, nor is what a macro makes); anywhere else `#` is a token like any other.  `bol` asks the text the user wrote.
@@ -976,7 +976,7 @@ fun-use = marker-call | fun-call | unterm-call
 ; replaced; hbnf_subst takes the two argument lists apart at \003.
 fun-call    = name in funs not in hidden as N *( HB | newline ) raw-args as R                         => "\001" N "\002" R "\003" cpp_wrap(R) "\004"
 marker-call = "\001" name as N "\002" raw-and-args as A "\004"                                           => N.body with N.params = A hiding N
-unterm-call = name in funs not in hidden as N *( HB | newline ) "(" %bind { cpp_unterm_call(text); }
+unterm-call = name in funs not in hidden as N *( HB | newline ) "(" %bind { cpp_unterm_call(hbnf_x, text); }
 raw-and-args = raw-args "\003" args
 raw-args = "(" *raw-part ")"
 raw-part = raw-args | comment | line-comment | string-lit | char-lit | ~( "(" | ")" )
@@ -1010,17 +1010,17 @@ assert-dir  = HASH *W "assert" !name-char *HB line-text as E ( newline | !OCTET 
 unassert-dir = HASH *W "unassert" !name-char *HB line-text as E ( newline | !OCTET )                              => cpp_unassert_dir(E)
 ; the directives a compiler refuses or warns about: each says so (cpp_say ...), and what it says is no more than that: the line stays, and the output has no line of directive but #pragma, #ident and #sccs
 define-check = ( HASH *W "define" rest-of-line ) %where { cpp_define_check(hbnf_x, text, len); return 0; }
-define-defined = HASH *W "define" 1*W "defined" !name-char %bind { cpp_say(text, "'defined' cannot be used as a macro name"); } rest-of-line
-define-noname  = HASH *W "define" *HB ( newline | !OCTET ) %bind { cpp_say(text, "no macro name given in '#define' directive"); }
-define-badname = HASH *W "define" 1*W !( ALPHA | "_" ) %bind { cpp_say(text, "macro names must be identifiers"); } rest-of-line
-undef-noname   = HASH *W "undef" *HB ( newline | !OCTET ) %bind { cpp_say(text, "no macro name given in '#undef' directive"); }
-error-dir      = HASH *W "error" !name-char *HB err-text %bind { cpp_say_text(text, len, "error", "#"); } ( newline | !OCTET )
-warning-dir    = HASH *W "warning" !name-char *HB err-text %bind { cpp_say_text(text, len, "warning", "#"); } ( newline | !OCTET )
+define-defined = HASH *W "define" 1*W "defined" !name-char %bind { cpp_say(hbnf_x, text, "'defined' cannot be used as a macro name"); } rest-of-line
+define-noname  = HASH *W "define" *HB ( newline | !OCTET ) %bind { cpp_say(hbnf_x, text, "no macro name given in '#define' directive"); }
+define-badname = HASH *W "define" 1*W !( ALPHA | "_" ) %bind { cpp_say(hbnf_x, text, "macro names must be identifiers"); } rest-of-line
+undef-noname   = HASH *W "undef" *HB ( newline | !OCTET ) %bind { cpp_say(hbnf_x, text, "no macro name given in '#undef' directive"); }
+error-dir      = HASH *W "error" !name-char *HB err-text %bind { cpp_say_text(hbnf_x, text, len, "error", "#"); } ( newline | !OCTET )
+warning-dir    = HASH *W "warning" !name-char *HB err-text %bind { cpp_say_text(hbnf_x, text, len, "warning", "#"); } ( newline | !OCTET )
 err-text       = [ line-text ]
-bad-directive  = HASH *W !end-word name %bind { cpp_say_text(text, len, "error", "invalid preprocessing directive #"); } rest-of-line
+bad-directive  = HASH *W !end-word name %bind { cpp_say_text(hbnf_x, text, len, "error", "invalid preprocessing directive #"); } rest-of-line
 end-word       = ( "else" | "elif" | "endif" ) !name-char
-stray-directive = HASH *W ( "else" | "elif" | "endif" ) %bind { cpp_say_stray(text, len); } !name-char rest-of-line
-cond-open      = HASH *W ( "ifdef" | "ifndef" | "if" ) %bind { cpp_say(text, "unterminated #if"); } !name-char rest-of-line
+stray-directive = HASH *W ( "else" | "elif" | "endif" ) %bind { cpp_say_stray(hbnf_x, text, len); } !name-char rest-of-line
+cond-open      = HASH *W ( "ifdef" | "ifndef" | "if" ) %bind { cpp_say(hbnf_x, text, "unterminated #if"); } !name-char rest-of-line
 
 ; a directive that is not one of those and is not the end of a group (`#else`, `#elif`, `#endif`): the text of its line is left as it stands
 other-directive = HASH *W ( directive-word rest-of-line | line-end )
@@ -1133,7 +1133,7 @@ static char *cpp_predef(hbnf_ctx *hbnf_x, const char *s, size_t n) {
     for (k = 0; k < cpp_ncmd; k++) {
         const char *spec = cpp_cmd[k] + 1;
         if (cpp_cmd[k][0] == 'U') {
-            char *nm = hbnf_src_keep(cpp_sdup(spec));
+            char *nm = hbnf_src_keep(hbnf_x, cpp_sdup(spec));
             hbnf_ctx_del(hbnf_x, CTX_defs, nm, strlen(nm));  hbnf_ctx_del(hbnf_x, CTX_objs, nm, strlen(nm));  hbnf_ctx_del(hbnf_x, CTX_funs, nm, strlen(nm));
         } else {
             const char *eq = strchr(spec, '='), *lp = strchr(spec, '(');
@@ -1143,13 +1143,13 @@ static char *cpp_predef(hbnf_ctx *hbnf_x, const char *s, size_t n) {
                 char *nm, *pr, *bd;
                 if (!rp) continue;
                 nl = (size_t)(lp - spec);
-                nm = hbnf_src_keep(cpp_dup(spec, nl));  pr = hbnf_src_keep(cpp_dup(lp + 1, (size_t)(rp - lp - 1)));
-                bd = hbnf_src_keep(cpp_sdup(eq ? eq + 1 : "1"));
+                nm = hbnf_src_keep(hbnf_x, cpp_dup(spec, nl));  pr = hbnf_src_keep(hbnf_x, cpp_dup(lp + 1, (size_t)(rp - lp - 1)));
+                bd = hbnf_src_keep(hbnf_x, cpp_sdup(eq ? eq + 1 : "1"));
                 cpp_seed(hbnf_x, nm, nl, pr, strlen(pr), bd, strlen(bd));
             } else {                                                          /* NAME, NAME=value */
                 char *nm, *bd;
                 nl = eq ? (size_t)(eq - spec) : strlen(spec);
-                nm = hbnf_src_keep(cpp_dup(spec, nl));  bd = hbnf_src_keep(cpp_sdup(eq ? eq + 1 : "1"));
+                nm = hbnf_src_keep(hbnf_x, cpp_dup(spec, nl));  bd = hbnf_src_keep(hbnf_x, cpp_sdup(eq ? eq + 1 : "1"));
                 cpp_seed(hbnf_x, nm, nl, NULL, 0, bd, strlen(bd));
             }
         }
@@ -1159,8 +1159,8 @@ static char *cpp_predef(hbnf_ctx *hbnf_x, const char *s, size_t n) {
     { int q; for (q = 0; q < cpp_nas; q++) { free(cpp_as_pred[q]); free(cpp_as_ans[q]); } cpp_nas = 0; }
     for (i = 0; i < (size_t)cpp_nseen_diag; i++) free(cpp_seen_diag[i]);
     cpp_nseen_diag = 0;
-    hbnf_arity_hook = cpp_arity;
-    hbnf_set_paste_hook(cpp_paste_bad);
+    hbnf_x->rw.arity_hook = cpp_arity;
+    hbnf_set_paste_hook(hbnf_x, cpp_paste_bad);
     { int q; for (q = 0; q < cpp_ndef; q++) free(cpp_def_name[q]); cpp_ndef = 0; }
     for (i = 0; i < (size_t)cpp_nonce; i++) free(cpp_once[i]);
     cpp_nonce = 0;
@@ -1174,7 +1174,7 @@ static char *cpp_predef(hbnf_ctx *hbnf_x, const char *s, size_t n) {
         char *found = cpp_find("stdc-predef.h", 0, 0, &idx);
         char *text = found ? cpp_slurp(found) : NULL;
         if (text) {
-            hbnf_text_from(hbnf_src_keep(found), hbnf_src_keep(cpp_sdup(text)));
+            hbnf_text_from(hbnf_x, hbnf_src_keep(hbnf_x, found), hbnf_src_keep(hbnf_x, cpp_sdup(text)));
             if (cpp_needs_unsplice(text, strlen(text))) { char *proc = cpp_unsplice(hbnf_x, text, strlen(text));  free(text);  text = proc; }
             return text;
         }
@@ -1254,7 +1254,7 @@ char *cpp_output(const char *s, size_t n) {
     return r;
 }
 /* the text being read: where the runtime of the rewrites keeps it */
-static const char *cpp_text_start(void) { return hbnf_rr_n ? hbnf_rr_buf : hbnf_text0; }
+static const char *cpp_text_start(hbnf_ctx *hbnf_x) { return hbnf_x->rw.rr_n ? hbnf_x->rw.rr_buf : hbnf_x->rw.text0; }
 /* comments and runs of blanks in a macro's replacement are one blank, and the ends have none (C11 6.10.3 p1: the same white space is the same) */
 static char *cpp_norm(const char *s, size_t n) {
     char *r = (char *)hbnf_new(n + 1, 1);
@@ -1296,8 +1296,8 @@ static void cpp_define_check(hbnf_ctx *hbnf_x, const char *text, size_t len) {
     while (s < e && (isalnum((unsigned char)*s) || *s == '_')) s++;
     nl = (size_t)(s - nm);
     if (nl == 7 && memcmp(nm, "defined", 7) == 0) return;
-    cpp_note_def(nm, nl, text);
-    if (nl == 11 && memcmp(nm, "__VA_ARGS__", 11) == 0) cpp_diag(text, "warning", "'__VA_ARGS__' can only appear in the expansion of a C99 variadic macro");
+    cpp_note_def(hbnf_x, nm, nl, text);
+    if (nl == 11 && memcmp(nm, "__VA_ARGS__", 11) == 0) cpp_diag(hbnf_x, text, "warning", "'__VA_ARGS__' can only appear in the expansion of a C99 variadic macro");
     if (s < e && *s == '(') {
         const char *q = s + 1;
         is_fun = 1;
@@ -1319,7 +1319,7 @@ static void cpp_define_check(hbnf_ctx *hbnf_x, const char *text, size_t len) {
                   while (*f && *f != ',') f++;
                   if ((size_t)(b - a) == (size_t)(f - d) && b > a && memcmp(a, d, (size_t)(b - a)) == 0 && !(b - a >= 3 && memcmp(a + (b - a) - 3, "...", 3) == 0)) {
                       char *nmx = cpp_dup(a, (size_t)(b - a));
-                      cpp_diag(text, "error", "duplicate macro parameter '%s'", nmx);
+                      cpp_diag(hbnf_x, text, "error", "duplicate macro parameter '%s'", nmx);
                       free(nmx);
                   }
                   c2 = f;
@@ -1333,7 +1333,7 @@ static void cpp_define_check(hbnf_ctx *hbnf_x, const char *text, size_t len) {
     /* `##` at either end of the replacement; `#` in a function-like macro that is not before a parameter */
     if ((nb[0] == '#' && nb[1] == '#') || (nb[0] == '%' && nb[1] == ':' && nb[2] == '%' && nb[3] == ':')
         || (strlen(nb) >= 2 && (strcmp(nb + strlen(nb) - 2, "##") == 0 || (strlen(nb) >= 4 && strcmp(nb + strlen(nb) - 4, "%:%:") == 0))))
-        cpp_diag(text, "error", "'##' cannot appear at either end of a macro expansion");
+        cpp_diag(hbnf_x, text, "error", "'##' cannot appear at either end of a macro expansion");
     if (is_fun) {
         const char *q = nb;
         while (*q) {
@@ -1354,7 +1354,7 @@ static void cpp_define_check(hbnf_ctx *hbnf_x, const char *text, size_t len) {
                     pe2 = comma + 1;
                 }
                 if (wl == 10 && memcmp(a, "__VA_OPT__", 10) == 0 && variadic) isparam = 1;
-                if (!isparam) { cpp_diag(text, "error", "'#' is not followed by a macro parameter"); break; }
+                if (!isparam) { cpp_diag(hbnf_x, text, "error", "'#' is not followed by a macro parameter"); break; }
                 q = a + wl;
                 continue;
             }
@@ -1366,7 +1366,7 @@ static void cpp_define_check(hbnf_ctx *hbnf_x, const char *text, size_t len) {
         const char *q = nb;
         while ((q = strstr(q, "__VA_ARGS__")) != NULL) {
             if ((q == nb || !(isalnum((unsigned char)q[-1]) || q[-1] == '_')) && !(isalnum((unsigned char)q[11]) || q[11] == '_')) {
-                cpp_diag(text, "warning", "'__VA_ARGS__' can only appear in the expansion of a C99 variadic macro");
+                cpp_diag(hbnf_x, text, "warning", "'__VA_ARGS__' can only appear in the expansion of a C99 variadic macro");
                 break;
             }
             q += 11;
@@ -1383,28 +1383,28 @@ static void cpp_define_check(hbnf_ctx *hbnf_x, const char *text, size_t len) {
             *w = 0;
             differ = strcmp(op, np_) != 0;
         }
-        if (differ) { char *n2 = cpp_dup(nm, nl); cpp_diag(text, "warning", "'%s' redefined", n2); free(n2); }
+        if (differ) { char *n2 = cpp_dup(nm, nl); cpp_diag(hbnf_x, text, "warning", "'%s' redefined", n2); free(n2); }
     }
     (void)pend;
     free(np_);  free(nb);  free(op);  free(ob);
 }
 /* the number of arguments of a macro call against what the macro takes (the runtime of the rewrites calls this from the substitution) */
 /* a paste that is no token (the runtime of the rewrites calls this from the substitution) */
-static void cpp_paste_bad(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn) {
+static void cpp_paste_bad(hbnf_ctx *hbnf_x, const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn) {
     char *a = cpp_dup(l, ln), *b = cpp_dup(r, rn);
     int i;
     const char *dat = at;
     /* gcc says it at the `##`, which is in the definition of the macro: where the macro was defined */
     for (i = cpp_ndef - 1; i >= 0; i--) if (cpp_def_nl[i] == nl && memcmp(cpp_def_name[i], name, nl) == 0) { dat = NULL; break; }
-    if (dat) cpp_diag(at, "error", "pasting '%s' and '%s' does not give a valid preprocessing token", a, b);
-    else cpp_diag_at(cpp_def_file[i], cpp_def_line[i], "error", "pasting '%s' and '%s' does not give a valid preprocessing token", a, b);
+    if (dat) cpp_diag(hbnf_x, at, "error", "pasting '%s' and '%s' does not give a valid preprocessing token", a, b);
+    else cpp_diag_at(hbnf_x, cpp_def_file[i], cpp_def_line[i], "error", "pasting '%s' and '%s' does not give a valid preprocessing token", a, b);
     free(a);  free(b);
 }
-static void cpp_arity(const char *at, const char *name, size_t nl, int np, int na, int variadic) {
+static void cpp_arity(hbnf_ctx *hbnf_x, const char *at, const char *name, size_t nl, int np, int na, int variadic) {
     char *n2 = cpp_dup(name, nl);
     if (variadic ? na < np : na != np) {
-        if (na < np) cpp_diag(at, "error", "macro '%s' requires %d arguments, but only %d given", n2, variadic ? np + 1 : np, na);
-        else cpp_diag(at, "error", "macro '%s' passed %d arguments, but takes just %d", n2, na, np);
+        if (na < np) cpp_diag(hbnf_x, at, "error", "macro '%s' requires %d arguments, but only %d given", n2, variadic ? np + 1 : np, na);
+        else cpp_diag(hbnf_x, at, "error", "macro '%s' passed %d arguments, but takes just %d", n2, na, np);
     }
     free(n2);
 }

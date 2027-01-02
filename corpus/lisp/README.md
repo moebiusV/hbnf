@@ -20,7 +20,7 @@ lint rules.  `tests/lisp-fmt.sh` is the gate.
 | `inflate.c` `inflate.h` | gzip read in memory (the `.el.gz` files of Emacs's library), no process made |
 | `lispfmt.1` `lispfmt.yaml.5` | the manual of the program and of the configuration file (the second says what `sift-yaml.hbnf` says) |
 | `Makefile` `regen-parsers.sh` | `make` builds `lispfmt`; `make regen-parsers` (not part of `all`); `make check` |
-| `rewrite.c` `lint.c` | the driver: parse, then write the text the last rewrite left (`hbnf_rr_buf`); a file with a NUL byte is refused |
+| `rewrite.c` `lint.c` | the driver: parse, then write the text the last rewrite left (`hbnf_x->rw.rr_buf`); a file with a NUL byte is refused |
 | `build.sh` | `sh corpus/lisp/build.sh GRAMMAR OUT` |
 | `unindent.c` `samecontent.c` | test tools: a file with its indentation taken off; whether two files differ by blanks and clause brackets only |
 | `tests/` | sift's golden fixtures (`scheme racket elisp cl`), the 68 input/expected pairs of its formatter unit tests (`pairs/`, made by `extract-pairs.py`), the lint cases; `NOTICE` has sift's licence |
@@ -139,7 +139,7 @@ tools read a text that ends at its first NUL (they call `parse_text`, not `parse
 
 - A `{ }` block before the file's last `include` is the preamble (top of the generated file), one after it is the
   epilogue (end of it); the blocks of an included file come before those of the file that includes it.  The runtime of
-  the rewrites (`hbnf_rr_pending`, `hbnf_orig_place`, `hbnf_orig_offset`, `hbnf_rr_buf`, `hbnf_tpl_text`) is between
+  the rewrites (`hbnf_rr_pending`, `hbnf_orig_place`, `hbnf_orig_offset`, `hbnf_x->rw.rr_buf`, `hbnf_x->rw.tpl_text`) is between
   them: declare it in the preamble, use it in the epilogue.  That is how one core serves four dialects: each dialect's
   preamble defines `fmt_dialect_get`, and the core's epilogue calls it.
 - `%where` and `%bind` code is generated only if the grammar has a `context`.
@@ -148,7 +148,7 @@ tools read a text that ends at its first NUL (they call `parse_text`, not `parse
 - A text that a rewrite makes is read again by the rule that began where it was, so it must be a text that rule takes.
   A repetition whose loop test is outside the iteration (`*( !")" x )`) reads the iteration again at the closer, so the
   iteration must refuse it.
-- A template function gets only the text of its tag; the text being read is `hbnf_tpl_text`.
+- A template function gets only the text of its tag; the text being read is `hbnf_x->rw.tpl_text`.
 - A place in the text a rewrite made maps back to where that text began, so a rewrite of a large region makes every
   place in it wrong: rewrite the two brackets, not the list.
 - `atom`, `str`, `word`, `int` are names of built-in types: a rule called `atom` is not the rule you wrote.

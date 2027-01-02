@@ -1,0 +1,46 @@
+typedef struct { size_t ns, nlen, os, oe; const char *rule; const char *file, *src; const size_t *map; size_t nmap; int macro; } hbnf_rr_rec;   /* map: where text was taken out (pairs: place in the new text, how much) */   /* file, src: the text is that of an included file */
+typedef struct { size_t ss, os, n; } hbnf_cpy;
+typedef struct { size_t s, e; char *name; size_t nlen; } hbnf_hide_t;
+typedef struct { size_t at, nlog, pos, line, incoff; const char *inc, *src; int made; } hbnf_walk_t;   /* at: the place + 1, 0 for none */
+typedef struct { size_t ps, no; const char *file; } hbnf_line_rec;
+enum { HBNF_WALKS = 8192 };
+
+/* What the rewrites of a parse keep.  Code in the grammar has it as hbnf_x->rw: after a parse, the text it read is
+   hbnf_x->rw.rr_n ? hbnf_x->rw.rr_buf : hbnf_x->rw.text0. */
+typedef struct {
+    int rr;                           /* a rewrite is waiting to be made */
+    int rr_cont;                      /* ... and it goes on reading where the text it replaces began (`=>`); 0: the parse starts over (`=>>`) */
+    size_t rr_len0;                   /* the length of the text before it, which the parser was made to see as cut short */
+    unsigned rd;                      /* the rules being read, and where each began: a continuing rewrite is made by the outermost one */
+    size_t *rs;
+    size_t rr_s, rr_e;                /* the text it replaces: [s, e) */
+    char *rr_t;  size_t rr_tn;        /* and what it replaces it with */
+    unsigned rr_n;                    /* rewrites made in this parse */
+    size_t rr_work;                   /* the bytes read again or moved because of them */
+    char *rr_buf;                     /* the text of the last rewrite */
+    size_t rr_cap;                    /* the room in it, when a continuing rewrite made it */
+    hbnf_rr_rec *rr_log;  size_t rr_nlog, rr_caplog;   /* the splices */
+    const char *rr_orig;              /* the text before the first rewrite */
+    size_t rr_origlen;                /* its length (it may hold a NUL) */
+    size_t rr_nlen;                   /* the length of the text hbnf_splice made last */
+    const char *rr_rule_;             /* the rule that asked for the rewrite waiting to be made */
+    hbnf_cpy *cp_new, *cp_now;  size_t ncp_new, capcp_new, ncp_now;   /* the text a template copied, and where to */
+    size_t tpl_base;                  /* where in the template the result of the function being called begins */
+    const char *tpl_text;             /* the text being read, for that function */
+    void (*arity_hook)(hbnf_ctx *x, const char *at, const char *name, size_t nl, int np, int na, int variadic);   /* told of a call whose number of arguments is not the macro's */
+    void (*paste_hook)(hbnf_ctx *x, const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn);   /* told of a paste that is no token, in the macro of that name */
+    const char *cur_macro;  size_t cur_macro_len;   /* the macro being expanded: its name */
+    const char *cur_file, *cur_src, *rr_file, *rr_src;   /* the file the text of a rewrite is from */
+    char **srcs;  size_t nsrcs, capsrcs;   /* strings kept until the next parse */
+    char *rr_hn;  size_t rr_hnl;      /* the name the rewrite waiting to be made hides, copied */
+    int rr_macro;                     /* it hides a name (`hiding`): its text is a macro's expansion */
+    const size_t *cur_map, *rr_map;  size_t cur_nmap, rr_nmap;   /* where text was taken out (hbnf_map_from) */
+    const char *cur_slice, *rr_slice;  /* the replacement is a copy of this matched text */
+    unsigned td;                      /* `->`: templates being read inside one another */
+    hbnf_hide_t *hide;  size_t nhide, caphide;   /* the places where a name is not read again */
+    char **keep;  size_t nkeep, capkeep;   /* the texts a continuing rewrite left behind */
+    hbnf_walk_t *walks;               /* what hbnf_walk answered, kept */
+    const char *text0;                /* the text parse_text was given */
+    hbnf_line_rec *lines;  size_t nlines, caplines;   /* `#line` places */
+    const char *walk_src;             /* the contents of the included file the last walk ended in */
+} hbnf_rw;

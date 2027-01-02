@@ -14,6 +14,7 @@ int main(int argc, char **argv) {
     char *b, err[512];
     size_t el, ec;
     OUT_T tree;
+    hbnf_ctx *hbnf_x;
     if (argc < 2 || !(f = fopen(argv[1], "rb"))) { fprintf(stderr, "usage: rewrite FILE\n"); return 2; }
     fseek(f, 0, SEEK_END); l = ftell(f); fseek(f, 0, SEEK_SET);
     b = (char *)malloc((size_t)l + 1);
@@ -22,6 +23,7 @@ int main(int argc, char **argv) {
     if (memchr(b, 0, (size_t)l)) { fprintf(stderr, "%s: contains a NUL byte; not read\n", argv[1]); return 1; }
     rewrite_text = b;
     if (!parse_text(b, &tree, err, sizeof err, &el, &ec)) { fprintf(stderr, "%s: %s\n", argv[1], err); return 1; }
-    fputs(hbnf_rr_count() ? hbnf_rr_buf : b, stdout);
+    hbnf_x = parse_ctx();
+    fputs(hbnf_rr_count(hbnf_x) ? hbnf_x->rw.rr_buf : b, stdout);
     return 0;
 }

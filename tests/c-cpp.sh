@@ -26,7 +26,7 @@ int main(int argc, char **argv) {
     cpp_file = argv[1];
     cpp_add_incdir(GCC_INCLUDE);   /* <stddef.h> and the other headers that are the compiler's */
     if (!parse_text(in, &t, e, sizeof e, &l, &c)) { printf("%zu:%zu\n", l, c); return 1; }
-    if (argc > 2 && (f = fopen(argv[2], "wb")) != NULL) { fputs(hbnf_rr_buf ? hbnf_rr_buf : in, f); fclose(f); }
+    if (argc > 2 && (f = fopen(argv[2], "wb")) != NULL) { fputs(parse_ctx()->rw.rr_buf ? parse_ctx()->rw.rr_buf : in, f); fclose(f); }
     puts("ok");
     return 0;
 }

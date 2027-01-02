@@ -73,10 +73,8 @@ struct hbnf_ctx {
     hbnf_cx_t cx;        /* the context sets */
 };
 static __thread hbnf_ctx hbnf_def = { .line_base = 1 };
-#ifdef HBNF_TAPE_H
-/* The context parse_text reads with, each thread's own: its tape is tape_of (parse_ctx ())->w. */
+/* The context parse_text reads with, each thread's own: what a parse left is read from it. */
 static __attribute__((unused)) hbnf_ctx *parse_ctx(void) { return &hbnf_def; }
-#endif
 /* A chunk past the first is 1 MiB and doubles up to 8 MiB.  On Linux those are mapped, not
    malloc'd: the kernel hands out zeroed pages, so the chunk needs no clearing, and it starts on a
    2 MiB boundary, so the kernel can back it with huge pages where it has them.  It does not ask for

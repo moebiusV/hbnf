@@ -4720,6 +4720,10 @@ package body HBNF_C is
          Append (Res, "typedef struct { size_t pos; unsigned gen, key; } hbnf_memo_t;   /* a rule that failed, and where */" & LF);
       end if;
       Append (Res, Context_Types);
+      if HBNF_Grammar.Uses_Reread then
+         Append (Res, HBNF_Template.Get ("c_reread_types"));
+         Append (Res, LF);
+      end if;
       if HBNF_Grammar.Statements and then HBNF_Grammar.Macros_Rule /= "" then
          Append (Res, HBNF_Template.Get ("c_macros_types"));
          Append (Res, LF);
@@ -4751,6 +4755,7 @@ package body HBNF_C is
            else "")
         & (if Memo_On then "    hbnf_memo_t *memo;  unsigned memo_gen;   /* the failures of this pass (hbnf_memo_start) */" & LF else "")
         & (if Forks_On then "    size_t fork_start, fork_used;   /* the alternative to try, and the one that matched */" & LF else "")
+        & (if HBNF_Grammar.Uses_Reread then "    hbnf_rw rw;          /* the rewrites */" & LF else "")
         & (if Ctx_On then "    hbnf_cx_t cx;        /* the context sets */" & LF else "")
         & (if Ctx_On and then HBNF_Grammar.Uses_Scopes then "    hbnf_sc_t sc;        /* the named scopes */" & LF else "")
         & (if HBNF_Grammar.Statements
@@ -4763,10 +4768,8 @@ package body HBNF_C is
            else "")
         & "};" & LF
         & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };" & LF
-        & "#ifdef HBNF_TAPE_H" & LF
-        & "/* The context parse_text reads with, each thread's own: its tape is tape_of (" & Pfx & "parse_ctx ())->w. */" & LF
-        & "static __attribute__((unused)) hbnf_ctx *" & Pfx & "parse_ctx(void) { return &hbnf_def; }" & LF
-        & "#endif");
+        & "/* The context parse_text reads with, each thread's own: what a parse left is read from it. */" & LF
+        & "static __attribute__((unused)) hbnf_ctx *" & Pfx & "parse_ctx(void) { return &hbnf_def; }");
       Append (Res, LF);
       Append (Res, "/* A chunk past the first is 1 MiB and doubles up to 8 MiB.  On Linux those are mapped, not");
       Append (Res, LF);
@@ -6859,7 +6862,7 @@ package body HBNF_C is
          Append (Buf, LF);
          Append (Buf, Ind & "  if (" & (if Is_Test then "!" else "")
            & (if Ctx = "hidden"
-              then "hbnf_hidden (p, st_, k_ - st_)) {"
+              then "hbnf_hidden (p->x, p, st_, k_ - st_)) {"
               elsif Within /= "" then
                  "hbnf_ctx_has_in (p->x, CTX_" & C_Ident_Lower (Ctx) & ", " & Scope & ", p->text + st_, k_ - st_)) {"
               else "hbnf_ctx_has (p->x, CTX_" & C_Ident_Lower (Ctx) & ", p->text + st_, k_ - st_)) {"));
@@ -6935,7 +6938,7 @@ package body HBNF_C is
                In_B : constant String := To_String (Part.Indent);
             begin
                if Part.Standalone then
-                  Append (R, Ind & "{ hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside ();" & LF);
+                  Append (R, Ind & "{ hbnf_sb v_ = { 0, 0, 0 };  hbnf_cps a_ = hbnf_cp_aside (p->x);" & LF);
                end if;
                case Part.Kind is
                   when HBNF_Grammar.Part_Lit =>
@@ -6960,7 +6963,7 @@ package body HBNF_C is
                        & Guard_Slot (Natural'Value (To_String (Part.Arg))) & "); hbnf_sb_add (&" & Sb
                        & ", num_, (size_t) nn_); }" & LF);
                   when HBNF_Grammar.Part_Tag =>
-                     Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&" & Sb & ", p, " else "hbnf_sb_tag (&" & Sb & ", p->text, ")
+                     Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&" & Sb & ", p, " else "hbnf_sb_tag (p->x, &" & Sb & ", p->text, ")
                        & Tg (W) & ");" & LF);
                   when HBNF_Grammar.Part_Fact =>
                      Append (R, Ind & "{ const char *fv_; size_t vn_; if (hbnf_fact_get (p->x, CTX_"
@@ -6996,13 +6999,13 @@ package body HBNF_C is
                               B := Q + 1;
                            end if;
                         end loop;
-                        Append (R, Ind & "{ " & To_String (Made) & "hbnf_tpl_base = " & Sb & ".n; hbnf_tpl_text = p->text; char *r_ = "
+                        Append (R, Ind & "{ " & To_String (Made) & "p->x->rw.tpl_base = " & Sb & ".n; p->x->rw.tpl_text = p->text; char *r_ = "
                           & W & " (p->x, " & To_String (Args)
                           & "); if (r_) { hbnf_sb_add (&" & Sb & ", r_, strlen (r_)); free (r_); }" & To_String (Unmake) & " }" & LF);
                      end;
                end case;
                if Part.Standalone then
-                  Append (R, Ind & "  hbnf_sb_add_ind (&sb_, &v_, &a_, """ & C_Escape (In_B) & """, " & Img (In_B'Length)
+                  Append (R, Ind & "  hbnf_sb_add_ind (p->x, &sb_, &v_, &a_, """ & C_Escape (In_B) & """, " & Img (In_B'Length)
                     & ", " & (if Part.Newline then "1" else "0") & "); }" & LF);
                end if;
             end;
@@ -7011,7 +7014,7 @@ package body HBNF_C is
          if not Rewritten and then Natural (Parts.Length) = 1 and then Parts.First_Element.Kind = HBNF_Grammar.Part_Tag
            and then not Parts.First_Element.Standalone and then HBNF_Grammar.Uses_Reread
          then
-            Append (R, Ind & "hbnf_slice_of (p->text + cp_" & C_Ident_Lower (To_String (Parts.First_Element.Text)) & "_" & Tsid & ");" & LF);
+            Append (R, Ind & "hbnf_slice_of (p->x, p->text + cp_" & C_Ident_Lower (To_String (Parts.First_Element.Text)) & "_" & Tsid & ");" & LF);
          end if;
          return To_String (R);
       end Template_Stmts;
@@ -7052,19 +7055,19 @@ package body HBNF_C is
             if HBNF_IR.Op (N) = "with" then
                Subst := To_Unbounded_String
                  (Ind & "  { const char *ps_; size_t pn_; if (hbnf_fact_get (p->x, CTX_" & C_Ident_Lower (HBNF_IR.Text (N, 2))
-                  & ", p->text + " & Span_Tag (HBNF_IR.Text (N, 1)) & ", &ps_, &pn_)) hbnf_subst (&sb_, ps_, pn_, p->text + "
+                  & ", p->text + " & Span_Tag (HBNF_IR.Text (N, 1)) & ", &ps_, &pn_)) hbnf_subst (p->x, &sb_, ps_, pn_, p->text + "
                   & Span_Tag (HBNF_IR.Text (N, 3)) & ", p->text, st_, k_); }" & LF);
             elsif HBNF_IR.Op (N) = "hiding" then
                Hide := To_Unbounded_String
-                 (Ind & "  if (!hbnf_rr) hbnf_rr_hide (p->text + " & Span_Tag (HBNF_IR.Text (N, 1)) & ");" & LF);
+                 (Ind & "  if (!p->x->rw.rr) hbnf_rr_hide (p->x, p->text + " & Span_Tag (HBNF_IR.Text (N, 1)) & ");" & LF);
             end if;
          end loop;
          Append (Buf, Ind & "{ " & Span & "hbnf_sb sb_ = { 0, 0, 0 };" & LF
-           & Ind & "  if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)"
+           & Ind & "  if ((HBNF_MAX_REREAD && p->x->rw.rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && p->x->rw.rr_work + 1u > HBNF_MAX_REWORK)"
            & ") { fail(p, ""a rewrite that ends"", 0, p->text + st_, 0); " & Fail & " }" & LF
            & Template_Stmts (Parts_Of (Step), Tsid, Ind) & To_String (Subst) & To_String (Hide)
-           & Ind & "  if (!hbnf_rr) hbnf_rr_len0 = p->len;" & LF
-           & Ind & "  hbnf_reread (st_, k_, &sb_, """ & C_Escape (Rule_Name) & """, "
+           & Ind & "  if (!p->x->rw.rr) p->x->rw.rr_len0 = p->len;" & LF
+           & Ind & "  hbnf_reread (p->x, st_, k_, &sb_, """ & C_Escape (Rule_Name) & """, "
            & (if HBNF_IR.Text (Step, 1) = "restart" then "0" else "1") & ");  p->len = p->pos;   /* nothing more can match: "
            & (if HBNF_IR.Text (Step, 1) = "restart" then "the parse is read again from its start"
               else "the rule that began here reads it again") & " */" & LF
@@ -7156,7 +7159,7 @@ package body HBNF_C is
             end if;
             Append (Buf, Ind & "    sp_.text = t_;  sp_.len = sb_.n;  sp_.pos = 0;  sp_.err_pos = (size_t)-1;");
             Append (Buf, LF);
-            Append (Buf, Ind & "    if (hbnf_td >= HBNF_MAX_TREE_DEPTH) { fail(p, ""a rewrite that ends"", 0, p->text + p->pos, 0); "
+            Append (Buf, Ind & "    if (p->x->rw.td >= HBNF_MAX_TREE_DEPTH) { fail(p, ""a rewrite that ends"", 0, p->text + p->pos, 0); "
               & Fail & " }");
             Append (Buf, LF);
             if Tape then
@@ -7172,7 +7175,7 @@ package body HBNF_C is
                Append (Buf, LF);
             end if;
             Append (Buf, Ind & "    { int ok_;" & (if Tape then "  const char *ib_ = tape_of (p->x)->ibase;  tape_of (p->x)->ibase = t_;" else "")
-              & "  hbnf_td++;  ok_ = parse_rule_" & RN & " (&sp_, out) && sp_.pos == sp_.len;  hbnf_td--;"
+              & "  p->x->rw.td++;  ok_ = parse_rule_" & RN & " (&sp_, out) && sp_.pos == sp_.len;  p->x->rw.td--;"
               & (if Tape then "  tape_of (p->x)->ibase = ib_;" else ""));
             Append (Buf, LF);
             Append (Buf, Ind & "      if (!ok_) { fail(p, ""a tree that is as `" & RN & "`"", 0, p->text + p->pos, 0); " & Fail & " } }");
@@ -8015,7 +8018,7 @@ package body HBNF_C is
                            --  a grammar that rewrites its text asks where the place stood in the text the user wrote (a directive that a macro
                            --  expanded to nothing was not at the start of its line: `EMPTY # define X`)
                            Append (Buf, Ind & (if HBNF_Grammar.Uses_Reread
-                                               then "if (!hbnf_orig_bol(p->text + p->pos)) "
+                                               then "if (!hbnf_orig_bol (p->x, p->text + p->pos)) "
                                                else "if (!(p->pos == 0 || p->text[p->pos - 1] == '\n')) ")
                              & "{ fail(p, ""the beginning of a line"", 0, p->text + p->pos, 0); "
                              & Fail & " }");
@@ -9855,7 +9858,7 @@ package body HBNF_C is
                   --  a grammar that rewrites its text asks where the place stood in the text the user wrote (a directive that a
                   --  macro expanded to nothing was not at the start of its line: `EMPTY # define X`)
                   Append (Buf, Ind & (if HBNF_Grammar.Uses_Reread
-                                      then "if (!hbnf_orig_bol(p->text + p->pos)) "
+                                      then "if (!hbnf_orig_bol (p->x, p->text + p->pos)) "
                                       else "if (!(p->pos == 0 || p->text[p->pos - 1] == '\n')) ")
                     & "{ fail(p, ""the beginning of a line"", 0, p->text + p->pos, 0); " & Fail & " }");
                   Append (Buf, LF);
@@ -12174,18 +12177,18 @@ package body HBNF_C is
                  "/* where a rule that began at pos begins its text: after the white space it skips */" & LF
                  & "static size_t hbnf_norm(parser_t *p, size_t pos) {" & LF
                  & (if Any_Ws
-                    then "    size_t sp_ = p->pos, sl_ = p->len, r_;  p->pos = pos;  p->len = hbnf_rr_len0;  skip_ws(p);  r_ = p->pos;  p->pos = sp_;  p->len = sl_;" & LF
+                    then "    size_t sp_ = p->pos, sl_ = p->len, r_;  p->pos = pos;  p->len = p->x->rw.rr_len0;  skip_ws(p);  r_ = p->pos;  p->pos = sp_;  p->len = sl_;" & LF
                          & "    return r_;" & LF
                     else "    (void)p;  return pos;" & LF)
                  & "}" & LF
                  & "static int hbnf_rr_mine(parser_t *p, size_t s0, unsigned d) {" & LF
-                 & "    return hbnf_norm(p, s0) == hbnf_rr_s && (d == 0 || hbnf_norm(p, hbnf_rs[d - 1]) != hbnf_rr_s);" & LF
+                 & "    return hbnf_norm(p, s0) == p->x->rw.rr_s && (d == 0 || hbnf_norm(p, p->x->rw.rs[d - 1]) != p->x->rw.rr_s);" & LF
                  & "}" & LF
                  & "/* make the rewrite: the text is the text with [s, e) replaced, the old text stays (the tree's strings are slices of it) */" & LF
                  & "static void hbnf_rr_apply(parser_t *p) {" & LF
-                 & "    size_t len = hbnf_rr_len0, nl = len - (hbnf_rr_e - hbnf_rr_s) + hbnf_rr_tn;" & LF
-                 & "    hbnf_rr_work += len - hbnf_rr_e;   /* the text after it that moves */" & LF
-                 & "    p->text = hbnf_splice2(p->text, len, 1);  p->len = nl;" & LF
+                 & "    size_t len = p->x->rw.rr_len0, nl = len - (p->x->rw.rr_e - p->x->rw.rr_s) + p->x->rw.rr_tn;" & LF
+                 & "    p->x->rw.rr_work += len - p->x->rw.rr_e;   /* the text after it that moves */" & LF
+                 & "    p->text = hbnf_splice2 (p->x, p->text, len, 1);  p->len = nl;" & LF
                  & "    p->wc_n = 0;  p->ws_at1 = 0;   /* what was remembered about the old text */" & LF
                  & "}" & LF);
             end;
@@ -12200,9 +12203,9 @@ package body HBNF_C is
            & "    for (;;) {" & LF
            & "        skip_ws_chars(p);" & LF
            & "        if (p->pos >= p->len || (p->x->no_rule_at == p->pos + 1 && p->x->no_rule_len == p->len)) return;" & LF
-           & (if HBNF_Grammar.Uses_Reread then "        if (hbnf_rr) return;" & LF else "")
+           & (if HBNF_Grammar.Uses_Reread then "        if (p->x->rw.rr) return;" & LF else "")
            & "        parser_t was = *p;" & LF
-           & (if HBNF_Grammar.Uses_Reread then "        unsigned made_ = hbnf_rr_n;" & LF else "")
+           & (if HBNF_Grammar.Uses_Reread then "        unsigned made_ = p->x->rw.rr_n;" & LF else "")
            & "        p->x->in_ws = 1;" & LF
            --  white space that does not match is no failure of the parse: its rules record none
            & "        int quiet_ = p->quiet;" & LF);
@@ -12218,15 +12221,15 @@ package body HBNF_C is
                        & "          if (parse_rule_" & C_Name (HBNF_Grammar.Ws_Hook (H))
                        & "(p, &got_) && p->pos > was.pos) { p->x->in_ws = 0;  p->quiet = quiet_; continue; } }" & LF);
                      if HBNF_Grammar.Uses_Reread then
-                        Append (Res, "        if (hbnf_rr) {" & LF
-                          & "            p->text = hbnf_splice2(p->text, hbnf_rr_len0, 1);  p->len = hbnf_rr_nlen;" & LF
-                          & "            p->pos = hbnf_rr_s;  p->wc_n = 0;  p->ws_at1 = 0;  p->ws_len1 = 0;  p->x->no_rule_at = 0;" & LF
+                        Append (Res, "        if (p->x->rw.rr) {" & LF
+                          & "            p->text = hbnf_splice2 (p->x, p->text, p->x->rw.rr_len0, 1);  p->len = p->x->rw.rr_nlen;" & LF
+                          & "            p->pos = p->x->rw.rr_s;  p->wc_n = 0;  p->ws_at1 = 0;  p->ws_len1 = 0;  p->x->no_rule_at = 0;" & LF
                           & "            p->x->in_ws = 0;  p->quiet = quiet_;  continue;" & LF
                           & "        }" & LF);
                      end if;
                      if HBNF_Grammar.Uses_Reread then
                         --  a rule's own wrapper may have made the rewrite: the text is the new one then
-                        Append (Res, "        if (hbnf_rr_n != made_) { p->pos = was.pos;  p->wc_n = 0;  p->ws_at1 = 0;  p->ws_len1 = 0;"
+                        Append (Res, "        if (p->x->rw.rr_n != made_) { p->pos = was.pos;  p->wc_n = 0;  p->ws_at1 = 0;  p->ws_len1 = 0;"
                           & "  p->x->no_rule_at = 0;  p->x->in_ws = 0;  p->quiet = quiet_;  continue; }" & LF);
                      end if;
                      Append (Res, "        *p = was;" & LF);
@@ -12561,17 +12564,17 @@ package body HBNF_C is
                   --  a rewrite that goes on reading is made by the outermost rule that began where its text began: it reads the
                   --  new text from there, from its first alternative (what failed in the rules below it was only the old text)
                   Append (Res, "static bool parse_body_" & C_Name (NM) & "(parser_t *p, " & Out_Type (I) & ") {" & LF
-                    & "    size_t s0 = p->pos;  unsigned d = hbnf_rd;  bool ok;" & LF
-                    & "    if (d < 4096) hbnf_rs[d] = s0;" & LF
-                    & "    hbnf_rd++;" & LF
+                    & "    size_t s0 = p->pos;  unsigned d = p->x->rw.rd;  bool ok;" & LF
+                    & "    if (d < 4096) p->x->rw.rs[d] = s0;" & LF
+                    & "    p->x->rw.rd++;" & LF
                     & "    for (;;) {" & LF
                     & "        ok = parse_core_" & C_Name (NM) & "(p, out);" & LF
-                    & "        if (!hbnf_rr) break;" & LF
+                    & "        if (!p->x->rw.rr) break;" & LF
                     & "        ok = false;   /* a rewrite is waiting: what matched meanwhile was matched on text that is going away */" & LF
-                    & "        if (!hbnf_rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;" & LF
+                    & "        if (!p->x->rw.rr_cont || d >= 4096 || !hbnf_rr_mine(p, s0, d)) break;" & LF
                     & "        hbnf_rr_apply(p);  p->pos = s0;" & LF
                     & "    }" & LF
-                    & "    hbnf_rd--;" & LF
+                    & "    p->x->rw.rd--;" & LF
                     & "    return ok;" & LF & "}" & LF & LF);
                end if;
             end if;
@@ -12742,7 +12745,7 @@ package body HBNF_C is
          Append (Res, "                  char *err, size_t errlen,"
            & " size_t *err_line, size_t *err_col) {");
          Append (Res, LF);
-         Append (Res, (if HBNF_Grammar.Uses_Reread then "    hbnf_reread_clear();  hbnf_text0 = text;" & LF else "")
+         Append (Res, (if HBNF_Grammar.Uses_Reread then "    hbnf_reread_clear(&hbnf_def);  hbnf_def.rw.text0 = text;" & LF else "")
            & "    parser_t p = { .text = text, .len = "
            & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
            & (if Ctx_On then "    hbnf_ctx_clear (p.x);" & LF else "")
@@ -12758,7 +12761,7 @@ package body HBNF_C is
            & "(&p, out)) goto fail_;");
          Append (Res, LF);
          if HBNF_Grammar.Uses_Reread then
-            Append (Res, "    if (hbnf_rr) goto fail_;   /* a rewrite stopped the read short */");
+            Append (Res, "    if (p.x->rw.rr) goto fail_;   /* a rewrite stopped the read short */");
             Append (Res, LF);
          end if;
          --  The text after the root may be whitespace, if the root's file skips
@@ -12810,10 +12813,10 @@ package body HBNF_C is
          if HBNF_Grammar.Uses_Reread then
             --  a rewrite asked for the parse to start over: splice its text in and read again from the beginning
             Append (Res, "fail_:" & LF
-              & "    if (hbnf_rr) {" & LF
+              & "    if (p.x->rw.rr) {" & LF
               & "        int q_ = p.quiet;" & LF
-              & "        hbnf_rr_work += hbnf_rr_len0;   /* what a rewind reads again */" & LF
-              & "        text = hbnf_splice(p.text, hbnf_rr_len0);  len = hbnf_rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */" & LF
+              & "        p.x->rw.rr_work += p.x->rw.rr_len0;   /* what a rewind reads again */" & LF
+              & "        text = hbnf_splice (p.x, p.text, p.x->rw.rr_len0);  len = p.x->rw.rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */" & LF
               & (if Ctx_On then "        hbnf_ctx_clear (p.x);" & LF else "")
               & Pass_Start (To_String (Rules (1).Name), "        ")
               & "        memset(out, 0, sizeof *out);" & LF
@@ -12823,12 +12826,12 @@ package body HBNF_C is
               & "        goto start_;" & LF
               & "    }" & LF
               & "    if (p.quiet) {" & LF
-              & "        hbnf_reread_clear();   /* the rewrites of the first pass are made again by the second */" & LF
+              & "        hbnf_reread_clear (p.x);   /* the rewrites of the first pass are made again by the second */" & LF
               & (if Ctx_On then "        hbnf_ctx_clear (p.x);" & LF else "")
               & Pass_Start (To_String (Rules (1).Name), "        ")
               & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
               & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };" & LF
-              & (if HBNF_Grammar.Uses_Reread then "        hbnf_text0 = text;   /* what a parse that starts over reads is the text it was given */" & LF else "")
+              & (if HBNF_Grammar.Uses_Reread then "        p.x->rw.text0 = text;   /* what a parse that starts over reads is the text it was given */" & LF else "")
               & "        goto start_;" & LF
               & "    }" & LF
               & "    goto err;" & LF
@@ -12854,9 +12857,9 @@ package body HBNF_C is
             --  a position in text a rewrite made is told where it stood in the text the user wrote, and the rule whose
             --  expansion held it (CONTEXTS.md section 30, R591)
             Append (Res, "    const char *rr_rules[4], *rr_after = NULL;  int rr_n = 0;" & LF
-              & "    if (hbnf_rr_nlog && p.err_pos != (size_t)-1) {" & LF
-              & "        size_t op_ = hbnf_origin(p.err_pos, rr_rules, &rr_n, &rr_after);" & LF
-              & "        p.text = hbnf_rr_orig;  p.len = hbnf_rr_origlen;  p.err_pos = op_;" & LF
+              & "    if (p.x->rw.rr_nlog && p.err_pos != (size_t)-1) {" & LF
+              & "        size_t op_ = hbnf_origin (p.x, p.err_pos, rr_rules, &rr_n, &rr_after);" & LF
+              & "        p.text = p.x->rw.rr_orig;  p.len = p.x->rw.rr_origlen;  p.err_pos = op_;" & LF
               & "        line_col(&p, op_, &p.err_line, &p.err_col);" & LF
               & "    }" & LF);
          end if;

@@ -22,7 +22,7 @@ whitespace none
 #include <string.h>
 #include "hbnf_skalibs.h"   /* runtime/: compile and link hbnf_skalibs.c */
 #include "lispfmt.h"
-static int hbnf_rr_pending(void);   /* the runtime of the rewrites, below */
+static int hbnf_rr_pending(hbnf_ctx *x);   /* the runtime of the rewrites, below */
 typedef struct { const char *name; int rule; } fmt_rule_t;       /* -1: the rest of the clauses line up under the first */
 typedef struct {
     const fmt_rule_t *tab;      /* the indent table, sorted by name */
@@ -97,11 +97,10 @@ const fmt_api_t *fmt_api(void);
 static char *fmt_dangle(hbnf_ctx *hbnf_x, const char *s, size_t n);
 static int fmt_scan_dgap(const char *s, size_t pos, size_t len);
 static int fmt_scan_lend(const char *s, size_t pos, size_t len);
-static int fmt_verb_differs(const char *base, const char *s, size_t n);
+static int fmt_verb_differs(hbnf_ctx *hbnf_x, const char *base, const char *s, size_t n);
 static char *fmt_verb(hbnf_ctx *hbnf_x, const char *s, size_t n);
-static const char *hbnf_tpl_text;   /* the runtime: the text being read, while a template is made */
 static int fmt_scan_verb(const char *s, size_t pos, size_t len);
-static size_t hbnf_orig_offset(const char *s);   /* the runtime of the rewrites: where a place stood in the text the user wrote */
+static size_t hbnf_orig_offset(hbnf_ctx *x, const char *s);   /* the runtime of the rewrites: where a place stood in the text the user wrote */
 }
 include "../../grammars/common.hbnf"
 context fmt
@@ -111,7 +110,7 @@ lisp  = *top
 top   = item | stray
 
 item  = nogap | dgap | gap | semi | datum
-datum = dr %bind { if (!hbnf_rr_pending()) fmt_datum(text, len); }
+datum = dr %bind { if (!hbnf_rr_pending(hbnf_x)) fmt_datum(text, len); }
 ; the order is the reader's: what begins with `#` first, then the prefixes, the lists, the tokens
 dr    = shebang | langline | bcomment | verbatim | clause-swap | condform | prefixed | plist | blist | rlist
       | chr | exsym | qchar | strlit | bar | hashpre | sym | lone
@@ -136,9 +135,9 @@ dgap     = dgap-tok as C => fmt_dangle(C)
 dgap-tok = { return fmt_scan_dgap(s, pos, len); }
 lend     = { return fmt_scan_lend(s, pos, len); }
 
-semi  = semi-tok %bind { if (!hbnf_rr_pending()) fmt_comment(p->text, text); }
+semi  = semi-tok %bind { if (!hbnf_rr_pending(hbnf_x)) fmt_comment(p->text, text); }
 semi-tok = { return fmt_scan_semi(s, pos, len); }
-stray = stray-tok %bind { if (!hbnf_rr_pending()) fmt_stray(); }
+stray = stray-tok %bind { if (!hbnf_rr_pending(hbnf_x)) fmt_stray(); }
 ; a closer the dialect has, that closes nothing here
 stray-tok = { return fmt_scan_stray(s, pos, len); }
 
@@ -171,7 +170,7 @@ bcomment = { return fmt_scan_bcomment(s, pos, len); }
 ; they begin on moves they move with it: the lines after the first shift by as much as the first did
 verbatim = verb-bad | verb-ok
 verb-ok  = verb-tok
-verb-bad = verb-tok as V %where { return fmt_verb_differs(p->text, text, len); } => fmt_verb(V)
+verb-bad = verb-tok as V %where { return fmt_verb_differs(hbnf_x, p->text, text, len); } => fmt_verb(V)
 verb-tok = { return fmt_scan_verb(s, pos, len); }
 shebang  = { return fmt_scan_shebang(s, pos, len); }
 langline = { return fmt_scan_lang(s, pos, len); }
@@ -179,19 +178,19 @@ langline = { return fmt_scan_lang(s, pos, len); }
 plist = popen *( !lend ( item | stray ) ) [ pclose-fix | pclose ]
 blist = bopen *( !lend ( item | stray ) ) [ bclose-fix | bclose ]
 rlist = ropen *( !lend ( item | stray ) ) [ rclose ]
-popen = popen-tok %bind { if (!hbnf_rr_pending()) fmt_open(p->text, text, len); }
-bopen = bopen-tok %bind { if (!hbnf_rr_pending()) fmt_open(p->text, text, len); }
-ropen = ropen-tok %bind { if (!hbnf_rr_pending()) fmt_open(p->text, text, len); }
+popen = popen-tok %bind { if (!hbnf_rr_pending(hbnf_x)) fmt_open(p->text, text, len); }
+bopen = bopen-tok %bind { if (!hbnf_rr_pending(hbnf_x)) fmt_open(p->text, text, len); }
+ropen = ropen-tok %bind { if (!hbnf_rr_pending(hbnf_x)) fmt_open(p->text, text, len); }
 popen-tok = { return fmt_scan_popen(s, pos, len); }
 bopen-tok = { return fmt_scan_bopen(s, pos, len); }
 ropen-tok = { return fmt_scan_ropen(s, pos, len); }
-pclose = ")" %bind { if (!hbnf_rr_pending()) fmt_close(); }
-bclose = "]" %bind { if (!hbnf_rr_pending()) fmt_close(); }
+pclose = ")" %bind { if (!hbnf_rr_pending(hbnf_x)) fmt_close(); }
+bclose = "]" %bind { if (!hbnf_rr_pending(hbnf_x)) fmt_close(); }
 ; the closer of a list whose opener was rewritten is still a `)`: it is written `]`, and read again
 bclose-fix = bclose-sw as C => fmt_fix_close(C)
 pclose-fix = bclose-sw as C => fmt_fix_close(C)
 bclose-sw  = { return fmt_scan_swclose(s, pos, len); }
-rclose = "}" %bind { if (!hbnf_rr_pending()) fmt_close(); }
+rclose = "}" %bind { if (!hbnf_rr_pending(hbnf_x)) fmt_close(); }
 
 chr    = { return fmt_scan_chr(s, pos, len); }
 qchar  = { return fmt_scan_qchar(s, pos, len); }
@@ -949,7 +948,7 @@ static int fmt_gap_differs(const char *base, const char *s, size_t n) {
 static char *fmt_gap(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     int nl, sp, ind;
     char *r;
-    fmt_gap_plan(hbnf_tpl_text, s, n, &nl, &sp, &ind);
+    fmt_gap_plan(hbnf_x->rw.tpl_text, s, n, &nl, &sp, &ind);
     r = (char *)hbnf_new((size_t)nl + (size_t)sp + 2, 1);
     fmt_plan_text(r, nl, sp, ind);
     return r;
@@ -995,20 +994,20 @@ static char *fmt_shifted(const char *t, size_t n, long delta) {
     return r;
 }
 /* what the verbatim form at s (in the text written so far) has to be: the text as the user wrote it, moved */
-static char *fmt_verb_expected(const char *base, const char *s, size_t n) {
-    const char *o = hbnf_text0 + hbnf_orig_offset(s);
-    long delta = (long)fmt_column(base, s) - (long)fmt_column(hbnf_text0, o);
+static char *fmt_verb_expected(hbnf_ctx *hbnf_x, const char *base, const char *s, size_t n) {
+    const char *o = hbnf_x->rw.text0 + hbnf_orig_offset(hbnf_x, s);
+    long delta = (long)fmt_column(base, s) - (long)fmt_column(hbnf_x->rw.text0, o);
     size_t on = (size_t)(fmt_skip_datum(o) - o);
     (void)n;
     return fmt_shifted(o, on, delta);
 }
-static int fmt_verb_differs(const char *base, const char *s, size_t n) {
-    char *e = fmt_verb_expected(base, s, n);
+static int fmt_verb_differs(hbnf_ctx *hbnf_x, const char *base, const char *s, size_t n) {
+    char *e = fmt_verb_expected(hbnf_x, base, s, n);
     int d = strlen(e) != n || strncmp(e, s, n) != 0;
     free(e);
     return d;
 }
-static char *fmt_verb(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return fmt_verb_expected(hbnf_tpl_text, s, n); }
+static char *fmt_verb(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return fmt_verb_expected(hbnf_x, hbnf_x->rw.tpl_text, s, n); }
 static char *fmt_one_space(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char *r = (char *)hbnf_new(2, 1); (void)s; (void)n; r[0] = ' '; r[1] = 0; return r; }
 /* the clause list gets its square bracket; the list that is read next is the one whose closer is to follow */
 static char *fmt_open_sq(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
@@ -1049,6 +1048,7 @@ static char *fmt_run(const char *text, size_t len, char *err, size_t errlen) {
     size_t line, col;
     char *b, *res, *nl;
     const char *out;
+    hbnf_ctx *hbnf_x;
     if (memchr(text, 0, len)) { snprintf(err, errlen, "the text holds a NUL byte"); return NULL; }
     b = (char *)hbnf_new(len + 1, 1);
     memcpy(b, text, len); b[len] = 0;
@@ -1059,7 +1059,8 @@ static char *fmt_run(const char *text, size_t len, char *err, size_t errlen) {
         free(b);
         return NULL;
     }
-    out = hbnf_rr_count() ? hbnf_rr_buf : b;
+    hbnf_x = parse_ctx();
+    out = hbnf_rr_count(hbnf_x) ? hbnf_x->rw.rr_buf : b;
     out = fmt_post(out);
     res = (char *)hbnf_new(strlen(out) + 1, 1);
     memcpy(res, out, strlen(out) + 1);

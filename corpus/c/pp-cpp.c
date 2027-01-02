@@ -45,18 +45,19 @@ static const char *layout(void *ctx, int ev, const char *s) {
     cpp_t *c = ctx;
     pp_t *p = &c->pp;
     const char *at, *sep;
+    hbnf_ctx *hbnf_x = parse_ctx();   /* what the parse left */
     size_t n, from, to, tn;
     int lines;
 
     if (ev != 0) return spacing(p, ev, s);
     if (p->lost) return "";
-    if (!c->read) c->read = hbnf_text_read();
+    if (!c->read) c->read = hbnf_text_read(hbnf_x);
     while (trivia(&c->read, NULL, &at, &tn, &lines)) { }
     n = strlen(s);
     if (strncmp(c->read, s, n) != 0) { p->lost = 1;  return ""; }
     at = c->read;
     c->read += n;
-    if (!hbnf_source_span(at, n, &from, &to)) return "";                  /* a header's */
+    if (!hbnf_source_span(hbnf_x, at, n, &from, &to)) return "";                  /* a header's */
 
     if (from < c->done) {                                            /* more of a macro use that is written */
         spacing(p, 0, s);                                            /* it still opens and closes blocks */

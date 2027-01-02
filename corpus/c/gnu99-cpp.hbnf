@@ -11,4 +11,4 @@ ws = 1*( blank | comment | line-comment | line-splice | predefs | line-directive
 
 ; cpp.hbnf's `predefs`, for the standard of this grammar: under gcc's default, C23, <stdbool.h> would leave `bool` a
 ; keyword that these C rules do not have
-predefs = !"\000" as E %where { if (cpp_std < 0) cpp_set_std("gnu99");  return hbnf_rr_count() == 0; }   => cpp_predef(E)
+predefs = !"\000" as E %where { if (cpp_std < 0) cpp_set_std("gnu99");  return hbnf_rr_count(hbnf_x) == 0; }   => cpp_predef(E)

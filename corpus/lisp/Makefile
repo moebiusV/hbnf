@@ -36,8 +36,8 @@ RESET_scope = sc_ne = 0; sc_last_rule = 0; sc_pb = 0
 RESET_pat = lint_n = 0
 RESET_lint = lint_last = 0
 FIXED_scope = sc_apply(text)
-FIXED_pat = hbnf_rr_count() ? strdup(hbnf_rr_buf) : NULL
-FIXED_lint = hbnf_rr_count() ? strdup(hbnf_rr_buf) : NULL
+FIXED_pat = hbnf_rr_count(parse_ctx()) ? strdup(parse_ctx()->rw.rr_buf) : NULL
+FIXED_lint = hbnf_rr_count(parse_ctx()) ? strdup(parse_ctx()->rw.rr_buf) : NULL
 $(BUILD)/%-lint.o: lintwrap.c generated/$$(LINT_$$*).c lint-*.inc lispfmt.h
 	$(CC_GEN) -Dparse_text=parse_text_$* -Dparse_text_n=parse_text_n_$* -DLINT_PARSER='"generated/$(LINT_$*).c"' -DLINT_FN=lint_$* \
 	 -D"OUT_T=$$(sed -n 's/^bool parse_text(const char \*text, \(.*\) \*out,$$/\1/p' generated/$(LINT_$*).c)" -D'LINT_RESET=$(RESET_$*)' -D'LINT_FIXED=$(FIXED_$*)' -c lintwrap.c -o $@

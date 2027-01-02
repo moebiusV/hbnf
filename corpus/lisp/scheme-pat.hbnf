@@ -10,18 +10,18 @@ whitespace none
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-static int hbnf_rr_pending(void);
-static size_t hbnf_orig_offset(const char *s);
+static int hbnf_rr_pending(hbnf_ctx *x);
+static size_t hbnf_orig_offset(hbnf_ctx *x, const char *s);
 static int lint_litsym(const char *s, size_t n);
-static int lint_say(const char *code, const char *msg, const char *at);
-static int lint_note(const char *code, const char *msg, const char *at);
-static void su_unused(const char *rule, const char *s, size_t n);
+static int lint_say(hbnf_ctx *hbnf_x, const char *code, const char *msg, const char *at);
+static int lint_note(hbnf_ctx *hbnf_x, const char *code, const char *msg, const char *at);
+static void su_unused(hbnf_ctx *hbnf_x, const char *rule, const char *s, size_t n);
 static const char *lint_dialect_name(void) { const char *d = getenv("LINT_DIALECT"); return d ? d : "scheme"; }
-static size_t su_off(const char *s);
-static int lint_at(const char *at);
+static size_t su_off(hbnf_ctx *hbnf_x, const char *s);
+static int lint_at(hbnf_ctx *hbnf_x, const char *at);
 static int su_dups(hbnf_ctx *, const char *text, size_t len);
-static int lint_say_head(const char *code, const char *msg, const char *at);
-static int lint_say_neg(const char *at);
+static int lint_say_head(hbnf_ctx *hbnf_x, const char *code, const char *msg, const char *at);
+static int lint_say_neg(hbnf_ctx *hbnf_x, const char *at);
 extern const char *rewrite_text;
 extern int lint_fix_wanted(const char *rule) __attribute__((weak));
 /* whether the fix of a rule is made: the one rule asked for (SC_ONLY), else the checkers selected (lispfmt.c) */
@@ -43,30 +43,30 @@ nilv   = "nil" !symch | emptyq
 
 ; 'x and (quote x) of a constant is the constant
 qconst = "'" lit as L
-           %where { return lint_say("quote-of-constant", "a self-evaluating datum does not need a quote", text); }
+           %where { return lint_say(hbnf_x, "quote-of-constant", "a self-evaluating datum does not need a quote", text); }
            => L
 qconst2 = "(" bl "quote" !symch bl1 lit as L bl ")"
-           %where { return lint_say("quote-of-constant", "a self-evaluating datum does not need a quote", text); }
+           %where { return lint_say(hbnf_x, "quote-of-constant", "a self-evaluating datum does not need a quote", text); }
            => L
 
 ; (eq? x '()) asks whether x is empty
 cmp   = ( "eq?" | "equal?" | "eq" | "equal" ) !symch
 eqnil  = "(" bl cmp bl1 !nilv datum as X bl1 nilv bl ")"
-           %where { return !lint_oldlisp() && lint_say("eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); }
+           %where { return !lint_oldlisp() && lint_say(hbnf_x, "eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); }
            => "(null? " X ")"
 eqnil2 = "(" bl cmp bl1 nilv bl1 !nilv datum as X bl ")"
-           %where { return !lint_oldlisp() && lint_say("eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); }
+           %where { return !lint_oldlisp() && lint_say(hbnf_x, "eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); }
            => "(null? " X ")"
 eqnil3 = "(" bl cmp bl1 !nilv datum as X bl1 nilv bl ")"
-           %where { return lint_oldlisp() && lint_say("eq-nil", "a comparison with nil asks whether the value is empty; `null` says so", text); }
+           %where { return lint_oldlisp() && lint_say(hbnf_x, "eq-nil", "a comparison with nil asks whether the value is empty; `null` says so", text); }
            => "(null " X ")"
 eqnil4 = "(" bl cmp bl1 nilv bl1 !nilv datum as X bl ")"
-           %where { return lint_oldlisp() && lint_say("eq-nil", "a comparison with nil asks whether the value is empty; `null` says so", text); }
+           %where { return lint_oldlisp() && lint_say(hbnf_x, "eq-nil", "a comparison with nil asks whether the value is empty; `null` says so", text); }
            => "(null " X ")"
 
 ; (apply f a (list b c)) is (f a b c); (apply f a '()) is (f a)
 applylist  = "(" bl "apply" !symch bl1 datum as F aplist as P bl1 listcall-open arest as L bl ")" bl ")"
-           %where { return lint_say("apply-of-list", "`apply` of a `list` is a call; write the arguments where they are read", text); }
+           %where { return lint_say(hbnf_x, "apply-of-list", "`apply` of a `list` is a call; write the arguments where they are read", text); }
            => "(" F P L ")"
 aplist     = bl1 !listend datum aplist | ""
 arest      = bg1 datum arest | ""
@@ -76,23 +76,23 @@ emptyend      = emptyq bl ")"
 listcall      = "(" bl "list" !symch *( bl1 datum ) bl ")"
 listcall-open = "(" bl "list" !symch
 applyempty = "(" bl "apply" !symch bl1 datum as F apempty as P bl1 emptyq bl ")"
-           %where { return lint_say("apply-of-list", "`apply` with an empty list is a call with no arguments", text); }
+           %where { return lint_say(hbnf_x, "apply-of-list", "`apply` with an empty list is a call with no arguments", text); }
            => "(" F P ")"
 
 ; (if (not t) a b) and (when (not t) a) are an unless
 negif = "(" bg ( "if" | "when" ) !symch bg1 "(" bg "not" !symch bg1 datum as T bg ")" arest as R bg ")"
-           %where { return lint_say_neg(text); }
+           %where { return lint_say_neg(hbnf_x, text); }
            => "(unless " T R ")"
 
 ; (when t) and (unless t) have no body
 nobody  = "(" bl "when" !symch bl1 datum bl ")"
-            %where { return lint_note("when-without-body", "`when` form has no body", text); }
+            %where { return lint_note(hbnf_x, "when-without-body", "`when` form has no body", text); }
 nobody2 = "(" bl "unless" !symch bl1 datum bl ")"
-            %where { return lint_note("unless-without-body", "`unless` form has no body", text); }
+            %where { return lint_note(hbnf_x, "unless-without-body", "`unless` form has no body", text); }
 
 ; (if t a) is a when; the place is the `if`
 ifnoelse = "(" bl as O "if" !symch ifargs as R
-           %where { return lint_say_head("if-without-else", "`if` has no else branch; `when` says it once", text); }
+           %where { return lint_say_head(hbnf_x, "if-without-else", "`if` has no else branch; `when` says it once", text); }
            => "(" O "when" R
 ifargs   = bl1 datum bl1 datum bl ")"
 
@@ -109,14 +109,14 @@ cclause   = "(" bl cdatum *( gap | datum ) ")" | "[" bl cdatum *( gap | datum ) 
 ; the data of a case clause: a string or a vector is compared with eqv?, which cannot decide it
 cdatum    = "(" *( !")" ( gap | citem ) ) [ ")" ] | citem
 citem     = cstr | cvec | data
-cstr      = strlit %where { return lint_note("case-literal-datum", "`case` compares its datum with `eqv?`, which cannot decide a string; use `cond` with `string=?`", text); }
-cvec      = "#(" *( !")" ( gap | data ) ) [ ")" ] %where { return lint_note("case-literal-datum", "`case` compares its datum with `eqv?`, which cannot decide a vector; use `cond` with `string=?`", text); }
+cstr      = strlit %where { return lint_note(hbnf_x, "case-literal-datum", "`case` compares its datum with `eqv?`, which cannot decide a string; use `cond` with `string=?`", text); }
+cvec      = "#(" *( !")" ( gap | data ) ) [ ")" ] %where { return lint_note(hbnf_x, "case-literal-datum", "`case` compares its datum with `eqv?`, which cannot decide a vector; use `cond` with `string=?`", text); }
 
 ; a clause that always matches makes every clause after it unreachable
 condform  = "(" bl "cond" !symch *( gap | badelse | datum ) ")"
 morecl    = *gap ( "(" | "[" )
 badelse   = ( "(" bl ( "else" | "t" ) !symch *( gap | datum ) ")" | "[" bl ( "else" | "t" ) !symch *( gap | datum ) "]" ) &morecl
-              %where { return lint_note("cond-else-not-last", "a clause that always matches makes every clause after it unreachable", text); }
+              %where { return lint_note(hbnf_x, "cond-else-not-last", "a clause that always matches makes every clause after it unreachable", text); }
 gap       = nl | sp | semi | bcomment | dcomment
 pat    = pesc | plist-p | pblist | chr | strlit | bar | ppre | sym
 pesc   = "(" bl ( "?" | "app" ) !symch bl1 datum *( !")" ( pitem | "]" ) ) [ ")" ]
@@ -145,12 +145,12 @@ kw-rec   = ( "letrec*" | "letrec" ) !symch
 kw-def2  = ( "define*" | "define-public" | "define-inlinable" | "define-macro" | "define" ) !symch
 kw-def3  = ( "cl-defun" | "cl-defmacro" | "cl-defsubst" | "defun" | "defmacro" | "defsubst" ) !symch
 ; a letrec binds all its names before it reads any initializer (an initializer may use a later name): the names first, in a lookahead
-letrecform = "(" bg kw-rec bg1 %scope &recnames recbinds body %exit(bound as N where N.uses == 0) { su_unused("unused-binding", text, len); } ")"
+letrecform = "(" bg kw-rec bg1 %scope &recnames recbinds body %exit(bound as N where N.uses == 0) { su_unused(hbnf_x, "unused-binding", text, len); } ")"
 recnames   = "(" bg *( recpair bg ) ")"
 recpair    = ( "(" | "[" ) bg bname *( bg !")" !"]" datum ) bg ( ")" | "]" )
 recbinds   = "(" bg *( ( "(" | "[" ) bg bsym *( bg !")" !"]" datum ) bg ( ")" | "]" ) bg ) ")"
-letform    = "(" bg kw-let bg1 %scope bindlist body %exit(bound as N where N.uses == 0) { su_unused("unused-binding", text, len); } ")"
-letsform   = "(" bg kw-lets bg1 %scope sbindlist body %exit(bound as N where N.uses == 0) { su_unused("unused-binding", text, len); } ")"
+letform    = "(" bg kw-let bg1 %scope bindlist body %exit(bound as N where N.uses == 0) { su_unused(hbnf_x, "unused-binding", text, len); } ")"
+letsform   = "(" bg kw-lets bg1 %scope sbindlist body %exit(bound as N where N.uses == 0) { su_unused(hbnf_x, "unused-binding", text, len); } ")"
 ; a let and a let* bind each name after its initializer (an initializer that mentions the name means the outer one); the values forms bind their names first
 sbindlist = sbindraw %where { return su_dups(hbnf_x, text, len); }
 sbindraw  = "(" bg *( sbinding bg ) ")"
@@ -159,8 +159,8 @@ sbinding = ( "(" | "[" ) bg bsym as X *( bg !")" !"]" datum ) bg ( ")" | "]" ) =
 ; the binders that say nothing of use (a lambda, a named let) are here for the names they bind: a name that an enclosing form binds is shadowed
 lambdaform = "(" bg ( "lambda*" | "lambda" ) !symch bg1 %scope ( "(" bg *( formal bg ) ")" | bname ) body ")"
 namedlet   = "(" bg "let" !symch bg1 sym bg1 %scope sbindraw body ")"
-defform    = "(" bg kw-def2 bg1 "(" bg sym bg %scope *( formal bg ) ")" body %exit(bound as N where N.uses == 0) { su_unused("unused-argument", text, len); } ")"
-defunform  = "(" bg kw-def3 bg1 sym bg1 %scope "(" bg *( formal bg ) ")" body %exit(bound as N where N.uses == 0) { su_unused("unused-argument", text, len); } ")"
+defform    = "(" bg kw-def2 bg1 "(" bg sym bg %scope *( formal bg ) ")" body %exit(bound as N where N.uses == 0) { su_unused(hbnf_x, "unused-argument", text, len); } ")"
+defunform  = "(" bg kw-def3 bg1 sym bg1 %scope "(" bg *( formal bg ) ")" body %exit(bound as N where N.uses == 0) { su_unused(hbnf_x, "unused-argument", text, len); } ")"
 
 ; quoted data: no rule of the patterns reads inside it (a quasiquote reads its unquotes as code again)
 quoted = ( "'" | "#'" ) data | "(" bl "quote" !symch bl1 data bl ")"
@@ -172,8 +172,8 @@ dblist = "[" *( !"]" ( ditem | ")" ) ) [ "]" ]
 ditem  = nl | sp | semi | bcomment | data
 qdata  = ucon | ucon2 | unq | qlist | qblist | chr | strlit | bar | qpre | sym
 ; a constant unquoted in a quasiquote is quoted
-ucon   = ( "#," | "," ) lit %where { return lint_note("quasiquote-unquote-constant", "a constant is unquoted inside a quasiquote, where quoting it would do", text); }
-ucon2  = "(" bl "unquote" !symch bl1 lit bl ")" %where { return lint_note("quasiquote-unquote-constant", "a constant is unquoted inside a quasiquote, where quoting it would do", text); }
+ucon   = ( "#," | "," ) lit %where { return lint_note(hbnf_x, "quasiquote-unquote-constant", "a constant is unquoted inside a quasiquote, where quoting it would do", text); }
+ucon2  = "(" bl "unquote" !symch bl1 lit bl ")" %where { return lint_note(hbnf_x, "quasiquote-unquote-constant", "a constant is unquoted inside a quasiquote, where quoting it would do", text); }
 unq    = ( "#,@" | "#," | ",@" | "," ) *( 0x20 | 0x09 ) datum
 qpre   = ptok [ qdata ]
 qlist  = ( "(" | "#(" ) *( !")" ( qitem | "]" ) ) [ ")" ]
@@ -208,20 +208,20 @@ static int su_self(const char *s, size_t n) {
     return 0;
 }
 /* where a place stands in the text the user wrote: a name read before a rewrite of its form still points into that text itself */
-static size_t su_off(const char *s) {
+static size_t su_off(hbnf_ctx *hbnf_x, const char *s) {
     static const char *seen;
     static size_t seen_n;
-    if (hbnf_text0 && hbnf_text0 != seen) { seen = hbnf_text0; seen_n = strlen(hbnf_text0); }      /* the length is kept: this is asked for each finding */
-    return hbnf_text0 && s >= hbnf_text0 && s < hbnf_text0 + seen_n ? (size_t)(s - hbnf_text0) : hbnf_orig_offset(s);
+    if (hbnf_x->rw.text0 && hbnf_x->rw.text0 != seen) { seen = hbnf_x->rw.text0; seen_n = strlen(hbnf_x->rw.text0); }      /* the length is kept: this is asked for each finding */
+    return hbnf_x->rw.text0 && s >= hbnf_x->rw.text0 && s < hbnf_x->rw.text0 + seen_n ? (size_t)(s - hbnf_x->rw.text0) : hbnf_orig_offset(hbnf_x, s);
 }
-static void su_unused(const char *rule, const char *s, size_t n) {
+static void su_unused(hbnf_ctx *hbnf_x, const char *rule, const char *s, size_t n) {
     char m[300];
-    size_t o = su_off(s);
+    size_t o = su_off(hbnf_x, s);
     if (su_ignored(s, n) || o + n > strlen(rewrite_text) || memcmp(rewrite_text + o, s, n)) return;   /* the name is where the text says it is: a fix made in the same form moves it */
     if (rule[7] == 'b' && (su_self(s, n) || (su_special(s, n) && (!strcmp(lint_dialect_name(), "cl") || !strcmp(lint_dialect_name(), "elisp"))))) return;                                   /* (x x): sift counts the initializer's mention as a use */
     if (rule[7] == 'b') snprintf(m, sizeof m, "`%.*s` is bound here and never used", (int)n, s);
     else snprintf(m, sizeof m, "the argument `%.*s` is never used; name it `_%.*s`", (int)n, s, (int)n, s);
-    lint_note(rule, m, s);
+    lint_note(hbnf_x, rule, m, s);
 }
 /* a name bound twice in one binding list */
 static int su_dups(hbnf_ctx *hbnf_x, const char *text, size_t len) {
@@ -241,7 +241,7 @@ static int su_dups(hbnf_ctx *hbnf_x, const char *text, size_t len) {
                 memcpy(hd, hb, hl); hd[hl] = 0;
                 if (!strstr(" let let* letrec letrec* flet labels macrolet symbol-macrolet ", (hl < sizeof hd - 1 ? (snprintf(m, sizeof m, " %s ", hd), m) : "")))   continue;   /* only the binding forms sift reads */
                 snprintf(m, sizeof m, "`%.*s` is bound twice in one `%s`", (int)d->n, d->s, hd);
-                lint_note("duplicate-binding", m, at > text ? at - 1 : d->s);
+                lint_note(hbnf_x, "duplicate-binding", m, at > text ? at - 1 : d->s);
             }
         }
     }
@@ -256,8 +256,8 @@ static void lint_lc(size_t o, size_t *line, size_t *col) {
     *line = 1; *col = 1;
     for (size_t i = 0; i < o && rewrite_text[i]; i++) { if (rewrite_text[i] == '\n') { ++*line; *col = 1; } else if (((unsigned char)rewrite_text[i] & 0xC0) != 0x80) ++*col; }
 }
-static int lint_note(const char *code, const char *msg, const char *at) {
-    size_t o = su_off(at), line, col;
+static int lint_note(hbnf_ctx *hbnf_x, const char *code, const char *msg, const char *at) {
+    size_t o = su_off(hbnf_x, at), line, col;
     const char *only = getenv("SC_ONLY");
     if (only && strcmp(only, code)) return 0;
     for (int i = 0; i < lint_n; i++) if (lint_seen_at[i] == o && lint_seen[i] == code) return 0;
@@ -267,20 +267,20 @@ static int lint_note(const char *code, const char *msg, const char *at) {
     return 0;
 }
 /* with SC_AT="LINE:COL", only the fix of the finding there (what a quickfix of the language server asks) */
-static int lint_at(const char *at) {
+static int lint_at(hbnf_ctx *hbnf_x, const char *at) {
     const char *w = getenv("SC_AT");
     size_t line, col;
     char t[64];
     if (!w) return 1;
-    lint_lc(su_off(at), &line, &col);
+    lint_lc(su_off(hbnf_x, at), &line, &col);
     snprintf(t, sizeof t, "%zu:%zu", line, col);
     return strcmp(w, t) == 0;
 }
 /* a rule with a fix says it and takes the match (with SC_ONLY, only the rule named is fixed) */
-static int lint_say_head(const char *code, const char *msg, const char *at) {
+static int lint_say_head(hbnf_ctx *hbnf_x, const char *code, const char *msg, const char *at) {
     const char *h = at + 1;
     while (*h == ' ' || *h == '\t' || *h == '\n' || *h == '\r') h++;
-    return lint_say(code, msg, h);
+    return lint_say(hbnf_x, code, msg, h);
 }
 /* the end of the datum at p (a list to its closing bracket, an atom to its delimiter) */
 static const char *su_skip(const char *p) {
@@ -313,21 +313,21 @@ static int su_arms(const char *at) {
     }
 }
 /* `if` or `when` with a negated test: the message names the one written.  An `if` with an else is reported and not rewritten: `unless` has no else. */
-static int lint_say_neg(const char *at) {
+static int lint_say_neg(hbnf_ctx *hbnf_x, const char *at) {
     char m[120];
-    size_t o = hbnf_orig_offset(at);
+    size_t o = hbnf_orig_offset(hbnf_x, at);
     const char *p = rewrite_text[o] == '(' ? rewrite_text + o + 1 : at + 1, *e;      /* the head as it was written: a fix made before may have turned an `if' into a `when' */
     while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
     for (e = p; *e && !strchr(" \t\r\n()[]", *e); e++) ;
     snprintf(m, sizeof m, "`%.*s` with a negated test is an `unless`", (int)(e - p), p);
-    if (e - p == 2 && p[0] == 'i' && su_arms(at) >= 2) { lint_note("negated-if", m, at); return 0; }
-    return lint_say("negated-if", m, at);
+    if (e - p == 2 && p[0] == 'i' && su_arms(at) >= 2) { lint_note(hbnf_x, "negated-if", m, at); return 0; }
+    return lint_say(hbnf_x, "negated-if", m, at);
 }
-static int lint_say(const char *code, const char *msg, const char *at) {
+static int lint_say(hbnf_ctx *hbnf_x, const char *code, const char *msg, const char *at) {
     const char *only = getenv("SC_ONLY");
-    if (hbnf_rr_pending()) return 1;
-    lint_note(code, msg, at);
+    if (hbnf_rr_pending(hbnf_x)) return 1;
+    lint_note(hbnf_x, code, msg, at);
     (void)only;
-    return sc_wanted(code) && lint_at(at);
+    return sc_wanted(code) && lint_at(hbnf_x, at);
 }
 }

@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
     char *buf = malloc(n + 1); if (fread(buf, 1, n, f) != (size_t)n) return 2; buf[n] = 0; fclose(f);
     OUT_T tree; char err[2048]; size_t l, c;
     memset(&tree, 0, sizeof tree);
-    if (parse_text(buf, &tree, err, sizeof err, &l, &c)) { fputs(hbnf_rr_buf ? hbnf_rr_buf : buf, stdout); return 0; }
+    if (parse_text(buf, &tree, err, sizeof err, &l, &c)) { fputs(parse_ctx()->rw.rr_buf ? parse_ctx()->rw.rr_buf : buf, stdout); return 0; }
     fprintf(stderr, "ERROR %zu:%zu %s\n", l, c, err); return 1;
 }
 EOM
