@@ -16,7 +16,7 @@ printf 'start = "a"\n' > "$W/t.hbnf"
 # t WANT ARGUMENT...: the first line of what hbnf says (both streams) is WANT
 t() {
 	want=$1; shift; n=$((n + 1))
-	got=$("$CLI" "$@" 2>&1 | head -1)
+	got=$("$CLI" "$@" 2>&1 | head -1 | sed 's/^\(hbnf [0-9.]*\) (.*)$/\1/')   # a build from git names its revision
 	[ "$got" = "$want" ] || { echo "cli: FAIL ($*: want [$want], got [$got])"; fail=1; }
 }
 # r N ARGUMENT...: refused, at argument N, with status 1

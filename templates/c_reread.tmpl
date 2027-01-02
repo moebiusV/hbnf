@@ -201,7 +201,13 @@ static void hbnf_reread_clear(hbnf_ctx *x) {
     x->rw.nkeep = 0;
     for (i = 0; i < x->rw.nhide; i++) free(x->rw.hide[i].name);
     x->rw.nhide = 0;  free(x->rw.rr_hn);  x->rw.rr_hn = NULL;
-    x->rw.rr = 0;  x->rw.rr_cont = 0;  x->rw.rd = 0;  x->rw.rr_n = 0;  x->rw.rr_work = 0;  x->rw.rr_buf = NULL;  x->rw.td = 0;  x->rw.rr_nlog = 0;  x->rw.rr_orig = NULL;  x->rw.rr_origlen = 0;
+    if (x->rw.rr_buf) {                              /* the pass that reads next may be reading it */
+        if (x->rw.ngone == x->rw.capgone)
+            x->rw.gone = (char **)hbnf_grow(x->rw.gone, &x->rw.capgone, x->rw.ngone + 1, sizeof *x->rw.gone);
+        x->rw.gone[x->rw.ngone++] = x->rw.rr_buf;
+        x->rw.rr_buf = NULL;
+    }
+    x->rw.rr = 0;  x->rw.rr_cont = 0;  x->rw.rd = 0;  x->rw.rr_n = 0;  x->rw.rr_work = 0;  x->rw.td = 0;  x->rw.rr_nlog = 0;  x->rw.rr_orig = NULL;  x->rw.rr_origlen = 0;
 }
 /* Where position pos of the text being read stood in the text the user wrote; rules[0 .. *nr) are the rules whose
    expansions held it, the newest first.  The log is walked back, newest first: a position after a splice moves by what

@@ -19,6 +19,7 @@ with HBNF_Shape;
 with HBNF_Compilable;
 with HBNF_Tree_Sitter;
 with HBNF_C;
+with HBNF_Revision;
 with HBNF_IR;
 with HBNF_Layout;
 with HBNF_Rust;
@@ -71,6 +72,7 @@ procedure Hbnf is
    --  --backend=ir: the grammar is prepared and checked as for C (the IR carries what C does), and the Parser IR is printed in place of the C.
    Package_Name : Unbounded_String := To_Unbounded_String ("Schema");
    Schema_Path  : Unbounded_String;
+   Header_File : Unbounded_String;   --  --header=FILE (C)
    Template_Dir : Unbounded_String;
    Layouts_Dir  : Unbounded_String;
    Idref        : Boolean := False;
@@ -193,7 +195,7 @@ procedure Hbnf is
         ("usage: hbnf <schema.hbnf> --backend=c|rust|zig|ada|tree-sitter|ir [--package=NAME] [--root=RULE] [--dialect=NAME]"
          & " [--abnf] [--ebnf] [--prefix=NAME_]"
          & " [--layout=ast|tape|tailq|rb|NAME] [--layouts=DIR] [--templates=DIR]"
-         & " [--idref] [--ast] [--ast-tools] [--paths] [--spans] [--parents] [--writer] [--compare]"
+         & " [--idref] [--ast] [--ast-tools] [--paths] [--spans] [--parents] [--writer] [--compare] [--header=FILE]"
          & " [--forks] [--quiet-forks] [--run-params|--expand-params]"
          & " [--no-compact] [--no-views] [--no-factor] [--no-tail-loop] [--no-ladder] [--no-unwind] [--no-overlay] [--unwind] [--overlay] [--lint] [--werror]"
          & " [--ts-conflicts=a,b;c,d] [--ts-ordered] [--ts-scanner=FILE]" & " | hbnf -v | --version");
@@ -234,7 +236,8 @@ begin
          A : constant String := Interfaces.C.Strings.Value (Cli_Item (Interfaces.C.size_t (I)));
       begin
          if A = "-v" or else A = "--version" then
-            Ada.Text_IO.Put_Line ("hbnf " & Version);
+            Ada.Text_IO.Put_Line
+              ("hbnf " & Version & (if HBNF_Revision.Value = "" then "" else " (" & HBNF_Revision.Value & ")"));
             return;
          elsif A = "-h" or else A = "--help" then
             Usage;
@@ -322,6 +325,9 @@ begin
             HBNF_Grammar.Set_Werror (True);
          elsif A'Length >= 9 and then A (1 .. 9) = "--layout=" then
             HBNF_Grammar.Set_Layout (A (10 .. A'Last));
+         elsif A'Length >= 9 and then A (1 .. 9) = "--header=" then
+            Header_File := To_Unbounded_String (A (10 .. A'Last));
+            HBNF_C.Set_Header (True);
          elsif A'Length >= 9 and then A (1 .. 9) = "--prefix=" then
             Prefix := To_Unbounded_String (A (10 .. A'Last));
          elsif A'Length >= 12 and then A (1 .. 12) = "--templates=" then
@@ -391,6 +397,11 @@ begin
          end;
       end Alias_Root;
    begin
+      if Header_File /= Null_Unbounded_String and then To_String (Backend) /= "c" then
+         Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, "hbnf: --header is for the C backend");
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+         return;
+      end if;
       if Forks and then To_String (Backend) /= "c" then
          Ada.Text_IO.Put_Line
            (Ada.Text_IO.Standard_Error,
@@ -751,6 +762,22 @@ begin
          Lap ("parser written");
          Put (HBNF_C.Emit_Lexer (Rules));
          Lap ("lexer written");
+         if Header_File /= Null_Unbounded_String then
+            declare
+               Path : constant String := To_String (Header_File);
+               Base : constant String := Ada.Directories.Simple_Name (Path);
+               Mark : String := "HBNF_" & Base;
+               F    : Ada.Text_IO.File_Type;
+            begin
+               for C of Mark loop
+                  C := (if C in 'a' .. 'z' then Character'Val (Character'Pos (C) - 32)
+                        elsif C in 'A' .. 'Z' | '0' .. '9' then C else '_');
+               end loop;
+               Ada.Text_IO.Create (F, Ada.Text_IO.Out_File, Path);
+               Ada.Text_IO.Put (F, HBNF_C.Header (Mark));
+               Ada.Text_IO.Close (F);
+            end;
+         end if;
          if Idref then
             Put (HBNF_C.Emit_Serializer (Rules));
             Put (HBNF_C.Emit_Rebuild (Rules));

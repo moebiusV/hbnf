@@ -56,6 +56,29 @@ indented line, newlines inside `( )` and `[ ]`, and `<prose-val>`.
 
 **Same spelling, different meaning from RFC 5234:** alternation `|` is ordered choice (PEG), not ABNF's unordered union (`/` is union); string literals are case-sensitive by default (use `i"..."` or `sensitivity string %i` for case-insensitive matching); a rule referenced in a sequence names a typed field in the output tree.
 
+### Calling a C parser
+
+`parse_text (text, &out, err, errlen, &line, &col)` reads a NUL-terminated text, and `parse_text_n` takes its length too (a
+grammar with `statements` has `parse_text`, `parse_file` and `hbnf_parse`, one statement).  They read with the one context of the
+parser's own, so one thread at a time.
+
+A program that keeps its own context gives it to each parse:
+
+```c
+hbnf_ctx *x = parse_ctx_new();
+if (!parse_ctx_text(x, text, len, &out))
+    fprintf(stderr, "%s\n", parse_ctx_error(x, &line, &col));
+parse_ctx_free(x);                 /* and everything the parse made */
+```
+
+What a parse makes is the context's: it stays until the next parse with that context or `parse_ctx_free`, and it is not for
+`free_<root>`.  Two threads with their own contexts do not meet.  With `macros`, `parse_ctx_define (x, "name=value")` is `-D`.
+A context's rewritten text is not to be read again by the same context: copy it first.
+
+These are the parser's own (`static`) unless the grammar has a `prefix` or hbnf was given `--header=FILE`, which writes the
+types of the tree and the prototypes of the entry points for a program to include; the C still goes to standard output.  A
+local header the grammar includes must be on that program's include path.  `tests/api.sh`
+
 ## Core semantics
 
 **Ordered choice, `|`.**  The alternatives are tried in the order written, from the same place, and the first that matches is taken.  A rule that has matched is finished: a failure later does not send it back to try its other alternatives.  With `y = "a" | "a" "b"`, `y "b"` reads `a b`, and `a b b` is refused.  Write the longer alternative first.

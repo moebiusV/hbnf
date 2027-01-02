@@ -40,6 +40,11 @@ package HBNF_C is
    --  consumes a token stream and allocates/populates the structs `Emit`
    --  declares.  On failure it records the deepest `fail` into the err
    --  buffer; a config grammar's epilogue hands it to the `conf_error` handler.
+   --  --header=FILE: the entry points that take a context are exported, and Header is the file for them: the
+   --  types of the tree and the prototypes of the entry points.  Call Header after Emit_Lexer.
+   procedure Set_Header (On : Boolean);
+   function Header (Guard : String) return String;
+
    function Emit_Parser
      (Rules : HBNF_Grammar.Rule_Vectors.Vector)
       return String;

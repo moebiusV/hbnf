@@ -15,7 +15,7 @@ long-flag    = ( "ast-tools" | "ast" | "abnf" | "ebnf" | "spans" | "parents" | "
                | "forks" | "quiet-forks" | "compact" | "no-compact" | "lint" | "no-tail-loop" | "no-factor" | "no-ladder" | "no-unwind"
                | "no-overlay" | "overlay" | "unwind" | "views" | "no-views" | "paths" | "writer" | "idref" | "compare" | "werror"
                | "version" | "help" ) &ARGSEP
-long-valued  = ( "backend" | "package" | "root" | "dialect" | "layouts" | "layout" | "prefix" | "templates" | "ts-scanner" ) EQ 1*argch
+long-valued  = ( "backend" | "package" | "root" | "dialect" | "layouts" | "layout" | "prefix" | "templates" | "ts-scanner" | "header" ) EQ 1*argch
              | "ts-conflicts" "=" *argch
              | "overlay-min" EQ 1*DIGIT
 short-flag   = "v" | "h"

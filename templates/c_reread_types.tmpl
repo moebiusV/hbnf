@@ -43,4 +43,5 @@ typedef struct {
     const char *text0;                /* the text parse_text was given */
     hbnf_line_rec *lines;  size_t nlines, caplines;   /* `#line` places */
     const char *walk_src;             /* the contents of the included file the last walk ended in */
+    char **gone;  size_t ngone, capgone;   /* rewritten texts no longer read: parse_ctx_text and parse_ctx_free give them back */
 } hbnf_rw;

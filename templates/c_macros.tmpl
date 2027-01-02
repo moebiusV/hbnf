@@ -56,8 +56,8 @@ static int hbnf_symset(hbnf_ctx *x, const char *nam, size_t len, const char *val
     return 0;
 }
 
-/* -D name=value: the name ends at the last `=`, as in parse.y.  It goes into the context parse_text reads with,
-   which each thread has its own of: define it in the thread that parses. */
+/* -D name=value: the name ends at the last `=`, as in parse.y.  It goes into the context parse_text reads
+   with; parse_ctx_define gives it to one of your own. */
 int {{&pfx}}cmdline_symset(char *s) {
     const char *val = strrchr(s, '=');
 
@@ -266,6 +266,26 @@ static void hbnf_trail(const hbnf_ctx *x, char *msg, size_t msglen, size_t line,
                      "\n  ($%s = \"%s\", defined at line %zu)",
                      g->sym->nam, g->sym->val, g->sym->line);
     }
+}
+
+/* Every macro, -D ones too: the context is going. */
+static __attribute__((unused)) void hbnf_syms_free(hbnf_ctx *x) {
+    hbnf_sym *y;
+
+    while ((y = x->syms) != NULL) {
+        x->syms = y->next;
+        hbnf_sym_free(y);
+    }
+}
+
+/* -D for a context of your own, as cmdline_symset for the one parse_text reads with. */
+{{&api}}int {{&pfx}}parse_ctx_define(hbnf_ctx *x, const char *s);
+{{&api}}int {{&pfx}}parse_ctx_define(hbnf_ctx *x, const char *s) {
+    const char *val = strrchr(s, '=');
+
+    if (!val)
+        return -1;
+    return hbnf_symset(x, s, (size_t)(val - s), val + 1, 1, 0);
 }
 
 /* The end of a parse: the config's own macros go, -D ones stay. */

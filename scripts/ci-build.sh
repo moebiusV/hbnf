@@ -6,6 +6,8 @@ set -eu
 cd "$(dirname "$0")/.."
 mkdir -p tmp
 export TMPDIR="${TMPDIR:-$(pwd)/tmp}"
+sh scripts/gen-revision.sh
+export HBNF_REV_DIR=tmp/rev
 gprbuild -q -P libhbnf.gpr -p -XLIBRARY_TYPE=static -j0
 if gprbuild -q -P hbnf.gpr -p -XLIBRARY_TYPE=static -j0 > tmp/link.log 2>&1; then exit 0; fi
 gprbuild -q -c -P hbnf.gpr -p -XLIBRARY_TYPE=static -j0

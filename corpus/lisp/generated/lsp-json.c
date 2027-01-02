@@ -57,7 +57,7 @@ typedef struct {
 } hbnf_cx_t;
 typedef struct { unsigned n; } hbnf_mark_t;
 /* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use
-   hbnf_def, which each thread has its own of. */
+   hbnf_def, one for the program: threads give each its own context (parse_ctx_new). */
 struct hbnf_ctx {
 #ifdef HBNF_TAPE_H
     hbnf_tape tape;      /* first: hbnf_tape.h reaches it through the context's address */
@@ -69,9 +69,10 @@ struct hbnf_ctx {
     size_t scratch_len, scratch_cap;
     hbnf_cx_t cx;        /* the context sets */
     const char *cs_said;       /* the code page last reported */
+    char errbuf[1024];   size_t err_line, err_col;   /* of the last parse_ctx_text */
 };
-static __thread hbnf_ctx hbnf_def = { .line_base = 1 };
-/* The context parse_text reads with, each thread's own: what a parse left is read from it. */
+static hbnf_ctx hbnf_def = { .line_base = 1 };
+/* The context parse_text reads with: what a parse left is read from it.  One thread at a time. */
 static __attribute__((unused)) hbnf_ctx *parse_ctx(void) { return &hbnf_def; }
 /* A chunk past the first is 1 MiB and doubles up to 8 MiB.  On Linux those are mapped, not
    malloc'd: the kernel hands out zeroed pages, so the chunk needs no clearing, and it starts on a
@@ -12581,6 +12582,20 @@ static void hbnf_open_note(parser_t *p, char *err, size_t errlen, int at_end) {
     }
 }
 
+static __attribute__((unused)) void hbnf_ctx_again(hbnf_ctx *x) {
+    hbnf_release(x);
+#ifdef HBNF_TAPE_H
+    x->tape.n = 0;
+#endif
+}
+static __attribute__((unused)) void hbnf_ctx_done(hbnf_ctx *x) {
+    hbnf_ctx_again(x);
+    free(x->spare);
+    free(x->cx.e);
+#ifdef HBNF_TAPE_H
+    free(x->tape.w);
+#endif
+}
 bool parse_text_n(const char *text, size_t len, doc_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
 bool parse_text(const char *text, doc_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
 bool parse_text(const char *text, doc_t *out,
@@ -12696,15 +12711,18 @@ static bool hbnf_cs_enter(hbnf_ctx *x, const char *want, const char *text, size_
     }
     *err_line = l; *err_col = c;
     return false;
-}static bool parse_text_n_u(const char *text, size_t len, doc_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
-bool parse_text_n(const char *text, size_t len, doc_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col) {
+}static bool parse_text_n_u(hbnf_ctx *x, const char *text, size_t len, doc_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
+static bool hbnf_parse_in(hbnf_ctx *x, const char *text, size_t len, doc_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col) {
     const char *t2;  size_t l2;
-    if (!hbnf_cs_enter(&hbnf_def, NULL, text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;
-    return parse_text_n_u(t2, l2, out, err, errlen, err_line, err_col);
+    if (!hbnf_cs_enter(x, NULL, text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;
+    return parse_text_n_u(x, t2, l2, out, err, errlen, err_line, err_col);
 }
-static bool parse_text_n_u(const char *text, size_t len, doc_t *out,
+bool parse_text_n(const char *text, size_t len, doc_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col) {
+    return hbnf_parse_in(&hbnf_def, text, len, out, err, errlen, err_line, err_col);
+}
+static bool parse_text_n_u(hbnf_ctx *x, const char *text, size_t len, doc_t *out,
                   char *err, size_t errlen, size_t *err_line, size_t *err_col) {
-    parser_t p = { .text = text, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };
+    parser_t p = { .text = text, .len = len, .err_pos = (size_t)-1, .x = x };
     hbnf_ctx_clear (p.x);
     p.x->arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */
     memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */
@@ -14229,6 +14247,43 @@ S0:
 }
 
 
+/* The same parser with a context the caller owns, one to a thread or many.  What a parse makes is the context's: it stays until
+   the next parse with that context or parse_ctx_free, and free_<root> is not for it.  Do not hand the context
+   its own rewritten text to read again: copy it first.  parse_ctx_error is the message of the last
+   parse (two lines and a caret for a syntax error), "" if it had none. */
+static __attribute__((unused)) hbnf_ctx *parse_ctx_new(void);
+static __attribute__((unused)) void parse_ctx_free(hbnf_ctx *x);
+static __attribute__((unused)) bool parse_ctx_text(hbnf_ctx *x, const char *text, size_t len, doc_t *out);
+static __attribute__((unused)) const char *parse_ctx_error(const hbnf_ctx *x, size_t *line, size_t *col);
+
+static __attribute__((unused)) hbnf_ctx *parse_ctx_new(void) {
+    hbnf_ctx *x = (hbnf_ctx *)calloc(1, sizeof *x);
+    if (x)
+        x->line_base = 1;
+    return x;
+}
+
+static __attribute__((unused)) void parse_ctx_free(hbnf_ctx *x) {
+    if (!x)
+        return;
+    hbnf_ctx_done(x);
+    free(x);
+}
+
+static __attribute__((unused)) bool parse_ctx_text(hbnf_ctx *x, const char *text, size_t len, doc_t *out) {
+    hbnf_ctx_again(x);
+    x->errbuf[0] = 0;
+    x->err_line = x->err_col = 0;
+    return hbnf_parse_in(x, text, len, out, x->errbuf, sizeof x->errbuf, &x->err_line, &x->err_col);
+}
+
+static __attribute__((unused)) const char *parse_ctx_error(const hbnf_ctx *x, size_t *line, size_t *col) {
+    if (line)
+        *line = x->err_line;
+    if (col)
+        *col = x->err_col;
+    return x->errbuf;
+}
 
 #include <stdlib.h>
 #include <string.h>

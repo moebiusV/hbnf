@@ -1,0 +1,55 @@
+/* The same parser with a context the caller owns, one to a thread or many.  What a parse makes is the context's: it stays until
+   the next parse with that context or parse_ctx_free, and free_<root> is not for it.  Do not hand the context
+   its own rewritten text to read again: copy it first.  parse_ctx_error is the message of the last
+   parse (two lines and a caret for a syntax error), "" if it had none. */
+{{&api}}hbnf_ctx *{{&pfx}}parse_ctx_new(void);
+{{&api}}void {{&pfx}}parse_ctx_free(hbnf_ctx *x);
+{{&api}}bool {{&pfx}}parse_ctx_text(hbnf_ctx *x, const char *text, size_t len, {{&root_type}} *out);
+{{&api}}const char *{{&pfx}}parse_ctx_error(const hbnf_ctx *x, size_t *line, size_t *col);
+
+{{&api}}hbnf_ctx *{{&pfx}}parse_ctx_new(void) {
+    hbnf_ctx *x = (hbnf_ctx *)calloc(1, sizeof *x);
+    if (x)
+        x->line_base = 1;
+    return x;
+}
+
+{{&api}}void {{&pfx}}parse_ctx_free(hbnf_ctx *x) {
+    if (!x)
+        return;
+{{#macros}}
+    hbnf_syms_free(x);
+{{/macros}}
+    hbnf_ctx_done(x);
+    free(x);
+}
+
+{{&api}}bool {{&pfx}}parse_ctx_text(hbnf_ctx *x, const char *text, size_t len, {{&root_type}} *out) {
+{{#statements}}
+    hbnf_src_t src;
+    bool ok;
+
+{{/statements}}
+    hbnf_ctx_again(x);
+    x->errbuf[0] = 0;
+    x->err_line = x->err_col = 0;
+{{#statements}}
+    hbnf_part_init(out);
+    hbnf_src_text(&src, text);
+    src.end = text + len;
+    ok = hbnf_stmts(x, &src, out, x->errbuf, sizeof x->errbuf, &x->err_line, &x->err_col);
+    hbnf_src_done(&src);
+    return ok;
+{{/statements}}
+{{^statements}}
+    return hbnf_parse_in(x, text, len, out, x->errbuf, sizeof x->errbuf, &x->err_line, &x->err_col);
+{{/statements}}
+}
+
+{{&api}}const char *{{&pfx}}parse_ctx_error(const hbnf_ctx *x, size_t *line, size_t *col) {
+    if (line)
+        *line = x->err_line;
+    if (col)
+        *col = x->err_col;
+    return x->errbuf;
+}

@@ -271,7 +271,7 @@ static void hbnf_stmt(hbnf_run_t *r, const char *s, size_t len, size_t line,
     }
     r->x->line_base = line;
     hbnf_part_init(&part);
-    ok = {{&pfx}}hbnf_parse(buf, &part, msg, sizeof msg, &el, &ec);
+    ok = hbnf_parse_in(r->x, buf, &part, msg, sizeof msg, &el, &ec);
     r->x->line_base = 1;
     if (ok) {
         inc = hbnf_include_name(r->x, buf, strlen(buf));
@@ -283,7 +283,7 @@ static void hbnf_stmt(hbnf_run_t *r, const char *s, size_t len, size_t line,
         hbnf_error(r, el, ec, msg, hbnf_bind_reported(r->x));
     }
     if (!r->out)
-        hbnf_part_free(&part);       /* the nodes and the string arena */
+        hbnf_part_free(r->x, &part);  /* the nodes and the string arena */
     else if (ok)
         hbnf_part_move(r->out, &part);
     else
