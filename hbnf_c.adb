@@ -74,6 +74,28 @@ package body HBNF_C is
    Header_Types : U;                  --  the type declarations Emit wrote, for Header
    Header_Decls : U;                  --  the prototypes, as Emit_Lexer wrote them
 
+   --  hbnf_str, a string that is a view: its type and the two accessors, in the parser and in --header's file alike.
+   --  Length is the C that gives the length of a text that has only its NUL (the header includes no <string.h>).
+   function Str_Typedef return String is
+     ("#ifdef HBNF_PACKED_STR" & LF
+      & "typedef uint64_t hbnf_str;   /* the address in the low 48 bits, the length in the high 16 */" & LF
+      & "#else" & LF
+      & "typedef struct { const char *p; size_t n; } hbnf_str;" & LF
+      & "#endif" & LF);
+
+   function Str_Accessors (Long_Length : String) return String is
+     ("#ifdef HBNF_PACKED_STR" & LF
+      & "static inline const char *hbnf_sp(hbnf_str v) { return (const char *)(uintptr_t)(v & 0xFFFFFFFFFFFFull); }" & LF
+      & "static inline size_t hbnf_sn(hbnf_str v) {" & LF
+      & "    size_t n = (size_t)(v >> 48);" & LF
+      & "    if (n == 0xFFFF) { " & Long_Length & " }" & LF
+      & "    return n;" & LF
+      & "}" & LF
+      & "#else" & LF
+      & "static inline const char *hbnf_sp(hbnf_str v) { return v.p; }" & LF
+      & "static inline size_t hbnf_sn(hbnf_str v) { return v.n; }" & LF
+      & "#endif" & LF);
+
    procedure Set_Header (On : Boolean) is
    begin
       Api_Exported := On;
@@ -86,13 +108,8 @@ package body HBNF_C is
         & "#include <stdbool.h>" & LF & "#include <stddef.h>" & LF & "#include <stdint.h>" & LF
         & "typedef struct hbnf_ctx hbnf_ctx;" & LF
         & (if Views_On
-           then "typedef uint64_t hbnf_str;   /* read with hbnf_sp (the text) and hbnf_sn (its length) */" & LF
-             & "static inline const char *hbnf_sp(hbnf_str v) { return (const char *)(uintptr_t)(v & 0xFFFFFFFFFFFFull); }" & LF
-             & "static inline size_t hbnf_sn(hbnf_str v) {" & LF
-             & "    size_t n = (size_t)(v >> 48), m = 0;" & LF
-             & "    if (n == 0xFFFF) { const char *s = hbnf_sp(v); while (s[m]) m++; return m; }" & LF
-             & "    return n;" & LF
-             & "}" & LF
+           then Str_Typedef
+             & Str_Accessors ("const char *s = hbnf_sp(v); size_t m = 0; while (s[m]) m++; return m;")
            else "")
         & To_String (Header_Types)
         & To_String (Header_Decls)
@@ -4680,16 +4697,10 @@ package body HBNF_C is
       Append (Res, Skalibs_Mark);
       Append (Res, LF);
       if Views_On then
-         Append (Res, "/* A string in the tree: a pointer and a length into the input, packed in 8 bytes so a");
-         Append (Res, LF);
-         Append (Res, "   field costs what a pointer does.  The tree borrows the text, which must outlive it.");
-         Append (Res, LF);
-         Append (Res, "   hbnf_sp(v) is the text and hbnf_sn(v) its length; a string of 65535 bytes or more is");
-         Append (Res, LF);
-         Append (Res, "   copied, NUL-terminated, and has the length 0xFFFF in the word. */");
-         Append (Res, LF);
-         Append (Res, "typedef uint64_t hbnf_str;   /* the address in the low 48 bits, the length in the high 16 */");
-         Append (Res, LF);
+         Append (Res, "/* A string of the tree is a view of the text: hbnf_sp(v) is where it starts and hbnf_sn(v) its length, and it is" & LF
+           & "   not NUL-terminated.  -DHBNF_PACKED_STR puts both in 64 bits, for a smaller tree on a machine whose addresses" & LF
+           & "   fit in 48; a string of 65535 bytes or more is then copied, NUL-terminated, and has the length 0xFFFF. */" & LF
+           & Str_Typedef);
       end if;
       Append (Res, "/* Out of memory while parsing (an arena chunk, the string");
       Append (Res, LF);
@@ -5076,11 +5087,15 @@ package body HBNF_C is
       Append (Res, "}");
       Append (Res, LF);
       if Views_On then
-         Append (Res, "static inline const char *hbnf_sp(hbnf_str v) { return (const char *)(uintptr_t)(v & 0xFFFFFFFFFFFFull); }" & LF
-           & "static inline size_t hbnf_sn(hbnf_str v) { size_t n = (size_t)(v >> 48); return n == 0xFFFF ? strlen(hbnf_sp(v)) : n; }" & LF
+         Append (Res, Str_Accessors ("return strlen(hbnf_sp(v));")
            & "static inline hbnf_str hbnf_mkstr(hbnf_ctx *x, const char *s, size_t n) {" & LF
+           & "#ifdef HBNF_PACKED_STR" & LF
            & "    if (n >= 0xFFFF) { s = hbnf_str_append(x, s, n); n = 0xFFFF; }" & LF
            & "    return (hbnf_str)(uintptr_t)s | ((hbnf_str)n << 48);" & LF
+           & "#else" & LF
+           & "    (void)x;" & LF
+           & "    return (hbnf_str){ s, n };" & LF
+           & "#endif" & LF
            & "}" & LF);
          Append (Res, "/* A quoted string s[0..n) as a view of its content: the text itself unless a" & LF
            & "   backslash has to be undone, the one case that is copied. */" & LF
@@ -6984,7 +6999,7 @@ package body HBNF_C is
          end loop;
          Append (R, C_Field (Path (B .. Path'Last)));
          if Views_On then
-            Append (Buf, Ind & "{ hbnf_str v_ = " & To_String (R) & "; if (v_) hbnf_ctx_add (p->x, CTX_" & C_Ident_Lower (Ctx)
+            Append (Buf, Ind & "{ hbnf_str v_ = " & To_String (R) & "; if (hbnf_sp (v_)) hbnf_ctx_add (p->x, CTX_" & C_Ident_Lower (Ctx)
               & ", hbnf_sp (v_), hbnf_sn (v_)); }");
          else
             Append (Buf, Ind & "{ const char *v_ = " & To_String (R) & "; if (v_) hbnf_ctx_add (p->x, CTX_" & C_Ident_Lower (Ctx)
@@ -10351,7 +10366,7 @@ package body HBNF_C is
                      (H ("scan", (if Native then "jet_" & C_Name (NM) else Rule_Scanner (Rules, NM))),
                       --  A hidden rule is matched and keeps nothing: its value is the empty string, which costs
                       --  no allocation.
-                      H ("val", (if Hidden then (if Views_On then "(hbnf_str)0" else """""")
+                      H ("val", (if Hidden then (if Views_On then "(hbnf_str){0}" else """""")
                                  elsif Views_On then "hbnf_mkstr(p->x, p->text + p->pos, n)"
                                  else "hbnf_str_append(p->x, p->text + p->pos, n)")),
                       H ("desc", (if Native then "a " else "") & NM))));

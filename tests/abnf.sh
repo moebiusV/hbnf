@@ -790,7 +790,7 @@ if "$CLI" "$W/stale.hbnf" --backend=c --no-overlay > "$W/st.c" 2> "$W/err.txt"; 
 int main(int argc, char **argv) {
     $STROOT out; char err[512]; size_t l = 0, c = 0;
     if (argc < 2 || !parse_text(argv[1], &out, err, sizeof err, &l, &c)) return 1;
-    printf("a=%s b=%s\n", out.a ? "set" : "null", out.b ? "set" : "null"); return 0;
+    printf("a=%s b=%s\n", hbnf_sp(out.a) ? "set" : "null", hbnf_sp(out.b) ? "set" : "null"); return 0;
 }
 EOC
 	if gcc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/stm.c" -o "$W/st"; then
@@ -817,7 +817,7 @@ if "$CLI" "$W/stale.hbnf" --backend=c --overlay > "$W/sto.c" 2> "$W/err.txt"; th
 int main(int argc, char **argv) {
     $STROOT out; char err[512]; size_t l = 0, c = 0;
     if (argc < 2 || !parse_text(argv[1], &out, err, sizeof err, &l, &c)) return 1;
-    printf("alt=%d a=%s\n", (int)out._alt, out._alt == 1 ? (out.a ? "set" : "null") : (out.b ? "b-set" : "b-null")); return 0;
+    printf("alt=%d a=%s\n", (int)out._alt, out._alt == 1 ? (hbnf_sp(out.a) ? "set" : "null") : (hbnf_sp(out.b) ? "b-set" : "b-null")); return 0;
 }
 EOC
 	if gcc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/stom.c" -o "$W/sto"; then

@@ -79,6 +79,11 @@ When memory runs out while parsing, the parse returns false with the message `ou
 A grammar with rewrites or `statements`, and the grammar's own code that calls `hbnf_oom ()` or `hbnf_new`, still stop the
 program (`ROADMAP.md` §3.6).
 
+A string in the tree is an `hbnf_str`, a view: `hbnf_sp (v)` is where it starts and `hbnf_sn (v)` its length, and it is not
+NUL-terminated.  It is a view of the text parsed, or of a copy the context holds where an escape had to be undone.
+`-DHBNF_PACKED_STR` makes it one 64-bit word, for a smaller tree where addresses fit in 48 bits; then a string of 65535 bytes
+or more is copied.  (`--no-views` gives NUL-terminated `const char *` copies instead.)
+
 The C parser recurses as deep as the text nests and sets no limit by default, so input nested deeply enough overflows the stack.
 Build with `-DHBNF_MAX_DEPTH=n` (rules open at once) to refuse such input with "shallower nesting", as a program that reads
 untrusted input should.

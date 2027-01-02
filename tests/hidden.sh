@@ -14,9 +14,9 @@ for f in decl directive hyper; do
 	"$CLI" tests/hidden/$f.hbnf --backend=c > "$W/$f.c" 2> "$W/$f.err" \
 		|| { echo "hidden: FAIL ($f: $(head -c 200 "$W/$f.err"))"; fail=1; continue; }
 	# the hidden token's value is empty (the empty string, or a view of nothing): no copy of its text
-	grep -Eq '\*out = (""|\(hbnf_str\)0); p->pos \+= n;' "$W/$f.c" \
+	grep -Eq '\*out = (""|\(hbnf_str\)\{0\}); p->pos \+= n;' "$W/$f.c" \
 		|| { echo "hidden: FAIL ($f: the hidden token still copies its text)"; fail=1; }
-	grep -Ec '\*out = (""|\(hbnf_str\)0); p->pos \+= n;' "$W/$f.c" | grep -q '^1$' \
+	grep -Ec '\*out = (""|\(hbnf_str\)\{0\}); p->pos \+= n;' "$W/$f.c" | grep -q '^1$' \
 		|| { echo "hidden: FAIL ($f: more than one rule is hidden)"; fail=1; }
 	# and the tree has no field for it
 	! grep -Eq '^ +[a-z_0-9]*(dash|pad_a)_t [a-z_0-9]*(dash|pad_a);' "$W/$f.c" \

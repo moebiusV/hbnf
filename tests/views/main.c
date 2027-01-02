@@ -1,5 +1,5 @@
-/* hbnf_sp / hbnf_sn: a token is a slice of the input; a quoted string with an escape, and one
-   of 65535 bytes or more, are copies. */
+/* hbnf_sp / hbnf_sn: a token is a slice of the input; a quoted string with an escape is a copy, and so, with
+   -DHBNF_PACKED_STR, is one of 65535 bytes or more. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,6 +30,11 @@ int main(void) {
     strcpy(t3, "key \""); memset(t3 + 5, 'x', big); strcpy(t3 + 5 + big, "\"");
     if (!parse_text(t3, &d, err, sizeof err, &line, &col)) { printf("FAIL parse 3: %s\n", err); return 1; }
     if (hbnf_sn(d.str) != big) { printf("FAIL long str: length %zu\n", hbnf_sn(d.str)); fails++; }
+#ifdef HBNF_PACKED_STR
+    if (hbnf_sp(d.str) == t3 + 5 || hbnf_sp(d.str)[big] != 0) { puts("FAIL long str: packed, and not a NUL-terminated copy"); fails++; }
+#else
+    if (hbnf_sp(d.str) != t3 + 5) { puts("FAIL long str: not a view of the text"); fails++; }
+#endif
     free(t3);
     if (!fails) puts("views: OK");
     return fails != 0;

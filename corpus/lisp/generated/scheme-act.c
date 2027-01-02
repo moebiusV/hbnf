@@ -44,11 +44,14 @@ static void act_node(int kind, const char *s, size_t n);
 #include <stdlib.h>
 #include <string.h>
 
-/* A string in the tree: a pointer and a length into the input, packed in 8 bytes so a
-   field costs what a pointer does.  The tree borrows the text, which must outlive it.
-   hbnf_sp(v) is the text and hbnf_sn(v) its length; a string of 65535 bytes or more is
-   copied, NUL-terminated, and has the length 0xFFFF in the word. */
+/* A string of the tree is a view of the text: hbnf_sp(v) is where it starts and hbnf_sn(v) its length, and it is
+   not NUL-terminated.  -DHBNF_PACKED_STR puts both in 64 bits, for a smaller tree on a machine whose addresses
+   fit in 48; a string of 65535 bytes or more is then copied, NUL-terminated, and has the length 0xFFFF. */
+#ifdef HBNF_PACKED_STR
 typedef uint64_t hbnf_str;   /* the address in the low 48 bits, the length in the high 16 */
+#else
+typedef struct { const char *p; size_t n; } hbnf_str;
+#endif
 /* Out of memory while parsing (an arena chunk, the string
    scratch, a node): the parse returns false and says so (hbnf_nomem).  The
    rewrite and statement engines still stop, as parse.y's lexer does. */
@@ -254,11 +257,25 @@ static void hbnf_str_put(hbnf_ctx *x, char c) {
     }
     x->scratch[x->scratch_len++] = c;
 }
+#ifdef HBNF_PACKED_STR
 static inline const char *hbnf_sp(hbnf_str v) { return (const char *)(uintptr_t)(v & 0xFFFFFFFFFFFFull); }
-static inline size_t hbnf_sn(hbnf_str v) { size_t n = (size_t)(v >> 48); return n == 0xFFFF ? strlen(hbnf_sp(v)) : n; }
+static inline size_t hbnf_sn(hbnf_str v) {
+    size_t n = (size_t)(v >> 48);
+    if (n == 0xFFFF) { return strlen(hbnf_sp(v)); }
+    return n;
+}
+#else
+static inline const char *hbnf_sp(hbnf_str v) { return v.p; }
+static inline size_t hbnf_sn(hbnf_str v) { return v.n; }
+#endif
 static inline hbnf_str hbnf_mkstr(hbnf_ctx *x, const char *s, size_t n) {
+#ifdef HBNF_PACKED_STR
     if (n >= 0xFFFF) { s = hbnf_str_append(x, s, n); n = 0xFFFF; }
     return (hbnf_str)(uintptr_t)s | ((hbnf_str)n << 48);
+#else
+    (void)x;
+    return (hbnf_str){ s, n };
+#endif
 }
 /* A quoted string s[0..n) as a view of its content: the text itself unless a
    backslash has to be undone, the one case that is copied. */
