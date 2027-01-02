@@ -2349,10 +2349,10 @@ static size_t scan_bl_39(const char *s, size_t pos, size_t len);
 static size_t scan_bl_40(const char *s, size_t pos, size_t len);
 
 
-/* Rules entered at once.  Deeper input is refused with an error rather than
-   recursed into until the stack runs out; override with -DHBNF_MAX_DEPTH=n. */
+/* Rules entered at once: -DHBNF_MAX_DEPTH=n refuses deeper input with "shallower nesting".  0, the default, is no limit: the parser
+   recurses, so input nested deeply enough overflows the stack.  A program that reads untrusted input sets it. */
 #ifndef HBNF_MAX_DEPTH
-#define HBNF_MAX_DEPTH 4096
+#define HBNF_MAX_DEPTH 0
 #endif
 /* Recursive rules entered in one pass over the input, so that a grammar whose search is exponential in the nesting fails instead of
    running for hours: this many, and 1024 more for each byte of input.  -DHBNF_MAX_STEPS=n changes the first figure; 0: no limit. */
@@ -2382,7 +2382,6 @@ typedef struct {
     int alt_n, alt_more;
     size_t wc_pos, wc_len, wc_n;   /* the word read at wc_pos (the text cut at wc_len) is wc_n - 1 long; 0 = none */
     int quiet;   /* 1: the first pass of a parse, which records no failures and switches on the next byte */
-    const char *stack_lim;   /* the first pass stops recursing when the stack reaches this */
     int cut;                 /* a limit has refused a rule: a failure from here on is not the text's */
     size_t ws_at1, ws_from1, ws_to, ws_len1;   /* where white space was last skipped (+1; 0 = none), see skip_ws */
     hbnf_ctx *x;   /* the arena and the scratch string this parse writes to */
@@ -2449,16 +2448,6 @@ static void fail(parser_t *p, const char *expected, int is_lit,
     /* the line and column are worked out once, if the parse fails: counting
        the lines up to every deeper failure made a long input quadratic */
 }
-/* The stack pointer, to see how much is left: the first pass counts no depth. */
-#if defined(__x86_64__)
-#define HBNF_SP(v) __asm__ ("mov %%rsp, %0" : "=r"(v))
-#elif defined(__aarch64__)
-#define HBNF_SP(v) __asm__ ("mov %0, sp" : "=r"(v))
-#else
-#define HBNF_SP(v) ((v) = (const char *)__builtin_frame_address(0))
-#endif
-#define HBNF_STACK_GUARD(p) do { const char *sp_; HBNF_SP(sp_); if (sp_ < (p)->stack_lim) { (p)->cut = 1; return false; } } while (0)
-
 /* The first pass keeps no failures, so it does not even call fail (or work out what to tell it). */
 #define fail(P, ...) ((P)->quiet ? (void)0 : (fail)((P), __VA_ARGS__))
 
@@ -2543,319 +2532,319 @@ static inline void skip_ws(parser_t *p) {
 
 static bool parse_rule_lisp(parser_t *p, struct lisp_list *out);
 static bool parse_body_lisp(parser_t *p, struct lisp_list *out);
-#define parse_rule_lisp(p_, o_) ((p_)->quiet ? parse_body_lisp((p_), (o_)) : (parse_rule_lisp)((p_), (o_)))
+#define parse_rule_lisp(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_lisp((p_), (o_)) : (parse_rule_lisp)((p_), (o_)))
 static bool parse_rule_kw_lambda(parser_t *p, kw_lambda_t *out);
 static bool parse_body_kw_lambda(parser_t *p, kw_lambda_t *out);
-#define parse_rule_kw_lambda(p_, o_) ((p_)->quiet ? parse_body_kw_lambda((p_), (o_)) : (parse_rule_kw_lambda)((p_), (o_)))
+#define parse_rule_kw_lambda(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_kw_lambda((p_), (o_)) : (parse_rule_kw_lambda)((p_), (o_)))
 static bool parse_rule_datum(parser_t *p, datum_t *out);
 static bool parse_body_datum(parser_t *p, datum_t *out);
-#define parse_rule_datum(p_, o_) ((p_)->quiet ? parse_body_datum((p_), (o_)) : (parse_rule_datum)((p_), (o_)))
+#define parse_rule_datum(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_datum((p_), (o_)) : (parse_rule_datum)((p_), (o_)))
 static bool parse_rule_kw_let(parser_t *p, kw_let_t *out);
 static bool parse_body_kw_let(parser_t *p, kw_let_t *out);
-#define parse_rule_kw_let(p_, o_) ((p_)->quiet ? parse_body_kw_let((p_), (o_)) : (parse_rule_kw_let)((p_), (o_)))
+#define parse_rule_kw_let(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_kw_let((p_), (o_)) : (parse_rule_kw_let)((p_), (o_)))
 static bool parse_rule_bl(parser_t *p, bl_t *out);
 static bool parse_body_bl(parser_t *p, bl_t *out);
-#define parse_rule_bl(p_, o_) ((p_)->quiet ? parse_body_bl((p_), (o_)) : (parse_rule_bl)((p_), (o_)))
+#define parse_rule_bl(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl((p_), (o_)) : (parse_rule_bl)((p_), (o_)))
 static bool parse_rule_bl1(parser_t *p, bl1_t *out);
 static bool parse_body_bl1(parser_t *p, bl1_t *out);
-#define parse_rule_bl1(p_, o_) ((p_)->quiet ? parse_body_bl1((p_), (o_)) : (parse_rule_bl1)((p_), (o_)))
+#define parse_rule_bl1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1((p_), (o_)) : (parse_rule_bl1)((p_), (o_)))
 static bool parse_rule_plain(parser_t *p, plain_t *out);
 static bool parse_body_plain(parser_t *p, plain_t *out);
-#define parse_rule_plain(p_, o_) ((p_)->quiet ? parse_body_plain((p_), (o_)) : (parse_rule_plain)((p_), (o_)))
+#define parse_rule_plain(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_plain((p_), (o_)) : (parse_rule_plain)((p_), (o_)))
 static bool parse_rule_proc(parser_t *p, proc_t *out);
 static bool parse_body_proc(parser_t *p, proc_t *out);
-#define parse_rule_proc(p_, o_) ((p_)->quiet ? parse_body_proc((p_), (o_)) : (parse_rule_proc)((p_), (o_)))
+#define parse_rule_proc(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_proc((p_), (o_)) : (parse_rule_proc)((p_), (o_)))
 static bool parse_rule_eta(parser_t *p, eta_t *out);
 static bool parse_body_eta(parser_t *p, eta_t *out);
-#define parse_rule_eta(p_, o_) ((p_)->quiet ? parse_body_eta((p_), (o_)) : (parse_rule_eta)((p_), (o_)))
+#define parse_rule_eta(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_eta((p_), (o_)) : (parse_rule_eta)((p_), (o_)))
 static bool parse_rule_beta(parser_t *p, beta_t *out);
 static bool parse_body_beta(parser_t *p, beta_t *out);
-#define parse_rule_beta(p_, o_) ((p_)->quiet ? parse_body_beta((p_), (o_)) : (parse_rule_beta)((p_), (o_)))
+#define parse_rule_beta(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_beta((p_), (o_)) : (parse_rule_beta)((p_), (o_)))
 static bool parse_rule_letret(parser_t *p, letret_t *out);
 static bool parse_body_letret(parser_t *p, letret_t *out);
-#define parse_rule_letret(p_, o_) ((p_)->quiet ? parse_body_letret((p_), (o_)) : (parse_rule_letret)((p_), (o_)))
+#define parse_rule_letret(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_letret((p_), (o_)) : (parse_rule_letret)((p_), (o_)))
 static bool parse_rule_letret2(parser_t *p, letret2_t *out);
 static bool parse_body_letret2(parser_t *p, letret2_t *out);
-#define parse_rule_letret2(p_, o_) ((p_)->quiet ? parse_body_letret2((p_), (o_)) : (parse_rule_letret2)((p_), (o_)))
+#define parse_rule_letret2(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_letret2((p_), (o_)) : (parse_rule_letret2)((p_), (o_)))
 static bool parse_rule_letret3(parser_t *p, letret3_t *out);
 static bool parse_body_letret3(parser_t *p, letret3_t *out);
-#define parse_rule_letret3(p_, o_) ((p_)->quiet ? parse_body_letret3((p_), (o_)) : (parse_rule_letret3)((p_), (o_)))
+#define parse_rule_letret3(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_letret3((p_), (o_)) : (parse_rule_letret3)((p_), (o_)))
 static bool parse_rule_letret4(parser_t *p, letret4_t *out);
 static bool parse_body_letret4(parser_t *p, letret4_t *out);
-#define parse_rule_letret4(p_, o_) ((p_)->quiet ? parse_body_letret4((p_), (o_)) : (parse_rule_letret4)((p_), (o_)))
+#define parse_rule_letret4(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_letret4((p_), (o_)) : (parse_rule_letret4)((p_), (o_)))
 static bool parse_rule_letempty(parser_t *p, letempty_t *out);
 static bool parse_body_letempty(parser_t *p, letempty_t *out);
-#define parse_rule_letempty(p_, o_) ((p_)->quiet ? parse_body_letempty((p_), (o_)) : (parse_rule_letempty)((p_), (o_)))
+#define parse_rule_letempty(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_letempty((p_), (o_)) : (parse_rule_letempty)((p_), (o_)))
 static bool parse_rule_letstar(parser_t *p, letstar_t *out);
 static bool parse_body_letstar(parser_t *p, letstar_t *out);
-#define parse_rule_letstar(p_, o_) ((p_)->quiet ? parse_body_letstar((p_), (o_)) : (parse_rule_letstar)((p_), (o_)))
+#define parse_rule_letstar(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_letstar((p_), (o_)) : (parse_rule_letstar)((p_), (o_)))
 static bool parse_rule_one_binding(parser_t *p, one_binding_t *out);
 static bool parse_body_one_binding(parser_t *p, one_binding_t *out);
-#define parse_rule_one_binding(p_, o_) ((p_)->quiet ? parse_body_one_binding((p_), (o_)) : (parse_rule_one_binding)((p_), (o_)))
+#define parse_rule_one_binding(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_one_binding((p_), (o_)) : (parse_rule_one_binding)((p_), (o_)))
 static bool parse_rule_top(parser_t *p, top_t *out);
 static bool parse_body_top(parser_t *p, top_t *out);
-#define parse_rule_top(p_, o_) ((p_)->quiet ? parse_body_top((p_), (o_)) : (parse_rule_top)((p_), (o_)))
+#define parse_rule_top(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_top((p_), (o_)) : (parse_rule_top)((p_), (o_)))
 static bool parse_rule_stray(parser_t *p, stray_t *out);
 static bool parse_body_stray(parser_t *p, stray_t *out);
-#define parse_rule_stray(p_, o_) ((p_)->quiet ? parse_body_stray((p_), (o_)) : (parse_rule_stray)((p_), (o_)))
+#define parse_rule_stray(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_stray((p_), (o_)) : (parse_rule_stray)((p_), (o_)))
 static bool parse_rule_item(parser_t *p, item_t *out);
 static bool parse_body_item(parser_t *p, item_t *out);
-#define parse_rule_item(p_, o_) ((p_)->quiet ? parse_body_item((p_), (o_)) : (parse_rule_item)((p_), (o_)))
+#define parse_rule_item(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_item((p_), (o_)) : (parse_rule_item)((p_), (o_)))
 static bool parse_rule_nl(parser_t *p, nl_t *out);
 static bool parse_body_nl(parser_t *p, nl_t *out);
-#define parse_rule_nl(p_, o_) ((p_)->quiet ? parse_body_nl((p_), (o_)) : (parse_rule_nl)((p_), (o_)))
+#define parse_rule_nl(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_nl((p_), (o_)) : (parse_rule_nl)((p_), (o_)))
 static bool parse_rule_sp(parser_t *p, sp_t *out);
 static bool parse_body_sp(parser_t *p, sp_t *out);
-#define parse_rule_sp(p_, o_) ((p_)->quiet ? parse_body_sp((p_), (o_)) : (parse_rule_sp)((p_), (o_)))
+#define parse_rule_sp(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_sp((p_), (o_)) : (parse_rule_sp)((p_), (o_)))
 static bool parse_rule_semi(parser_t *p, semi_t *out);
 static bool parse_body_semi(parser_t *p, semi_t *out);
-#define parse_rule_semi(p_, o_) ((p_)->quiet ? parse_body_semi((p_), (o_)) : (parse_rule_semi)((p_), (o_)))
+#define parse_rule_semi(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_semi((p_), (o_)) : (parse_rule_semi)((p_), (o_)))
 static bool parse_rule_prefixed(parser_t *p, prefixed_t *out);
 static bool parse_body_prefixed(parser_t *p, prefixed_t *out);
-#define parse_rule_prefixed(p_, o_) ((p_)->quiet ? parse_body_prefixed((p_), (o_)) : (parse_rule_prefixed)((p_), (o_)))
+#define parse_rule_prefixed(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_prefixed((p_), (o_)) : (parse_rule_prefixed)((p_), (o_)))
 static bool parse_rule_ptok(parser_t *p, ptok_t *out);
 static bool parse_body_ptok(parser_t *p, ptok_t *out);
-#define parse_rule_ptok(p_, o_) ((p_)->quiet ? parse_body_ptok((p_), (o_)) : (parse_rule_ptok)((p_), (o_)))
+#define parse_rule_ptok(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_ptok((p_), (o_)) : (parse_rule_ptok)((p_), (o_)))
 static bool parse_rule_dcomment(parser_t *p, dcomment_t *out);
 static bool parse_body_dcomment(parser_t *p, dcomment_t *out);
-#define parse_rule_dcomment(p_, o_) ((p_)->quiet ? parse_body_dcomment((p_), (o_)) : (parse_rule_dcomment)((p_), (o_)))
+#define parse_rule_dcomment(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_dcomment((p_), (o_)) : (parse_rule_dcomment)((p_), (o_)))
 static bool parse_rule_plist(parser_t *p, plist_t *out);
 static bool parse_body_plist(parser_t *p, plist_t *out);
-#define parse_rule_plist(p_, o_) ((p_)->quiet ? parse_body_plist((p_), (o_)) : (parse_rule_plist)((p_), (o_)))
+#define parse_rule_plist(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_plist((p_), (o_)) : (parse_rule_plist)((p_), (o_)))
 static bool parse_rule_blist(parser_t *p, blist_t *out);
 static bool parse_body_blist(parser_t *p, blist_t *out);
-#define parse_rule_blist(p_, o_) ((p_)->quiet ? parse_body_blist((p_), (o_)) : (parse_rule_blist)((p_), (o_)))
+#define parse_rule_blist(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_blist((p_), (o_)) : (parse_rule_blist)((p_), (o_)))
 static bool parse_rule_chr(parser_t *p, chr_t *out);
 static bool parse_body_chr(parser_t *p, chr_t *out);
-#define parse_rule_chr(p_, o_) ((p_)->quiet ? parse_body_chr((p_), (o_)) : (parse_rule_chr)((p_), (o_)))
+#define parse_rule_chr(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_chr((p_), (o_)) : (parse_rule_chr)((p_), (o_)))
 static bool parse_rule_strlit(parser_t *p, strlit_t *out);
 static bool parse_body_strlit(parser_t *p, strlit_t *out);
-#define parse_rule_strlit(p_, o_) ((p_)->quiet ? parse_body_strlit((p_), (o_)) : (parse_rule_strlit)((p_), (o_)))
+#define parse_rule_strlit(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_strlit((p_), (o_)) : (parse_rule_strlit)((p_), (o_)))
 static bool parse_rule_bar(parser_t *p, bar_t *out);
 static bool parse_body_bar(parser_t *p, bar_t *out);
-#define parse_rule_bar(p_, o_) ((p_)->quiet ? parse_body_bar((p_), (o_)) : (parse_rule_bar)((p_), (o_)))
+#define parse_rule_bar(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bar((p_), (o_)) : (parse_rule_bar)((p_), (o_)))
 static bool parse_rule_sym(parser_t *p, sym_t *out);
 static bool parse_body_sym(parser_t *p, sym_t *out);
-#define parse_rule_sym(p_, o_) ((p_)->quiet ? parse_body_sym((p_), (o_)) : (parse_rule_sym)((p_), (o_)))
+#define parse_rule_sym(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_sym((p_), (o_)) : (parse_rule_sym)((p_), (o_)))
 static bool parse_rule_echar(parser_t *p, echar_t *out);
 static bool parse_body_echar(parser_t *p, echar_t *out);
-#define parse_rule_echar(p_, o_) ((p_)->quiet ? parse_body_echar((p_), (o_)) : (parse_rule_echar)((p_), (o_)))
+#define parse_rule_echar(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_echar((p_), (o_)) : (parse_rule_echar)((p_), (o_)))
 static bool parse_rule_symch(parser_t *p, symch_t *out);
 static bool parse_body_symch(parser_t *p, symch_t *out);
-#define parse_rule_symch(p_, o_) ((p_)->quiet ? parse_body_symch((p_), (o_)) : (parse_rule_symch)((p_), (o_)))
+#define parse_rule_symch(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_symch((p_), (o_)) : (parse_rule_symch)((p_), (o_)))
 static bool parse_rule_bcomment(parser_t *p, bcomment_t *out);
 static bool parse_body_bcomment(parser_t *p, bcomment_t *out);
-#define parse_rule_bcomment(p_, o_) ((p_)->quiet ? parse_body_bcomment((p_), (o_)) : (parse_rule_bcomment)((p_), (o_)))
+#define parse_rule_bcomment(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bcomment((p_), (o_)) : (parse_rule_bcomment)((p_), (o_)))
 static bool parse_rule_kw_let_1(parser_t *p, kw_let_1_t *out);
 static bool parse_body_kw_let_1(parser_t *p, kw_let_1_t *out);
-#define parse_rule_kw_let_1(p_, o_) ((p_)->quiet ? parse_body_kw_let_1((p_), (o_)) : (parse_rule_kw_let_1)((p_), (o_)))
+#define parse_rule_kw_let_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_kw_let_1((p_), (o_)) : (parse_rule_kw_let_1)((p_), (o_)))
 static bool parse_rule_beta_1(parser_t *p, struct beta_1_list *out);
 static bool parse_body_beta_1(parser_t *p, struct beta_1_list *out);
-#define parse_rule_beta_1(p_, o_) ((p_)->quiet ? parse_body_beta_1((p_), (o_)) : (parse_rule_beta_1)((p_), (o_)))
+#define parse_rule_beta_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_beta_1((p_), (o_)) : (parse_rule_beta_1)((p_), (o_)))
 static bool parse_rule_one_binding_1(parser_t *p, one_binding_1_t *out);
 static bool parse_body_one_binding_1(parser_t *p, one_binding_1_t *out);
-#define parse_rule_one_binding_1(p_, o_) ((p_)->quiet ? parse_body_one_binding_1((p_), (o_)) : (parse_rule_one_binding_1)((p_), (o_)))
+#define parse_rule_one_binding_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_one_binding_1((p_), (o_)) : (parse_rule_one_binding_1)((p_), (o_)))
 static bool parse_rule_one_binding_1_1(parser_t *p, one_binding_1_1_t *out);
 static bool parse_body_one_binding_1_1(parser_t *p, one_binding_1_1_t *out);
-#define parse_rule_one_binding_1_1(p_, o_) ((p_)->quiet ? parse_body_one_binding_1_1((p_), (o_)) : (parse_rule_one_binding_1_1)((p_), (o_)))
+#define parse_rule_one_binding_1_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_one_binding_1_1((p_), (o_)) : (parse_rule_one_binding_1_1)((p_), (o_)))
 static bool parse_rule_one_binding_1_2(parser_t *p, one_binding_1_2_t *out);
 static bool parse_body_one_binding_1_2(parser_t *p, one_binding_1_2_t *out);
-#define parse_rule_one_binding_1_2(p_, o_) ((p_)->quiet ? parse_body_one_binding_1_2((p_), (o_)) : (parse_rule_one_binding_1_2)((p_), (o_)))
+#define parse_rule_one_binding_1_2(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_one_binding_1_2((p_), (o_)) : (parse_rule_one_binding_1_2)((p_), (o_)))
 static bool parse_rule_one_binding_2(parser_t *p, struct one_binding_2_list *out);
 static bool parse_body_one_binding_2(parser_t *p, struct one_binding_2_list *out);
-#define parse_rule_one_binding_2(p_, o_) ((p_)->quiet ? parse_body_one_binding_2((p_), (o_)) : (parse_rule_one_binding_2)((p_), (o_)))
+#define parse_rule_one_binding_2(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_one_binding_2((p_), (o_)) : (parse_rule_one_binding_2)((p_), (o_)))
 static bool parse_rule_prefixed_1(parser_t *p, struct prefixed_1_list *out);
 static bool parse_body_prefixed_1(parser_t *p, struct prefixed_1_list *out);
-#define parse_rule_prefixed_1(p_, o_) ((p_)->quiet ? parse_body_prefixed_1((p_), (o_)) : (parse_rule_prefixed_1)((p_), (o_)))
+#define parse_rule_prefixed_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_prefixed_1((p_), (o_)) : (parse_rule_prefixed_1)((p_), (o_)))
 static bool parse_rule_dcomment_1(parser_t *p, struct dcomment_1_list *out);
 static bool parse_body_dcomment_1(parser_t *p, struct dcomment_1_list *out);
-#define parse_rule_dcomment_1(p_, o_) ((p_)->quiet ? parse_body_dcomment_1((p_), (o_)) : (parse_rule_dcomment_1)((p_), (o_)))
+#define parse_rule_dcomment_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_dcomment_1((p_), (o_)) : (parse_rule_dcomment_1)((p_), (o_)))
 static bool parse_rule_dcomment_2(parser_t *p, struct dcomment_2_list *out);
 static bool parse_body_dcomment_2(parser_t *p, struct dcomment_2_list *out);
-#define parse_rule_dcomment_2(p_, o_) ((p_)->quiet ? parse_body_dcomment_2((p_), (o_)) : (parse_rule_dcomment_2)((p_), (o_)))
+#define parse_rule_dcomment_2(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_dcomment_2((p_), (o_)) : (parse_rule_dcomment_2)((p_), (o_)))
 static bool parse_rule_plist_1(parser_t *p, plist_1_t *out);
 static bool parse_body_plist_1(parser_t *p, plist_1_t *out);
-#define parse_rule_plist_1(p_, o_) ((p_)->quiet ? parse_body_plist_1((p_), (o_)) : (parse_rule_plist_1)((p_), (o_)))
+#define parse_rule_plist_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_plist_1((p_), (o_)) : (parse_rule_plist_1)((p_), (o_)))
 static bool parse_rule_plist_2(parser_t *p, struct plist_2_list *out);
 static bool parse_body_plist_2(parser_t *p, struct plist_2_list *out);
-#define parse_rule_plist_2(p_, o_) ((p_)->quiet ? parse_body_plist_2((p_), (o_)) : (parse_rule_plist_2)((p_), (o_)))
+#define parse_rule_plist_2(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_plist_2((p_), (o_)) : (parse_rule_plist_2)((p_), (o_)))
 static bool parse_rule_plist_2_1(parser_t *p, plist_2_1_t *out);
 static bool parse_body_plist_2_1(parser_t *p, plist_2_1_t *out);
-#define parse_rule_plist_2_1(p_, o_) ((p_)->quiet ? parse_body_plist_2_1((p_), (o_)) : (parse_rule_plist_2_1)((p_), (o_)))
+#define parse_rule_plist_2_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_plist_2_1((p_), (o_)) : (parse_rule_plist_2_1)((p_), (o_)))
 static bool parse_rule_plist_3(parser_t *p, plist_3_t *out);
 static bool parse_body_plist_3(parser_t *p, plist_3_t *out);
-#define parse_rule_plist_3(p_, o_) ((p_)->quiet ? parse_body_plist_3((p_), (o_)) : (parse_rule_plist_3)((p_), (o_)))
+#define parse_rule_plist_3(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_plist_3((p_), (o_)) : (parse_rule_plist_3)((p_), (o_)))
 static bool parse_rule_blist_1(parser_t *p, struct blist_1_list *out);
 static bool parse_body_blist_1(parser_t *p, struct blist_1_list *out);
-#define parse_rule_blist_1(p_, o_) ((p_)->quiet ? parse_body_blist_1((p_), (o_)) : (parse_rule_blist_1)((p_), (o_)))
+#define parse_rule_blist_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_blist_1((p_), (o_)) : (parse_rule_blist_1)((p_), (o_)))
 static bool parse_rule_blist_1_1(parser_t *p, blist_1_1_t *out);
 static bool parse_body_blist_1_1(parser_t *p, blist_1_1_t *out);
-#define parse_rule_blist_1_1(p_, o_) ((p_)->quiet ? parse_body_blist_1_1((p_), (o_)) : (parse_rule_blist_1_1)((p_), (o_)))
+#define parse_rule_blist_1_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_blist_1_1((p_), (o_)) : (parse_rule_blist_1_1)((p_), (o_)))
 static bool parse_rule_blist_2(parser_t *p, blist_2_t *out);
 static bool parse_body_blist_2(parser_t *p, blist_2_t *out);
-#define parse_rule_blist_2(p_, o_) ((p_)->quiet ? parse_body_blist_2((p_), (o_)) : (parse_rule_blist_2)((p_), (o_)))
+#define parse_rule_blist_2(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_blist_2((p_), (o_)) : (parse_rule_blist_2)((p_), (o_)))
 static bool parse_rule_sym_1(parser_t *p, sym_1_t *out);
 static bool parse_body_sym_1(parser_t *p, sym_1_t *out);
-#define parse_rule_sym_1(p_, o_) ((p_)->quiet ? parse_body_sym_1((p_), (o_)) : (parse_rule_sym_1)((p_), (o_)))
+#define parse_rule_sym_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_sym_1((p_), (o_)) : (parse_rule_sym_1)((p_), (o_)))
 static bool parse_rule_echar_1(parser_t *p, echar_1_t *out);
 static bool parse_body_echar_1(parser_t *p, echar_1_t *out);
-#define parse_rule_echar_1(p_, o_) ((p_)->quiet ? parse_body_echar_1((p_), (o_)) : (parse_rule_echar_1)((p_), (o_)))
+#define parse_rule_echar_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_echar_1((p_), (o_)) : (parse_rule_echar_1)((p_), (o_)))
 static bool parse_rule_bl_2(parser_t *p, bl_2_t *out);
 static bool parse_body_bl_2(parser_t *p, bl_2_t *out);
-#define parse_rule_bl_2(p_, o_) ((p_)->quiet ? parse_body_bl_2((p_), (o_)) : (parse_rule_bl_2)((p_), (o_)))
+#define parse_rule_bl_2(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_2((p_), (o_)) : (parse_rule_bl_2)((p_), (o_)))
 static bool parse_rule_bl_3(parser_t *p, bl_3_t *out);
 static bool parse_body_bl_3(parser_t *p, bl_3_t *out);
-#define parse_rule_bl_3(p_, o_) ((p_)->quiet ? parse_body_bl_3((p_), (o_)) : (parse_rule_bl_3)((p_), (o_)))
+#define parse_rule_bl_3(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_3((p_), (o_)) : (parse_rule_bl_3)((p_), (o_)))
 static bool parse_rule_bl1_2_1(parser_t *p, bl1_2_1_t *out);
 static bool parse_body_bl1_2_1(parser_t *p, bl1_2_1_t *out);
-#define parse_rule_bl1_2_1(p_, o_) ((p_)->quiet ? parse_body_bl1_2_1((p_), (o_)) : (parse_rule_bl1_2_1)((p_), (o_)))
+#define parse_rule_bl1_2_1(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_2_1((p_), (o_)) : (parse_rule_bl1_2_1)((p_), (o_)))
 static bool parse_rule_bl_4(parser_t *p, bl_4_t *out);
 static bool parse_body_bl_4(parser_t *p, bl_4_t *out);
-#define parse_rule_bl_4(p_, o_) ((p_)->quiet ? parse_body_bl_4((p_), (o_)) : (parse_rule_bl_4)((p_), (o_)))
+#define parse_rule_bl_4(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_4((p_), (o_)) : (parse_rule_bl_4)((p_), (o_)))
 static bool parse_rule_bl1_3_2(parser_t *p, bl1_3_2_t *out);
 static bool parse_body_bl1_3_2(parser_t *p, bl1_3_2_t *out);
-#define parse_rule_bl1_3_2(p_, o_) ((p_)->quiet ? parse_body_bl1_3_2((p_), (o_)) : (parse_rule_bl1_3_2)((p_), (o_)))
+#define parse_rule_bl1_3_2(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_3_2((p_), (o_)) : (parse_rule_bl1_3_2)((p_), (o_)))
 static bool parse_rule_bl_5(parser_t *p, bl_5_t *out);
 static bool parse_body_bl_5(parser_t *p, bl_5_t *out);
-#define parse_rule_bl_5(p_, o_) ((p_)->quiet ? parse_body_bl_5((p_), (o_)) : (parse_rule_bl_5)((p_), (o_)))
+#define parse_rule_bl_5(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_5((p_), (o_)) : (parse_rule_bl_5)((p_), (o_)))
 static bool parse_rule_bl_6(parser_t *p, bl_6_t *out);
 static bool parse_body_bl_6(parser_t *p, bl_6_t *out);
-#define parse_rule_bl_6(p_, o_) ((p_)->quiet ? parse_body_bl_6((p_), (o_)) : (parse_rule_bl_6)((p_), (o_)))
+#define parse_rule_bl_6(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_6((p_), (o_)) : (parse_rule_bl_6)((p_), (o_)))
 static bool parse_rule_bl_7(parser_t *p, bl_7_t *out);
 static bool parse_body_bl_7(parser_t *p, bl_7_t *out);
-#define parse_rule_bl_7(p_, o_) ((p_)->quiet ? parse_body_bl_7((p_), (o_)) : (parse_rule_bl_7)((p_), (o_)))
+#define parse_rule_bl_7(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_7((p_), (o_)) : (parse_rule_bl_7)((p_), (o_)))
 static bool parse_rule_bl_8(parser_t *p, bl_8_t *out);
 static bool parse_body_bl_8(parser_t *p, bl_8_t *out);
-#define parse_rule_bl_8(p_, o_) ((p_)->quiet ? parse_body_bl_8((p_), (o_)) : (parse_rule_bl_8)((p_), (o_)))
+#define parse_rule_bl_8(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_8((p_), (o_)) : (parse_rule_bl_8)((p_), (o_)))
 static bool parse_rule_bl_9(parser_t *p, bl_9_t *out);
 static bool parse_body_bl_9(parser_t *p, bl_9_t *out);
-#define parse_rule_bl_9(p_, o_) ((p_)->quiet ? parse_body_bl_9((p_), (o_)) : (parse_rule_bl_9)((p_), (o_)))
+#define parse_rule_bl_9(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_9((p_), (o_)) : (parse_rule_bl_9)((p_), (o_)))
 static bool parse_rule_bl1_4_3(parser_t *p, bl1_4_3_t *out);
 static bool parse_body_bl1_4_3(parser_t *p, bl1_4_3_t *out);
-#define parse_rule_bl1_4_3(p_, o_) ((p_)->quiet ? parse_body_bl1_4_3((p_), (o_)) : (parse_rule_bl1_4_3)((p_), (o_)))
+#define parse_rule_bl1_4_3(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_4_3((p_), (o_)) : (parse_rule_bl1_4_3)((p_), (o_)))
 static bool parse_rule_bl_10(parser_t *p, bl_10_t *out);
 static bool parse_body_bl_10(parser_t *p, bl_10_t *out);
-#define parse_rule_bl_10(p_, o_) ((p_)->quiet ? parse_body_bl_10((p_), (o_)) : (parse_rule_bl_10)((p_), (o_)))
+#define parse_rule_bl_10(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_10((p_), (o_)) : (parse_rule_bl_10)((p_), (o_)))
 static bool parse_rule_bl1_5_4(parser_t *p, bl1_5_4_t *out);
 static bool parse_body_bl1_5_4(parser_t *p, bl1_5_4_t *out);
-#define parse_rule_bl1_5_4(p_, o_) ((p_)->quiet ? parse_body_bl1_5_4((p_), (o_)) : (parse_rule_bl1_5_4)((p_), (o_)))
+#define parse_rule_bl1_5_4(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_5_4((p_), (o_)) : (parse_rule_bl1_5_4)((p_), (o_)))
 static bool parse_rule_datum_2(parser_t *p, datum_2_t *out);
 static bool parse_body_datum_2(parser_t *p, datum_2_t *out);
-#define parse_rule_datum_2(p_, o_) ((p_)->quiet ? parse_body_datum_2((p_), (o_)) : (parse_rule_datum_2)((p_), (o_)))
+#define parse_rule_datum_2(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_datum_2((p_), (o_)) : (parse_rule_datum_2)((p_), (o_)))
 static bool parse_rule_bl_11(parser_t *p, bl_11_t *out);
 static bool parse_body_bl_11(parser_t *p, bl_11_t *out);
-#define parse_rule_bl_11(p_, o_) ((p_)->quiet ? parse_body_bl_11((p_), (o_)) : (parse_rule_bl_11)((p_), (o_)))
+#define parse_rule_bl_11(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_11((p_), (o_)) : (parse_rule_bl_11)((p_), (o_)))
 static bool parse_rule_bl_12_5(parser_t *p, bl_12_5_t *out);
 static bool parse_body_bl_12_5(parser_t *p, bl_12_5_t *out);
-#define parse_rule_bl_12_5(p_, o_) ((p_)->quiet ? parse_body_bl_12_5((p_), (o_)) : (parse_rule_bl_12_5)((p_), (o_)))
+#define parse_rule_bl_12_5(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_12_5((p_), (o_)) : (parse_rule_bl_12_5)((p_), (o_)))
 static bool parse_rule_bl_13_6(parser_t *p, bl_13_6_t *out);
 static bool parse_body_bl_13_6(parser_t *p, bl_13_6_t *out);
-#define parse_rule_bl_13_6(p_, o_) ((p_)->quiet ? parse_body_bl_13_6((p_), (o_)) : (parse_rule_bl_13_6)((p_), (o_)))
+#define parse_rule_bl_13_6(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_13_6((p_), (o_)) : (parse_rule_bl_13_6)((p_), (o_)))
 static bool parse_rule_bl1_6_7(parser_t *p, bl1_6_7_t *out);
 static bool parse_body_bl1_6_7(parser_t *p, bl1_6_7_t *out);
-#define parse_rule_bl1_6_7(p_, o_) ((p_)->quiet ? parse_body_bl1_6_7((p_), (o_)) : (parse_rule_bl1_6_7)((p_), (o_)))
+#define parse_rule_bl1_6_7(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_6_7((p_), (o_)) : (parse_rule_bl1_6_7)((p_), (o_)))
 static bool parse_rule_bl_14_8(parser_t *p, bl_14_8_t *out);
 static bool parse_body_bl_14_8(parser_t *p, bl_14_8_t *out);
-#define parse_rule_bl_14_8(p_, o_) ((p_)->quiet ? parse_body_bl_14_8((p_), (o_)) : (parse_rule_bl_14_8)((p_), (o_)))
+#define parse_rule_bl_14_8(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_14_8((p_), (o_)) : (parse_rule_bl_14_8)((p_), (o_)))
 static bool parse_rule_bl_15_9(parser_t *p, bl_15_9_t *out);
 static bool parse_body_bl_15_9(parser_t *p, bl_15_9_t *out);
-#define parse_rule_bl_15_9(p_, o_) ((p_)->quiet ? parse_body_bl_15_9((p_), (o_)) : (parse_rule_bl_15_9)((p_), (o_)))
+#define parse_rule_bl_15_9(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_15_9((p_), (o_)) : (parse_rule_bl_15_9)((p_), (o_)))
 static bool parse_rule_bl1_7_10(parser_t *p, bl1_7_10_t *out);
 static bool parse_body_bl1_7_10(parser_t *p, bl1_7_10_t *out);
-#define parse_rule_bl1_7_10(p_, o_) ((p_)->quiet ? parse_body_bl1_7_10((p_), (o_)) : (parse_rule_bl1_7_10)((p_), (o_)))
+#define parse_rule_bl1_7_10(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_7_10((p_), (o_)) : (parse_rule_bl1_7_10)((p_), (o_)))
 static bool parse_rule_bl_16_11(parser_t *p, bl_16_11_t *out);
 static bool parse_body_bl_16_11(parser_t *p, bl_16_11_t *out);
-#define parse_rule_bl_16_11(p_, o_) ((p_)->quiet ? parse_body_bl_16_11((p_), (o_)) : (parse_rule_bl_16_11)((p_), (o_)))
+#define parse_rule_bl_16_11(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_16_11((p_), (o_)) : (parse_rule_bl_16_11)((p_), (o_)))
 static bool parse_rule_bl_17_12(parser_t *p, bl_17_12_t *out);
 static bool parse_body_bl_17_12(parser_t *p, bl_17_12_t *out);
-#define parse_rule_bl_17_12(p_, o_) ((p_)->quiet ? parse_body_bl_17_12((p_), (o_)) : (parse_rule_bl_17_12)((p_), (o_)))
+#define parse_rule_bl_17_12(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_17_12((p_), (o_)) : (parse_rule_bl_17_12)((p_), (o_)))
 static bool parse_rule_bl_18_13(parser_t *p, bl_18_13_t *out);
 static bool parse_body_bl_18_13(parser_t *p, bl_18_13_t *out);
-#define parse_rule_bl_18_13(p_, o_) ((p_)->quiet ? parse_body_bl_18_13((p_), (o_)) : (parse_rule_bl_18_13)((p_), (o_)))
+#define parse_rule_bl_18_13(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_18_13((p_), (o_)) : (parse_rule_bl_18_13)((p_), (o_)))
 static bool parse_rule_bl1_8_14(parser_t *p, bl1_8_14_t *out);
 static bool parse_body_bl1_8_14(parser_t *p, bl1_8_14_t *out);
-#define parse_rule_bl1_8_14(p_, o_) ((p_)->quiet ? parse_body_bl1_8_14((p_), (o_)) : (parse_rule_bl1_8_14)((p_), (o_)))
+#define parse_rule_bl1_8_14(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_8_14((p_), (o_)) : (parse_rule_bl1_8_14)((p_), (o_)))
 static bool parse_rule_bl_19_15(parser_t *p, bl_19_15_t *out);
 static bool parse_body_bl_19_15(parser_t *p, bl_19_15_t *out);
-#define parse_rule_bl_19_15(p_, o_) ((p_)->quiet ? parse_body_bl_19_15((p_), (o_)) : (parse_rule_bl_19_15)((p_), (o_)))
+#define parse_rule_bl_19_15(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_19_15((p_), (o_)) : (parse_rule_bl_19_15)((p_), (o_)))
 static bool parse_rule_bl_20(parser_t *p, bl_20_t *out);
 static bool parse_body_bl_20(parser_t *p, bl_20_t *out);
-#define parse_rule_bl_20(p_, o_) ((p_)->quiet ? parse_body_bl_20((p_), (o_)) : (parse_rule_bl_20)((p_), (o_)))
+#define parse_rule_bl_20(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_20((p_), (o_)) : (parse_rule_bl_20)((p_), (o_)))
 static bool parse_rule_bl1_9_16(parser_t *p, bl1_9_16_t *out);
 static bool parse_body_bl1_9_16(parser_t *p, bl1_9_16_t *out);
-#define parse_rule_bl1_9_16(p_, o_) ((p_)->quiet ? parse_body_bl1_9_16((p_), (o_)) : (parse_rule_bl1_9_16)((p_), (o_)))
+#define parse_rule_bl1_9_16(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_9_16((p_), (o_)) : (parse_rule_bl1_9_16)((p_), (o_)))
 static bool parse_rule_bl_21(parser_t *p, bl_21_t *out);
 static bool parse_body_bl_21(parser_t *p, bl_21_t *out);
-#define parse_rule_bl_21(p_, o_) ((p_)->quiet ? parse_body_bl_21((p_), (o_)) : (parse_rule_bl_21)((p_), (o_)))
+#define parse_rule_bl_21(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_21((p_), (o_)) : (parse_rule_bl_21)((p_), (o_)))
 static bool parse_rule_bl_22(parser_t *p, bl_22_t *out);
 static bool parse_body_bl_22(parser_t *p, bl_22_t *out);
-#define parse_rule_bl_22(p_, o_) ((p_)->quiet ? parse_body_bl_22((p_), (o_)) : (parse_rule_bl_22)((p_), (o_)))
+#define parse_rule_bl_22(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_22((p_), (o_)) : (parse_rule_bl_22)((p_), (o_)))
 static bool parse_rule_bl_23(parser_t *p, bl_23_t *out);
 static bool parse_body_bl_23(parser_t *p, bl_23_t *out);
-#define parse_rule_bl_23(p_, o_) ((p_)->quiet ? parse_body_bl_23((p_), (o_)) : (parse_rule_bl_23)((p_), (o_)))
+#define parse_rule_bl_23(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_23((p_), (o_)) : (parse_rule_bl_23)((p_), (o_)))
 static bool parse_rule_bl1_10(parser_t *p, bl1_10_t *out);
 static bool parse_body_bl1_10(parser_t *p, bl1_10_t *out);
-#define parse_rule_bl1_10(p_, o_) ((p_)->quiet ? parse_body_bl1_10((p_), (o_)) : (parse_rule_bl1_10)((p_), (o_)))
+#define parse_rule_bl1_10(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_10((p_), (o_)) : (parse_rule_bl1_10)((p_), (o_)))
 static bool parse_rule_bl_24(parser_t *p, bl_24_t *out);
 static bool parse_body_bl_24(parser_t *p, bl_24_t *out);
-#define parse_rule_bl_24(p_, o_) ((p_)->quiet ? parse_body_bl_24((p_), (o_)) : (parse_rule_bl_24)((p_), (o_)))
+#define parse_rule_bl_24(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_24((p_), (o_)) : (parse_rule_bl_24)((p_), (o_)))
 static bool parse_rule_bl_25(parser_t *p, bl_25_t *out);
 static bool parse_body_bl_25(parser_t *p, bl_25_t *out);
-#define parse_rule_bl_25(p_, o_) ((p_)->quiet ? parse_body_bl_25((p_), (o_)) : (parse_rule_bl_25)((p_), (o_)))
+#define parse_rule_bl_25(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_25((p_), (o_)) : (parse_rule_bl_25)((p_), (o_)))
 static bool parse_rule_bl1_11(parser_t *p, bl1_11_t *out);
 static bool parse_body_bl1_11(parser_t *p, bl1_11_t *out);
-#define parse_rule_bl1_11(p_, o_) ((p_)->quiet ? parse_body_bl1_11((p_), (o_)) : (parse_rule_bl1_11)((p_), (o_)))
+#define parse_rule_bl1_11(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_11((p_), (o_)) : (parse_rule_bl1_11)((p_), (o_)))
 static bool parse_rule_bl_26(parser_t *p, bl_26_t *out);
 static bool parse_body_bl_26(parser_t *p, bl_26_t *out);
-#define parse_rule_bl_26(p_, o_) ((p_)->quiet ? parse_body_bl_26((p_), (o_)) : (parse_rule_bl_26)((p_), (o_)))
+#define parse_rule_bl_26(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_26((p_), (o_)) : (parse_rule_bl_26)((p_), (o_)))
 static bool parse_rule_bl_27(parser_t *p, bl_27_t *out);
 static bool parse_body_bl_27(parser_t *p, bl_27_t *out);
-#define parse_rule_bl_27(p_, o_) ((p_)->quiet ? parse_body_bl_27((p_), (o_)) : (parse_rule_bl_27)((p_), (o_)))
+#define parse_rule_bl_27(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_27((p_), (o_)) : (parse_rule_bl_27)((p_), (o_)))
 static bool parse_rule_bl_28(parser_t *p, bl_28_t *out);
 static bool parse_body_bl_28(parser_t *p, bl_28_t *out);
-#define parse_rule_bl_28(p_, o_) ((p_)->quiet ? parse_body_bl_28((p_), (o_)) : (parse_rule_bl_28)((p_), (o_)))
+#define parse_rule_bl_28(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_28((p_), (o_)) : (parse_rule_bl_28)((p_), (o_)))
 static bool parse_rule_bl1_12(parser_t *p, bl1_12_t *out);
 static bool parse_body_bl1_12(parser_t *p, bl1_12_t *out);
-#define parse_rule_bl1_12(p_, o_) ((p_)->quiet ? parse_body_bl1_12((p_), (o_)) : (parse_rule_bl1_12)((p_), (o_)))
+#define parse_rule_bl1_12(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_12((p_), (o_)) : (parse_rule_bl1_12)((p_), (o_)))
 static bool parse_rule_bl_29(parser_t *p, bl_29_t *out);
 static bool parse_body_bl_29(parser_t *p, bl_29_t *out);
-#define parse_rule_bl_29(p_, o_) ((p_)->quiet ? parse_body_bl_29((p_), (o_)) : (parse_rule_bl_29)((p_), (o_)))
+#define parse_rule_bl_29(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_29((p_), (o_)) : (parse_rule_bl_29)((p_), (o_)))
 static bool parse_rule_bl_30(parser_t *p, bl_30_t *out);
 static bool parse_body_bl_30(parser_t *p, bl_30_t *out);
-#define parse_rule_bl_30(p_, o_) ((p_)->quiet ? parse_body_bl_30((p_), (o_)) : (parse_rule_bl_30)((p_), (o_)))
+#define parse_rule_bl_30(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_30((p_), (o_)) : (parse_rule_bl_30)((p_), (o_)))
 static bool parse_rule_bl1_13(parser_t *p, bl1_13_t *out);
 static bool parse_body_bl1_13(parser_t *p, bl1_13_t *out);
-#define parse_rule_bl1_13(p_, o_) ((p_)->quiet ? parse_body_bl1_13((p_), (o_)) : (parse_rule_bl1_13)((p_), (o_)))
+#define parse_rule_bl1_13(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl1_13((p_), (o_)) : (parse_rule_bl1_13)((p_), (o_)))
 static bool parse_rule_bl_31(parser_t *p, bl_31_t *out);
 static bool parse_body_bl_31(parser_t *p, bl_31_t *out);
-#define parse_rule_bl_31(p_, o_) ((p_)->quiet ? parse_body_bl_31((p_), (o_)) : (parse_rule_bl_31)((p_), (o_)))
+#define parse_rule_bl_31(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_31((p_), (o_)) : (parse_rule_bl_31)((p_), (o_)))
 static bool parse_rule_bl_32(parser_t *p, bl_32_t *out);
 static bool parse_body_bl_32(parser_t *p, bl_32_t *out);
-#define parse_rule_bl_32(p_, o_) ((p_)->quiet ? parse_body_bl_32((p_), (o_)) : (parse_rule_bl_32)((p_), (o_)))
+#define parse_rule_bl_32(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_32((p_), (o_)) : (parse_rule_bl_32)((p_), (o_)))
 static bool parse_rule_bl_33(parser_t *p, bl_33_t *out);
 static bool parse_body_bl_33(parser_t *p, bl_33_t *out);
-#define parse_rule_bl_33(p_, o_) ((p_)->quiet ? parse_body_bl_33((p_), (o_)) : (parse_rule_bl_33)((p_), (o_)))
+#define parse_rule_bl_33(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_33((p_), (o_)) : (parse_rule_bl_33)((p_), (o_)))
 static bool parse_rule_bl_34(parser_t *p, bl_34_t *out);
 static bool parse_body_bl_34(parser_t *p, bl_34_t *out);
-#define parse_rule_bl_34(p_, o_) ((p_)->quiet ? parse_body_bl_34((p_), (o_)) : (parse_rule_bl_34)((p_), (o_)))
+#define parse_rule_bl_34(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_34((p_), (o_)) : (parse_rule_bl_34)((p_), (o_)))
 static bool parse_rule_bl_35(parser_t *p, bl_35_t *out);
 static bool parse_body_bl_35(parser_t *p, bl_35_t *out);
-#define parse_rule_bl_35(p_, o_) ((p_)->quiet ? parse_body_bl_35((p_), (o_)) : (parse_rule_bl_35)((p_), (o_)))
+#define parse_rule_bl_35(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_35((p_), (o_)) : (parse_rule_bl_35)((p_), (o_)))
 static bool parse_rule_bl_36(parser_t *p, bl_36_t *out);
 static bool parse_body_bl_36(parser_t *p, bl_36_t *out);
-#define parse_rule_bl_36(p_, o_) ((p_)->quiet ? parse_body_bl_36((p_), (o_)) : (parse_rule_bl_36)((p_), (o_)))
+#define parse_rule_bl_36(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_36((p_), (o_)) : (parse_rule_bl_36)((p_), (o_)))
 static bool parse_rule_bl_37(parser_t *p, bl_37_t *out);
 static bool parse_body_bl_37(parser_t *p, bl_37_t *out);
-#define parse_rule_bl_37(p_, o_) ((p_)->quiet ? parse_body_bl_37((p_), (o_)) : (parse_rule_bl_37)((p_), (o_)))
+#define parse_rule_bl_37(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_37((p_), (o_)) : (parse_rule_bl_37)((p_), (o_)))
 static bool parse_rule_bl_38(parser_t *p, bl_38_t *out);
 static bool parse_body_bl_38(parser_t *p, bl_38_t *out);
-#define parse_rule_bl_38(p_, o_) ((p_)->quiet ? parse_body_bl_38((p_), (o_)) : (parse_rule_bl_38)((p_), (o_)))
+#define parse_rule_bl_38(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_38((p_), (o_)) : (parse_rule_bl_38)((p_), (o_)))
 static bool parse_rule_bl_39(parser_t *p, bl_39_t *out);
 static bool parse_body_bl_39(parser_t *p, bl_39_t *out);
-#define parse_rule_bl_39(p_, o_) ((p_)->quiet ? parse_body_bl_39((p_), (o_)) : (parse_rule_bl_39)((p_), (o_)))
+#define parse_rule_bl_39(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_39((p_), (o_)) : (parse_rule_bl_39)((p_), (o_)))
 static bool parse_rule_bl_40(parser_t *p, bl_40_t *out);
 static bool parse_body_bl_40(parser_t *p, bl_40_t *out);
-#define parse_rule_bl_40(p_, o_) ((p_)->quiet ? parse_body_bl_40((p_), (o_)) : (parse_rule_bl_40)((p_), (o_)))
+#define parse_rule_bl_40(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_bl_40((p_), (o_)) : (parse_rule_bl_40)((p_), (o_)))
 
 /* ---- contexts: named sets of names the parser keeps while it reads ----
    ? ctx asks, %bind adds, %scope ends what was added with its region, and a
@@ -3925,7 +3914,7 @@ static void hbnf_rr_apply(parser_t *p) {
 static bool parse_body_lisp(parser_t *p, struct lisp_list *out);
 static bool (parse_rule_lisp)(parser_t *p, struct lisp_list *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  1; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_lisp(p, out);
@@ -3970,7 +3959,7 @@ static bool parse_body_lisp(parser_t *p, struct lisp_list *out) {
 static bool parse_body_kw_lambda(parser_t *p, kw_lambda_t *out);
 static bool (parse_rule_kw_lambda)(parser_t *p, kw_lambda_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  2; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_kw_lambda(p, out);
@@ -4012,7 +4001,7 @@ static bool parse_body_kw_lambda(parser_t *p, kw_lambda_t *out) {
 static bool parse_body_datum(parser_t *p, datum_t *out);
 static bool (parse_rule_datum)(parser_t *p, datum_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  3; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_datum(p, out);
@@ -4411,7 +4400,7 @@ static bool parse_body_datum(parser_t *p, datum_t *out) {
 static bool parse_body_kw_let(parser_t *p, kw_let_t *out);
 static bool (parse_rule_kw_let)(parser_t *p, kw_let_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  4; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_kw_let(p, out);
@@ -4454,7 +4443,7 @@ static bool parse_body_bl(parser_t *p, bl_t *out);
 static bool (parse_rule_bl)(parser_t *p, bl_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  5; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl(p, out);
@@ -4487,7 +4476,7 @@ static bool parse_body_bl1(parser_t *p, bl1_t *out);
 static bool (parse_rule_bl1)(parser_t *p, bl1_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  6; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1(p, out);
@@ -4520,7 +4509,7 @@ static bool parse_body_bl1(parser_t *p, bl1_t *out) {
 static bool parse_body_plain(parser_t *p, plain_t *out);
 static bool (parse_rule_plain)(parser_t *p, plain_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  8; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_plain(p, out);
@@ -4561,7 +4550,7 @@ static bool parse_body_plain(parser_t *p, plain_t *out) {
 static bool parse_body_proc(parser_t *p, proc_t *out);
 static bool (parse_rule_proc)(parser_t *p, proc_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  9; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_proc(p, out);
@@ -4602,7 +4591,7 @@ static bool parse_body_proc(parser_t *p, proc_t *out) {
 static bool parse_body_eta(parser_t *p, eta_t *out);
 static bool (parse_rule_eta)(parser_t *p, eta_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  10; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_eta(p, out);
@@ -4680,7 +4669,7 @@ static bool parse_body_eta(parser_t *p, eta_t *out) {
 static bool parse_body_beta(parser_t *p, beta_t *out);
 static bool (parse_rule_beta)(parser_t *p, beta_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  11; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_beta(p, out);
@@ -4688,7 +4677,6 @@ static bool (parse_rule_beta)(parser_t *p, beta_t *out) {
     return ok_;
 }
 static bool parse_core_beta(parser_t *p, beta_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
 
@@ -4764,7 +4752,7 @@ static bool parse_body_beta(parser_t *p, beta_t *out) {
 static bool parse_body_letret(parser_t *p, letret_t *out);
 static bool (parse_rule_letret)(parser_t *p, letret_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  12; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_letret(p, out);
@@ -4772,7 +4760,6 @@ static bool (parse_rule_letret)(parser_t *p, letret_t *out) {
     return ok_;
 }
 static bool parse_core_letret(parser_t *p, letret_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
 
@@ -4844,7 +4831,7 @@ static bool parse_body_letret(parser_t *p, letret_t *out) {
 static bool parse_body_letret2(parser_t *p, letret2_t *out);
 static bool (parse_rule_letret2)(parser_t *p, letret2_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  13; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_letret2(p, out);
@@ -4852,7 +4839,6 @@ static bool (parse_rule_letret2)(parser_t *p, letret2_t *out) {
     return ok_;
 }
 static bool parse_core_letret2(parser_t *p, letret2_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
 
@@ -4924,7 +4910,7 @@ static bool parse_body_letret2(parser_t *p, letret2_t *out) {
 static bool parse_body_letret3(parser_t *p, letret3_t *out);
 static bool (parse_rule_letret3)(parser_t *p, letret3_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  14; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_letret3(p, out);
@@ -4932,7 +4918,6 @@ static bool (parse_rule_letret3)(parser_t *p, letret3_t *out) {
     return ok_;
 }
 static bool parse_core_letret3(parser_t *p, letret3_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
 
@@ -5004,7 +4989,7 @@ static bool parse_body_letret3(parser_t *p, letret3_t *out) {
 static bool parse_body_letret4(parser_t *p, letret4_t *out);
 static bool (parse_rule_letret4)(parser_t *p, letret4_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  15; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_letret4(p, out);
@@ -5012,7 +4997,6 @@ static bool (parse_rule_letret4)(parser_t *p, letret4_t *out) {
     return ok_;
 }
 static bool parse_core_letret4(parser_t *p, letret4_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
 
@@ -5084,7 +5068,7 @@ static bool parse_body_letret4(parser_t *p, letret4_t *out) {
 static bool parse_body_letempty(parser_t *p, letempty_t *out);
 static bool (parse_rule_letempty)(parser_t *p, letempty_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  16; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_letempty(p, out);
@@ -5092,7 +5076,6 @@ static bool (parse_rule_letempty)(parser_t *p, letempty_t *out) {
     return ok_;
 }
 static bool parse_core_letempty(parser_t *p, letempty_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
 
@@ -5144,7 +5127,7 @@ static bool parse_body_letempty(parser_t *p, letempty_t *out) {
 static bool parse_body_letstar(parser_t *p, letstar_t *out);
 static bool (parse_rule_letstar)(parser_t *p, letstar_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  17; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_letstar(p, out);
@@ -5152,7 +5135,6 @@ static bool (parse_rule_letstar)(parser_t *p, letstar_t *out) {
     return ok_;
 }
 static bool parse_core_letstar(parser_t *p, letstar_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
 
@@ -5207,7 +5189,7 @@ static bool parse_body_letstar(parser_t *p, letstar_t *out) {
 static bool parse_body_one_binding(parser_t *p, one_binding_t *out);
 static bool (parse_rule_one_binding)(parser_t *p, one_binding_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  18; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_one_binding(p, out);
@@ -5244,7 +5226,7 @@ static bool parse_body_one_binding(parser_t *p, one_binding_t *out) {
 static bool parse_body_top(parser_t *p, top_t *out);
 static bool (parse_rule_top)(parser_t *p, top_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  19; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_top(p, out);
@@ -5289,7 +5271,7 @@ static bool parse_body_top(parser_t *p, top_t *out) {
 static bool parse_body_stray(parser_t *p, stray_t *out);
 static bool (parse_rule_stray)(parser_t *p, stray_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  20; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_stray(p, out);
@@ -5324,7 +5306,7 @@ static bool parse_body_stray(parser_t *p, stray_t *out) {
 static bool parse_body_item(parser_t *p, item_t *out);
 static bool (parse_rule_item)(parser_t *p, item_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  21; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_item(p, out);
@@ -5332,7 +5314,6 @@ static bool (parse_rule_item)(parser_t *p, item_t *out) {
     return ok_;
 }
 static bool parse_core_item(parser_t *p, item_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
     hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark(p->x);
@@ -5665,7 +5646,7 @@ static bool parse_body_nl(parser_t *p, nl_t *out);
 static bool (parse_rule_nl)(parser_t *p, nl_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_nl(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  22; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_nl(p, out);
@@ -5699,7 +5680,7 @@ static bool parse_body_sp(parser_t *p, sp_t *out);
 static bool (parse_rule_sp)(parser_t *p, sp_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_sp(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  23; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_sp(p, out);
@@ -5733,7 +5714,7 @@ static bool parse_body_semi(parser_t *p, semi_t *out);
 static bool (parse_rule_semi)(parser_t *p, semi_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_semi(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  24; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_semi(p, out);
@@ -5766,7 +5747,7 @@ static bool parse_body_semi(parser_t *p, semi_t *out) {
 static bool parse_body_prefixed(parser_t *p, prefixed_t *out);
 static bool (parse_rule_prefixed)(parser_t *p, prefixed_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  25; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_prefixed(p, out);
@@ -5774,7 +5755,6 @@ static bool (parse_rule_prefixed)(parser_t *p, prefixed_t *out) {
     return ok_;
 }
 static bool parse_core_prefixed(parser_t *p, prefixed_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
 
@@ -5803,7 +5783,7 @@ static bool parse_body_prefixed(parser_t *p, prefixed_t *out) {
 static bool parse_body_ptok(parser_t *p, ptok_t *out);
 static bool (parse_rule_ptok)(parser_t *p, ptok_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  26; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_ptok(p, out);
@@ -5856,7 +5836,7 @@ static bool parse_body_ptok(parser_t *p, ptok_t *out) {
 static bool parse_body_dcomment(parser_t *p, dcomment_t *out);
 static bool (parse_rule_dcomment)(parser_t *p, dcomment_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  27; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_dcomment(p, out);
@@ -5892,7 +5872,7 @@ static bool parse_body_dcomment(parser_t *p, dcomment_t *out) {
 static bool parse_body_plist(parser_t *p, plist_t *out);
 static bool (parse_rule_plist)(parser_t *p, plist_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  28; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_plist(p, out);
@@ -5900,7 +5880,6 @@ static bool (parse_rule_plist)(parser_t *p, plist_t *out) {
     return ok_;
 }
 static bool parse_core_plist(parser_t *p, plist_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
 
@@ -5930,7 +5909,7 @@ static bool parse_body_plist(parser_t *p, plist_t *out) {
 static bool parse_body_blist(parser_t *p, blist_t *out);
 static bool (parse_rule_blist)(parser_t *p, blist_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  29; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_blist(p, out);
@@ -5938,7 +5917,6 @@ static bool (parse_rule_blist)(parser_t *p, blist_t *out) {
     return ok_;
 }
 static bool parse_core_blist(parser_t *p, blist_t *out) {
-    if (p->quiet) HBNF_STACK_GUARD(p);
     if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) { fail(p, "a parse within the step limit", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     size_t save = p->pos;
 
@@ -5969,7 +5947,7 @@ static bool parse_body_chr(parser_t *p, chr_t *out);
 static bool (parse_rule_chr)(parser_t *p, chr_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_chr(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  30; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_chr(p, out);
@@ -6003,7 +5981,7 @@ static bool parse_body_strlit(parser_t *p, strlit_t *out);
 static bool (parse_rule_strlit)(parser_t *p, strlit_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_strlit(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  31; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_strlit(p, out);
@@ -6037,7 +6015,7 @@ static bool parse_body_bar(parser_t *p, bar_t *out);
 static bool (parse_rule_bar)(parser_t *p, bar_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bar(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  32; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bar(p, out);
@@ -6070,7 +6048,7 @@ static bool parse_body_bar(parser_t *p, bar_t *out) {
 static bool parse_body_sym(parser_t *p, sym_t *out);
 static bool (parse_rule_sym)(parser_t *p, sym_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  33; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_sym(p, out);
@@ -6115,7 +6093,7 @@ static bool parse_body_sym(parser_t *p, sym_t *out) {
 static bool parse_body_echar(parser_t *p, echar_t *out);
 static bool (parse_rule_echar)(parser_t *p, echar_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  34; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_echar(p, out);
@@ -6163,7 +6141,7 @@ static bool parse_body_symch(parser_t *p, symch_t *out);
 static bool (parse_rule_symch)(parser_t *p, symch_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_symch(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  35; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_symch(p, out);
@@ -6197,7 +6175,7 @@ static bool parse_body_bcomment(parser_t *p, bcomment_t *out);
 static bool (parse_rule_bcomment)(parser_t *p, bcomment_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bcomment(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  37; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bcomment(p, out);
@@ -6230,7 +6208,7 @@ static bool parse_body_bcomment(parser_t *p, bcomment_t *out) {
 static bool parse_body_kw_let_1(parser_t *p, kw_let_1_t *out);
 static bool (parse_rule_kw_let_1)(parser_t *p, kw_let_1_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  48; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_kw_let_1(p, out);
@@ -6265,7 +6243,7 @@ static bool parse_body_kw_let_1(parser_t *p, kw_let_1_t *out) {
 static bool parse_body_beta_1(parser_t *p, struct beta_1_list *out);
 static bool (parse_rule_beta_1)(parser_t *p, struct beta_1_list *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  49; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_beta_1(p, out);
@@ -6313,7 +6291,7 @@ static bool parse_body_beta_1(parser_t *p, struct beta_1_list *out) {
 static bool parse_body_one_binding_1(parser_t *p, one_binding_1_t *out);
 static bool (parse_rule_one_binding_1)(parser_t *p, one_binding_1_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  50; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_one_binding_1(p, out);
@@ -6365,7 +6343,7 @@ static bool parse_body_one_binding_1(parser_t *p, one_binding_1_t *out) {
 static bool parse_body_one_binding_1_1(parser_t *p, one_binding_1_1_t *out);
 static bool (parse_rule_one_binding_1_1)(parser_t *p, one_binding_1_1_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  51; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_one_binding_1_1(p, out);
@@ -6421,7 +6399,7 @@ static bool parse_body_one_binding_1_1(parser_t *p, one_binding_1_1_t *out) {
 static bool parse_body_one_binding_1_2(parser_t *p, one_binding_1_2_t *out);
 static bool (parse_rule_one_binding_1_2)(parser_t *p, one_binding_1_2_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  52; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_one_binding_1_2(p, out);
@@ -6477,7 +6455,7 @@ static bool parse_body_one_binding_1_2(parser_t *p, one_binding_1_2_t *out) {
 static bool parse_body_one_binding_2(parser_t *p, struct one_binding_2_list *out);
 static bool (parse_rule_one_binding_2)(parser_t *p, struct one_binding_2_list *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  53; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_one_binding_2(p, out);
@@ -6525,7 +6503,7 @@ static bool parse_body_one_binding_2(parser_t *p, struct one_binding_2_list *out
 static bool parse_body_prefixed_1(parser_t *p, struct prefixed_1_list *out);
 static bool (parse_rule_prefixed_1)(parser_t *p, struct prefixed_1_list *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  54; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_prefixed_1(p, out);
@@ -6574,7 +6552,7 @@ static bool parse_body_prefixed_1(parser_t *p, struct prefixed_1_list *out) {
 static bool parse_body_dcomment_1(parser_t *p, struct dcomment_1_list *out);
 static bool (parse_rule_dcomment_1)(parser_t *p, struct dcomment_1_list *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  55; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_dcomment_1(p, out);
@@ -6905,7 +6883,7 @@ static bool parse_body_dcomment_1(parser_t *p, struct dcomment_1_list *out) {
 static bool parse_body_dcomment_2(parser_t *p, struct dcomment_2_list *out);
 static bool (parse_rule_dcomment_2)(parser_t *p, struct dcomment_2_list *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  56; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_dcomment_2(p, out);
@@ -6954,7 +6932,7 @@ static bool parse_body_dcomment_2(parser_t *p, struct dcomment_2_list *out) {
 static bool parse_body_plist_1(parser_t *p, plist_1_t *out);
 static bool (parse_rule_plist_1)(parser_t *p, plist_1_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  57; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_plist_1(p, out);
@@ -6993,7 +6971,7 @@ static bool parse_body_plist_1(parser_t *p, plist_1_t *out) {
 static bool parse_body_plist_2(parser_t *p, struct plist_2_list *out);
 static bool (parse_rule_plist_2)(parser_t *p, struct plist_2_list *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  58; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_plist_2(p, out);
@@ -7048,7 +7026,7 @@ static bool parse_body_plist_2(parser_t *p, struct plist_2_list *out) {
 static bool parse_body_plist_2_1(parser_t *p, plist_2_1_t *out);
 static bool (parse_rule_plist_2_1)(parser_t *p, plist_2_1_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  59; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_plist_2_1(p, out);
@@ -7092,7 +7070,7 @@ static bool parse_body_plist_3(parser_t *p, plist_3_t *out);
 static bool (parse_rule_plist_3)(parser_t *p, plist_3_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_plist_3(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  60; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_plist_3(p, out);
@@ -7124,7 +7102,7 @@ static bool parse_body_plist_3(parser_t *p, plist_3_t *out) {
 static bool parse_body_blist_1(parser_t *p, struct blist_1_list *out);
 static bool (parse_rule_blist_1)(parser_t *p, struct blist_1_list *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  61; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_blist_1(p, out);
@@ -7179,7 +7157,7 @@ static bool parse_body_blist_1(parser_t *p, struct blist_1_list *out) {
 static bool parse_body_blist_1_1(parser_t *p, blist_1_1_t *out);
 static bool (parse_rule_blist_1_1)(parser_t *p, blist_1_1_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  62; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_blist_1_1(p, out);
@@ -7223,7 +7201,7 @@ static bool parse_body_blist_2(parser_t *p, blist_2_t *out);
 static bool (parse_rule_blist_2)(parser_t *p, blist_2_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_blist_2(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  63; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_blist_2(p, out);
@@ -7256,7 +7234,7 @@ static bool parse_body_sym_1(parser_t *p, sym_1_t *out);
 static bool (parse_rule_sym_1)(parser_t *p, sym_1_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_sym_1(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  64; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_sym_1(p, out);
@@ -7290,7 +7268,7 @@ static bool parse_body_echar_1(parser_t *p, echar_1_t *out);
 static bool (parse_rule_echar_1)(parser_t *p, echar_1_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_echar_1(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  65; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_echar_1(p, out);
@@ -7324,7 +7302,7 @@ static bool parse_body_bl_2(parser_t *p, bl_2_t *out);
 static bool (parse_rule_bl_2)(parser_t *p, bl_2_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_2(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  66; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_2(p, out);
@@ -7357,7 +7335,7 @@ static bool parse_body_bl_3(parser_t *p, bl_3_t *out);
 static bool (parse_rule_bl_3)(parser_t *p, bl_3_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_3(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  67; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_3(p, out);
@@ -7390,7 +7368,7 @@ static bool parse_body_bl1_2_1(parser_t *p, bl1_2_1_t *out);
 static bool (parse_rule_bl1_2_1)(parser_t *p, bl1_2_1_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_2_1(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  68; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_2_1(p, out);
@@ -7424,7 +7402,7 @@ static bool parse_body_bl_4(parser_t *p, bl_4_t *out);
 static bool (parse_rule_bl_4)(parser_t *p, bl_4_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_4(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  69; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_4(p, out);
@@ -7457,7 +7435,7 @@ static bool parse_body_bl1_3_2(parser_t *p, bl1_3_2_t *out);
 static bool (parse_rule_bl1_3_2)(parser_t *p, bl1_3_2_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_3_2(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  70; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_3_2(p, out);
@@ -7491,7 +7469,7 @@ static bool parse_body_bl_5(parser_t *p, bl_5_t *out);
 static bool (parse_rule_bl_5)(parser_t *p, bl_5_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_5(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  71; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_5(p, out);
@@ -7524,7 +7502,7 @@ static bool parse_body_bl_6(parser_t *p, bl_6_t *out);
 static bool (parse_rule_bl_6)(parser_t *p, bl_6_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_6(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  72; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_6(p, out);
@@ -7557,7 +7535,7 @@ static bool parse_body_bl_7(parser_t *p, bl_7_t *out);
 static bool (parse_rule_bl_7)(parser_t *p, bl_7_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_7(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  73; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_7(p, out);
@@ -7590,7 +7568,7 @@ static bool parse_body_bl_8(parser_t *p, bl_8_t *out);
 static bool (parse_rule_bl_8)(parser_t *p, bl_8_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_8(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  74; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_8(p, out);
@@ -7623,7 +7601,7 @@ static bool parse_body_bl_9(parser_t *p, bl_9_t *out);
 static bool (parse_rule_bl_9)(parser_t *p, bl_9_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_9(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  75; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_9(p, out);
@@ -7656,7 +7634,7 @@ static bool parse_body_bl1_4_3(parser_t *p, bl1_4_3_t *out);
 static bool (parse_rule_bl1_4_3)(parser_t *p, bl1_4_3_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_4_3(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  76; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_4_3(p, out);
@@ -7690,7 +7668,7 @@ static bool parse_body_bl_10(parser_t *p, bl_10_t *out);
 static bool (parse_rule_bl_10)(parser_t *p, bl_10_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_10(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  77; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_10(p, out);
@@ -7723,7 +7701,7 @@ static bool parse_body_bl1_5_4(parser_t *p, bl1_5_4_t *out);
 static bool (parse_rule_bl1_5_4)(parser_t *p, bl1_5_4_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_5_4(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  78; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_5_4(p, out);
@@ -7756,7 +7734,7 @@ static bool parse_body_bl1_5_4(parser_t *p, bl1_5_4_t *out) {
 static bool parse_body_datum_2(parser_t *p, datum_2_t *out);
 static bool (parse_rule_datum_2)(parser_t *p, datum_2_t *out) {
     bool ok_;
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  79; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_datum_2(p, out);
@@ -7787,7 +7765,7 @@ static bool parse_body_bl_11(parser_t *p, bl_11_t *out);
 static bool (parse_rule_bl_11)(parser_t *p, bl_11_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_11(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  80; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_11(p, out);
@@ -7820,7 +7798,7 @@ static bool parse_body_bl_12_5(parser_t *p, bl_12_5_t *out);
 static bool (parse_rule_bl_12_5)(parser_t *p, bl_12_5_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_12_5(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  81; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_12_5(p, out);
@@ -7853,7 +7831,7 @@ static bool parse_body_bl_13_6(parser_t *p, bl_13_6_t *out);
 static bool (parse_rule_bl_13_6)(parser_t *p, bl_13_6_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_13_6(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  82; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_13_6(p, out);
@@ -7886,7 +7864,7 @@ static bool parse_body_bl1_6_7(parser_t *p, bl1_6_7_t *out);
 static bool (parse_rule_bl1_6_7)(parser_t *p, bl1_6_7_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_6_7(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  83; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_6_7(p, out);
@@ -7920,7 +7898,7 @@ static bool parse_body_bl_14_8(parser_t *p, bl_14_8_t *out);
 static bool (parse_rule_bl_14_8)(parser_t *p, bl_14_8_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_14_8(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  84; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_14_8(p, out);
@@ -7953,7 +7931,7 @@ static bool parse_body_bl_15_9(parser_t *p, bl_15_9_t *out);
 static bool (parse_rule_bl_15_9)(parser_t *p, bl_15_9_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_15_9(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  85; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_15_9(p, out);
@@ -7986,7 +7964,7 @@ static bool parse_body_bl1_7_10(parser_t *p, bl1_7_10_t *out);
 static bool (parse_rule_bl1_7_10)(parser_t *p, bl1_7_10_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_7_10(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  86; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_7_10(p, out);
@@ -8020,7 +7998,7 @@ static bool parse_body_bl_16_11(parser_t *p, bl_16_11_t *out);
 static bool (parse_rule_bl_16_11)(parser_t *p, bl_16_11_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_16_11(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  87; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_16_11(p, out);
@@ -8053,7 +8031,7 @@ static bool parse_body_bl_17_12(parser_t *p, bl_17_12_t *out);
 static bool (parse_rule_bl_17_12)(parser_t *p, bl_17_12_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_17_12(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  88; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_17_12(p, out);
@@ -8086,7 +8064,7 @@ static bool parse_body_bl_18_13(parser_t *p, bl_18_13_t *out);
 static bool (parse_rule_bl_18_13)(parser_t *p, bl_18_13_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_18_13(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  89; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_18_13(p, out);
@@ -8119,7 +8097,7 @@ static bool parse_body_bl1_8_14(parser_t *p, bl1_8_14_t *out);
 static bool (parse_rule_bl1_8_14)(parser_t *p, bl1_8_14_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_8_14(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  90; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_8_14(p, out);
@@ -8153,7 +8131,7 @@ static bool parse_body_bl_19_15(parser_t *p, bl_19_15_t *out);
 static bool (parse_rule_bl_19_15)(parser_t *p, bl_19_15_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_19_15(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  91; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_19_15(p, out);
@@ -8186,7 +8164,7 @@ static bool parse_body_bl_20(parser_t *p, bl_20_t *out);
 static bool (parse_rule_bl_20)(parser_t *p, bl_20_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_20(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  92; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_20(p, out);
@@ -8219,7 +8197,7 @@ static bool parse_body_bl1_9_16(parser_t *p, bl1_9_16_t *out);
 static bool (parse_rule_bl1_9_16)(parser_t *p, bl1_9_16_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_9_16(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  93; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_9_16(p, out);
@@ -8253,7 +8231,7 @@ static bool parse_body_bl_21(parser_t *p, bl_21_t *out);
 static bool (parse_rule_bl_21)(parser_t *p, bl_21_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_21(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  94; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_21(p, out);
@@ -8286,7 +8264,7 @@ static bool parse_body_bl_22(parser_t *p, bl_22_t *out);
 static bool (parse_rule_bl_22)(parser_t *p, bl_22_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_22(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  95; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_22(p, out);
@@ -8319,7 +8297,7 @@ static bool parse_body_bl_23(parser_t *p, bl_23_t *out);
 static bool (parse_rule_bl_23)(parser_t *p, bl_23_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_23(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  96; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_23(p, out);
@@ -8352,7 +8330,7 @@ static bool parse_body_bl1_10(parser_t *p, bl1_10_t *out);
 static bool (parse_rule_bl1_10)(parser_t *p, bl1_10_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_10(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  97; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_10(p, out);
@@ -8386,7 +8364,7 @@ static bool parse_body_bl_24(parser_t *p, bl_24_t *out);
 static bool (parse_rule_bl_24)(parser_t *p, bl_24_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_24(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  98; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_24(p, out);
@@ -8419,7 +8397,7 @@ static bool parse_body_bl_25(parser_t *p, bl_25_t *out);
 static bool (parse_rule_bl_25)(parser_t *p, bl_25_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_25(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  99; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_25(p, out);
@@ -8452,7 +8430,7 @@ static bool parse_body_bl1_11(parser_t *p, bl1_11_t *out);
 static bool (parse_rule_bl1_11)(parser_t *p, bl1_11_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_11(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  100; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_11(p, out);
@@ -8486,7 +8464,7 @@ static bool parse_body_bl_26(parser_t *p, bl_26_t *out);
 static bool (parse_rule_bl_26)(parser_t *p, bl_26_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_26(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  101; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_26(p, out);
@@ -8519,7 +8497,7 @@ static bool parse_body_bl_27(parser_t *p, bl_27_t *out);
 static bool (parse_rule_bl_27)(parser_t *p, bl_27_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_27(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  102; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_27(p, out);
@@ -8552,7 +8530,7 @@ static bool parse_body_bl_28(parser_t *p, bl_28_t *out);
 static bool (parse_rule_bl_28)(parser_t *p, bl_28_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_28(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  103; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_28(p, out);
@@ -8585,7 +8563,7 @@ static bool parse_body_bl1_12(parser_t *p, bl1_12_t *out);
 static bool (parse_rule_bl1_12)(parser_t *p, bl1_12_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_12(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  104; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_12(p, out);
@@ -8619,7 +8597,7 @@ static bool parse_body_bl_29(parser_t *p, bl_29_t *out);
 static bool (parse_rule_bl_29)(parser_t *p, bl_29_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_29(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  105; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_29(p, out);
@@ -8652,7 +8630,7 @@ static bool parse_body_bl_30(parser_t *p, bl_30_t *out);
 static bool (parse_rule_bl_30)(parser_t *p, bl_30_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_30(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  106; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_30(p, out);
@@ -8685,7 +8663,7 @@ static bool parse_body_bl1_13(parser_t *p, bl1_13_t *out);
 static bool (parse_rule_bl1_13)(parser_t *p, bl1_13_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl1_13(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  107; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl1_13(p, out);
@@ -8719,7 +8697,7 @@ static bool parse_body_bl_31(parser_t *p, bl_31_t *out);
 static bool (parse_rule_bl_31)(parser_t *p, bl_31_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_31(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  108; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_31(p, out);
@@ -8752,7 +8730,7 @@ static bool parse_body_bl_32(parser_t *p, bl_32_t *out);
 static bool (parse_rule_bl_32)(parser_t *p, bl_32_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_32(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  109; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_32(p, out);
@@ -8785,7 +8763,7 @@ static bool parse_body_bl_33(parser_t *p, bl_33_t *out);
 static bool (parse_rule_bl_33)(parser_t *p, bl_33_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_33(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  110; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_33(p, out);
@@ -8818,7 +8796,7 @@ static bool parse_body_bl_34(parser_t *p, bl_34_t *out);
 static bool (parse_rule_bl_34)(parser_t *p, bl_34_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_34(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  111; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_34(p, out);
@@ -8851,7 +8829,7 @@ static bool parse_body_bl_35(parser_t *p, bl_35_t *out);
 static bool (parse_rule_bl_35)(parser_t *p, bl_35_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_35(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  112; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_35(p, out);
@@ -8884,7 +8862,7 @@ static bool parse_body_bl_36(parser_t *p, bl_36_t *out);
 static bool (parse_rule_bl_36)(parser_t *p, bl_36_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_36(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  113; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_36(p, out);
@@ -8917,7 +8895,7 @@ static bool parse_body_bl_37(parser_t *p, bl_37_t *out);
 static bool (parse_rule_bl_37)(parser_t *p, bl_37_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_37(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  114; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_37(p, out);
@@ -8950,7 +8928,7 @@ static bool parse_body_bl_38(parser_t *p, bl_38_t *out);
 static bool (parse_rule_bl_38)(parser_t *p, bl_38_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_38(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  115; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_38(p, out);
@@ -8983,7 +8961,7 @@ static bool parse_body_bl_39(parser_t *p, bl_39_t *out);
 static bool (parse_rule_bl_39)(parser_t *p, bl_39_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_39(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  116; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_39(p, out);
@@ -9016,7 +8994,7 @@ static bool parse_body_bl_40(parser_t *p, bl_40_t *out);
 static bool (parse_rule_bl_40)(parser_t *p, bl_40_t *out) {
     bool ok_;
     if (p->quiet) return parse_body_bl_40(p, out);
-    if (p->depth >= HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
+    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) { p->cut = 1; fail (p, "shallower nesting", 0, p->text + p->pos, p->pos < p->len ? 1 : 0); return false; }
     if (!p->quiet && p->depth < 24) { p->stk[p->depth] =  117; p->stkpos[p->depth] = p->pos; }
     p->depth++;
     ok_ = parse_body_bl_40(p, out);
@@ -9356,7 +9334,6 @@ static bool parse_text_n_u(hbnf_ctx *x, const char *text, size_t len, struct lis
     p.x->arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */
     memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */
     p.quiet = 1;   /* the first pass records no failures; one that fails is read again */
-    p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;
 start_:
     if (!parse_rule_lisp(&p, out)) goto fail_;
     if (p.x->rw.rr) goto fail_;   /* a rewrite stopped the read short */
@@ -9371,7 +9348,6 @@ fail_:
         memset(out, 0, sizeof *out);
         p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };
         p.quiet = q_;
-        p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;
         goto start_;
     }
     if (p.quiet) {

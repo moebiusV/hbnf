@@ -51,10 +51,10 @@ The writer round-trips every good case (`tests/writer.sh`).
 rather than quoted text in `value`, because a quoted literal leaves no field in the tree and the three
 would look alike: the tree of a `value` has the field of the one that was read set, and the others nil.
 
-The C parser stops at `HBNF_MAX_DEPTH` rules nested at once (4096 by default, about 1,365 levels of
-JSON; override with `-DHBNF_MAX_DEPTH=n`) and reports "shallower nesting" as an error.  Without the limit
-a document of 50,000 `[` ran the stack out and the parser died of a segmentation fault, which a program
-reading JSON off a network cannot afford.
+The C parser recurses and has no depth limit by default: on an 8 MiB stack about 40,000 nested `[`
+parse, and deeper input overflows it.  A program that reads JSON off a network builds the parser with
+`-DHBNF_MAX_DEPTH=n` (rules open at once, three per level of JSON), and deeper input is then refused
+with "shallower nesting".
 
 Not done: decoding `\uXXXX` (and surrogate pairs) into code points is not built; the parser reads a `\u` followed by four hex digits as
 the text it is, which is all RFC 8259's grammar asks.

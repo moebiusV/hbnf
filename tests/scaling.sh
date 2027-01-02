@@ -119,5 +119,20 @@ if build "$W/exp.hbnf" doc; then
 else
 	fail=1
 fi
+# Depth: no limit by default (10,000 nested arrays parse on the usual 8 MiB stack), and -DHBNF_MAX_DEPTH=n refuses with a message.
+# The first pass counts too, so a text the limit refuses is refused however it is read.
+if build corpus/json/json.hbnf json; then
+	{ rep '[' 10000; rep ']' 10000; } > "$W/deep"
+	got=$("$W/p" "$W/deep")
+	case $got in "OK "*) n=$((n + 1)) ;; *) echo "scaling: FAIL (10,000 deep: ${got:-crashed})"; fail=1 ;; esac
+	cc -O1 -std=gnu99 -D_XOPEN_SOURCE=700 -DHBNF_MAX_DEPTH=512 -I runtime "$W/p.c" -o "$W/pd" $HBNF_RT || fail=1
+	got=$("$W/pd" "$W/deep")
+	case $got in "REJECT "*) n=$((n + 1)) ;; *) echo "scaling: FAIL (HBNF_MAX_DEPTH=512: wanted REJECT, got ${got:-crashed})"; fail=1 ;; esac
+	{ rep '[' 100; rep ']' 100; } > "$W/deep"
+	got=$("$W/pd" "$W/deep")
+	case $got in "OK "*) n=$((n + 1)) ;; *) echo "scaling: FAIL (HBNF_MAX_DEPTH=512 refuses 100 deep)"; fail=1 ;; esac
+else
+	fail=1
+fi
 [ $fail = 0 ] && echo "scaling: ok ($n shapes)"
 exit $fail

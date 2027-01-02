@@ -12212,14 +12212,14 @@ package body HBNF_C is
                then
                   Append (Res, "static bool parse_body_" & C_Name (NM)
                     & "(parser_t *p, " & Out_Type (I) & ");" & LF
-                    & "#define parse_rule_" & C_Name (NM) & "(p_, o_) ((p_)->quiet ? parse_body_"
+                    & "#define parse_rule_" & C_Name (NM) & "(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? parse_body_"
                     & C_Name (NM) & "((p_), (o_)) : (parse_rule_" & C_Name (NM) & ")((p_), (o_)))" & LF);
                else
                   --  The first pass goes straight to the body here too, with the contexts put back when it
                   --  fails (the wrapper's other work, the path of rules and the depth, is for the second pass).
                   Append (Res, "static bool parse_body_" & C_Name (NM)
                     & "(parser_t *p, " & Out_Type (I) & ");" & LF
-                    & "#define parse_rule_" & C_Name (NM) & "(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark((p_)->x); "
+                    & "#define parse_rule_" & C_Name (NM) & "(p_, o_) ((p_)->quiet && !HBNF_MAX_DEPTH ? ({ hbnf_mark_t cxm_ = hbnf_mark((p_)->x); "
                     & "bool cxok_ = parse_body_" & C_Name (NM) & "((p_), (o_)); if (!cxok_) hbnf_reset ((p_)->x, &cxm_); cxok_; }) : (parse_rule_"
                     & C_Name (NM) & ")((p_), (o_)))" & LF);
                end if;
@@ -12343,7 +12343,7 @@ package body HBNF_C is
       declare
          --  The rules a cycle of references goes back to (the target of a back edge of a
          --  depth-first walk): every cycle has one.  Only they can recurse without end, so
-         --  only their bodies ask whether the stack is nearly used up.
+         --  only their bodies count against the step limit.
          Color : array (1 .. N) of Natural := [others => 0];
 
          procedure Visit (I : Positive);
@@ -12576,7 +12576,7 @@ package body HBNF_C is
                        & (if Is_Char_Rule (Rules, NM) or else R.Jet_Code /= Null_Unbounded_String
                           then "    if (p->quiet) return parse_body_" & C_Name (NM) & "(p, out);" & LF
                           else "")
-                       & "    if (p->depth >= HBNF_MAX_DEPTH) {"
+                       & "    if (HBNF_MAX_DEPTH != 0 && p->depth + 1 > (unsigned)HBNF_MAX_DEPTH) {"
                        & " p->cut = 1;"
                        & " fail (p, ""shallower nesting"", 0,"
                        & " p->text + p->pos, p->pos < p->len ? 1 : 0);"
@@ -12585,7 +12585,7 @@ package body HBNF_C is
                        & Natural'Image (I) & "; p->stkpos[p->depth] = p->pos; }"
                        & LF
                        & "    p->depth++;" & LF
-                       & "    ok_ = " & (if Valued then "parse_loud_" else "parse_body_")
+                       & "    ok_ = " & (if Valued then "p->quiet ? parse_body_" & C_Name (NM) & "(p, out) : parse_loud_" else "parse_body_")
                        & C_Name (NM) & "(p, out);" & LF
                        & "    p->depth--;" & LF
                        & (if Wrap_Ctx
@@ -12610,10 +12610,8 @@ package body HBNF_C is
                        & "(parser_t *p, " & Out_Type (I) & ") {" & LF
                        & (if Valued then "    (void)out;" & LF else "")
                        & (if Cycle_Target (I)
-                          then (if Valued then "    HBNF_STACK_GUARD(p);" & LF
-                                else "    if (p->quiet) HBNF_STACK_GUARD(p);" & LF)
-                               --  in the body: the first pass calls it without the wrapper
-                               & "    if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) {"
+                          then --  in the body: the first pass calls it without the wrapper
+                               "    if (HBNF_MAX_STEPS != 0 && ++p->steps > hbnf_step_budget(p->len)) {"
                                & " fail(p, ""a parse within the step limit"", 0, p->text + p->pos, p->pos < p->len ? 1 : 0);"
                                & " return false; }" & LF
                           else ""));
@@ -12882,7 +12880,6 @@ package body HBNF_C is
            & "    memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */" & LF
            & "    p.quiet = 1;   /* the first pass records no failures; one that fails is read again */" & LF
            & Pass_Start (To_String (Rules (1).Name), "    ")
-           & "    p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;" & LF
            & "start_:");
          Append (Res, LF);
          Append (Res, "    if (!parse_rule_" & C_Name (To_String (Rules (1).Name))
@@ -12950,7 +12947,6 @@ package body HBNF_C is
               & "        memset(out, 0, sizeof *out);" & LF
               & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };" & LF
               & "        p.quiet = q_;" & LF
-              & "        p.stack_lim = (const char *)__builtin_frame_address(0) - (size_t)HBNF_MAX_DEPTH * 256;" & LF
               & "        goto start_;" & LF
               & "    }" & LF
               & "    if (p.quiet) {" & LF

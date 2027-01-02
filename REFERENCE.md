@@ -79,6 +79,10 @@ When memory runs out while parsing, the parse returns false with the message `ou
 A grammar with rewrites or `statements`, and the grammar's own code that calls `hbnf_oom ()` or `hbnf_new`, still stop the
 program (`ROADMAP.md` §3.6).
 
+The C parser recurses as deep as the text nests and sets no limit by default, so input nested deeply enough overflows the stack.
+Build with `-DHBNF_MAX_DEPTH=n` (rules open at once) to refuse such input with "shallower nesting", as a program that reads
+untrusted input should.
+
 These are the parser's own (`static`) unless the grammar has a `prefix` or hbnf was given `--header=FILE`, which writes the
 types of the tree and the prototypes of the entry points for a program to include; the C still goes to standard output.  A
 local header the grammar includes must be on that program's include path.  `tests/api.sh`

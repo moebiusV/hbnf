@@ -192,6 +192,7 @@ Numbers like `§26/50` preserve historical section IDs cited in code comments an
 - [x] **The chunk mapper knew only `MAP_ANONYMOUS`, on Linux:** `MAP_ANON` is used where that is what the headers show (BSD, macOS), and `malloc` where neither is.  Fixed 2027-01-01; not run on a BSD or macOS host.
 - [ ] **The recursion guard does arithmetic on `__builtin_frame_address`,** which is undefined behaviour.
 - [ ] **`parse_text` leaks the text a rewrite made:** a grammar with `=>` or `=>>` drops the buffer of the last rewrite at the next parse without freeing it.  `parse_ctx_text` and `parse_ctx_free` give them back; the old entry points cannot free them safely, since a caller may hand that text back to be read (found 2027-01-02, LeakSanitizer).
+- [ ] **C overflows the stack on deep enough input** (JSON, 8 MiB stack, x86_64 gcc -O2: about 40,000 nested `[`, measured 2027-01-02).  The depth limit and the stack-pointer guard that refused such input are gone (`HBNF_MAX_DEPTH` is 0 unless set, `tests/scaling.sh`): a program that reads untrusted input sets it.  Left: the recursion that remains is mutual recursion, which the tail-loop rewrite does not touch.
 - [ ] **Rust, Zig and Ada overflow the stack on deep valid input** (10,000 nested `[` in JSON).  Recorded 2027-01-01 (Grok); the repair is Track B step 1.
 
 ### 3.6 Found in use (2027-01-01, seatuya's parsers, ahead of a server)

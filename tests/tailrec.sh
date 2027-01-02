@@ -2,13 +2,15 @@
 # Right (tail) recursion read as a loop (Right_Recursion_To_Loops in hbnf_grammar.adb) and the greedy check's reading of the exception `A - B`.
 # For each form: the lint line says which form read the rule; the generated C has no call of the rule to itself (and with --no-tail-loop it has);
 # the loop's parser and the recursion's parser say the same OK or FAIL to thousands of inputs (a differential test); and a run of 100000 steps,
-# which the recursion's parser (a stack level for each step, 4096 at most) cannot take, the loop's does.  The shapes that must stay recursive stay.
+# which the recursion's parser (a stack level for each step, built
+# with a limit of 4096) cannot take, the loop's does.  The shapes that must stay recursive stay.
 #   HBNF=/path/to/hbnf sh tests/tailrec.sh      (default ./hbnf)
 set -u
 cd "$(dirname "$0")/.."
 . tests/rt.sh
 export HBNF_TEMPLATES="${HBNF_TEMPLATES:-$(pwd)/templates}"
 CLI=${HBNF:-./hbnf}
+DEPTH=
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 rc=0
@@ -32,7 +34,7 @@ int main(void) {
     return 0;
 }
 EOC
-	gcc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function -Itests/bsdinc "$W/$o.m.c" -o "$W/$o"
+	gcc $HBNF_RT -std=gnu11 -D_GNU_SOURCE -O1 -Wall -Werror -Wno-unused-function $DEPTH -Itests/bsdinc "$W/$o.m.c" -o "$W/$o"
 }
 
 randoms() { # $1 = alphabet, $2 = how many: random strings of 0 to 14 of those characters
@@ -43,7 +45,9 @@ randoms() { # $1 = alphabet, $2 = how many: random strings of 0 to 14 of those c
 form() {
 	name=$1; fm=$2; rule=$3; alpha=$4; unit=$5; tail=$6
 	build "$W/g.hbnf" "$name-loop" --lint || { fail "$name: does not generate"; return; }
-	build "$W/g.hbnf" "$name-rec" --no-tail-loop || { fail "$name: does not generate with --no-tail-loop"; return; }
+	DEPTH=-DHBNF_MAX_DEPTH=4096
+	build "$W/g.hbnf" "$name-rec" --no-tail-loop || { fail "$name: does not generate with --no-tail-loop"; DEPTH=; return; }
+	DEPTH=
 	if grep -q "right recursive: read as a loop (form F$fm;" "$W/$name-loop.err"; then pass "$name: read as form F$fm"; else fail "$name: not read as form F$fm" "$(head -2 "$W/$name-loop.err")"; fi
 	if grep -q "right recursive" "$W/$name-rec.err"; then fail "$name: --no-tail-loop still rewrites"; else pass "$name: --no-tail-loop does not rewrite"; fi
 	a=$(grep -c "parse_rule_$rule(p, &" "$W/$name-loop.c"); b=$(grep -c "parse_rule_$rule(p, &" "$W/$name-rec.c")
