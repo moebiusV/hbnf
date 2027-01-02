@@ -9219,107 +9219,107 @@ static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) 
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
 static bool where_1 (parser_t *p, const char *text, size_t len, litsym_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_litsym(text, len); 
 }
 static bool where_2 (parser_t *p, const char *text, size_t len, qconst_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say("quote-of-constant", "a self-evaluating datum does not need a quote", text); 
 }
 static bool where_3 (parser_t *p, const char *text, size_t len, qconst2_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say("quote-of-constant", "a self-evaluating datum does not need a quote", text); 
 }
 static bool where_4 (parser_t *p, const char *text, size_t len, eqnil_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return !lint_oldlisp() && lint_say("eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); 
 }
 static bool where_5 (parser_t *p, const char *text, size_t len, eqnil2_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return !lint_oldlisp() && lint_say("eq-nil", "a comparison with the empty list asks whether the value is empty; `null?` says so", text); 
 }
 static bool where_6 (parser_t *p, const char *text, size_t len, eqnil3_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_oldlisp() && lint_say("eq-nil", "a comparison with nil asks whether the value is empty; `null` says so", text); 
 }
 static bool where_7 (parser_t *p, const char *text, size_t len, eqnil4_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_oldlisp() && lint_say("eq-nil", "a comparison with nil asks whether the value is empty; `null` says so", text); 
 }
 static bool where_8 (parser_t *p, const char *text, size_t len, applylist_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say("apply-of-list", "`apply` of a `list` is a call; write the arguments where they are read", text); 
 }
 static bool where_9 (parser_t *p, const char *text, size_t len, applyempty_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say("apply-of-list", "`apply` with an empty list is a call with no arguments", text); 
 }
 static bool where_10 (parser_t *p, const char *text, size_t len, negif_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say_neg(text); 
 }
 static bool where_11 (parser_t *p, const char *text, size_t len, nobody_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_note("when-without-body", "`when` form has no body", text); 
 }
 static bool where_12 (parser_t *p, const char *text, size_t len, nobody2_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_note("unless-without-body", "`unless` form has no body", text); 
 }
 static bool where_13 (parser_t *p, const char *text, size_t len, ifnoelse_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say_head("if-without-else", "`if` has no else branch; `when` says it once", text); 
 }
 static bool where_14 (parser_t *p, const char *text, size_t len, cstr_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_note("case-literal-datum", "`case` compares its datum with `eqv?`, which cannot decide a string; use `cond` with `string=?`", text); 
 }
 static bool where_15 (parser_t *p, const char *text, size_t len, cvec_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_note("case-literal-datum", "`case` compares its datum with `eqv?`, which cannot decide a vector; use `cond` with `string=?`", text); 
 }
 static bool where_16 (parser_t *p, const char *text, size_t len, badelse_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_note("cond-else-not-last", "a clause that always matches makes every clause after it unreachable", text); 
 }
 static bool where_17 (parser_t *p, const char *text, size_t len, bindlist_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return su_dups(text, len); 
 }
 static __attribute__((unused)) void exitc_18 (parser_t *p, const char *text, size_t len, letrecform_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  su_unused("unused-binding", text, len); 
 }
 static __attribute__((unused)) void exitc_19 (parser_t *p, const char *text, size_t len, letform_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  su_unused("unused-binding", text, len); 
 }
 static __attribute__((unused)) void exitc_20 (parser_t *p, const char *text, size_t len, letsform_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  su_unused("unused-binding", text, len); 
 }
 static bool where_21 (parser_t *p, const char *text, size_t len, sbindlist_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return su_dups(text, len); 
 }
 static __attribute__((unused)) void exitc_22 (parser_t *p, const char *text, size_t len, defform_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  su_unused("unused-argument", text, len); 
 }
 static __attribute__((unused)) void exitc_23 (parser_t *p, const char *text, size_t len, defunform_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  su_unused("unused-argument", text, len); 
 }
 static bool where_24 (parser_t *p, const char *text, size_t len, ucon_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_note("quasiquote-unquote-constant", "a constant is unquoted inside a quasiquote, where quoting it would do", text); 
 }
 static bool where_25 (parser_t *p, const char *text, size_t len, ucon2_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_note("quasiquote-unquote-constant", "a constant is unquoted inside a quasiquote, where quoting it would do", text); 
 }
 static bool where_26 (parser_t *p, const char *text, size_t len, echar_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_elisp(); 
 }
 /* ---- rewrites: `=> template` replaces the text a match stands for (CONTEXTS.md section 30) ----

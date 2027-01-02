@@ -16,9 +16,9 @@ static char *mk_cut(const char *s, size_t n, int ident) {
     if (ident) for (p = r; *p; p++) if (*p == '-') *p = '_';
     return r;
 }
-static char *stem(const char *s, size_t n) { return mk_cut(s, n, 0); }
-static char *ident(const char *s, size_t n) { return mk_cut(s, n, 1); }
-static char *unq(const char *s, size_t n) {
+static char *stem(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return mk_cut(s, n, 0); }
+static char *ident(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return mk_cut(s, n, 1); }
+static char *unq(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)hbnf_new(n - 1, 1);
     memcpy(r, s + 1, n - 2);
     r[n - 2] = 0;

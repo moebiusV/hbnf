@@ -9174,167 +9174,167 @@ static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) 
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
 static void bindc_1 (parser_t *p, const char *text, size_t len, topform_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_top(text, len); 
 }
 static void bindc_2 (parser_t *p, const char *text, size_t len, datum_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_datum(text, len); 
 }
 static void bindc_3 (parser_t *p, const char *text, size_t len, usesym_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_use(text, len); 
 }
 static void bindc_4 (parser_t *p, const char *text, size_t len, binder_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_binder(text, len); 
 }
 static void bindc_5 (parser_t *p, const char *text, size_t len, part_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_part(text, len); 
 }
 static void bindc_6 (parser_t *p, const char *text, size_t len, sformal_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_fmark(text, len); 
 }
 static void bindc_7 (parser_t *p, const char *text, size_t len, sformal_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_fparam(text, len); 
 }
 static void bindc_8 (parser_t *p, const char *text, size_t len, sig_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_sig(text, len); 
 }
 static void bindc_9 (parser_t *p, const char *text, size_t len, sigb_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_sig(text, len); 
 }
 static void bindc_10 (parser_t *p, const char *text, size_t len, dstr_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_doc(text, len); 
 }
 static void bindc_11 (parser_t *p, const char *text, size_t len, val_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_val(text, len); 
 }
 static void bindc_12 (parser_t *p, const char *text, size_t len, dfun_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(0, text, len); 
 }
 static void bindc_13 (parser_t *p, const char *text, size_t len, dfun0_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(0, text, len); 
 }
 static void bindc_14 (parser_t *p, const char *text, size_t len, dmacro_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(1, text, len); 
 }
 static void bindc_15 (parser_t *p, const char *text, size_t len, dmacro0_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(1, text, len); 
 }
 static void bindc_16 (parser_t *p, const char *text, size_t len, dmacrol_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(1, text, len); 
 }
 static void bindc_17 (parser_t *p, const char *text, size_t len, dmethod_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(2, text, len); 
 }
 static void bindc_18 (parser_t *p, const char *text, size_t len, dmethod0_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(2, text, len); 
 }
 static void bindc_19 (parser_t *p, const char *text, size_t len, ddefl_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(0, text, len); 
 }
 static void bindc_20 (parser_t *p, const char *text, size_t len, ddefv_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(3, text, len); 
 }
 static void bindc_21 (parser_t *p, const char *text, size_t len, dsyntax_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(1, text, len); 
 }
 static void bindc_22 (parser_t *p, const char *text, size_t len, dalias_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(10, text, len); 
 }
 static void bindc_23 (parser_t *p, const char *text, size_t len, dconst_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(4, text, len); 
 }
 static void bindc_24 (parser_t *p, const char *text, size_t len, dvar_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(3, text, len); 
 }
 static void bindc_25 (parser_t *p, const char *text, size_t len, dclass_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(5, text, len); 
 }
 static void bindc_26 (parser_t *p, const char *text, size_t len, dstruct_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(6, text, len); 
 }
 static void bindc_27 (parser_t *p, const char *text, size_t len, dtype_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(7, text, len); 
 }
 static void bindc_28 (parser_t *p, const char *text, size_t len, dpackage_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(8, text, len); 
 }
 static void bindc_29 (parser_t *p, const char *text, size_t len, dmodule_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_def(9, text, len); ix_lib(text, len); 
 }
 static void bindc_30 (parser_t *p, const char *text, size_t len, lpart_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_part(text, len); 
 }
 static void bindc_31 (parser_t *p, const char *text, size_t len, libname_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_libname(text, len); 
 }
 static void bindc_32 (parser_t *p, const char *text, size_t len, deflib_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_lib(text, len); 
 }
 static void bindc_33 (parser_t *p, const char *text, size_t len, ispec1_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_import(text, len); 
 }
 static void bindc_34 (parser_t *p, const char *text, size_t len, ispec2_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  hk_import(text, len); 
 }
 static void bindc_35 (parser_t *p, const char *text, size_t len, ex_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_export(text, len); 
 }
 static void bindc_36 (parser_t *p, const char *text, size_t len, fpart_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_part(text, len); 
 }
 static void bindc_37 (parser_t *p, const char *text, size_t len, featform_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_feature(text, len); 
 }
 static void bindc_38 (parser_t *p, const char *text, size_t len, pkgname_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_part(text, len); 
 }
 static void bindc_39 (parser_t *p, const char *text, size_t len, pkgform_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_package(text, len); 
 }
 static void bindc_40 (parser_t *p, const char *text, size_t len, qname_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  ix_quoted(text, len); 
 }
 static bool where_41 (parser_t *p, const char *text, size_t len, echar_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_elisp(); 
 }
 static bool parse_body_lisp(parser_t *p, struct lisp_list *out);

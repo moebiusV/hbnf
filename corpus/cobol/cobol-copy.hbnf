@@ -153,12 +153,12 @@ static char *cob_replace(const char *t, size_t tn, const char *pairs, size_t pn)
     return r;
 }
 /* COPY name. : the library text */
-static char *copy_file(const char *s, size_t n) {
+static char *copy_file(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *t = cob_find_copy(s, n);
     return t ? t : cob_dup(" ", 1);
 }
 /* COPY name REPLACING pairs. */
-static char *copy_text(const char *s, size_t n, const char *r, size_t rn) {
+static char *copy_text(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *r, size_t rn) { (void)hbnf_x;
     char *t = cob_find_copy(s, n), *o;
     if (!t) return cob_dup(" ", 1);
     o = cob_replace(t, strlen(t), r, rn);
@@ -166,7 +166,7 @@ static char *copy_text(const char *s, size_t n, const char *r, size_t rn) {
     return o;
 }
 /* REPLACE pairs. rest : the rest of the text, up to the next REPLACE, made with the pairs */
-static char *replace_text(const char *r, size_t rn, const char *t, size_t tn) {
+static char *replace_text(hbnf_ctx *hbnf_x, const char *r, size_t rn, const char *t, size_t tn) { (void)hbnf_x;
     return cob_replace(t, tn, r, rn);
 }
 }

@@ -10,7 +10,7 @@ whitespace none
 {
 #include <stdlib.h>
 #include <string.h>
-static char *lower(const char *s, size_t n) {
+static char *lower(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)malloc(n + 1);
     size_t i;
     for (i = 0; i < n; i++) r[i] = (s[i] >= 'A' && s[i] <= 'Z') ? (char)(s[i] + 32) : s[i];

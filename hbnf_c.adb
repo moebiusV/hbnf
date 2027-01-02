@@ -965,13 +965,13 @@ package body HBNF_C is
                         Append (R, "static bool exitw_" & N & " (parser_t *p, "
                           & "const char *text, size_t len, " & T & " *n) {"
                           & ASCII.LF
-                          & "    (void)p; (void)text; (void)len; (void)n;"
+                          & "    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;"
                           & ASCII.LF);
                      else
                         Append (R, "static __attribute__((unused)) void exitc_" & N & " (parser_t *p, "
                           & "const char *text, size_t len, " & T & " *n) {"
                           & ASCII.LF
-                          & "    (void)p; (void)text; (void)len; (void)n;"
+                          & "    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;"
                           & ASCII.LF);
                      end if;
                   else
@@ -980,13 +980,13 @@ package body HBNF_C is
                         Append (R, "static bool where_" & N & " (parser_t *p, "
                           & "const char *text, size_t len, " & T & " *n) {"
                           & ASCII.LF
-                          & "    (void)p; (void)text; (void)len; (void)n;"
+                          & "    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;"
                           & ASCII.LF);
                      else
                         Append (R, "static void bindc_" & N & " (parser_t *p, "
                           & "const char *text, size_t len, " & T & " *n) {"
                           & ASCII.LF
-                          & "    (void)p; (void)text; (void)len; (void)n;"
+                          & "    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;"
                           & ASCII.LF);
                      end if;
                   end if;
@@ -6951,7 +6951,7 @@ package body HBNF_C is
                            end if;
                         end loop;
                         Append (R, Ind & "{ " & To_String (Made) & "hbnf_tpl_base = " & Sb & ".n; hbnf_tpl_text = p->text; char *r_ = "
-                          & W & " (" & To_String (Args)
+                          & W & " (p->x, " & To_String (Args)
                           & "); if (r_) { hbnf_sb_add (&" & Sb & ", r_, strlen (r_)); free (r_); }" & To_String (Unmake) & " }" & LF);
                      end;
                end case;

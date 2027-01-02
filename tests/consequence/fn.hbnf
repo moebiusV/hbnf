@@ -6,7 +6,7 @@ whitespace none
 {
 #include <stdlib.h>
 #include <stddef.h>
-static char *upper(const char *s, size_t n) {
+static char *upper(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)malloc(n + 1);
     size_t i;
     for (i = 0; i < n; i++) r[i] = (s[i] >= 'a' && s[i] <= 'z') ? (char)(s[i] - 32) : s[i];

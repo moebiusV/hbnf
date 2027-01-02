@@ -1719,51 +1719,51 @@ static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) 
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
 static void bindc_1 (parser_t *p, const char *text, size_t len, v_version_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_num(NT_VERSION, text, len); 
 }
 static void bindc_2 (parser_t *p, const char *text, size_t len, v_program_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_str(ST_PROGRAM, text, len); 
 }
 static void bindc_3 (parser_t *p, const char *text, size_t len, v_mtime_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_num(NT_MTIME, text, len); 
 }
 static void bindc_4 (parser_t *p, const char *text, size_t len, v_size_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_num(NT_SIZE, text, len); 
 }
 static void bindc_5 (parser_t *p, const char *text, size_t len, v_root_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_str(ST_ROOT, text, len); 
 }
 static void bindc_6 (parser_t *p, const char *text, size_t len, v_offset_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_num(NT_OFFSET, text, len); 
 }
 static void bindc_7 (parser_t *p, const char *text, size_t len, v_length_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_num(NT_LENGTH, text, len); 
 }
 static void bindc_8 (parser_t *p, const char *text, size_t len, v_line_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_num(NT_LINE, text, len); 
 }
 static void bindc_9 (parser_t *p, const char *text, size_t len, v_file_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_str(ST_FILE, text, len); 
 }
 static void bindc_10 (parser_t *p, const char *text, size_t len, v_name_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_str(ST_NAME, text, len); 
 }
 static void bindc_11 (parser_t *p, const char *text, size_t len, v_kind_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_num(NT_KIND, text, len); 
 }
 static void bindc_12 (parser_t *p, const char *text, size_t len, v_number_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  std_num(NT_FILE, text, len); 
 }
 static bool parse_body_meta(parser_t *p, struct meta_list *out);

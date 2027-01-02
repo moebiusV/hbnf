@@ -2301,15 +2301,15 @@ static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) 
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
 static void bindc_1 (parser_t *p, const char *text, size_t len, entry_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cfg_entry(p->text, text, len); 
 }
 static void bindc_2 (parser_t *p, const char *text, size_t len, entry_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cfg_ignored(p->text, text, len); 
 }
 static void bindc_3 (parser_t *p, const char *text, size_t len, entry_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cfg_unknown(p->text, text, len); 
 }
 static bool parse_body_config(parser_t *p, config_t *out);

@@ -1668,31 +1668,31 @@ static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) 
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
 static void bindc_1 (parser_t *p, const char *text, size_t len, cmd_word_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  optarg_command(text, len); 
 }
 static void bindc_2 (parser_t *p, const char *text, size_t len, short_one_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  optarg_flag(text, len); 
 }
 static void bindc_3 (parser_t *p, const char *text, size_t len, short_val_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  optarg_valued(text, len); 
 }
 static void bindc_4 (parser_t *p, const char *text, size_t len, raw_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  optarg_operand(text, len); 
 }
 static void bindc_5 (parser_t *p, const char *text, size_t len, operand_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  optarg_operand(text, len); 
 }
 static void bindc_6 (parser_t *p, const char *text, size_t len, long_1_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  optarg_flag(text, len); 
 }
 static void bindc_7 (parser_t *p, const char *text, size_t len, long_1_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  optarg_valued(text, len); 
 }
 static bool parse_body_cmdline(parser_t *p, cmdline_t *out);

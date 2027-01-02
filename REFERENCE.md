@@ -376,7 +376,9 @@ and Ada all do this.  Each rewrite copies the text of its tags, so the
 text of a deeply nested one is copied once for each level above it.
 
 A block of code at the top of the grammar holds the template's functions.  Each takes a pointer and a length for each tag and
-returns memory from `malloc`: `char *f(const char *s, size_t n)`.
+returns memory from `malloc`: `char *f(const char *s, size_t n)`.  In C the parser's context comes first,
+`char *f(hbnf_ctx *hbnf_x, const char *s, size_t n)`; `hbnf_ctx` is declared above the code block, and inside `%where`, `%bind`
+and `%action` code it is in scope as `hbnf_x`.
 
 #### Block templates
 

@@ -2984,47 +2984,47 @@ static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) 
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
 static bool where_1 (parser_t *p, const char *text, size_t len, plain_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_plain(text, len); 
 }
 static bool where_2 (parser_t *p, const char *text, size_t len, proc_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_proc(text, len); 
 }
 static bool where_3 (parser_t *p, const char *text, size_t len, eta_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_not_same(text, len) && lint_say_eta(text); 
 }
 static bool where_4 (parser_t *p, const char *text, size_t len, beta_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say("beta-reduction", "a lambda applied in place is a let", text); 
 }
 static bool where_5 (parser_t *p, const char *text, size_t len, letret_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say_ret(text); 
 }
 static bool where_6 (parser_t *p, const char *text, size_t len, letret2_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say_ret(text); 
 }
 static bool where_7 (parser_t *p, const char *text, size_t len, letret3_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say_ret(text); 
 }
 static bool where_8 (parser_t *p, const char *text, size_t len, letret4_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say_ret(text); 
 }
 static bool where_9 (parser_t *p, const char *text, size_t len, letempty_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say("let-simplification", "a `let` with no bindings is the body; drop the scope", text); 
 }
 static bool where_10 (parser_t *p, const char *text, size_t len, letstar_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_say_head("let-simplification", "a `let*` with one binding binds it once; `let` says so", text); 
 }
 static bool where_11 (parser_t *p, const char *text, size_t len, echar_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return lint_elisp(); 
 }
 /* ---- rewrites: `=> template` replaces the text a match stands for (CONTEXTS.md section 30) ----

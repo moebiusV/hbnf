@@ -42,12 +42,12 @@ static int fmt_need_space(const char *base, const char *cur);
 static int fmt_pgap_differs(const char *s, size_t n);
 static int fmt_cgap_differs(const char *s, size_t n);
 static int fmt_cnogap(const char *base, const char *cur);
-static char *fmt_gap(const char *s, size_t n);
-static char *fmt_open_sq(const char *s, size_t n);
+static char *fmt_gap(hbnf_ctx *hbnf_x, const char *s, size_t n);
+static char *fmt_open_sq(hbnf_ctx *hbnf_x, const char *s, size_t n);
 static int fmt_scan_swclose(const char *s, size_t pos, size_t len);
-static char *fmt_fix_close(const char *s, size_t n);
-static char *fmt_nothing(const char *s, size_t n);
-static char *fmt_one_space(const char *s, size_t n);
+static char *fmt_fix_close(hbnf_ctx *hbnf_x, const char *s, size_t n);
+static char *fmt_nothing(hbnf_ctx *hbnf_x, const char *s, size_t n);
+static char *fmt_one_space(hbnf_ctx *hbnf_x, const char *s, size_t n);
 static int fmt_scan_clause(const char *s, size_t pos, size_t len);
 static int fmt_scan_bcomment(const char *s, size_t pos, size_t len);
 static int fmt_scan_exsym(const char *s, size_t pos, size_t len);
@@ -78,11 +78,11 @@ static void fmt_stray(void);
 static void fmt_reset(const char *text);
 static int fmt_set_option(const char *name, const char *value);
 const fmt_api_t *fmt_api(void);
-static char *fmt_dangle(const char *s, size_t n);
+static char *fmt_dangle(hbnf_ctx *hbnf_x, const char *s, size_t n);
 static int fmt_scan_dgap(const char *s, size_t pos, size_t len);
 static int fmt_scan_lend(const char *s, size_t pos, size_t len);
 static int fmt_verb_differs(const char *base, const char *s, size_t n);
-static char *fmt_verb(const char *s, size_t n);
+static char *fmt_verb(hbnf_ctx *hbnf_x, const char *s, size_t n);
 static const char *hbnf_tpl_text;   /* the runtime: the text being read, while a template is made */
 static int fmt_scan_verb(const char *s, size_t pos, size_t len);
 static size_t hbnf_orig_offset(const char *s);   /* the runtime of the rewrites: where a place stood in the text the user wrote */
@@ -3078,63 +3078,63 @@ static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) 
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
 static void bindc_1 (parser_t *p, const char *text, size_t len, datum_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  if (!hbnf_rr_pending()) fmt_datum(text, len); 
 }
 static bool where_2 (parser_t *p, const char *text, size_t len, gap_bad_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return fmt_gap_differs(p->text, text, len); 
 }
 static bool where_3 (parser_t *p, const char *text, size_t len, nogap_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return fmt_need_space(p->text, text); 
 }
 static void bindc_4 (parser_t *p, const char *text, size_t len, semi_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  if (!hbnf_rr_pending()) fmt_comment(p->text, text); 
 }
 static void bindc_5 (parser_t *p, const char *text, size_t len, stray_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  if (!hbnf_rr_pending()) fmt_stray(); 
 }
 static bool where_6 (parser_t *p, const char *text, size_t len, pgap_bad_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return fmt_pgap_differs(text, len); 
 }
 static bool where_7 (parser_t *p, const char *text, size_t len, cgap2_bad_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return fmt_cgap_differs(text, len); 
 }
 static bool where_8 (parser_t *p, const char *text, size_t len, cgap2_none_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return fmt_cnogap(p->text, text); 
 }
 static bool where_9 (parser_t *p, const char *text, size_t len, verb_bad_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  return fmt_verb_differs(p->text, text, len); 
 }
 static void bindc_10 (parser_t *p, const char *text, size_t len, popen_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  if (!hbnf_rr_pending()) fmt_open(p->text, text, len); 
 }
 static void bindc_11 (parser_t *p, const char *text, size_t len, bopen_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  if (!hbnf_rr_pending()) fmt_open(p->text, text, len); 
 }
 static void bindc_12 (parser_t *p, const char *text, size_t len, ropen_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  if (!hbnf_rr_pending()) fmt_open(p->text, text, len); 
 }
 static void bindc_13 (parser_t *p, const char *text, size_t len, pclose_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  if (!hbnf_rr_pending()) fmt_close(); 
 }
 static void bindc_14 (parser_t *p, const char *text, size_t len, bclose_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  if (!hbnf_rr_pending()) fmt_close(); 
 }
 static void bindc_15 (parser_t *p, const char *text, size_t len, rclose_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  if (!hbnf_rr_pending()) fmt_close(); 
 }
 /* ---- rewrites: `=> template` replaces the text a match stands for (CONTEXTS.md section 30) ----
@@ -4442,7 +4442,7 @@ static inline bool parse_core_gap_bad(parser_t *p, gap_bad_t *out) {
           p->pos = st_; fail(p, "a valid gap-bad", 0, p->text + st_, 0); p->pos = k_; free_gap_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg32_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_gap_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_gap (p->text + cp_G_32, cl_G_32); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
+    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_gap (p->x, p->text + cp_G_32, cl_G_32); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "gap-bad", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_gap_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -4602,7 +4602,7 @@ static inline bool parse_core_dgap(parser_t *p, dgap_t *out) {
     { size_t k_ = p->pos, st_ = es34_1; cp_C_34 = st_;  cl_C_34 = k_ - st_; }
     { size_t k_ = p->pos, st_ = sg34_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_dgap_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_dangle (p->text + cp_C_34, cl_C_34); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
+    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_dangle (p->x, p->text + cp_C_34, cl_C_34); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "dgap", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_dgap_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -4858,7 +4858,7 @@ static inline bool parse_core_clause_swap(parser_t *p, clause_swap_t *out) {
     { size_t k_ = p->pos, st_ = es37_1; cp_O_37 = st_;  cl_O_37 = k_ - st_; }
     { size_t k_ = p->pos, st_ = sg37_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_clause_swap_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_open_sq (p->text + cp_O_37, cl_O_37); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
+    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_open_sq (p->x, p->text + cp_O_37, cl_O_37); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "clause-swap", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_clause_swap_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -5146,7 +5146,7 @@ static inline bool parse_core_pgap_bad(parser_t *p, pgap_bad_t *out) {
           p->pos = st_; fail(p, "a valid pgap-bad", 0, p->text + st_, 0); p->pos = k_; free_pgap_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg45_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_pgap_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_nothing (p->text + cp_G_45, cl_G_45); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
+    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_nothing (p->x, p->text + cp_G_45, cl_G_45); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "pgap-bad", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_pgap_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -5263,7 +5263,7 @@ static inline bool parse_core_cgap1(parser_t *p, cgap1_t *out) {
     { size_t k_ = p->pos, st_ = es47_1; cp_G_47 = st_;  cl_G_47 = k_ - st_; }
     { size_t k_ = p->pos, st_ = sg47_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_cgap1_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_nothing (p->text + cp_G_47, cl_G_47); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
+    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_nothing (p->x, p->text + cp_G_47, cl_G_47); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "cgap1", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_cgap1_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -5662,7 +5662,7 @@ static inline bool parse_core_cgap2_bad(parser_t *p, cgap2_bad_t *out) {
           p->pos = st_; fail(p, "a valid cgap2-bad", 0, p->text + st_, 0); p->pos = k_; free_cgap2_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg52_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_cgap2_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_one_space (p->text + cp_G_52, cl_G_52); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
+    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_one_space (p->x, p->text + cp_G_52, cl_G_52); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "cgap2-bad", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_cgap2_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -5866,7 +5866,7 @@ static inline bool parse_core_verb_bad(parser_t *p, verb_bad_t *out) {
           p->pos = st_; fail(p, "a valid verb-bad", 0, p->text + st_, 0); p->pos = k_; free_verb_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; } }
     { size_t k_ = p->pos, st_ = sg56_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_verb_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_verb (p->text + cp_V_56, cl_V_56); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
+    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_verb (p->x, p->text + cp_V_56, cl_V_56); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "verb-bad", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_verb_bad_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -6418,7 +6418,7 @@ static inline bool parse_core_bclose_fix(parser_t *p, bclose_fix_t *out) {
     { size_t k_ = p->pos, st_ = es65_1; cp_C_65 = st_;  cl_C_65 = k_ - st_; }
     { size_t k_ = p->pos, st_ = sg65_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_bclose_fix_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_fix_close (p->text + cp_C_65, cl_C_65); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
+    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_fix_close (p->x, p->text + cp_C_65, cl_C_65); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "bclose-fix", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_bclose_fix_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -6462,7 +6462,7 @@ static inline bool parse_core_pclose_fix(parser_t *p, pclose_fix_t *out) {
     { size_t k_ = p->pos, st_ = es66_1; cp_C_66 = st_;  cl_C_66 = k_ - st_; }
     { size_t k_ = p->pos, st_ = sg66_; hbnf_sb sb_ = { 0, 0, 0 };
       if ((HBNF_MAX_REREAD && hbnf_rr_n + 1u > HBNF_MAX_REREAD) || (HBNF_MAX_REWORK && hbnf_rr_work + 1u > HBNF_MAX_REWORK)) { fail(p, "a rewrite that ends", 0, p->text + st_, 0); free_pclose_fix_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
-    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_fix_close (p->text + cp_C_66, cl_C_66); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
+    { hbnf_tpl_base = sb_.n; hbnf_tpl_text = p->text; char *r_ = fmt_fix_close (p->x, p->text + cp_C_66, cl_C_66); if (r_) { hbnf_sb_add (&sb_, r_, strlen (r_)); free (r_); } }
       if (!hbnf_rr) hbnf_rr_len0 = p->len;
       hbnf_reread (st_, k_, &sb_, "pclose-fix", 1);  p->len = p->pos;   /* nothing more can match: the rule that began here reads it again */
       free_pclose_fix_fields(&r); memset(&r, 0, sizeof r); p->pos = save; return false; }
@@ -8951,7 +8951,7 @@ static int fmt_gap_differs(const char *base, const char *s, size_t n) {
     free(w);
     return d;
 }
-static char *fmt_gap(const char *s, size_t n) {
+static char *fmt_gap(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     int nl, sp, ind;
     char *r;
     fmt_gap_plan(hbnf_tpl_text, s, n, &nl, &sp, &ind);
@@ -8961,7 +8961,7 @@ static char *fmt_gap(const char *s, size_t n) {
 }
 /* the blanks between a prefix and its datum go, when a datum follows */
 static int fmt_pgap_differs(const char *s, size_t n) { return fmt_datum_start(s + n); }
-static char *fmt_nothing(const char *s, size_t n) { char *r = (char *)hbnf_new(1, 1); (void)s; (void)n; r[0] = 0; return r; }
+static char *fmt_nothing(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char *r = (char *)hbnf_new(1, 1); (void)s; (void)n; r[0] = 0; return r; }
 /* a conditional's feature and form: one blank between them, whatever there was; a form must follow */
 static int fmt_cgap_differs(const char *s, size_t n) { return fmt_datum_start(s + n) && !(n == 1 && s[0] == ' '); }
 static int fmt_cnogap(const char *base, const char *cur) { (void)base; return fmt_datum_start(cur); }
@@ -8976,7 +8976,7 @@ static int fmt_scan_lend(const char *s, size_t pos, size_t len) {
     (void)len;
     return fmt_depth > 0 && s[pos] == fmt_stk[fmt_depth].close && !fmt_dangle_here(s, s + pos) ? 1 : 0;
 }
-static char *fmt_dangle(const char *s, size_t n) {
+static char *fmt_dangle(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     const fmt_frame *f = &fmt_stk[fmt_depth];
     char *r = (char *)hbnf_new(f->open_col + n + 3, 1);
     size_t k;
@@ -9013,10 +9013,10 @@ static int fmt_verb_differs(const char *base, const char *s, size_t n) {
     free(e);
     return d;
 }
-static char *fmt_verb(const char *s, size_t n) { return fmt_verb_expected(hbnf_tpl_text, s, n); }
-static char *fmt_one_space(const char *s, size_t n) { char *r = (char *)hbnf_new(2, 1); (void)s; (void)n; r[0] = ' '; r[1] = 0; return r; }
+static char *fmt_verb(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return fmt_verb_expected(hbnf_tpl_text, s, n); }
+static char *fmt_one_space(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char *r = (char *)hbnf_new(2, 1); (void)s; (void)n; r[0] = ' '; r[1] = 0; return r; }
 /* the clause list gets its square bracket; the list that is read next is the one whose closer is to follow */
-static char *fmt_open_sq(const char *s, size_t n) {
+static char *fmt_open_sq(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)hbnf_new(2, 1);
     (void)s; (void)n;
     r[0] = fmt_opt.brackets == 1 ? '(' : '['; r[1] = 0;
@@ -9028,7 +9028,7 @@ static int fmt_scan_swclose(const char *s, size_t pos, size_t len) {
     (void)len;
     return fmt_depth > 0 && fmt_stk[fmt_depth].swapped && s[pos] == fmt_stk[fmt_depth].close ? 1 : 0;
 }
-static char *fmt_fix_close(const char *s, size_t n) {
+static char *fmt_fix_close(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)hbnf_new(2, 1);
     (void)s; (void)n;
     r[0] = fmt_stk[fmt_depth].swap_to; r[1] = 0;

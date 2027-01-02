@@ -11,7 +11,7 @@ context names
 #include <stdlib.h>
 #include <stddef.h>
 #include <string.h>
-static char *upper(const char *s, size_t n) {
+static char *upper(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)malloc(n + 1);
     size_t i;
     for (i = 0; i < n; i++) r[i] = (s[i] >= 'a' && s[i] <= 'z') ? (char)(s[i] - 32) : s[i];
@@ -19,7 +19,7 @@ static char *upper(const char *s, size_t n) {
     return r;
 }
 /* what a function is given: the text if every letter of it is already a capital, else an `x`, which no rule reads */
-static char *caps(const char *s, size_t n) {
+static char *caps(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r;
     size_t i;
     for (i = 0; i < n; i++) if (s[i] >= 'a' && s[i] <= 'z' && !(i && (s[i - 1] == '\'' || s[i - 1] == '@'))) return strdup("x");
@@ -27,7 +27,7 @@ static char *caps(const char *s, size_t n) {
     memcpy(r, s, n);  r[n] = 0;
     return r;
 }
-static char *twice(const char *s, size_t n) {
+static char *twice(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)malloc(2 * n + 2);
     memcpy(r, s, n);  r[n] = '|';  memcpy(r + n + 1, s, n);  r[2 * n + 1] = 0;
     return r;

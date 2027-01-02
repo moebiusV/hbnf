@@ -1877,75 +1877,75 @@ static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) 
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
 static void bindc_1 (parser_t *p, const char *text, size_t len, located_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_located(); 
 }
 static void bindc_2 (parser_t *p, const char *text, size_t len, l_line_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_set(0, text, len); 
 }
 static void bindc_3 (parser_t *p, const char *text, size_t len, l_col_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_set(1, text, len); 
 }
 static void bindc_4 (parser_t *p, const char *text, size_t len, l_sev_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_set(2, text, len); 
 }
 static void bindc_5 (parser_t *p, const char *text, size_t len, l_msg_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_set(3, text, len); 
 }
 static void bindc_6 (parser_t *p, const char *text, size_t len, bare_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_bare(); 
 }
 static void bindc_7 (parser_t *p, const char *text, size_t len, b_line_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_set(0, text, len); 
 }
 static void bindc_8 (parser_t *p, const char *text, size_t len, b_sev_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_set(2, text, len); 
 }
 static void bindc_9 (parser_t *p, const char *text, size_t len, b_msg_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_set(3, text, len); 
 }
 static void bindc_10 (parser_t *p, const char *text, size_t len, caught_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_sb_caught(); 
 }
 static void bindc_11 (parser_t *p, const char *text, size_t len, c_sev_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_set(4, text, len); 
 }
 static void bindc_12 (parser_t *p, const char *text, size_t len, f_line_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_set(5, text, len); 
 }
 static void bindc_13 (parser_t *p, const char *text, size_t len, f_col_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_set(6, text, len); 
 }
 static void bindc_14 (parser_t *p, const char *text, size_t len, fpline_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_sb_form(); 
 }
 static void bindc_15 (parser_t *p, const char *text, size_t len, five_rest_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_sb_five(text, len); 
 }
 static void bindc_16 (parser_t *p, const char *text, size_t len, three_rest_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_sb_three(text, len); 
 }
 static void bindc_17 (parser_t *p, const char *text, size_t len, block_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_sb_block(); 
 }
 static void bindc_18 (parser_t *p, const char *text, size_t len, marker_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  cd_sb_end(); 
 }
 static bool parse_body_out(parser_t *p, struct out_list *out);

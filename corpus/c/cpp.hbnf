@@ -269,7 +269,7 @@ static int cpp_truth(const char *s, size_t n) {
     return v.v != 0;
 }
 /* `#if e` a `#else` b: the text of the branch that is taken (an expression that is none leaves an #error, as a compiler stops) */
-static char *cpp_if(const char *e, size_t n) {
+static char *cpp_if(hbnf_ctx *hbnf_x, const char *e, size_t n) { (void)hbnf_x;
     int t = cpp_truth(e, n);
     if (t < 0) return cpp_dup("#error invalid #if expression\n#if 0", 35);   /* and it is false, as gcc takes it */
     return cpp_dup(t ? "#if 1" : "#if 0", 5);
@@ -286,14 +286,14 @@ const char *cpp_file = "";
 static const char *cpp_incdirs[32];  static int cpp_nincdirs;
 void cpp_add_incdir(const char *d) { if (cpp_nincdirs < 32) cpp_incdirs[cpp_nincdirs++] = d; }
 static char *cpp_dirs[64];  static int cpp_ndirs;
-static char *cpp_line(const char *s, size_t n) {
+static char *cpp_line(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)hbnf_new(32, 1);
     const char *f;
     (void)n;
     snprintf(r, 32, "%lu", (unsigned long)hbnf_orig_place(s, &f));
     return r;
 }
-static char *cpp_file_lit(const char *s, size_t n) {
+static char *cpp_file_lit(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     const char *f, *name;
     size_t i, k = 0, m;
     char *r;
@@ -312,7 +312,7 @@ static char cpp_datebuf[16] = "??? ?? ????", cpp_timebuf[16] = "??:??:??";  stat
 static char *cpp_once[256];  static int cpp_nonce;                           /* the files `#pragma once` was read in */
 static void hbnf_line_add(size_t ps, size_t no, const char *file);
 static size_t hbnf_orig_offset(const char *s);
-static char *cpp_counter(const char *s, size_t n) { char *r = (char *)hbnf_new(16, 1); (void)s; (void)n; snprintf(r, 16, "%u", cpp_ctr++); return r; }
+static char *cpp_counter(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char *r = (char *)hbnf_new(16, 1); (void)s; (void)n; snprintf(r, 16, "%u", cpp_ctr++); return r; }
 static char *cpp_datetime(int which) {
     char *r = (char *)hbnf_new(32, 1);
     if (!cpp_timeset) {
@@ -327,8 +327,8 @@ static char *cpp_datetime(int which) {
     snprintf(r, 32, "\"%s\"", which ? cpp_timebuf : cpp_datebuf);
     return r;
 }
-static char *cpp_date(const char *s, size_t n) { (void)s; (void)n; return cpp_datetime(0); }
-static char *cpp_time(const char *s, size_t n) { (void)s; (void)n; return cpp_datetime(1); }
+static char *cpp_date(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; (void)s; (void)n; return cpp_datetime(0); }
+static char *cpp_time(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; (void)s; (void)n; return cpp_datetime(1); }
 /* the text of a string literal, as `#pragma` and `#line` read it: the quotes go, and `\"` and `\\` stand for the character */
 static char *cpp_destring(const char *s, size_t n) {
     char *r = (char *)hbnf_new(n + 1, 1);
@@ -351,7 +351,7 @@ static void cpp_once_add(const char *path) {
     rp = realpath(path, NULL);
     if (rp) cpp_once[cpp_nonce++] = rp;
 }
-static char *cpp_pragma_once(const char *s, size_t n) {
+static char *cpp_pragma_once(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     const char *f;
     (void)n;
     hbnf_orig_place(s, &f);
@@ -359,9 +359,9 @@ static char *cpp_pragma_once(const char *s, size_t n) {
     return cpp_dup("\n", 1);
 }
 /* `_Pragma("x")` becomes a `#pragma x` line (`once` is `#pragma once`) */
-static char *cpp_pragma(const char *s, size_t n) {
+static char *cpp_pragma(hbnf_ctx *hbnf_x, const char *s, size_t n) {
     char *t = cpp_destring(s, n), *r;
-    if (strcmp(t, "once") == 0) { free(t);  return cpp_pragma_once(s, n); }
+    if (strcmp(t, "once") == 0) { free(t);  return cpp_pragma_once(hbnf_x, s, n); }
     n = strlen(t) + 16;
     r = (char *)hbnf_new(n, 1);
     snprintf(r, n, "\n#pragma %s\n", t);
@@ -371,7 +371,7 @@ static char *cpp_pragma(const char *s, size_t n) {
 /* `#line N` and `#line N "file"` (the operand may be macros: it is read as it is once they are expanded): from the start of the next line on, the lines are numbered
    from N, and the file is called that */
 static const char *cpp_linefile;
-static char *cpp_line_dir(const char *s, size_t n) {
+static char *cpp_line_dir(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *t = cpp_trim(s, n), *e;
     unsigned long no;
     const char *after = s + n;
@@ -390,7 +390,7 @@ static char *cpp_line_dir(const char *s, size_t n) {
     free(t);
     return cpp_dup("\n", 1);
 }
-static char *cpp_assert_dir(const char *s, size_t n) {
+static char *cpp_assert_dir(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *t = cpp_trim(s, n);
     char *lp = strchr(t, '('), *rp = lp ? strrchr(t, ')') : NULL;
     if (lp && rp && cpp_nas < 256) { cpp_as_pred[cpp_nas] = cpp_as_trim(t, (size_t)(lp - t));  cpp_as_ans[cpp_nas] = cpp_as_trim(lp + 1, (size_t)(rp - lp - 1));  cpp_nas++; }
@@ -398,7 +398,7 @@ static char *cpp_assert_dir(const char *s, size_t n) {
     free(t);
     return cpp_dup("\n", 1);
 }
-static char *cpp_unassert_dir(const char *s, size_t n) {
+static char *cpp_unassert_dir(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *t = cpp_trim(s, n);
     char *lp = strchr(t, '('), *rp = lp ? strrchr(t, ')') : NULL;
     char *pred = cpp_as_trim(t, lp ? (size_t)(lp - t) : strlen(t)), *ans = (lp && rp) ? cpp_as_trim(lp + 1, (size_t)(rp - lp - 1)) : NULL;
@@ -419,7 +419,7 @@ static void cpp_paste_bad(const char *at, const char *name, size_t nl, const cha
 static void cpp_arity(const char *at, const char *name, size_t nl, int np, int na, int variadic);   /* the epilogue: a call against what the macro takes */
 static void cpp_define_check(const char *text, size_t len);   /* the epilogue: what a #define says, against what the name is */
 static size_t hbnf_inc_depth(const char *s);   /* the runtime of the rewrites: how many includes the place is in */
-static char *cpp_predef(const char *s, size_t n);   /* the epilogue: it seeds the macros every compiler has */
+static char *cpp_predef(hbnf_ctx *hbnf_x, const char *s, size_t n);   /* the epilogue: it seeds the macros every compiler has */
 /* Translation phases 1 and 2: trigraphs (when the host asks for them: cpp_trigraphs, as -trigraphs or -std=c11 does) and a backslash before a newline
    are taken out of the whole text first, once; the places that were taken out are kept, so that a line number is still the line the user wrote. */
 int cpp_trigraphs = 0;
@@ -460,7 +460,7 @@ static int cpp_needs_unsplice(const char *s, size_t n) {
     }
     return 0;
 }
-static char *cpp_unsplice(const char *s, size_t n) {
+static char *cpp_unsplice(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)hbnf_new(n + 1, 1);
     size_t *map = (size_t *)hbnf_new(n + 1, 2 * sizeof *map);
     size_t i = 0, k = 0, nm = 0;
@@ -630,7 +630,7 @@ static char *cpp_find(const char *name, int quoted, int from, int *idx) {
 /* the file the place s is in: an included file's path, or the main file's name */
 static const char *cpp_file_of(const char *s) { const char *f; hbnf_orig_place(s, &f); return f ? f : cpp_file; }
 /* `#include` (next: `#include_next`, once: `#import`): the text of the file, left for the grammar to read; a file `#pragma once` was read in is nothing */
-static char *cpp_include_k(const char *s, size_t n, const char *at, int next, int once) {
+static char *cpp_include_k(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *at, int next, int once) {
     char name[4096];
     char *text = NULL, *found = NULL;
     int quoted = n > 0 && s[0] == '"', idx = -1;
@@ -648,10 +648,10 @@ static char *cpp_include_k(const char *s, size_t n, const char *at, int next, in
     if (once) cpp_once_add(found);
     hbnf_text_from(hbnf_src_keep(found), hbnf_src_keep(cpp_sdup(text)));
     /* the file is read as the main file is: trigraphs and `\`-newline taken out first (phases 1 and 2), the places kept for its lines */
-    if (cpp_needs_unsplice(text, strlen(text))) { char *proc = cpp_unsplice(text, strlen(text));  free(text);  text = proc; }
+    if (cpp_needs_unsplice(text, strlen(text))) { char *proc = cpp_unsplice(hbnf_x, text, strlen(text));  free(text);  text = proc; }
     return text;
 }
-static char *cpp_include(const char *s, size_t n) { return cpp_include_k(s, n, s, 0, 0); }
+static char *cpp_include(hbnf_ctx *hbnf_x, const char *s, size_t n) { return cpp_include_k(hbnf_x, s, n, s, 0, 0); }
 /* `#embed "file" params` (C23): the bytes of the file as a list of numbers, the operand read once its macros are expanded.  Parameters: limit(n), gnu::offset(n),
    prefix(tokens), suffix(tokens), if_empty(tokens) (and the `__name__` spellings): prefix and suffix go before and after the numbers when there are some, and
    if_empty stands for them when there are none.  `__has_embed` asks the same without reading it all: 0 not found, 1 found, 2 found and empty. */
@@ -726,7 +726,7 @@ static void cpp_sadds(cpp_sbuf *b, const char *t) {
     hbnf_readyplus(&b->s, &b->cap, b->n, m + 1);
     memcpy(b->s + b->n, t, m + 1);  b->n += m;
 }
-static char *cpp_embed(const char *s, size_t n) {
+static char *cpp_embed(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     cpp_embed_t e;
     int ok = cpp_embed_parse(s, n, s, &e);
     FILE *f;
@@ -750,7 +750,7 @@ static char *cpp_embed(const char *s, size_t n) {
     cpp_sadds(&out, "\n");
     return out.s;
 }
-static char *cpp_has_embed(const char *s, size_t n) {
+static char *cpp_has_embed(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     cpp_embed_t e;
     int ok = cpp_embed_parse(s, n, s, &e);
     FILE *f;
@@ -760,7 +760,7 @@ static char *cpp_has_embed(const char *s, size_t n) {
     return cpp_dup(r, 1);
 }
 /* what `#include` has when its operand was macros: the text after they are expanded, taken apart (a string, or `<` name `>` made of tokens: no blanks in it) */
-static char *cpp_include_operand(const char *s, size_t n, int next, int once) {
+static char *cpp_include_operand(hbnf_ctx *hbnf_x, const char *s, size_t n, int next, int once) {
     char *t = cpp_trim(s, n), *r;
     size_t m = strlen(t), i, k = 0;
     int ok = 0;
@@ -771,15 +771,15 @@ static char *cpp_include_operand(const char *s, size_t n, int next, int once) {
         op[k] = 0;
     }
     if (!ok) { cpp_diag(s, "error", "'#include' expects '\"FILENAME\"' or '<FILENAME>'"); free(t); free(op); return cpp_dup("\n", 1); }
-    r = cpp_include_k(op, strlen(op), s, next, once);
+    r = cpp_include_k(hbnf_x, op, strlen(op), s, next, once);
     free(t);  free(op);
     return r;
 }
-static char *cpp_include_macro(const char *s, size_t n) { return cpp_include_operand(s, n, 0, 0); }
-static char *cpp_include_next_macro(const char *s, size_t n) { return cpp_include_operand(s, n, 1, 0); }
-static char *cpp_import_macro(const char *s, size_t n) { return cpp_include_operand(s, n, 0, 1); }
-static char *cpp_include_next(const char *s, size_t n) { return cpp_include_k(s, n, s, 1, 0); }
-static char *cpp_import(const char *s, size_t n) { return cpp_include_k(s, n, s, 0, 1); }
+static char *cpp_include_macro(hbnf_ctx *hbnf_x, const char *s, size_t n) { return cpp_include_operand(hbnf_x, s, n, 0, 0); }
+static char *cpp_include_next_macro(hbnf_ctx *hbnf_x, const char *s, size_t n) { return cpp_include_operand(hbnf_x, s, n, 1, 0); }
+static char *cpp_import_macro(hbnf_ctx *hbnf_x, const char *s, size_t n) { return cpp_include_operand(hbnf_x, s, n, 0, 1); }
+static char *cpp_include_next(hbnf_ctx *hbnf_x, const char *s, size_t n) { return cpp_include_k(hbnf_x, s, n, s, 1, 0); }
+static char *cpp_import(hbnf_ctx *hbnf_x, const char *s, size_t n) { return cpp_include_k(hbnf_x, s, n, s, 0, 1); }
 /* `__has_include("x")`, `__has_include(<x>)` and `__has_include_next(...)`: 1 if the file is there, else 0 */
 static char *cpp_has_inc(const char *s, size_t n, int next) {
     char name[4096];
@@ -792,8 +792,8 @@ static char *cpp_has_inc(const char *s, size_t n, int next) {
     free(found);
     return cpp_dup(found ? "1" : "0", 1);
 }
-static char *cpp_has_include(const char *s, size_t n) { return cpp_has_inc(s, n, 0); }
-static char *cpp_has_include_next(const char *s, size_t n) { return cpp_has_inc(s, n, 1); }
+static char *cpp_has_include(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_inc(s, n, 0); }
+static char *cpp_has_include_next(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_inc(s, n, 1); }
 /* `__has_attribute(x)` and the others: what gcc answers for the name, from the tables gcc was asked for: 0 for a name it does not know.  A name is also
    known with `__` around it (`__noreturn__`), and a scope `gnu::` or `__gnu__::` is the attribute gnu has (the tables of the C and C++ attributes list
    gnu's with the scope, and the standard's without). */
@@ -845,12 +845,12 @@ static char *cpp_has_feature(const char *s, size_t n, int which) {
     snprintf(r, 24, "%ld", v);
     return r;
 }
-static char *cpp_has_attr(const char *s, size_t n) { return cpp_has_feature(s, n, 0); }
-static char *cpp_has_builtin(const char *s, size_t n) { return cpp_has_feature(s, n, 1); }
-static char *cpp_has_cattr(const char *s, size_t n) { return cpp_has_feature(s, n, 2); }
-static char *cpp_has_cppattr(const char *s, size_t n) { return cpp_has_feature(s, n, 3); }
-static char *cpp_has_feat(const char *s, size_t n) { return cpp_has_feature(s, n, 4); }
-static char *cpp_has_ext(const char *s, size_t n) { return cpp_has_feature(s, n, 5); }
+static char *cpp_has_attr(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_feature(s, n, 0); }
+static char *cpp_has_builtin(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_feature(s, n, 1); }
+static char *cpp_has_cattr(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_feature(s, n, 2); }
+static char *cpp_has_cppattr(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_feature(s, n, 3); }
+static char *cpp_has_feat(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_feature(s, n, 4); }
+static char *cpp_has_ext(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return cpp_has_feature(s, n, 5); }
 /* `__INCLUDE_LEVEL__`, `__BASE_FILE__`, `__FILE_NAME__`, `__TIMESTAMP__` */
 static size_t hbnf_inc_depth(const char *s);
 static char *cpp_quote(const char *v) {
@@ -861,10 +861,10 @@ static char *cpp_quote(const char *v) {
     r[k++] = '"';  r[k] = 0;
     return r;
 }
-static char *cpp_incl_level(const char *s, size_t n) { char *r = (char *)hbnf_new(16, 1); (void)n; snprintf(r, 16, "%lu", (unsigned long)hbnf_inc_depth(s)); return r; }
-static char *cpp_base_file(const char *s, size_t n) { (void)s; (void)n; return cpp_quote(cpp_file); }
-static char *cpp_file_name(const char *s, size_t n) { const char *f = cpp_file_of(s), *sl = strrchr(f, '/'); (void)n; return cpp_quote(sl ? sl + 1 : f); }
-static char *cpp_timestamp(const char *s, size_t n) {
+static char *cpp_incl_level(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char *r = (char *)hbnf_new(16, 1); (void)n; snprintf(r, 16, "%lu", (unsigned long)hbnf_inc_depth(s)); return r; }
+static char *cpp_base_file(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; (void)s; (void)n; return cpp_quote(cpp_file); }
+static char *cpp_file_name(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; const char *f = cpp_file_of(s), *sl = strrchr(f, '/'); (void)n; return cpp_quote(sl ? sl + 1 : f); }
+static char *cpp_timestamp(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     struct stat st;
     struct tm *tm;
     const char *f = cpp_file_of(s);
@@ -877,7 +877,7 @@ static char *cpp_timestamp(const char *s, size_t n) {
 /* `(a, f(b, c), "x,y")` -> `(\005a\006,\005 f(b, c)\006,\005 "x,y"\006)`: each argument as the standard splits them (at the commas outside brackets,
    strings, characters and comments), bracketed, so that once its macros are expanded (which may add commas) it can still be told from the next */
 static void hbnf_cp_note(const char *src, size_t n, size_t out_in_result);   /* the runtime of the rewrites: this part of the result is that part of the text */
-static char *cpp_wrap(const char *s, size_t n) {
+static char *cpp_wrap(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)hbnf_new(n + 6, 3), *o = r;
     size_t i;
     int depth = 0, q = 0;
@@ -1112,7 +1112,7 @@ static char *cpp_cmd[128];  static int cpp_ncmd;
 void cpp_command_define(const char *spec) { if (cpp_ncmd < 128) { size_t n = strlen(spec);  char *s = (char *)hbnf_new(n + 2, 1);  s[0] = 'D';  memcpy(s + 1, spec, n + 1);  cpp_cmd[cpp_ncmd++] = s; } }
 void cpp_command_undef(const char *name) { if (cpp_ncmd < 128) { size_t n = strlen(name);  char *s = (char *)hbnf_new(n + 2, 1);  s[0] = 'U';  memcpy(s + 1, name, n + 1);  cpp_cmd[cpp_ncmd++] = s; } }
 int cpp_undef = 0;   /* as -undef: gcc's own predefined macros (__GNUC__, __x86_64__, __INT_MAX__ ...) are not defined; the standard's are */
-static char *cpp_predef(const char *s, size_t n) {
+static char *cpp_predef(hbnf_ctx *hbnf_x, const char *s, size_t n) {
     static const char *known[] = { "__LINE__", "__FILE__", "__COUNTER__", "__DATE__", "__TIME__", "__INCLUDE_LEVEL__", "__BASE_FILE__", "__FILE_NAME__",
                                    "__TIMESTAMP__", "__has_include", "__has_include_next", "__has_attribute", "__has_builtin", "__has_c_attribute",
                                    "__has_cpp_attribute", "__has_feature", "__has_extension", "__has_embed" };
@@ -1175,7 +1175,7 @@ static char *cpp_predef(const char *s, size_t n) {
         char *text = found ? cpp_slurp(found) : NULL;
         if (text) {
             hbnf_text_from(hbnf_src_keep(found), hbnf_src_keep(cpp_sdup(text)));
-            if (cpp_needs_unsplice(text, strlen(text))) { char *proc = cpp_unsplice(text, strlen(text));  free(text);  text = proc; }
+            if (cpp_needs_unsplice(text, strlen(text))) { char *proc = cpp_unsplice(hbnf_x, text, strlen(text));  free(text);  text = proc; }
             return text;
         }
         free(found);

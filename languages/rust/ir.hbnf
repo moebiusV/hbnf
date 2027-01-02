@@ -85,12 +85,12 @@ static char *rs_pascal(const char *name) {
 }
 static char *rs_dup(const char *s, size_t n) { char *r = (char *)hbnf_new(n + 1, 1); memcpy(r, s, n); r[n] = 0; return r; }
 /* the Rust name of the type `name` */
-static char *rs_type(const char *s, size_t n) {
+static char *rs_type(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *name = rs_dup(s, n), *r = rs_pascal(name);
     free(name);
     return r;
 }
-static char *rs_bits(const char *s, size_t n) { (void)s; return rs_sdup(n ? "bits" : "plain"); }
+static char *rs_bits(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; (void)s; return rs_sdup(n ? "bits" : "plain"); }
 /* the enum being read, its variants so far (for the suffixes) and their count */
 static char *rs_enum;
 static char **rs_used;
@@ -122,16 +122,16 @@ static char *rs_number(const char *s, size_t n, int sgn) {
              reject, guard, t);
     return r;
 }
-static char *rs_signed(const char *s, size_t n) { return rs_number(s, n, 1); }
-static char *rs_unsigned(const char *s, size_t n) { return rs_number(s, n, 0); }
-static int rs_begin(const char *s, size_t n) {
+static char *rs_signed(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_number(s, n, 1); }
+static char *rs_unsigned(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_number(s, n, 0); }
+static int rs_begin(hbnf_ctx *hbnf_x, const char *s, size_t n) {
     const char *p = s, *e, *end = s + n;
     while (p < end && *p != 'y') p++;                          /* `(type` */
     p += 3;
     while (p < end && (*p == ' ' || *p == '\n')) p++;          /* the name */
     for (e = p; e < end && *e != ' ' && *e != '\n' && *e != '('; e++) ;
     free(rs_enum);
-    rs_enum = rs_type(p, (size_t)(e - p));
+    rs_enum = rs_type(hbnf_x, p, (size_t)(e - p));
     rs_note_enum(p, (size_t)(e - p));
     while (rs_nused) free(rs_used[--rs_nused]);
     rs_count = 0;
@@ -144,7 +144,7 @@ static int rs_taken(const char *s) {
 }
 /* the variant of the literal (in its quotes): BASE_Name, with Op<place> for a name that cannot be one, and _2, _3 for a name taken */
 static char *rs_variant_name(const char *s, size_t n);
-static char *rs_variant(const char *s, size_t n) {
+static char *rs_variant(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *p = rs_variant_name(s, n), *lit = rs_unquote(s, n);
     rs_note_variant(p);
     rs_keep_arm(lit, p);
@@ -187,7 +187,7 @@ static int rs_by_value(const void *a, const void *b) {
     if (x->value != y->value) return x->value < y->value ? -1 : 1;
     return x->place < y->place ? -1 : 1;
 }
-static char *rs_sort(const char *s, size_t n) {
+static char *rs_sort(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     const char *p = s, *end = s + n, *close, *q;
     rs_item *v = NULL;
     size_t count = 0, cap = 0, i, at = 0;
@@ -406,35 +406,35 @@ static char *rs_over_name(const char *name) {
     const rs_pair *p = rs_get(&rs_inlines, name, 0);
     return p ? rs_one(name, "alias", p->b) : 0;
 }
-static char *rs_over(const char *s, size_t n) {
+static char *rs_over(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *name = rs_dup(s, n), *r = rs_over_name(name);
     free(name);
     return r ? r : rs_sdup("");
 }
-static char *rs_alias(const char *s, size_t n, const char *ts, size_t tn) {
+static char *rs_alias(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *ts, size_t tn) { (void)hbnf_x;
     char *name = rs_dup(s, n), *to = rs_dup(ts, tn), *r = rs_over_name(name), *ty;
     if (!r) { ty = rs_of(to); r = rs_one(name, "alias", ty); free(ty); }
     free(name); free(to);
     return r;
 }
-static char *rs_plain(const char *s, size_t n) {
+static char *rs_plain(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *name = rs_dup(s, n), *r = rs_over_name(name);
     if (!r) r = rs_one(name, "alias", "String");
     free(name);
     return r;
 }
-static char *rs_value_only(const char *s, size_t n) {
+static char *rs_value_only(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *name = rs_dup(s, n), *r = rs_over_name(name);
     free(name);
     return r ? r : rs_sdup("");
 }
-static char *rs_list(const char *s, size_t n, const char *es, size_t en) {
+static char *rs_list(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *es, size_t en) { (void)hbnf_x;
     char *name = rs_dup(s, n), *elem = rs_dup(es, en), *r = rs_over_name(name), *ty;
     if (!r) { ty = rs_of(elem); r = rs_one(name, "list", ty); free(ty); rs_shape_new(name, 'r', elem); }
     free(name); free(elem);
     return r;
 }
-static char *rs_bytes(const char *s, size_t n) {
+static char *rs_bytes(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *name = rs_dup(s, n), *r = rs_over_name(name);
     if (!r) { r = rs_one(name, "list", "String"); rs_shape_new(name, 'l', 0); }
     free(name);
@@ -465,14 +465,14 @@ static void rs_walk_member(rs_text *t, const char *owner, const char *field) {
 /* the leaves of the walk: whose members are read, one member, the names that are no member, a name as a function has it */
 static char *rs_owned;
 static int rs_owner(const char *s, size_t n) { free(rs_owned); rs_owned = rs_dup(s, n); return 1; }
-static char *rs_wm(const char *s, size_t n) {
+static char *rs_wm(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *field = rs_dup(s, n);
     rs_text t = { 0, 0, 0 };
     rs_walk_member(&t, rs_owned, field);
     free(field);
     return t.s;
 }
-static char *rs_extra(const char *s, size_t n) {
+static char *rs_extra(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     (void)s;
     rs_text t = { 0, 0, 0 };
     rs_add(&t, "", 0);
@@ -480,7 +480,7 @@ static char *rs_extra(const char *s, size_t n) {
     if (rs_spans) rs_adds(&t, "(m _pos)(m _end)");
     return t.s;
 }
-static char *rs_sn(const char *s, size_t n) {
+static char *rs_sn(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *name = rs_dup(s, n);
     rs_text t = { 0, 0, 0 };
     rs_snake(&t, name);
@@ -496,10 +496,10 @@ static char *rs_head_of(const char *s, size_t n, const char *form, char kind) {
     free(name);
     return t.s;
 }
-static char *rs_shead(const char *s, size_t n) { return rs_head_of(s, n, "struct", 's'); }
-static char *rs_ehead(const char *s, size_t n) { return rs_head_of(s, n, "entry", 'e'); }
+static char *rs_shead(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_head_of(s, n, "struct", 's'); }
+static char *rs_ehead(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_head_of(s, n, "entry", 'e'); }
 /* one field of the type being read, `flags` saying whether it is a list */
-static char *rs_tf(const char *s, size_t n, const char *flags, size_t fn) {
+static char *rs_tf(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *flags, size_t fn) { (void)hbnf_x;
     char *field = rs_dup(s, n), *ty = rs_of(field), *f = rs_dup(flags, fn);
     int is_list = strstr(f, "list") != 0, boxed = !is_list && rs_get(&rs_boxes, rs_owned, field) != 0;
     rs_text t = { 0, 0, 0 };
@@ -510,7 +510,7 @@ static char *rs_tf(const char *s, size_t n, const char *flags, size_t fn) {
     return t.s;
 }
 /* the members no field names, and the end */
-static char *rs_sfx(const char *s, size_t n) {
+static char *rs_sfx(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     rs_text t = { 0, 0, 0 };
     (void)s;
     rs_add(&t, "", 0);
@@ -559,23 +559,23 @@ static char *rs_member_call(const char *s, size_t n, int is_list) {
     free(field); free(expr.s);
     return t.s;
 }
-static char *rs_ac(const char *s, size_t n, const char *flags, size_t fn) {
+static char *rs_ac(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *flags, size_t fn) { (void)hbnf_x;
     char *f = rs_dup(flags, fn);
     char *r = rs_member_call(s, n, strstr(f, "list") != 0);
     free(f);
     return r;
 }
-static char *rs_end_of(const char *s, size_t n) { char *name = rs_dup(s, n), *r = rs_sdup(rs_last(name)); free(name); return r; }
-static char *rs_end_sn(const char *s, size_t n) { char *e = rs_end_of(s, n), *r = rs_sn(e, strlen(e)); free(e); return r; }
-static char *rs_ac1(const char *s, size_t n) { return rs_member_call(s, n, 0); }
-static char *rs_root(const char *s, size_t n) {
+static char *rs_end_of(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char *name = rs_dup(s, n), *r = rs_sdup(rs_last(name)); free(name); return r; }
+static char *rs_end_sn(hbnf_ctx *hbnf_x, const char *s, size_t n) { char *e = rs_end_of(hbnf_x, s, n), *r = rs_sn(hbnf_x, e, strlen(e)); free(e); return r; }
+static char *rs_ac1(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_member_call(s, n, 0); }
+static char *rs_root(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *name = rs_dup(s, n);
     rs_text t = { 0, 0, 0 };
     rs_call(&t, name, "(*n)", 0);
     free(name);
     return t.s;
 }
-static char *rs_line(const char *s, size_t n) { (void)s; (void)n; return rs_sdup(rs_spans ? "(line)" : ""); }
+static char *rs_line(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; (void)s; (void)n; return rs_sdup(rs_spans ? "(line)" : ""); }
 /* ---- --ast: the tree as nodes ---- */
 /* `(WORD NAME "a" "b"...)`: the name, and each string as it is written */
 static int rs_keep(rs_table *t, const char *s, size_t n) {
@@ -618,10 +618,10 @@ static void rs_note_variant(const char *variant) { rs_put(&rs_variants, rs_sdup(
 static int rs_entry_owner, rs_branch;
 static int rs_eowner(const char *s, size_t n) { rs_owner(s, n); rs_entry_owner = 1; return 1; }
 static int rs_sowner(const char *s, size_t n) { rs_owner(s, n); rs_entry_owner = 0; return 1; }
-static char *rs_vname(const char *s, size_t n) { return rs_type(s, n); }
-static char *rs_elemof(const char *s, size_t n) { char *name = rs_dup(s, n), *r = rs_of(name); free(name); return r; }
+static char *rs_vname(hbnf_ctx *hbnf_x, const char *s, size_t n) { return rs_type(hbnf_x, s, n); }
+static char *rs_elemof(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char *name = rs_dup(s, n), *r = rs_of(name); free(name); return r; }
 /* `(al NUMBER "name")` for each alternative of the rule, when it has names for them */
-static char *rs_als(const char *s, size_t n) {
+static char *rs_als(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *name = rs_dup(s, n), num[24];
     rs_text t = { 0, 0, 0 };
     size_t i, k = 0;
@@ -671,14 +671,14 @@ static char *rs_kmember(const char *s, size_t n, int is_list) {
     free(name); free(core); free(key.s); free(expr.s);
     return t.s;
 }
-static char *rs_km(const char *s, size_t n, const char *flags, size_t fn) {
+static char *rs_km(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *flags, size_t fn) { (void)hbnf_x;
     char *f = rs_dup(flags, fn);
     char *r = rs_kmember(s, n, !rs_entry_owner && strstr(f, "list") != 0);
     free(f);
     return r;
 }
 /* a list of one rule: what its elements are */
-static char *rs_kr(const char *s, size_t n) {
+static char *rs_kr(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *name = rs_dup(s, n), *v;
     const char *end = rs_last(name);
     rs_text t = { 0, 0, 0 };
@@ -689,7 +689,7 @@ static char *rs_kr(const char *s, size_t n) {
     return t.s;
 }
 static int rs_inbranch(void) { rs_branch = 1; return 1; }
-static char *rs_brnum(const char *s, size_t n) { char num[24]; (void)s; (void)n; rs_branch = 0; snprintf(num, sizeof num, "%d", ++rs_nbranch); return rs_sdup(num); }
+static char *rs_brnum(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char num[24]; (void)s; (void)n; rs_branch = 0; snprintf(num, sizeof num, "%d", ++rs_nbranch); return rs_sdup(num); }
 static void rs_squeeze(char *s);
 static char *rs_section(const char *head, const char *s, size_t n, int wanted) {
     rs_text t = { 0, 0, 0 };
@@ -698,9 +698,9 @@ static char *rs_section(const char *head, const char *s, size_t n, int wanted) {
     rs_squeeze(t.s);
     return t.s;
 }
-static char *rs_spanned(const char *s, size_t n) { return rs_section("(spans ", s, n, rs_spans); }
-static char *rs_parented(const char *s, size_t n) { return rs_section("(parents ", s, n, rs_parents); }
-static char *rs_rootform(const char *root, size_t rn) {
+static char *rs_spanned(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_section("(spans ", s, n, rs_spans); }
+static char *rs_parented(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_section("(parents ", s, n, rs_parents); }
+static char *rs_rootform(hbnf_ctx *hbnf_x, const char *root, size_t rn) { (void)hbnf_x;
     rs_text t = { 0, 0, 0 };
     char *name = rs_dup(root, rn);
     const rs_shape *first, *leaf;
@@ -823,7 +823,7 @@ static void rs_accessor(rs_text *t, const char *member) {
     if (member) rs_field_name(t, member);
 }
 /* a name once: its value, or the value in the box */
-static char *rs_wcall(const char *s, size_t n) {
+static char *rs_wcall(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *name = rs_dup(s, n);
     rs_text t = { 0, 0, 0 }, expr = { 0, 0, 0 }, key = { 0, 0, 0 };
     rs_accessor(&expr, name);
@@ -840,15 +840,15 @@ static char *rs_wcall(const char *s, size_t n) {
     free(key.s); free(name);
     return t.s;
 }
-static char *rs_gap(const char *s, size_t n) { (void)s; (void)n; return rs_sdup(rs_cur.gap); }
-static char *rs_rq(const char *s, size_t n) {     /* the string token as Rust has it, escaped for the IR */
+static char *rs_gap(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; (void)s; (void)n; return rs_sdup(rs_cur.gap); }
+static char *rs_rq(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;     /* the string token as Rust has it, escaped for the IR */
     char *raw = rs_unquote(s, n);
     rs_text t = { 0, 0, 0 };
     rs_quote_rust(&t, raw);
     free(raw);
     return t.s;
 }
-static char *rs_acc(const char *s, size_t n) {     /* ` "n.field"` */
+static char *rs_acc(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;     /* ` "n.field"` */
     char *name = rs_dup(s, n);
     rs_text t = { 0, 0, 0 }, expr = { 0, 0, 0 };
     rs_accessor(&expr, name);
@@ -857,7 +857,7 @@ static char *rs_acc(const char *s, size_t n) {     /* ` "n.field"` */
     return t.s;
 }
 /* `x as K`: how x is written, for the `$K` that writes it again */
-static char *rs_was(const char *s, size_t n) {
+static char *rs_was(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *tag = rs_unquote(s, n);
     if (rs_cur.last) {
         rs_put(&rs_tags, tag, rs_sdup(rs_cur.last));
@@ -866,7 +866,7 @@ static char *rs_was(const char *s, size_t n) {
     return rs_sdup("");
 }
 /* `$K`, or with the separator `sep` (null: none) */
-static char *rs_wsame(const char *s, size_t n, const char *sep, size_t sn) {
+static char *rs_wsame(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *sep, size_t sn) { (void)hbnf_x;
     char *tag = rs_unquote(s, n), *raw = sep ? rs_unquote(sep, sn) : 0;
     rs_text t = { 0, 0, 0 };
     size_t i;
@@ -879,9 +879,9 @@ static char *rs_wsame(const char *s, size_t n, const char *sep, size_t sn) {
     free(tag); free(raw);
     return t.s;
 }
-static char *rs_wsame1(const char *s, size_t n) { return rs_wsame(s, n, 0, 0); }
-static char *rs_armno(const char *s, size_t n) { char num[24]; (void)s; (void)n; snprintf(num, sizeof num, "%d", ++rs_cur.branch); return rs_sdup(num); }
-static char *rs_alt_of(const char *s, size_t n) {   /* ` "n._alt"` */
+static char *rs_wsame1(hbnf_ctx *hbnf_x, const char *s, size_t n) { return rs_wsame(hbnf_x, s, n, 0, 0); }
+static char *rs_armno(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; char num[24]; (void)s; (void)n; snprintf(num, sizeof num, "%d", ++rs_cur.branch); return rs_sdup(num); }
+static char *rs_alt_of(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;   /* ` "n._alt"` */
     rs_text t = { 0, 0, 0 }, expr = { 0, 0, 0 };
     (void)s; (void)n;
     rs_accessor(&expr, 0);
@@ -891,7 +891,7 @@ static char *rs_alt_of(const char *s, size_t n) {   /* ` "n._alt"` */
     return t.s;
 }
 /* a left-recursive rule's alternatives without an `|` count as one */
-static char *rs_wone(const char *s, size_t n) { rs_cur.branch++; return rs_dup(s, n); }
+static char *rs_wone(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; rs_cur.branch++; return rs_dup(s, n); }
 /* the next item of the text, from *p: 0 at the end */
 static int rs_next(const char **p, const char *end, const char **at, size_t *n) {
     const char *q = *p;
@@ -1050,7 +1050,7 @@ static void rs_resolve(rs_text *t, const char *s, size_t n) {
     rs_add(t, p, (size_t)(end - p));
 }
 /* one rule read: what it tells of itself, and its write function, if its kind has one */
-static char *rs_wfn(const char *body, size_t n) {
+static char *rs_wfn(hbnf_ctx *hbnf_x, const char *body, size_t n) { (void)hbnf_x;
     rs_wrule_t *r;
     const rs_shape *h = rs_shape_of(rs_cur.name);
     rs_text t = { 0, 0, 0 };
@@ -1136,7 +1136,7 @@ static void rs_squeeze(char *s) {
     }
     *to = 0;
 }
-static char *rs_winfo(const char *s, size_t n) {
+static char *rs_winfo(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     rs_text t = { 0, 0, 0 };
     rs_adds(&t, "(rs-writer ");
     rs_resolve(&t, s, n);
@@ -1167,18 +1167,18 @@ static void rs_keep_arm(const char *lit, const char *variant) {
 /* ---- the parser's body of a choice of literals: each literal's test and variant, and what a failure says it expected ---- */
 static rs_text rs_lexp;
 static char *rs_lname;
-static int rs_lbegin(const char *s, size_t n) {
+static int rs_lbegin(hbnf_ctx *hbnf_x, const char *s, size_t n) {
     free(rs_lname);
     rs_lname = rs_dup(s, n);
     free(rs_enum);
-    rs_enum = rs_type(s, n);
+    rs_enum = rs_type(hbnf_x, s, n);
     while (rs_nused) free(rs_used[--rs_nused]);
     rs_count = 0;
     rs_lexp.n = 0;
     return 1;
 }
 /* `"lit" KIND "len" "variant" "lit in Rust"` of one literal: the name the variant has in the type, and its text for the message */
-static char *rs_lcond(const char *s, size_t n, const char *k, size_t kn) {
+static char *rs_lcond(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *k, size_t kn) { (void)hbnf_x;
     char *raw = rs_unquote(s, n), *kind = rs_dup(k, kn), *v, num[24];
     rs_text t = { 0, 0, 0 };
     if (rs_lexp.n) rs_adds(&rs_lexp, " or ");
@@ -1189,12 +1189,12 @@ static char *rs_lcond(const char *s, size_t n, const char *k, size_t kn) {
     free(raw); free(kind); free(v);
     return t.s;
 }
-static char *rs_tight(const char *s, size_t n) {
+static char *rs_tight(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = rs_dup(s, n);
     rs_squeeze(r);
     return r;
 }
-static char *rs_expected(const char *s, size_t n) {
+static char *rs_expected(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     rs_text t = { 0, 0, 0 };
     char *base = rs_pascal_of(s, n);
     rs_adds(&t, base);
@@ -1204,7 +1204,7 @@ static char *rs_expected(const char *s, size_t n) {
     return t.s;
 }
 /* what takes a value: the string D, then the field of the rule N */
-static char *rs_df(const char *d, size_t dn, const char *n, size_t nn) {
+static char *rs_df(hbnf_ctx *hbnf_x, const char *d, size_t dn, const char *n, size_t nn) { (void)hbnf_x;
     char *dst = rs_unquote(d, dn), *name = rs_dup(n, nn);
     rs_text t = { 0, 0, 0 }, q = { 0, 0, 0 };
     rs_adds(&t, dst);
@@ -1238,14 +1238,14 @@ static void rs_scan_sel(rs_text *t, const char *n, size_t nn, const char *sw, si
     rs_adds(t, r.s);
     free(r.s);
 }
-static char *rs_scanfn(const char *n, size_t nn, const char *sw, size_t sn) {
+static char *rs_scanfn(hbnf_ctx *hbnf_x, const char *n, size_t nn, const char *sw, size_t sn) { (void)hbnf_x;
     rs_text t = { 0, 0, 0 }, q = { 0, 0, 0 };
     rs_scan_sel(&t, n, nn, sw, sn);
     rs_quote(&q, t.s);
     free(t.s);
     return q.s;
 }
-static char *rs_lscan(const char *n, size_t nn, const char *sw, size_t sn) {   /* and the call that looks ahead with it */
+static char *rs_lscan(hbnf_ctx *hbnf_x, const char *n, size_t nn, const char *sw, size_t sn) { (void)hbnf_x;   /* and the call that looks ahead with it */
     rs_text t = { 0, 0, 0 }, q = { 0, 0, 0 };
     rs_scan_sel(&t, n, nn, sw, sn);
     rs_adds(&t, "(p.text.as_bytes(), p.pos, p.text.len())");
@@ -1254,9 +1254,9 @@ static char *rs_lscan(const char *n, size_t nn, const char *sw, size_t sn) {   /
     return q.s;
 }
 /* what is between the quotes of a string, still escaped */
-static char *rs_inner(const char *s, size_t n) { return rs_dup(s + 1, n > 1 ? n - 2 : 0); }
+static char *rs_inner(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_dup(s + 1, n > 1 ? n - 2 : 0); }
 /* the parameters of a new frame, set from the values its arguments had */
-static char *rs_sets(const char *s, size_t n) {
+static char *rs_sets(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     rs_text t = { 0, 0, 0 };
     char *count = rs_dup(s, n), num[64];
     int k, arity = atoi(count);
@@ -1266,7 +1266,7 @@ static char *rs_sets(const char *s, size_t n) {
     return t.s;
 }
 /* `parse_N(p)`, after `head` and before the end of its frame when the call has one */
-static char *rs_callfn(const char *n, size_t nn, const char *head, size_t hn) {
+static char *rs_callfn(hbnf_ctx *hbnf_x, const char *n, size_t nn, const char *head, size_t hn) { (void)hbnf_x;
     char *name = rs_dup(n, nn);
     rs_text t = { 0, 0, 0 };
     rs_adds(&t, " \"");
@@ -1277,7 +1277,7 @@ static char *rs_callfn(const char *n, size_t nn, const char *head, size_t hn) {
     return t.s;
 }
 /* the test that a scan read something, for a rule that cannot match nothing */
-static char *rs_check(const char *n, size_t nn, const char *e, size_t en) {
+static char *rs_check(hbnf_ctx *hbnf_x, const char *n, size_t nn, const char *e, size_t en) { (void)hbnf_x;
     char *name = rs_dup(n, nn);
     rs_text t = { 0, 0, 0 }, q = { 0, 0, 0 };
     if (en == 12 && memcmp(e, "may-be-empty", 12) == 0) rs_adds(&t, " ");
@@ -1286,7 +1286,7 @@ static char *rs_check(const char *n, size_t nn, const char *e, size_t en) {
     free(t.s); free(name);
     return q.s;
 }
-static char *rs_boxing(const char *o, size_t on, const char *n, size_t nn) {
+static char *rs_boxing(hbnf_ctx *hbnf_x, const char *o, size_t on, const char *n, size_t nn) { (void)hbnf_x;
     rs_text key = { 0, 0, 0 };
     char *r;
     rs_add(&key, o, on); rs_adds(&key, " "); rs_add(&key, n, nn);
@@ -1321,7 +1321,7 @@ fact    = "(" "flags" *sym %where { return rs_flags(text, len); } ")"
 scanner-body = "(" "scanner-body" sym as N string as F string as W ")"       -> "(body-scan " N " " F " " W ")"
         | "(" "scanner-body" sym as N string as F ")"                          -> "(body-scan " N " " F ")"
 literal-body = "(" "literal-body" lname as N "(" "literals" plit as F *pmore as R ")" ")"  -> "(body-literals " N " " rs_expected(N) " " F rs_tight(R) ")"
-lname   = sym %where { return rs_lbegin(text, len); }
+lname   = sym %where { return rs_lbegin(hbnf_x, text, len); }
 pmore   = plit as L                                                            -> L
 plit    = "(" "lit" string as L "nocase" lkind as K ")"                        -> "(else " rs_lcond(L, K) " nocase)"
         | "(" "lit" string as L lkind as K ")"                                 -> "(else " rs_lcond(L, K) ")"
@@ -1475,7 +1475,7 @@ bare    = "(" "type" sym as N ")"                                               
 field   = "(" "field" sym *sym ")"
 alt     = "(" "alt" *field ")"
 name    = "(" "name" string string %where { return rs_name(text, len); } ")"
-enum    = "(" "type" sym as N "(" "enum" %where { return rs_begin(text, len); } *bits-word as F *variant as V ")" ")"
+enum    = "(" "type" sym as N "(" "enum" %where { return rs_begin(hbnf_x, text, len); } *bits-word as F *variant as V ")" ")"
           -> "(rust-enum " N " " rs_type(N) " " rs_bits(F) " (sorted " rs_sort(V) ") (arms " V "))"
 bits-word = "field-target"
 variant = "(" "variant" string as L sym as N ")"      -> "(v " rs_variant(L) " " N ")"

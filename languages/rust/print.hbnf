@@ -62,7 +62,7 @@ static int rs_next(const char **p, const char *end, const char **i, size_t *in, 
     return 1;
 }
 /* the variants of the declaration: a number is written when it is not the one before plus 1; the first one is the default */
-static char *rs_decls(const char *s, size_t n) {
+static char *rs_decls(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     const char *p = s, *end = s + n, *i, *v;
     size_t in, vn;
     long prev = -1;
@@ -101,10 +101,10 @@ static char *rs_arms(const char *s, size_t n, int from) {
     }
     return t.s;
 }
-static char *rs_from(const char *s, size_t n) { return rs_arms(s, n, 1); }
-static char *rs_to(const char *s, size_t n) { return rs_arms(s, n, 0); }
+static char *rs_from(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_arms(s, n, 1); }
+static char *rs_to(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_arms(s, n, 0); }
 /* a string token of the IR as the bytes it stands for (the %action code) */
-static char *rs_str(const char *s, size_t n) {
+static char *rs_str(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *r = (char *)hbnf_new(n + 1, 1);
     size_t i = 1, at = 0;
     while (i + 1 < n) {
@@ -121,7 +121,7 @@ static char *rs_str(const char *s, size_t n) {
     return r;
 }
 /* link_<root>, with --parents (`linked` is not empty) */
-static char *rs_link_one(const char *r, size_t rn, const char *t, size_t tn, const char *v, size_t vn, const char *k, size_t kn) {
+static char *rs_link_one(hbnf_ctx *hbnf_x, const char *r, size_t rn, const char *t, size_t tn, const char *v, size_t vn, const char *k, size_t kn) { (void)hbnf_x;
     char *s = (char *)hbnf_new(rn + tn + vn + 256, 1);
     (void)k;
     *s = 0;
@@ -130,7 +130,7 @@ static char *rs_link_one(const char *r, size_t rn, const char *t, size_t tn, con
             (int)rn, r, (int)tn, t, (int)vn, v);
     return s;
 }
-static char *rs_link_many(const char *r, size_t rn, const char *e, size_t en, const char *v, size_t vn, const char *k, size_t kn) {
+static char *rs_link_many(hbnf_ctx *hbnf_x, const char *r, size_t rn, const char *e, size_t en, const char *v, size_t vn, const char *k, size_t kn) { (void)hbnf_x;
     char *s = (char *)hbnf_new(rn + en + vn + 256, 1);
     (void)k;
     *s = 0;
@@ -149,7 +149,7 @@ static const char *rs_quoted(const char *q, const char *end, size_t *n) {
     return a;
 }
 int hbnf_lang_run(const char *name, const char *text, size_t len, char **out, char *err, size_t errlen);
-static char *rs_item(const char *s, size_t n) {
+static char *rs_item(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     char *out = 0, err[256];
     if (!hbnf_lang_run("rust/items", s, n, &out, err, sizeof err)) return out;
     return rs_sdup("compile_error!(\"hbnf: languages/rust/items.hbnf does not read this type\");");
@@ -175,7 +175,7 @@ static char *rs_lbound(const char *a, const char *s, size_t n, const char *z, co
     return r;
 }
 static char *rs_lempty(void) { return (char *)memset(hbnf_new(1, 1), 0, 1); }
-static char *rs_lstart(const char *s, size_t n) {
+static char *rs_lstart(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     if (n == 1 && *s == '0') return rs_lempty();
     return rs_lbound("    let start = p.pos;\n", "", 0, "", "", 0);
 }
@@ -186,27 +186,27 @@ static char *rs_lstop_at(const char *s, size_t n, const char *label) {
     if (n == 1 && *s == '0') return rs_lbound("        if true", "", 0, tail, "", 0);
     return rs_lbound("        if r.len() >= ", s, n, tail, "", 0);
 }
-static char *rs_lstop(const char *s, size_t n) { return rs_lstop_at(s, n, ""); }
-static char *rs_lstop_list(const char *s, size_t n) { return rs_lstop_at(s, n, " 'list"); }
-static char *rs_lfloor(const char *s, size_t n, const char *name, size_t nn) {
+static char *rs_lstop(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_lstop_at(s, n, ""); }
+static char *rs_lstop_list(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_lstop_at(s, n, " 'list"); }
+static char *rs_lfloor(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *name, size_t nn) { (void)hbnf_x;
     char *r;
     if (n == 1 && *s == '0') return rs_lempty();
     r = (char *)hbnf_new(n + nn + 96, 1);
     snprintf(r, n + nn + 96, "    if r.len() < %.*s { p.pos = start; return Err(p.fail(\"a %.*s\")); }\n", (int)n, s, (int)nn, name);
     return r;
 }
-static char *rs_ind(const char *s, size_t n) { return rs_indent(s, n, 4); }
-static char *rs_ind2(const char *s, size_t n) { return rs_indent(s, n, 8); }
-static char *rs_ind12(const char *s, size_t n) { return rs_indent(s, n, 12); }
-static char *rs_ind16(const char *s, size_t n) { return rs_indent(s, n, 16); }
+static char *rs_ind(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_indent(s, n, 4); }
+static char *rs_ind2(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_indent(s, n, 8); }
+static char *rs_ind12(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_indent(s, n, 12); }
+static char *rs_ind16(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_indent(s, n, 16); }
 /* the bounds of a repetition in a valued rule, numbered I */
-static char *rs_vmax(const char *s, size_t n, const char *id, size_t in) {
+static char *rs_vmax(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *id, size_t in) { (void)hbnf_x;
     char *r = (char *)hbnf_new(n + in + 64, 1);
     *r = 0;
     if (!(n == 3 && !memcmp(s, "inf", 3))) snprintf(r, n + in + 64, "    if cnt%.*s >= %.*s { break; }\n", (int)in, id, (int)n, s);
     return r;
 }
-static char *rs_vmin(const char *s, size_t n, const char *id, size_t in) {
+static char *rs_vmin(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *id, size_t in) { (void)hbnf_x;
     char *r = (char *)hbnf_new(n + in + 96, 1);
     *r = 0;
     if (!(n == 1 && *s == '0'))
@@ -215,10 +215,10 @@ static char *rs_vmin(const char *s, size_t n, const char *id, size_t in) {
 }
 /* one step of indentation less: the marks that open and end a run stay where they are */
 static char *rs_if(size_t n, const char *s) { return rs_sdup(n ? s : ""); }
-static char *rs_mark(const char *s, size_t n) { (void)s; return rs_if(n, "    let cm = p.cx_mark();\n"); }
-static char *rs_back(const char *s, size_t n) { (void)s; return rs_if(n, "    if r.is_err() { p.cx_reset(&cm); }\n"); }
-static char *rs_save(const char *s, size_t n) { return rs_if(n >= 9 && !memcmp(s, "    r.map", 9), "    let save = p.pos;\n"); }
-static char *rs_dedent(const char *s, size_t n) {
+static char *rs_mark(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; (void)s; return rs_if(n, "    let cm = p.cx_mark();\n"); }
+static char *rs_back(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; (void)s; return rs_if(n, "    if r.is_err() { p.cx_reset(&cm); }\n"); }
+static char *rs_save(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x; return rs_if(n >= 9 && !memcmp(s, "    r.map", 9), "    let save = p.pos;\n"); }
+static char *rs_dedent(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     rs_text t = { 0, 0, 0 };
     size_t i = 0, k;
     rs_add(&t, "", 0);
@@ -231,24 +231,24 @@ static char *rs_dedent(const char *s, size_t n) {
     return t.s;
 }
 /* the two arrays an `all of` keeps, named by the member's own name less its number */
-static char *rs_of_group(const char *s, size_t n, const char *front) {
-    char *g = rs_str(s, n), *cut = strrchr(g, '_'), *r;
+static char *rs_of_group(hbnf_ctx *hbnf_x, const char *s, size_t n, const char *front) {
+    char *g = rs_str(hbnf_x, s, n), *cut = strrchr(g, '_'), *r;
     if (cut) *cut = 0;
     r = (char *)hbnf_new(strlen(g) + strlen(front) + 1, 1);
     snprintf(r, strlen(g) + strlen(front) + 1, "%s%s", front, g);
     free(g);
     return r;
 }
-static char *rs_member(const char *s, size_t n) { return rs_of_group(s, n, "ao"); }
-static char *rs_count(const char *s, size_t n) { return rs_of_group(s, n, "an"); }
-static char *rs_unq(const char *s, size_t n) {
+static char *rs_member(hbnf_ctx *hbnf_x, const char *s, size_t n) { return rs_of_group(hbnf_x, s, n, "ao"); }
+static char *rs_count(hbnf_ctx *hbnf_x, const char *s, size_t n) { return rs_of_group(hbnf_x, s, n, "an"); }
+static char *rs_unq(hbnf_ctx *hbnf_x, const char *s, size_t n) { (void)hbnf_x;
     size_t tn;
     const char *a = rs_quoted(s, s + n, &tn);
     rs_text t = { 0, 0, 0 };
     rs_add(&t, a, tn);
     return t.s;
 }
-static char *rs_aliased(const char *b, size_t bn, const char *s, size_t n) {
+static char *rs_aliased(hbnf_ctx *hbnf_x, const char *b, size_t bn, const char *s, size_t n) { (void)hbnf_x;
     size_t tn;
     const char *a = rs_quoted(s, s + n, &tn);
     rs_text t = { 0, 0, 0 };

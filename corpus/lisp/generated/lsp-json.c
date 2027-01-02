@@ -6592,227 +6592,227 @@ static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) 
 #define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
 #define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
 static void bindc_1 (parser_t *p, const char *text, size_t len, id_v_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_id(text, len); 
 }
 static void bindc_2 (parser_t *p, const char *text, size_t len, method_v_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_OTHER); lsp_str(S_METHOD, text, len); 
 }
 static void bindc_3 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_INITIALIZE); 
 }
 static void bindc_4 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_INITIALIZED); 
 }
 static void bindc_5 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_SHUTDOWN); 
 }
 static void bindc_6 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_EXIT); 
 }
 static void bindc_7 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_OPEN); 
 }
 static void bindc_8 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_CHANGE); 
 }
 static void bindc_9 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_CLOSE); 
 }
 static void bindc_10 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_SAVE); 
 }
 static void bindc_11 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_FORMATTING); 
 }
 static void bindc_12 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_CODE_ACTION); 
 }
 static void bindc_13 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_DEFINITION); 
 }
 static void bindc_14 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_REFERENCES); 
 }
 static void bindc_15 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_HIGHLIGHT); 
 }
 static void bindc_16 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_SYMBOLS); 
 }
 static void bindc_17 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_WORKSPACE_SYMBOL); 
 }
 static void bindc_18 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_PREPARE_RENAME); 
 }
 static void bindc_19 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_RENAME); 
 }
 static void bindc_20 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_HOVER); 
 }
 static void bindc_21 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_COMPLETION); 
 }
 static void bindc_22 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_SIGNATURE); 
 }
 static void bindc_23 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_INLAY); 
 }
 static void bindc_24 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_WILL_RENAME); 
 }
 static void bindc_25 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_DID_RENAME); 
 }
 static void bindc_26 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_WATCHED); 
 }
 static void bindc_27 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_CONFIGURATION); 
 }
 static void bindc_28 (parser_t *p, const char *text, size_t len, method_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_method(M_DOLLAR); 
 }
 static void bindc_29 (parser_t *p, const char *text, size_t len, v_query_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_QUERY, text, len); 
 }
 static void bindc_30 (parser_t *p, const char *text, size_t len, v_name_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_NEWNAME, text, len); 
 }
 static void bindc_31 (parser_t *p, const char *text, size_t len, v_rooturi_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_ROOTURI, text, len); 
 }
 static void bindc_32 (parser_t *p, const char *text, size_t len, v_rootpath_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_ROOTPATH, text, len); 
 }
 static void bindc_33 (parser_t *p, const char *text, size_t len, v_uri_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_URI, text, len); 
 }
 static void bindc_34 (parser_t *p, const char *text, size_t len, v_text_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_TEXT, text, len); 
 }
 static void bindc_35 (parser_t *p, const char *text, size_t len, v_lang_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_LANG, text, len); 
 }
 static void bindc_36 (parser_t *p, const char *text, size_t len, v_ver_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_num(N_VERSION, text, len); 
 }
 static void bindc_37 (parser_t *p, const char *text, size_t len, k_pos_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_at(P_POS); 
 }
 static void bindc_38 (parser_t *p, const char *text, size_t len, v_line_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_num(N_LINE, text, len); 
 }
 static void bindc_39 (parser_t *p, const char *text, size_t len, v_char_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_num(N_CHAR, text, len); 
 }
 static void bindc_40 (parser_t *p, const char *text, size_t len, k_range_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_at(P_RANGE); 
 }
 static void bindc_41 (parser_t *p, const char *text, size_t len, k_start_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_at(P_START); 
 }
 static void bindc_42 (parser_t *p, const char *text, size_t len, k_end_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_at(P_END); 
 }
 static void bindc_43 (parser_t *p, const char *text, size_t len, chg_open_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_new(I_CHANGE); 
 }
 static void bindc_44 (parser_t *p, const char *text, size_t len, chg_close_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_new(I_CHANGE_END); 
 }
 static void bindc_45 (parser_t *p, const char *text, size_t len, v_chtext_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_CHTEXT, text, len); 
 }
 static void bindc_46 (parser_t *p, const char *text, size_t len, v_only_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_ONLY, text, len); 
 }
 static void bindc_47 (parser_t *p, const char *text, size_t len, v_incl_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_flag(F_INCLUDE, text[0] == 't'); 
 }
 static void bindc_48 (parser_t *p, const char *text, size_t len, file_open_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_new(I_FILE); 
 }
 static void bindc_49 (parser_t *p, const char *text, size_t len, v_old_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_OLD, text, len); 
 }
 static void bindc_50 (parser_t *p, const char *text, size_t len, v_new_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_NEW, text, len); 
 }
 static void bindc_51 (parser_t *p, const char *text, size_t len, wch_open_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_new(I_WATCHED); 
 }
 static void bindc_52 (parser_t *p, const char *text, size_t len, v_wuri_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_WATCHED, text, len); 
 }
 static void bindc_53 (parser_t *p, const char *text, size_t len, fold_open_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_new(I_FOLDER); 
 }
 static void bindc_54 (parser_t *p, const char *text, size_t len, v_folder_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_str(S_FOLDER, text, len); 
 }
 static void bindc_55 (parser_t *p, const char *text, size_t len, v_watch_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_flag(F_WATCH, text[0] == 't'); 
 }
 static void bindc_56 (parser_t *p, const char *text, size_t len, v_prog_t *n) {
-    (void)p; (void)text; (void)len; (void)n;
+    hbnf_ctx *hbnf_x = p->x;  (void)hbnf_x;  (void)p; (void)text; (void)len; (void)n;
  lsp_flag(F_PROGRESS, text[0] == 't'); 
 }
 static bool parse_body_doc(parser_t *p, doc_t *out);
