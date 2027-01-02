@@ -196,10 +196,10 @@ static ix_ref *add_ref(const char *s, size_t n, int quoted, long bind) {
     r->name = name; r->package = pkg; r->qual = pkg != NULL; r->at = span(s, n); r->quoted = quoted; r->bind = bind;
     return r;
 }
-static void ix_use(const char *s, size_t n) {            /* the innermost binder of that name in the context `bound`: its offset, else none */
+static void ix_use(hbnf_ctx *hbnf_x, const char *s, size_t n) {            /* the innermost binder of that name in the context `bound`: its offset, else none */
     long bind = -1;
-    for (unsigned i = hbnf_cx.n; i-- > 0 && bind < 0; ) {
-        const hbnf_ce_t *e = &hbnf_cx.e[i];
+    for (unsigned i = hbnf_x->cx.n; i-- > 0 && bind < 0; ) {
+        const hbnf_ce_t *e = &hbnf_x->cx.e[i];
         if (e->c == CTX_bound && !e->neg && e->n == n && !memcmp(e->s, s, n)) bind = (long)(e->s - B);
     }
     add_ref(s, n, 0, bind);

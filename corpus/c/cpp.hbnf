@@ -417,7 +417,7 @@ static int hbnf_rr_pending(void);   /* the runtime of the rewrites: a rewrite is
 static void hbnf_set_paste_hook(void (*hook)(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn));   /* told of a paste that is no token */
 static void cpp_paste_bad(const char *at, const char *name, size_t nl, const char *l, size_t ln, const char *r, size_t rn);
 static void cpp_arity(const char *at, const char *name, size_t nl, int np, int na, int variadic);   /* the epilogue: a call against what the macro takes */
-static void cpp_define_check(const char *text, size_t len);   /* the epilogue: what a #define says, against what the name is */
+static void cpp_define_check(hbnf_ctx *, const char *text, size_t len);   /* the epilogue: what a #define says, against what the name is */
 static size_t hbnf_inc_depth(const char *s);   /* the runtime of the rewrites: how many includes the place is in */
 static char *cpp_predef(hbnf_ctx *hbnf_x, const char *s, size_t n);   /* the epilogue: it seeds the macros every compiler has */
 /* Translation phases 1 and 2: trigraphs (when the host asks for them: cpp_trigraphs, as -trigraphs or -std=c11 does) and a backslash before a newline
@@ -1009,7 +1009,7 @@ embed-dir   = HASH *W "embed" !name-char inc-operand as E ( newline | !OCTET )  
 assert-dir  = HASH *W "assert" !name-char *HB line-text as E ( newline | !OCTET )                                  => cpp_assert_dir(E)
 unassert-dir = HASH *W "unassert" !name-char *HB line-text as E ( newline | !OCTET )                              => cpp_unassert_dir(E)
 ; the directives a compiler refuses or warns about: each says so (cpp_say ...), and what it says is no more than that: the line stays, and the output has no line of directive but #pragma, #ident and #sccs
-define-check = ( HASH *W "define" rest-of-line ) %where { cpp_define_check(text, len); return 0; }
+define-check = ( HASH *W "define" rest-of-line ) %where { cpp_define_check(hbnf_x, text, len); return 0; }
 define-defined = HASH *W "define" 1*W "defined" !name-char %bind { cpp_say(text, "'defined' cannot be used as a macro name"); } rest-of-line
 define-noname  = HASH *W "define" *HB ( newline | !OCTET ) %bind { cpp_say(text, "no macro name given in '#define' directive"); }
 define-badname = HASH *W "define" 1*W !( ALPHA | "_" ) %bind { cpp_say(text, "macro names must be identifiers"); } rest-of-line
@@ -1099,12 +1099,12 @@ line-end     = *W [ line-comment ] ( newline | !OCTET )
 /* the macros every compiler has: __STDC__ and the like are macros with a body; the ones made where they stand are only known (`defined`, `#ifdef`);
    and what a parse keeps in native state starts again */
 /* a macro put in the contexts: object-like when params is NULL */
-static void cpp_seed(const char *name, size_t nl, const char *params, size_t pl, const char *body, size_t bl) {
-    hbnf_ctx_add(CTX_defs, name, nl);
-    if (params) { hbnf_ctx_add(CTX_funs, name, nl);  hbnf_ctx_del(CTX_objs, name, nl); }
-    else { hbnf_ctx_add(CTX_objs, name, nl);  hbnf_ctx_del(CTX_funs, name, nl); }
-    hbnf_fact_put(CTX_body, name, nl, body, bl);
-    hbnf_fact_put(CTX_params, name, nl, params ? params : "", params ? pl : 0);
+static void cpp_seed(hbnf_ctx *hbnf_x, const char *name, size_t nl, const char *params, size_t pl, const char *body, size_t bl) {
+    hbnf_ctx_add(hbnf_x, CTX_defs, name, nl);
+    if (params) { hbnf_ctx_add(hbnf_x, CTX_funs, name, nl);  hbnf_ctx_del(hbnf_x, CTX_objs, name, nl); }
+    else { hbnf_ctx_add(hbnf_x, CTX_objs, name, nl);  hbnf_ctx_del(hbnf_x, CTX_funs, name, nl); }
+    hbnf_fact_put(hbnf_x, CTX_body, name, nl, body, bl);
+    hbnf_fact_put(hbnf_x, CTX_params, name, nl, params ? params : "", params ? pl : 0);
 }
 /* -D and -U of a command line, kept in the order given and put in the contexts after gcc's own macros: cpp_command_define("NAME"), ("NAME=value"),
    ("F(a, b)=body") and cpp_command_undef("NAME") */
@@ -1127,14 +1127,14 @@ static char *cpp_predef(hbnf_ctx *hbnf_x, const char *s, size_t n) {
         const char *nm = cpp_gnu_pre[i].name;
         { int sd = cpp_std >= 0 ? cpp_std : cpp_gnu_default_std;  unsigned bit = 1u << sd;
           if (!((cpp_undef ? cpp_gnu_pre[i].umask : cpp_gnu_pre[i].mask) & bit)) continue; }
-        cpp_seed(nm, strlen(nm), cpp_gnu_pre[i].params, cpp_gnu_pre[i].params ? strlen(cpp_gnu_pre[i].params) : 0, cpp_gnu_pre[i].body, strlen(cpp_gnu_pre[i].body));
+        cpp_seed(hbnf_x, nm, strlen(nm), cpp_gnu_pre[i].params, cpp_gnu_pre[i].params ? strlen(cpp_gnu_pre[i].params) : 0, cpp_gnu_pre[i].body, strlen(cpp_gnu_pre[i].body));
     }
-    for (i = 0; i < sizeof known / sizeof *known; i++) hbnf_ctx_add(CTX_defs, known[i], strlen(known[i]));
+    for (i = 0; i < sizeof known / sizeof *known; i++) hbnf_ctx_add(hbnf_x, CTX_defs, known[i], strlen(known[i]));
     for (k = 0; k < cpp_ncmd; k++) {
         const char *spec = cpp_cmd[k] + 1;
         if (cpp_cmd[k][0] == 'U') {
             char *nm = hbnf_src_keep(cpp_sdup(spec));
-            hbnf_ctx_del(CTX_defs, nm, strlen(nm));  hbnf_ctx_del(CTX_objs, nm, strlen(nm));  hbnf_ctx_del(CTX_funs, nm, strlen(nm));
+            hbnf_ctx_del(hbnf_x, CTX_defs, nm, strlen(nm));  hbnf_ctx_del(hbnf_x, CTX_objs, nm, strlen(nm));  hbnf_ctx_del(hbnf_x, CTX_funs, nm, strlen(nm));
         } else {
             const char *eq = strchr(spec, '='), *lp = strchr(spec, '(');
             size_t nl;
@@ -1145,12 +1145,12 @@ static char *cpp_predef(hbnf_ctx *hbnf_x, const char *s, size_t n) {
                 nl = (size_t)(lp - spec);
                 nm = hbnf_src_keep(cpp_dup(spec, nl));  pr = hbnf_src_keep(cpp_dup(lp + 1, (size_t)(rp - lp - 1)));
                 bd = hbnf_src_keep(cpp_sdup(eq ? eq + 1 : "1"));
-                cpp_seed(nm, nl, pr, strlen(pr), bd, strlen(bd));
+                cpp_seed(hbnf_x, nm, nl, pr, strlen(pr), bd, strlen(bd));
             } else {                                                          /* NAME, NAME=value */
                 char *nm, *bd;
                 nl = eq ? (size_t)(eq - spec) : strlen(spec);
                 nm = hbnf_src_keep(cpp_dup(spec, nl));  bd = hbnf_src_keep(cpp_sdup(eq ? eq + 1 : "1"));
-                cpp_seed(nm, nl, NULL, 0, bd, strlen(bd));
+                cpp_seed(hbnf_x, nm, nl, NULL, 0, bd, strlen(bd));
             }
         }
     }
@@ -1273,7 +1273,7 @@ static char *cpp_norm(const char *s, size_t n) {
     return r;
 }
 /* a `#define` line: its name against the macros there are (a different replacement or parameter list is `"X" redefined`), and what is wrong in it */
-static void cpp_define_check(const char *text, size_t len) {
+static void cpp_define_check(hbnf_ctx *hbnf_x, const char *text, size_t len) {
     const char *s = text, *e = text + len, *nm, *pend = NULL, *body;
     size_t nl, pl = 0;
     int is_fun = 0, variadic = 0, i;
@@ -1372,11 +1372,11 @@ static void cpp_define_check(const char *text, size_t len) {
             q += 11;
         }
     }
-    if (hbnf_ctx_has(CTX_defs, nm, nl) && (hbnf_ctx_has(CTX_objs, nm, nl) || hbnf_ctx_has(CTX_funs, nm, nl))) {
-        int was_fun = hbnf_ctx_has(CTX_funs, nm, nl);
+    if (hbnf_ctx_has(hbnf_x, CTX_defs, nm, nl) && (hbnf_ctx_has(hbnf_x, CTX_objs, nm, nl) || hbnf_ctx_has(hbnf_x, CTX_funs, nm, nl))) {
+        int was_fun = hbnf_ctx_has(hbnf_x, CTX_funs, nm, nl);
         int differ = was_fun != is_fun;
-        if (!differ && hbnf_fact_get(CTX_body, nm, nl, &ov, &ovn)) { ob = cpp_norm(ov, ovn);  differ = strcmp(ob, nb) != 0; }
-        if (!differ && is_fun && hbnf_fact_get(CTX_params, nm, nl, &ov, &ovn)) {
+        if (!differ && hbnf_fact_get(hbnf_x, CTX_body, nm, nl, &ov, &ovn)) { ob = cpp_norm(ov, ovn);  differ = strcmp(ob, nb) != 0; }
+        if (!differ && is_fun && hbnf_fact_get(hbnf_x, CTX_params, nm, nl, &ov, &ovn)) {
             char *w, *r;
             op = cpp_dup(ov, ovn);
             for (w = r = op; *r; r++) if (*r != ' ' && *r != '\t') *w++ = *r;

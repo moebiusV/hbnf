@@ -28,7 +28,7 @@ whitespace none
 static void hk_def(int kind, const char *form, size_t n);
 static void ix_part(const char *s, size_t n);
 static void ix_binder(const char *s, size_t n);
-static void ix_use(const char *s, size_t n);
+static void ix_use(hbnf_ctx *, const char *s, size_t n);
 static void ix_quoted(const char *s, size_t n);
 static void hk_import(const char *s, size_t n);
 static void ix_lib(const char *s, size_t n);
@@ -68,7 +68,7 @@ body   = *( !")" ( gap | datum | "]" ) )
 bsym   = 1*symch
 
 ; a mention, a name bound, a name written by a form
-usesym = sym %bind { ix_use(text, len); }
+usesym = sym %bind { ix_use(hbnf_x, text, len); }
 bname  = bsym %bind bound += bsym
 binder = bname %bind { ix_binder(text, len); }
 part   = bsym %bind { ix_part(text, len); }

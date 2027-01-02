@@ -19,7 +19,7 @@ static void su_unused(const char *rule, const char *s, size_t n);
 static const char *lint_dialect_name(void) { const char *d = getenv("LINT_DIALECT"); return d ? d : "scheme"; }
 static size_t su_off(const char *s);
 static int lint_at(const char *at);
-static int su_dups(const char *text, size_t len);
+static int su_dups(hbnf_ctx *, const char *text, size_t len);
 static int lint_say_head(const char *code, const char *msg, const char *at);
 static int lint_say_neg(const char *at);
 extern const char *rewrite_text;
@@ -137,7 +137,7 @@ binding = ( "(" | "[" ) bg ( "(" bg *( bname bg ) ")" | "[" bg *( bname bg ) "]"
 bg      = *gap
 bg1     = 1*gap
 body    = *( !")" ( gap | datum | "]" ) )
-bindlist = bindraw %where { return su_dups(text, len); }
+bindlist = bindraw %where { return su_dups(hbnf_x, text, len); }
 bindraw  = "(" bg *( binding bg ) ")"
 kw-lets  = ( "let*" | "let" ) !symch
 kw-let   = ( "let*-values" | "let-values" ) !symch
@@ -152,7 +152,7 @@ recbinds   = "(" bg *( ( "(" | "[" ) bg bsym *( bg !")" !"]" datum ) bg ( ")" | 
 letform    = "(" bg kw-let bg1 %scope bindlist body %exit(bound as N where N.uses == 0) { su_unused("unused-binding", text, len); } ")"
 letsform   = "(" bg kw-lets bg1 %scope sbindlist body %exit(bound as N where N.uses == 0) { su_unused("unused-binding", text, len); } ")"
 ; a let and a let* bind each name after its initializer (an initializer that mentions the name means the outer one); the values forms bind their names first
-sbindlist = sbindraw %where { return su_dups(text, len); }
+sbindlist = sbindraw %where { return su_dups(hbnf_x, text, len); }
 sbindraw  = "(" bg *( sbinding bg ) ")"
 sbinding = ( "(" | "[" ) bg bsym as X *( bg !")" !"]" datum ) bg ( ")" | "]" ) => bound += X
          / bsym as X => bound += X
@@ -224,12 +224,12 @@ static void su_unused(const char *rule, const char *s, size_t n) {
     lint_note(rule, m, s);
 }
 /* a name bound twice in one binding list */
-static int su_dups(const char *text, size_t len) {
-    for (unsigned i = 0; i < hbnf_cx.n; i++) {
-        const hbnf_ce_t *e = &hbnf_cx.e[i];
+static int su_dups(hbnf_ctx *hbnf_x, const char *text, size_t len) {
+    for (unsigned i = 0; i < hbnf_x->cx.n; i++) {
+        const hbnf_ce_t *e = &hbnf_x->cx.e[i];
         if (e->c != CTX_bound || e->neg || e->s < text || e->s >= text + len) continue;
-        for (unsigned j = i + 1; j < hbnf_cx.n; j++) {
-            const hbnf_ce_t *d = &hbnf_cx.e[j];
+        for (unsigned j = i + 1; j < hbnf_x->cx.n; j++) {
+            const hbnf_ce_t *d = &hbnf_x->cx.e[j];
             if (d->c == CTX_bound && !d->neg && d->s < text + len && d->n == e->n && !memcmp(d->s, e->s, e->n)) {
                 char m[300]; const char *at = d->s;
                 while (at > text && at[-1] != '(' && at[-1] != '[') at--;

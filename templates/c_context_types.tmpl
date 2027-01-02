@@ -1,0 +1,29 @@
+/* One log for every context: an add pushes, so a mark is the log's length and giving up is popping back
+   to it.  The usual give-up has nothing to pop, so hbnf_reset is one comparison, inlined; the popping
+   is out of line. */
+typedef struct {
+    const char *s; size_t n; unsigned hash; int prev; unsigned c;
+    unsigned char neg;                /* 0: add, 1: del (`-=`), 2: fact_str, 3: fact_inc{{#scopes}}, 4: an import, 5: a scope made{{/scopes}} */
+{{#scopes}}
+    int scope, ref;                   /* the scope an entry belongs to; the scope an import makes visible */
+{{/scopes}}
+#ifdef HBNF_FACTS
+    const char *vs; size_t vn;        /* a fact (`=> tag.attr = tag2`): the value kept under the name, in the context `attr` */
+    long long cnt; long long delta;   /* counting fact (`=> tag.attr += K`): running count and signed step */
+    unsigned char shadow;             /* 1 if `add` shadowed an active name in the same context */
+#endif
+} hbnf_ce_t;
+typedef struct {
+    hbnf_ce_t *e;
+    unsigned n;
+    size_t cap;
+    int bucket[HBNF_NCTX{{#scopes}} + 1{{/scopes}}][256];
+} hbnf_cx_t;
+{{#scopes}}
+/* Named scopes (`%scope(N)`, `x in types within N`, `%import N`): a tree of scopes, kept for the whole parse (a node made by a guess
+   that gave up is only a node nothing is bound in), and the scope that is the current one.  A name, and the import of a scope, is an
+   entry of the log like any other, with the scope it belongs to: giving up pops them, and the mark remembers the current scope. */
+typedef struct { int parent; const char *s; size_t n; unsigned hash; int next; } hbnf_sn_t;
+typedef struct { hbnf_sn_t *e; unsigned n; size_t cap; int bucket[256]; int cur; } hbnf_sc_t;
+{{/scopes}}
+typedef struct { unsigned n;{{#scopes}} int sc;{{/scopes}} } hbnf_mark_t;

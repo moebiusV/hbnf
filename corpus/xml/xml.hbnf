@@ -72,10 +72,10 @@ declared   = ncname in ents %where {
        name it, and every name they use is declared.  Each entity
        declared with a text is two entries of the context log, its name in ents and its text in vals. */
 #define FIND(s_, l_) ({ long r_ = -1; unsigned h_ = hbnf_chash (s_, l_); int q_;                       \
-        for (q_ = hbnf_cx.bucket[CTX_ents][h_ & 255]; q_ >= 0; q_ = hbnf_cx.e[q_].prev)               \
-            if (hbnf_cx.e[q_].hash == h_ && hbnf_cx.e[q_].n == (l_) && !memcmp (hbnf_cx.e[q_].s, (s_), (l_))) { r_ = q_; break; } \
+        for (q_ = hbnf_x->cx.bucket[CTX_ents][h_ & 255]; q_ >= 0; q_ = hbnf_x->cx.e[q_].prev)               \
+            if (hbnf_x->cx.e[q_].hash == h_ && hbnf_x->cx.e[q_].n == (l_) && !memcmp (hbnf_x->cx.e[q_].s, (s_), (l_))) { r_ = q_; break; } \
         r_; })
-    unsigned top = hbnf_cx.n;
+    unsigned top = hbnf_x->cx.n;
     long first = FIND (text, len);
     int sp = 0, bad = 0;
     unsigned char *state;
@@ -87,9 +87,9 @@ declared   = ncname in ents %where {
     stk[0] = first;  pos[0] = 0;  state[first] = 1;
     while (sp >= 0 && !bad) {
         long at = stk[sp], j;
-        int has = at + 1 < (long) top && hbnf_cx.e[at + 1].c == CTX_vals;
-        const char *tx = has ? hbnf_cx.e[at + 1].s : 0;
-        size_t tl = has ? hbnf_cx.e[at + 1].n : 0, k = pos[sp], b, d;
+        int has = at + 1 < (long) top && hbnf_x->cx.e[at + 1].c == CTX_vals;
+        const char *tx = has ? hbnf_x->cx.e[at + 1].s : 0;
+        size_t tl = has ? hbnf_x->cx.e[at + 1].n : 0, k = pos[sp], b, d;
         while (k < tl && !(tx[k] == '&' && k + 1 < tl && tx[k + 1] != '#')) k++;
         if (k >= tl) { state[at] = 2; sp--; continue; }
         b = k + 1;  for (d = b; d < tl && tx[d] != ';'; d++) ;

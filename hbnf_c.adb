@@ -941,6 +941,29 @@ package body HBNF_C is
       return S (S'First + 1 .. S'Last);
    end Ctx_Img;
 
+   --  What struct hbnf_ctx needs of the contexts: their numbers and the types of the tables it holds
+   --  (templates/c_context_types.tmpl).
+   function Context_Types return String is
+      Head : U;
+      V    : HBNF_Template.Context := HBNF_Template.View;
+   begin
+      if not Ctx_On then
+         return "";
+      end if;
+      Append (Head, "enum {");
+      for K in 1 .. HBNF_Grammar.Context_Count loop
+         Append (Head, " CTX_" & C_Ident_Lower (HBNF_Grammar.Context_Name (K)) & ",");
+      end loop;
+      Append (Head, " HBNF_NCTX };" & ASCII.LF);
+      if HBNF_Grammar.Uses_Facts then
+         Append (Head, "#define HBNF_FACTS 1" & ASCII.LF);
+      end if;
+      if HBNF_Grammar.Uses_Scopes then
+         HBNF_Template.Put (V, "scopes", "1");
+      end if;
+      return To_String (Head) & HBNF_Template.Render_File ("c_context_types", V) & ASCII.LF;
+   end Context_Types;
+
    --  What a grammar with contexts needs ahead of its rules: the context
    --  numbers, the set itself (templates/c_context.tmpl), and a function for
    --  each `%where { }` and `%bind { }` it holds, numbered as they are met.
@@ -998,14 +1021,7 @@ package body HBNF_C is
          end loop;
       end Walk;
 
-      Head : U;
    begin
-      Append (Head, "enum {");
-      for K in 1 .. HBNF_Grammar.Context_Count loop
-         Append (Head, " CTX_" & C_Ident_Lower (HBNF_Grammar.Context_Name (K))
-           & ",");
-      end loop;
-      Append (Head, " HBNF_NCTX };" & ASCII.LF);
       for I in 1 .. Natural (Rules.Length) loop
          Walk (I, Rules (I).Pattern);
       end loop;
@@ -1023,9 +1039,7 @@ package body HBNF_C is
          if HBNF_Grammar.Nested_Rewrite_Rule /= "" then
             HBNF_Template.Put (V, "rewritten", "1");
          end if;
-         return To_String (Head)
-           & (if HBNF_Grammar.Uses_Facts then "#define HBNF_FACTS 1" & ASCII.LF else "")
-           & HBNF_Template.Render_File ("c_context", V) & ASCII.LF
+         return HBNF_Template.Render_File ("c_context", V) & ASCII.LF
            & To_String (R);
       end;
    end Context_Runtime;
@@ -4695,6 +4709,7 @@ package body HBNF_C is
       if Memo_On then
          Append (Res, "typedef struct { size_t pos; unsigned gen, key; } hbnf_memo_t;   /* a rule that failed, and where */" & LF);
       end if;
+      Append (Res, Context_Types);
       Append (Res, "/* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use" & LF
         & "   hbnf_def, which each thread has its own of. */" & LF
         & "struct hbnf_ctx {" & LF
@@ -4719,6 +4734,8 @@ package body HBNF_C is
            else "")
         & (if Memo_On then "    hbnf_memo_t *memo;  unsigned memo_gen;   /* the failures of this pass (hbnf_memo_start) */" & LF else "")
         & (if Forks_On then "    size_t fork_start, fork_used;   /* the alternative to try, and the one that matched */" & LF else "")
+        & (if Ctx_On then "    hbnf_cx_t cx;        /* the context sets */" & LF else "")
+        & (if Ctx_On and then HBNF_Grammar.Uses_Scopes then "    hbnf_sc_t sc;        /* the named scopes */" & LF else "")
         & "};" & LF
         & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };");
       Append (Res, LF);
@@ -6714,7 +6731,7 @@ package body HBNF_C is
                                                    Append (Buf, Ind & "    if (ok_) { " & C_Type_Name (NM)
                                                      & " t_; memset(&t_, 0, sizeof t_); hbnf_chunk *lc_ = p->x->arena;"
                                                      & " size_t lu_ = lc_ ? lc_->used : 0;"
-                                                     & (if Ctx_On then " hbnf_mark_t cx_ = hbnf_mark();" else "")
+                                                     & (if Ctx_On then " hbnf_mark_t cx_ = hbnf_mark (p->x);" else "")
                                                      & " ok_ = parse_rule_" & C_Name (NM) & "(p, &t_);"
                                                      & (if K in Struct | List and then Find (T) /= 0
                                                         then " free_" & C_Name (T)
@@ -6723,7 +6740,7 @@ package body HBNF_C is
                                                         else "")
                                                      & " if (lc_ && p->x->arena == lc_) { memset(lc_->data + lu_, 0,"
                                                      & " lc_->used - lu_); lc_->used = lu_; }"
-                                                     & (if Ctx_On then " hbnf_reset (&cx_);" else "")
+                                                     & (if Ctx_On then " hbnf_reset (p->x, &cx_);" else "")
                                                      & " (void)n_; }");
                                                 end;
                                              end if;
@@ -6815,8 +6832,8 @@ package body HBNF_C is
            & (if Ctx = "hidden"
               then "hbnf_hidden (p, st_, k_ - st_)) {"
               elsif Within /= "" then
-                 "hbnf_ctx_has_in (CTX_" & C_Ident_Lower (Ctx) & ", " & Scope & ", p->text + st_, k_ - st_)) {"
-              else "hbnf_ctx_has (CTX_" & C_Ident_Lower (Ctx) & ", p->text + st_, k_ - st_)) {"));
+                 "hbnf_ctx_has_in (p->x, CTX_" & C_Ident_Lower (Ctx) & ", " & Scope & ", p->text + st_, k_ - st_)) {"
+              else "hbnf_ctx_has (p->x, CTX_" & C_Ident_Lower (Ctx) & ", p->text + st_, k_ - st_)) {"));
          Append (Buf, LF);
          Append (Buf, Ind & "      p->pos = st_; fail(p, ""a name " & (if Is_Test then "in `" else "not in `") & Ctx & "`"
            & (if Within /= "" then " within `" & Within & "`" else "")
@@ -6827,7 +6844,7 @@ package body HBNF_C is
       --  `=> set += tag` / `set -= tag`, the IR's `add` / `remove`: the text kept as the tag, in the set.
       procedure Put_Ctx_Add (Is_Add : Boolean; Set, Cp, Cl : String; Buf : in out U; Ind : String) is
       begin
-         Append (Buf, Ind & "hbnf_ctx_" & (if Is_Add then "add" else "del") & " (CTX_" & C_Ident_Lower (Set) & ", p->text + " & Cp & ", " & Cl & ");");
+         Append (Buf, Ind & "hbnf_ctx_" & (if Is_Add then "add" else "del") & " (p->x, CTX_" & C_Ident_Lower (Set) & ", p->text + " & Cp & ", " & Cl & ");");
          Append (Buf, LF);
       end Put_Ctx_Add;
 
@@ -6866,10 +6883,10 @@ package body HBNF_C is
          end loop;
          Append (R, C_Field (Path (B .. Path'Last)));
          if Views_On then
-            Append (Buf, Ind & "{ hbnf_str v_ = " & To_String (R) & "; if (v_) hbnf_ctx_add (CTX_" & C_Ident_Lower (Ctx)
+            Append (Buf, Ind & "{ hbnf_str v_ = " & To_String (R) & "; if (v_) hbnf_ctx_add (p->x, CTX_" & C_Ident_Lower (Ctx)
               & ", hbnf_sp (v_), hbnf_sn (v_)); }");
          else
-            Append (Buf, Ind & "{ const char *v_ = " & To_String (R) & "; if (v_) hbnf_ctx_add (CTX_" & C_Ident_Lower (Ctx)
+            Append (Buf, Ind & "{ const char *v_ = " & To_String (R) & "; if (v_) hbnf_ctx_add (p->x, CTX_" & C_Ident_Lower (Ctx)
               & ", v_, strlen (v_)); }");
          end if;
          Append (Buf, LF);
@@ -6917,7 +6934,7 @@ package body HBNF_C is
                      Append (R, Ind & (if Rewritten then "hbnf_sb_rw (&" & Sb & ", p, " else "hbnf_sb_tag (&" & Sb & ", p->text, ")
                        & Tg (W) & ");" & LF);
                   when HBNF_Grammar.Part_Fact =>
-                     Append (R, Ind & "{ const char *fv_; size_t vn_; if (hbnf_fact_get (CTX_"
+                     Append (R, Ind & "{ const char *fv_; size_t vn_; if (hbnf_fact_get (p->x, CTX_"
                        & C_Ident_Lower (To_String (Part.Arg)) & ", " & Tg (W)
                        & ", &fv_, &vn_)) hbnf_sb_add (&" & Sb & ", fv_, vn_); }" & LF);
                   when HBNF_Grammar.Part_Call =>
@@ -7005,7 +7022,7 @@ package body HBNF_C is
          for N of Step.Kids loop
             if HBNF_IR.Op (N) = "with" then
                Subst := To_Unbounded_String
-                 (Ind & "  { const char *ps_; size_t pn_; if (hbnf_fact_get (CTX_" & C_Ident_Lower (HBNF_IR.Text (N, 2))
+                 (Ind & "  { const char *ps_; size_t pn_; if (hbnf_fact_get (p->x, CTX_" & C_Ident_Lower (HBNF_IR.Text (N, 2))
                   & ", p->text + " & Span_Tag (HBNF_IR.Text (N, 1)) & ", &ps_, &pn_)) hbnf_subst (&sb_, ps_, pn_, p->text + "
                   & Span_Tag (HBNF_IR.Text (N, 3)) & ", p->text, st_, k_); }" & LF);
             elsif HBNF_IR.Op (N) = "hiding" then
@@ -7040,7 +7057,7 @@ package body HBNF_C is
             Tape : constant Boolean := HBNF_Grammar.Layout = "tape";
             Nested : constant Boolean := HBNF_Grammar.Nested_Rewrite_Rule /= "";
             Keep : constant String :=
-              (if Nested then "      hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF
+              (if Nested then "      hbnf_fact_put (p->x, CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF
                else "");
       begin
             if (not Tape and then Acc /= "r.") or else (Tape and then Acc = "r.") then
@@ -7171,7 +7188,7 @@ package body HBNF_C is
             end loop;
             Append (Buf, Ind & "    r.str = " & (if Views_On then "hbnf_mkstr (p->x, t_, sb_.n)" else "t_") & ";" & LF);
             if Nested then
-               Append (Buf, Ind & "    hbnf_fact_put (CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF);
+               Append (Buf, Ind & "    hbnf_fact_put (p->x, CTX_hbnf_rewritten, p->text + st_, k_ - st_, t_, sb_.n);" & LF);
             end if;
             Append (Buf, Ind & "  }" & LF & Ind & "}" & LF);
       end Put_Yield;
@@ -7258,11 +7275,11 @@ package body HBNF_C is
             Attr : constant String := "CTX_" & C_Ident_Lower (HBNF_IR.Text (Step, 1));
          begin
             if Kind = "fact" then
-               Append (Buf, Ind & "hbnf_fact_put (" & Attr & ", " & Name (2) & ", " & Name (3) & ");" & LF);
+               Append (Buf, Ind & "hbnf_fact_put (p->x, " & Attr & ", " & Name (2) & ", " & Name (3) & ");" & LF);
             elsif Kind = "fact-inc" then
-               Append (Buf, Ind & "hbnf_fact_inc (" & Attr & ", " & Name (2) & ", " & HBNF_IR.Text (Step, 3) & "LL);" & LF);
+               Append (Buf, Ind & "hbnf_fact_inc (p->x, " & Attr & ", " & Name (2) & ", " & HBNF_IR.Text (Step, 3) & "LL);" & LF);
             else
-               Append (Buf, Ind & "if (!(hbnf_fact_count (" & Attr & ", " & Name (2) & ") " & HBNF_IR.Text (Step, 3) & " "
+               Append (Buf, Ind & "if (!(hbnf_fact_count (p->x, " & Attr & ", " & Name (2) & ") " & HBNF_IR.Text (Step, 3) & " "
                  & HBNF_IR.Text (Step, 4) & "LL)) { fail(p, ""a valid " & Rule_Name & """, 0, p->text + p->pos, 0); " & Fail
                  & " }" & LF);
             end if;
@@ -7392,13 +7409,13 @@ package body HBNF_C is
       --  the author's code.  Scope: the mark of the `%scope` it is in, "" when it is in none; Node: the rule's node.
       procedure Put_Exit (Step : HBNF_IR.Node_Access; Rule_Name, Scope, Node : String; Buf : in out U; Ind, Fail : String) is
          function Count (T : HBNF_IR.Node_Access) return String is
-           ("hbnf_fact_count (CTX_" & C_Ident_Lower (HBNF_IR.Text (T, 1)) & ", ex_ns_[ex_i_].s, ex_ns_[ex_i_].n) "
+           ("hbnf_fact_count (p->x, CTX_" & C_Ident_Lower (HBNF_IR.Text (T, 1)) & ", ex_ns_[ex_i_].s, ex_ns_[ex_i_].n) "
             & HBNF_IR.Text (T, 2) & " " & HBNF_IR.Text (T, 3) & "LL");
          Refuse : constant String :=
            "free (ex_ns_); fail(p, ""a valid " & Rule_Name & """, 0, p->text + p->pos, 0); " & Fail;
       begin
          Append (Buf, Ind & "{ " & (if Scope = "" then "hbnf_mark_t ex_m_ = {0}; " else "")
-           & "hbnf_name_t *ex_ns_ = 0; size_t ex_n_ = hbnf_scope_names (CTX_" & C_Ident_Lower (HBNF_IR.Text (Step, 1)) & ", &"
+           & "hbnf_name_t *ex_ns_ = 0; size_t ex_n_ = hbnf_scope_names (p->x, CTX_" & C_Ident_Lower (HBNF_IR.Text (Step, 1)) & ", &"
            & (if Scope /= "" then Scope else "ex_m_") & ", &ex_ns_); size_t ex_i_;" & LF
            & Ind & "  for (ex_i_ = 0; ex_i_ < ex_n_; ex_i_++) {" & LF);
          for T of Step.Kids loop
@@ -7466,9 +7483,9 @@ package body HBNF_C is
                      Arg : constant String := "p->text + cp_" & T & ", cl_" & T;
                   begin
                      if Length (R) = 0 then
-                        R := To_Unbounded_String ("hbnf_scope_look (" & Arg & ")");
+                        R := To_Unbounded_String ("hbnf_scope_look (p->x, " & Arg & ")");
                      else
-                        R := To_Unbounded_String ("hbnf_scope_sub (" & To_String (R) & ", " & Arg & ")");
+                        R := To_Unbounded_String ("hbnf_scope_sub (p->x, " & To_String (R) & ", " & Arg & ")");
                      end if;
                   end;
                   Start := I + 1;
@@ -7755,7 +7772,7 @@ package body HBNF_C is
                                 & " = p->pos;"
                                 & (if Ctx_On
                                    then "  hbnf_mark_t fm" & Fid
-                                        & " = hbnf_mark();" else ""));
+                                        & " = hbnf_mark (p->x);" else ""));
                               Append (Buf, LF);
                               Append (Buf, "fork" & Fid & ":" & LF);
                               Append (Buf, Ind & "  p->pos = fsv" & Fid
@@ -7780,7 +7797,7 @@ package body HBNF_C is
                                 & C_Field (NM) & ");" & LF);
                               Append (Buf, Frees);
                               if Ctx_On then
-                                 Append (Buf, Ind & "  hbnf_reset (&fm" & Fid
+                                 Append (Buf, Ind & "  hbnf_reset (p->x, &fm" & Fid
                                    & ");" & LF);
                               end if;
                               Append (Buf, Ind & "  fk" & Fid & " = fu" & Fid
@@ -7896,7 +7913,7 @@ package body HBNF_C is
                                  V : constant String := "scn" & Sid & "_" & Ctx_Img (K);
                               begin
                                  Scopes.Append (To_Unbounded_String ("!" & V));
-                                 Append (Buf, Ind & "unsigned " & V & ";  " & V & " = hbnf_scope_enter (p->text + cp_" & T
+                                 Append (Buf, Ind & "unsigned " & V & ";  " & V & " = hbnf_scope_enter (p->x, p->text + cp_" & T
                                    & ", cl_" & T & ");");
                               end;
                            else
@@ -7904,7 +7921,7 @@ package body HBNF_C is
                                 ("sc" & Sid & "_" & Ctx_Img (K)));
                               Append (Buf, Ind & "hbnf_mark_t sc" & Sid & "_"
                                 & Ctx_Img (K) & ";  sc" & Sid & "_" & Ctx_Img (K)
-                                & " = hbnf_mark();");
+                                & " = hbnf_mark (p->x);");
                            end if;
                            Append (Buf, LF);
                         when B_Import =>
@@ -7912,7 +7929,7 @@ package body HBNF_C is
                            declare
                               T : constant String := C_Ident_Lower (To_String (E.Ctx)) & "_" & Tsid;
                            begin
-                              Append (Buf, Ind & "if (!hbnf_scope_import (p->text + cp_" & T & ", cl_" & T & ")) { size_t at_ = p->pos; p->pos = cp_"
+                              Append (Buf, Ind & "if (!hbnf_scope_import (p->x, p->text + cp_" & T & ", cl_" & T & ")) { size_t at_ = p->pos; p->pos = cp_"
                                 & T & "; fail(p, ""a scope that was opened: `" & To_String (E.Ctx) & "`"", 0, p->text + cp_" & T
                                 & ", 0); p->pos = at_; " & Fail & " }");
                               Append (Buf, LF);
@@ -8011,9 +8028,9 @@ package body HBNF_C is
          --  What a `%scope` bound ends with the segment (preserving facts/counts on outer names).
          for I in reverse 1 .. Natural (Scopes.Length) loop
             if To_String (Scopes (I)) (1) = '!' then
-               Append (Buf, Ind & "hbnf_scope_leave (" & To_String (Scopes (I)) (2 .. Length (Scopes (I))) & ");");
+               Append (Buf, Ind & "hbnf_scope_leave (p->x, " & To_String (Scopes (I)) (2 .. Length (Scopes (I))) & ");");
             else
-               Append (Buf, Ind & "hbnf_scope_end (&" & To_String (Scopes (I)) & ");");
+               Append (Buf, Ind & "hbnf_scope_end (p->x, &" & To_String (Scopes (I)) & ");");
             end if;
             Append (Buf, LF);
          end loop;
@@ -8424,7 +8441,7 @@ package body HBNF_C is
                  PSt <= PEn and then (for all I in PSt .. PEn => Els (I).Kind = Literal);
             begin
                if Ctx_On and then Rule_Binds (Owner) and then not Lits_Only then
-                  Append (Buf, Ind & "hbnf_reset (&" & To_String (Cx) & ");");
+                  Append (Buf, Ind & "hbnf_reset (p->x, &" & To_String (Cx) & ");");
                   Append (Buf, LF);
                end if;
                Append (Buf, Ind & "p->pos = save; " & (if Lits_Only then "" else Free));
@@ -8463,7 +8480,7 @@ package body HBNF_C is
                Ctx_Seq := Ctx_Seq + 1;
                Cx := To_Unbounded_String ("hm" & Ctx_Img (Ctx_Seq) & "_");
                Append (Buf, Ind & "hbnf_mark_t __attribute__((unused)) " & To_String (Cx) & ";  "
-                 & To_String (Cx) & " = hbnf_mark();");
+                 & To_String (Cx) & " = hbnf_mark (p->x);");
                Append (Buf, LF);
             end if;
             if Hoist then
@@ -8615,7 +8632,7 @@ package body HBNF_C is
                   end if;
                   Append (Buf, LF);
                   if Binds then
-                     Append (Buf, Ind & "cm_" & Id & "_ = hbnf_mark();");
+                     Append (Buf, Ind & "cm_" & Id & "_ = hbnf_mark (p->x);");
                      Append (Buf, LF);
                   end if;
                   declare
@@ -8635,7 +8652,7 @@ package body HBNF_C is
                               Append (Buf, LF);
                               Append (Buf, Ind & "p->pos = pf_" & Id & "_;");
                               if Binds then
-                                 Append (Buf, " hbnf_reset (&cm_" & Id & "_);");
+                                 Append (Buf, " hbnf_reset (p->x, &cm_" & Id & "_);");
                               end if;
                               HBNF_Lookahead.Unit_Ranges (Pl, Kid, Rs);
                               --  (the kid's own shared part too: it is set again by the next kid's)
@@ -8875,7 +8892,7 @@ package body HBNF_C is
                  & To_String (Rb (K)) & "; ");
             end loop;
             if Binds then
-               Append (R, "hbnf_mark_t __attribute__((unused)) rbx" & Tag & " = hbnf_mark(); ");
+               Append (R, "hbnf_mark_t __attribute__((unused)) rbx" & Tag & " = hbnf_mark (p->x); ");
             end if;
             return To_String (R);
          end Save;
@@ -8887,7 +8904,7 @@ package body HBNF_C is
                Append (R, To_String (Rb (K)) & " = rb" & Tag & "_" & Img (K) & "; ");
             end loop;
             if Binds then
-               Append (R, "hbnf_reset (&rbx" & Tag & "); ");
+               Append (R, "hbnf_reset (p->x, &rbx" & Tag & "); ");
             end if;
             return To_String (R);
          end Restore;
@@ -9248,10 +9265,10 @@ package body HBNF_C is
                   declare
                      Sc : constant String := "sc" & Fresh & "_";
                   begin
-                     Append (Buf, Ind & "hbnf_mark_t " & Sc & " = hbnf_mark();" & LF);
+                     Append (Buf, Ind & "hbnf_mark_t " & Sc & " = hbnf_mark (p->x);" & LF);
                      Cur_Scope := To_Unbounded_String (Sc);
                      Seq_Items (X.Kids (1), Fail, Ind);
-                     Append (Buf, Ind & "hbnf_scope_end (&" & Sc & ");" & LF);
+                     Append (Buf, Ind & "hbnf_scope_end (p->x, &" & Sc & ");" & LF);
                   end;
                else
                   Item (X, Fail, Ind);
@@ -9708,7 +9725,7 @@ package body HBNF_C is
                Skip := False;
                if HBNF_IR.Op (Step) = "scope" then
                   Scopes.Append (To_Unbounded_String ("sc" & Sid & "_" & Ctx_Img (K)));
-                  Append (Buf, Ind & "hbnf_mark_t sc" & Sid & "_" & Ctx_Img (K) & ";  sc" & Sid & "_" & Ctx_Img (K) & " = hbnf_mark();");
+                  Append (Buf, Ind & "hbnf_mark_t sc" & Sid & "_" & Ctx_Img (K) & ";  sc" & Sid & "_" & Ctx_Img (K) & " = hbnf_mark (p->x);");
                   Append (Buf, LF);
                elsif HBNF_IR.Op (Step) in "in-ctx" | "not-in-ctx" then
                   Put_Ctx_Test (HBNF_IR.Op (Step) = "in-ctx", HBNF_IR.Text (Step, 1), "", "",
@@ -9843,7 +9860,7 @@ package body HBNF_C is
          end if;
          --  what a `scope` bound ends with the run
          for I in reverse 1 .. Natural (Scopes.Length) loop
-            Append (Buf, Ind & "hbnf_scope_end (&" & To_String (Scopes (I)) & ");");
+            Append (Buf, Ind & "hbnf_scope_end (p->x, &" & To_String (Scopes (I)) & ");");
             Append (Buf, LF);
          end loop;
       end Lower_Sequence;
@@ -10002,7 +10019,7 @@ package body HBNF_C is
                end if;
                Append (Buf, LF);
                if Binds then
-                  Append (Buf, Ind & "cm_" & Id & "_ = hbnf_mark();");
+                  Append (Buf, Ind & "cm_" & Id & "_ = hbnf_mark (p->x);");
                   Append (Buf, LF);
                end if;
                for K in 2 .. Last_K loop
@@ -10016,7 +10033,7 @@ package body HBNF_C is
                         Append (Buf, LF);
                         Append (Buf, Ind & "p->pos = pf_" & Id & "_;");
                         if Binds then
-                           Append (Buf, " hbnf_reset (&cm_" & Id & "_);");
+                           Append (Buf, " hbnf_reset (p->x, &cm_" & Id & "_);");
                         end if;
                         Fields_Of (Item.Kids (K), Done);
                         --  Only what the part given up set: a number read before the fallback point stays.
@@ -10052,7 +10069,7 @@ package body HBNF_C is
             end Clear;
          begin
             if Binds and then not Lits then
-               Append (Buf, Ind & "hbnf_reset (&" & To_String (Cx) & ");");
+               Append (Buf, Ind & "hbnf_reset (p->x, &" & To_String (Cx) & ");");
                Append (Buf, LF);
             end if;
             Append (Buf, Ind & "p->pos = save; " & (if Lits then "" else Free));
@@ -10092,7 +10109,7 @@ package body HBNF_C is
          if Binds then
             Ctx_Seq := Ctx_Seq + 1;
             Cx := To_Unbounded_String ("hm" & Ctx_Img (Ctx_Seq) & "_");
-            Append (Buf, Ind & "hbnf_mark_t __attribute__((unused)) " & To_String (Cx) & ";  " & To_String (Cx) & " = hbnf_mark();");
+            Append (Buf, Ind & "hbnf_mark_t __attribute__((unused)) " & To_String (Cx) & ";  " & To_String (Cx) & " = hbnf_mark (p->x);");
             Append (Buf, LF);
          end if;
          if Hoist then
@@ -10330,7 +10347,7 @@ package body HBNF_C is
                end if;
                if Ctx_On and then Rule_Binds (Idx) then
                   Append (Buf, LF);
-                  Append (Buf, "        hbnf_mark_t lm_;  lm_ = hbnf_mark();");
+                  Append (Buf, "        hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);");
                end if;
                if Spans_On then
                   Append (Buf, LF);
@@ -10393,7 +10410,7 @@ package body HBNF_C is
                         Unwind => May_Alloc (Idx));
                      end if;
                      Append (Buf, "            "
-                       & (if Ctx_On and then Rule_Binds (Idx) then "hbnf_reset (&lm_); " else "")
+                       & (if Ctx_On and then Rule_Binds (Idx) then "hbnf_reset (p->x, &lm_); " else "")
                        & "p->pos = save; break;");
                      Append (Buf, LF);
                      Append (Buf, "        }");
@@ -10438,7 +10455,7 @@ package body HBNF_C is
                   end;
                end if;
                Append (Buf, "        "
-                 & (if Ctx_On and then Rule_Binds (Idx) then "hbnf_reset (&lm_); " else "")
+                 & (if Ctx_On and then Rule_Binds (Idx) then "hbnf_reset (p->x, &lm_); " else "")
                  & "p->pos = save; break;");
                Append (Buf, LF);
                Append (Buf, "have:");
@@ -12100,8 +12117,8 @@ package body HBNF_C is
                   --  fails (the wrapper's other work, the path of rules and the depth, is for the second pass).
                   Append (Res, "static bool parse_body_" & C_Name (NM)
                     & "(parser_t *p, " & Out_Type (I) & ");" & LF
-                    & "#define parse_rule_" & C_Name (NM) & "(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark(); "
-                    & "bool cxok_ = parse_body_" & C_Name (NM) & "((p_), (o_)); if (!cxok_) hbnf_reset (&cxm_); cxok_; }) : (parse_rule_"
+                    & "#define parse_rule_" & C_Name (NM) & "(p_, o_) ((p_)->quiet ? ({ hbnf_mark_t cxm_ = hbnf_mark((p_)->x); "
+                    & "bool cxok_ = parse_body_" & C_Name (NM) & "((p_), (o_)); if (!cxok_) hbnf_reset ((p_)->x, &cxm_); cxok_; }) : (parse_rule_"
                     & C_Name (NM) & ")((p_), (o_)))" & LF);
                end if;
             end if;
@@ -12450,7 +12467,7 @@ package body HBNF_C is
                        & ")(parser_t *p, " & Out_Type (I) & ") {" & LF
                        & "    bool ok_;" & LF
                        & (if Wrap_Ctx
-                          then "    hbnf_mark_t m_;  m_ = hbnf_mark();" & LF
+                          then "    hbnf_mark_t m_;  m_ = hbnf_mark (p->x);" & LF
                           else "")
                        --  A token cannot nest, and the path of rules is only read when a parse
                        --  has failed and is read again, so the first pass goes straight to it.
@@ -12470,7 +12487,7 @@ package body HBNF_C is
                        & C_Name (NM) & "(p, out);" & LF
                        & "    p->depth--;" & LF
                        & (if Wrap_Ctx
-                          then "    if (!ok_) hbnf_reset (&m_);" & LF else "")
+                          then "    if (!ok_) hbnf_reset (p->x, &m_);" & LF else "")
                        & "    return ok_;" & LF & "}" & LF
                        --  a rule whose failures are remembered: parse_body_ asks, parse_in_ reads
                        & (if Memo_On and then HBNF_Grammar.Memo_Rule (NM)
@@ -12696,9 +12713,9 @@ package body HBNF_C is
            & " size_t *err_line, size_t *err_col) {");
          Append (Res, LF);
          Append (Res, (if HBNF_Grammar.Uses_Reread then "    hbnf_reread_clear();  hbnf_text0 = text;" & LF else "")
-           & (if Ctx_On then "    hbnf_ctx_clear();" & LF else "")
            & "    parser_t p = { .text = text, .len = "
            & (if HBNF_Grammar.Statements then "strlen(text)" else "len") & ", .err_pos = (size_t)-1, .x = &hbnf_def };" & LF
+           & (if Ctx_On then "    hbnf_ctx_clear (p.x);" & LF else "")
            & (if HBNF_Grammar.Statements then ""
               else "    p.x->arena_hint = p.len > ((size_t)256 << 10) ? (p.len < ((size_t)8 << 20) ? p.len * 8 : ((size_t)64 << 20)) : 0;   /* one map for a big input's tree */" & LF)
            & "    memset(out, 0, sizeof *out);   /* the rules fill it directly and expect it clear */" & LF
@@ -12767,7 +12784,7 @@ package body HBNF_C is
               & "        int q_ = p.quiet;" & LF
               & "        hbnf_rr_work += hbnf_rr_len0;   /* what a rewind reads again */" & LF
               & "        text = hbnf_splice(p.text, hbnf_rr_len0);  len = hbnf_rr_nlen;   /* the text as it is now (and its length: it may hold a NUL): a continuing rewrite may have changed it */" & LF
-              & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "")
+              & (if Ctx_On then "        hbnf_ctx_clear (p.x);" & LF else "")
               & Pass_Start (To_String (Rules (1).Name), "        ")
               & "        memset(out, 0, sizeof *out);" & LF
               & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };" & LF
@@ -12777,7 +12794,7 @@ package body HBNF_C is
               & "    }" & LF
               & "    if (p.quiet) {" & LF
               & "        hbnf_reread_clear();   /* the rewrites of the first pass are made again by the second */" & LF
-              & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "")
+              & (if Ctx_On then "        hbnf_ctx_clear (p.x);" & LF else "")
               & Pass_Start (To_String (Rules (1).Name), "        ")
               & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
               & "        p = (parser_t){ .text = text, .len = len, .err_pos = (size_t)-1, .x = p.x };" & LF
@@ -12789,7 +12806,7 @@ package body HBNF_C is
          else
          Append (Res, "fail_:" & LF
            & "    if (p.quiet) {" & LF
-           & (if Ctx_On then "        hbnf_ctx_clear();" & LF else "")
+           & (if Ctx_On then "        hbnf_ctx_clear (p.x);" & LF else "")
            & Pass_Start (To_String (Rules (1).Name), "        ")
            & "        memset(out, 0, sizeof *out);   /* the first pass left a tree here, and the fields of alternatives share space */" & LF
            & "        p = (parser_t){ .text = text, .len = "

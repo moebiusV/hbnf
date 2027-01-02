@@ -378,7 +378,9 @@ text of a deeply nested one is copied once for each level above it.
 A block of code at the top of the grammar holds the template's functions.  Each takes a pointer and a length for each tag and
 returns memory from `malloc`: `char *f(const char *s, size_t n)`.  In C the parser's context comes first,
 `char *f(hbnf_ctx *hbnf_x, const char *s, size_t n)`; `hbnf_ctx` is declared above the code block, and inside `%where`, `%bind`
-and `%action` code it is in scope as `hbnf_x`.
+and `%action` code it is in scope as `hbnf_x`.  The context
+sets are in it too: `HBNF_IN`, `HBNF_ADD`, `HBNF_COUNT` and `HBNF_INC` use the `hbnf_x` in scope, and a function of the
+grammar's that reads or writes a set takes `hbnf_ctx *hbnf_x` and passes it on, as `hbnf_ctx_has (hbnf_x, CTX_types, s, n)`.
 
 #### Block templates
 

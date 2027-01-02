@@ -2,36 +2,6 @@
    ? ctx asks, %bind adds, %scope ends what was added with its region, and a
    branch or rule that gives up puts every context back (hbnf_mark, hbnf_reset),
    so what a guess bound is gone when the guess is. */
-/* One log for every context: an add pushes, so a mark is the log's length and giving up is popping back
-   to it.  The usual give-up has nothing to pop, so hbnf_reset is one comparison, inlined; the popping
-   is out of line. */
-typedef struct {
-    const char *s; size_t n; unsigned hash; int prev; unsigned c;
-    unsigned char neg;                /* 0: add, 1: del (`-=`), 2: fact_str, 3: fact_inc{{#scopes}}, 4: an import, 5: a scope made{{/scopes}} */
-{{#scopes}}
-    int scope, ref;                   /* the scope an entry belongs to; the scope an import makes visible */
-{{/scopes}}
-#ifdef HBNF_FACTS
-    const char *vs; size_t vn;        /* a fact (`=> tag.attr = tag2`): the value kept under the name, in the context `attr` */
-    long long cnt; long long delta;   /* counting fact (`=> tag.attr += K`): running count and signed step */
-    unsigned char shadow;             /* 1 if `add` shadowed an active name in the same context */
-#endif
-} hbnf_ce_t;
-static struct {
-    hbnf_ce_t *e;
-    unsigned n;
-    size_t cap;
-    int bucket[HBNF_NCTX{{#scopes}} + 1{{/scopes}}][256];
-} hbnf_cx;
-{{#scopes}}
-/* Named scopes (`%scope(N)`, `x in types within N`, `%import N`): a tree of scopes, kept for the whole parse (a node made by a guess
-   that gave up is only a node nothing is bound in), and the scope that is the current one.  A name, and the import of a scope, is an
-   entry of the log like any other, with the scope it belongs to: giving up pops them, and the mark remembers the current scope. */
-typedef struct { int parent; const char *s; size_t n; unsigned hash; int next; } hbnf_sn_t;
-static struct { hbnf_sn_t *e; unsigned n; size_t cap; int bucket[256]; int cur; } hbnf_sc;
-{{/scopes}}
-typedef struct { unsigned n;{{#scopes}} int sc;{{/scopes}} } hbnf_mark_t;
-
 /* The hash of a name: eight bytes at a time, and the last one to seven bytes as overlapping loads of
    the name's own bytes (no read past the name), so a short name is one multiply and not one for each byte. */
 static inline __attribute__((unused)) unsigned hbnf_chash(const char *s, size_t n) {
@@ -53,258 +23,258 @@ static inline __attribute__((unused)) unsigned hbnf_chash(const char *s, size_t 
     return (unsigned)h;
 }
 {{#scopes}}
-static void hbnf_ctx_put2(unsigned c, const char *s, size_t n, unsigned char neg, unsigned h);
-static void hbnf_scope_clear(void) {
+static void hbnf_ctx_put2(hbnf_ctx *x, unsigned c, const char *s, size_t n, unsigned char neg, unsigned h);
+static void hbnf_scope_clear(hbnf_ctx *x) {
     int b;
-    hbnf_sc.n = 1;                   /* node 0 is the global scope */
-    if (!hbnf_sc.cap) {
-        hbnf_sc.cap = 64;
-        hbnf_sc.e = (hbnf_sn_t *)hbnf_new(hbnf_sc.cap, sizeof *hbnf_sc.e);
+    x->sc.n = 1;                   /* node 0 is the global scope */
+    if (!x->sc.cap) {
+        x->sc.cap = 64;
+        x->sc.e = (hbnf_sn_t *)hbnf_new(x->sc.cap, sizeof *x->sc.e);
     }
-    hbnf_sc.e[0].parent = -1;  hbnf_sc.e[0].s = "";  hbnf_sc.e[0].n = 0;  hbnf_sc.e[0].hash = 0;  hbnf_sc.e[0].next = -1;
-    for (b = 0; b < 256; b++) hbnf_sc.bucket[b] = -1;
-    hbnf_sc.cur = 0;
+    x->sc.e[0].parent = -1;  x->sc.e[0].s = "";  x->sc.e[0].n = 0;  x->sc.e[0].hash = 0;  x->sc.e[0].next = -1;
+    for (b = 0; b < 256; b++) x->sc.bucket[b] = -1;
+    x->sc.cur = 0;
 }
 /* The scope named s inside scope parent, or -1. */
-static __attribute__((unused)) int hbnf_scope_sub(int parent, const char *s, size_t n) {
+static __attribute__((unused)) int hbnf_scope_sub(hbnf_ctx *x, int parent, const char *s, size_t n) {
     unsigned h = hbnf_chash(s, n) ^ ((unsigned)(parent + 1) * 0x9E3779B1u);
     int i;
     if (parent < 0) return -1;
-    for (i = hbnf_sc.bucket[h & 255]; i >= 0; i = hbnf_sc.e[i].next)
-        if (hbnf_sc.e[i].hash == h && hbnf_sc.e[i].parent == parent && hbnf_sc.e[i].n == n && memcmp(hbnf_sc.e[i].s, s, n) == 0) return i;
+    for (i = x->sc.bucket[h & 255]; i >= 0; i = x->sc.e[i].next)
+        if (x->sc.e[i].hash == h && x->sc.e[i].parent == parent && x->sc.e[i].n == n && memcmp(x->sc.e[i].s, s, n) == 0) return i;
     return -1;
 }
 /* The scope named s, looked for from the current scope outward: a scope inside it, then inside its parent, and so on. */
-static __attribute__((unused)) int hbnf_scope_look(const char *s, size_t n) {
+static __attribute__((unused)) int hbnf_scope_look(hbnf_ctx *x, const char *s, size_t n) {
     int sc, r;
-    for (sc = hbnf_sc.cur; sc >= 0; sc = hbnf_sc.e[sc].parent)
-        if ((r = hbnf_scope_sub(sc, s, n)) >= 0) return r;
+    for (sc = x->sc.cur; sc >= 0; sc = x->sc.e[sc].parent)
+        if ((r = hbnf_scope_sub(x, sc, s, n)) >= 0) return r;
     return -1;
 }
 /* Enter the scope named s inside the current one (made if it is new): it is the current scope.  Returns the one to go back to. */
-static __attribute__((unused)) unsigned hbnf_scope_enter(const char *s, size_t n) {
-    unsigned prev = (unsigned)hbnf_sc.cur;
-    int r = hbnf_scope_sub(hbnf_sc.cur, s, n);
+static __attribute__((unused)) unsigned hbnf_scope_enter(hbnf_ctx *x, const char *s, size_t n) {
+    unsigned prev = (unsigned)x->sc.cur;
+    int r = hbnf_scope_sub(x, x->sc.cur, s, n);
     if (r < 0) {
-        unsigned h = hbnf_chash(s, n) ^ ((unsigned)(hbnf_sc.cur + 1) * 0x9E3779B1u);
-        if (hbnf_sc.n == hbnf_sc.cap) {
-            hbnf_sc.e = (hbnf_sn_t *)hbnf_grow(hbnf_sc.e, &hbnf_sc.cap, (size_t)hbnf_sc.n + 1, sizeof *hbnf_sc.e);
+        unsigned h = hbnf_chash(s, n) ^ ((unsigned)(x->sc.cur + 1) * 0x9E3779B1u);
+        if (x->sc.n == x->sc.cap) {
+            x->sc.e = (hbnf_sn_t *)hbnf_grow(x->sc.e, &x->sc.cap, (size_t)x->sc.n + 1, sizeof *x->sc.e);
         }
-        r = (int)hbnf_sc.n++;
-        hbnf_sc.e[r].parent = hbnf_sc.cur;  hbnf_sc.e[r].s = s;  hbnf_sc.e[r].n = n;  hbnf_sc.e[r].hash = h;
-        hbnf_sc.e[r].next = hbnf_sc.bucket[h & 255];
-        hbnf_sc.bucket[h & 255] = r;
-        hbnf_ctx_put2(HBNF_NCTX, "", 0, 5, (unsigned)r);      /* in the log, so that putting the mark back takes the scope away */
-        hbnf_cx.e[hbnf_cx.n - 1].ref = r;
+        r = (int)x->sc.n++;
+        x->sc.e[r].parent = x->sc.cur;  x->sc.e[r].s = s;  x->sc.e[r].n = n;  x->sc.e[r].hash = h;
+        x->sc.e[r].next = x->sc.bucket[h & 255];
+        x->sc.bucket[h & 255] = r;
+        hbnf_ctx_put2(x, HBNF_NCTX, "", 0, 5, (unsigned)r);      /* in the log, so that putting the mark back takes the scope away */
+        x->cx.e[x->cx.n - 1].ref = r;
     }
-    hbnf_sc.cur = r;
+    x->sc.cur = r;
     return prev;
 }
-static inline __attribute__((unused)) void hbnf_scope_leave(unsigned prev) { hbnf_sc.cur = (int)prev; }
+static inline __attribute__((unused)) void hbnf_scope_leave(hbnf_ctx *x, unsigned prev) { x->sc.cur = (int)prev; }
 {{/scopes}}
-static void hbnf_ctx_clear(void) {
+static void hbnf_ctx_clear(hbnf_ctx *x) {
     unsigned c;
     int b;
-    hbnf_cx.n = 0;
+    x->cx.n = 0;
     for (c = 0; c < HBNF_NCTX{{#scopes}} + 1{{/scopes}}; c++)
-        for (b = 0; b < 256; b++) hbnf_cx.bucket[c][b] = -1;
+        for (b = 0; b < 256; b++) x->cx.bucket[c][b] = -1;
 {{#scopes}}
-    hbnf_scope_clear();
+    hbnf_scope_clear(x);
 {{/scopes}}
 }
 {{#scopes}}
-static void hbnf_ctx_put2(unsigned c, const char *s, size_t n, unsigned char neg, unsigned h) {
+static void hbnf_ctx_put2(hbnf_ctx *x, unsigned c, const char *s, size_t n, unsigned char neg, unsigned h) {
 {{/scopes}}
 {{^scopes}}
-static void hbnf_ctx_put(unsigned c, const char *s, size_t n, unsigned char neg) {
+static void hbnf_ctx_put(hbnf_ctx *x, unsigned c, const char *s, size_t n, unsigned char neg) {
     unsigned h = hbnf_chash(s, n);   /* not remembered from the last ask: the bytes at s may have changed */
 {{/scopes}}
-    if (hbnf_cx.n == hbnf_cx.cap) {
-        hbnf_cx.e = (hbnf_ce_t *)hbnf_grow(hbnf_cx.e, &hbnf_cx.cap, (size_t)hbnf_cx.n + 1, sizeof *hbnf_cx.e);
+    if (x->cx.n == x->cx.cap) {
+        x->cx.e = (hbnf_ce_t *)hbnf_grow(x->cx.e, &x->cx.cap, (size_t)x->cx.n + 1, sizeof *x->cx.e);
     }
-    hbnf_cx.e[hbnf_cx.n].s = s;
-    hbnf_cx.e[hbnf_cx.n].n = n;
-    hbnf_cx.e[hbnf_cx.n].hash = h;
-    hbnf_cx.e[hbnf_cx.n].c = c;
-    hbnf_cx.e[hbnf_cx.n].neg = neg;
+    x->cx.e[x->cx.n].s = s;
+    x->cx.e[x->cx.n].n = n;
+    x->cx.e[x->cx.n].hash = h;
+    x->cx.e[x->cx.n].c = c;
+    x->cx.e[x->cx.n].neg = neg;
 {{#scopes}}
-    hbnf_cx.e[hbnf_cx.n].scope = hbnf_sc.cur;
-    hbnf_cx.e[hbnf_cx.n].ref = -1;
+    x->cx.e[x->cx.n].scope = x->sc.cur;
+    x->cx.e[x->cx.n].ref = -1;
 {{/scopes}}
-    hbnf_cx.e[hbnf_cx.n].prev = hbnf_cx.bucket[c][h & 255];
-    hbnf_cx.bucket[c][h & 255] = (int)hbnf_cx.n++;
+    x->cx.e[x->cx.n].prev = x->cx.bucket[c][h & 255];
+    x->cx.bucket[c][h & 255] = (int)x->cx.n++;
 }
 {{#scopes}}
-static void hbnf_ctx_put(unsigned c, const char *s, size_t n, unsigned char neg) {
-    hbnf_ctx_put2(c, s, n, neg, hbnf_chash(s, n));   /* not remembered from the last ask: the bytes at s may have changed */
+static void hbnf_ctx_put(hbnf_ctx *x, unsigned c, const char *s, size_t n, unsigned char neg) {
+    hbnf_ctx_put2(x, c, s, n, neg, hbnf_chash(s, n));   /* not remembered from the last ask: the bytes at s may have changed */
 }
 {{/scopes}}
-static int hbnf_ctx_has(unsigned c, const char *s, size_t n);
-static void hbnf_reset_slow(unsigned to);
-static inline __attribute__((unused)) void hbnf_ctx_add(unsigned c, const char *s, size_t n);
+static int hbnf_ctx_has(hbnf_ctx *x, unsigned c, const char *s, size_t n);
+static void hbnf_reset_slow(hbnf_ctx *x, unsigned to);
+static inline __attribute__((unused)) void hbnf_ctx_add(hbnf_ctx *x, unsigned c, const char *s, size_t n);
 /* Taking a name out is an entry that says so, newest first, so a mark still undoes it, and adding the name again puts it back. */
-static inline __attribute__((unused)) void hbnf_ctx_del(unsigned c, const char *s, size_t n) { hbnf_ctx_put(c, s, n, 1); }
+static inline __attribute__((unused)) void hbnf_ctx_del(hbnf_ctx *x, unsigned c, const char *s, size_t n) { hbnf_ctx_put(x, c, s, n, 1); }
 #ifdef HBNF_FACTS
 /* A fact is an entry of its own context with a value: undone with the match, like an add; the newest entry of a name wins. */
-static inline __attribute__((unused)) void hbnf_fact_put(unsigned c, const char *s, size_t n, const char *v, size_t vn) {
-    hbnf_ctx_put(c, s, n, 2);
-    hbnf_cx.e[hbnf_cx.n - 1].vs = v;  hbnf_cx.e[hbnf_cx.n - 1].vn = vn;
+static inline __attribute__((unused)) void hbnf_fact_put(hbnf_ctx *x, unsigned c, const char *s, size_t n, const char *v, size_t vn) {
+    hbnf_ctx_put(x, c, s, n, 2);
+    x->cx.e[x->cx.n - 1].vs = v;  x->cx.e[x->cx.n - 1].vn = vn;
 }
-static int hbnf_fact_get(unsigned c, const char *s, size_t n, const char **v, size_t *vn) {
+static int hbnf_fact_get(hbnf_ctx *x, unsigned c, const char *s, size_t n, const char **v, size_t *vn) {
     unsigned h = hbnf_chash(s, n);
     int i;
-    for (i = hbnf_cx.bucket[c][h & 255]; i >= 0; i = hbnf_cx.e[i].prev)
-        if (hbnf_cx.e[i].hash == h && hbnf_cx.e[i].n == n && memcmp(hbnf_cx.e[i].s, s, n) == 0) {
-            if (hbnf_cx.e[i].neg == 1) return 0;
-            if (hbnf_cx.e[i].neg == 2) {
-                *v = hbnf_cx.e[i].vs;  *vn = hbnf_cx.e[i].vn;
+    for (i = x->cx.bucket[c][h & 255]; i >= 0; i = x->cx.e[i].prev)
+        if (x->cx.e[i].hash == h && x->cx.e[i].n == n && memcmp(x->cx.e[i].s, s, n) == 0) {
+            if (x->cx.e[i].neg == 1) return 0;
+            if (x->cx.e[i].neg == 2) {
+                *v = x->cx.e[i].vs;  *vn = x->cx.e[i].vn;
                 return 1;
             }
         }
     return 0;
 }
-static long long hbnf_fact_count(unsigned c, const char *s, size_t n) {
+static long long hbnf_fact_count(hbnf_ctx *x, unsigned c, const char *s, size_t n) {
     unsigned h = hbnf_chash(s, n);
     int i;
-    for (i = hbnf_cx.bucket[c][h & 255]; i >= 0; i = hbnf_cx.e[i].prev)
-        if (hbnf_cx.e[i].hash == h && hbnf_cx.e[i].n == n && memcmp(hbnf_cx.e[i].s, s, n) == 0) {
-            if (hbnf_cx.e[i].neg == 3) return hbnf_cx.e[i].cnt;
-            if (hbnf_cx.e[i].neg == 1) return 0;
+    for (i = x->cx.bucket[c][h & 255]; i >= 0; i = x->cx.e[i].prev)
+        if (x->cx.e[i].hash == h && x->cx.e[i].n == n && memcmp(x->cx.e[i].s, s, n) == 0) {
+            if (x->cx.e[i].neg == 3) return x->cx.e[i].cnt;
+            if (x->cx.e[i].neg == 1) return 0;
         }
     return 0;
 }
-static inline __attribute__((unused)) void hbnf_fact_inc(unsigned c, const char *s, size_t n, long long d) {
-    long long cur = hbnf_fact_count(c, s, n);
-    hbnf_ctx_put(c, s, n, 3);
-    hbnf_cx.e[hbnf_cx.n - 1].cnt = cur + d;
-    hbnf_cx.e[hbnf_cx.n - 1].delta = d;
+static inline __attribute__((unused)) void hbnf_fact_inc(hbnf_ctx *x, unsigned c, const char *s, size_t n, long long d) {
+    long long cur = hbnf_fact_count(x, c, s, n);
+    hbnf_ctx_put(x, c, s, n, 3);
+    x->cx.e[x->cx.n - 1].cnt = cur + d;
+    x->cx.e[x->cx.n - 1].delta = d;
 }
 #endif
 {{#scopes}}
 /* The name in the scope sc alone: 1 it is there, 0 it was taken out, -1 nothing is said of it. */
-static int hbnf_scope_find(unsigned c, int sc, unsigned h, const char *s, size_t n) {
+static int hbnf_scope_find(hbnf_ctx *x, unsigned c, int sc, unsigned h, const char *s, size_t n) {
     int i;
-    for (i = hbnf_cx.bucket[c][h & 255]; i >= 0; i = hbnf_cx.e[i].prev)
-        if (hbnf_cx.e[i].hash == h && hbnf_cx.e[i].n == n && hbnf_cx.e[i].scope == sc
-            && memcmp(hbnf_cx.e[i].s, s, n) == 0) {
-            if (hbnf_cx.e[i].neg == 3) continue;
-            return hbnf_cx.e[i].neg != 1;
+    for (i = x->cx.bucket[c][h & 255]; i >= 0; i = x->cx.e[i].prev)
+        if (x->cx.e[i].hash == h && x->cx.e[i].n == n && x->cx.e[i].scope == sc
+            && memcmp(x->cx.e[i].s, s, n) == 0) {
+            if (x->cx.e[i].neg == 3) continue;
+            return x->cx.e[i].neg != 1;
         }
     return -1;
 }
 /* The name in the scope sc or in a scope it imports (a chain of imports ends after eight, or at a cycle). */
-static int hbnf_scope_has(unsigned c, int sc, unsigned h, const char *s, size_t n, int depth) {
+static int hbnf_scope_has(hbnf_ctx *x, unsigned c, int sc, unsigned h, const char *s, size_t n, int depth) {
     int r, i;
-    if ((r = hbnf_scope_find(c, sc, h, s, n)) >= 0) return r;
+    if ((r = hbnf_scope_find(x, c, sc, h, s, n)) >= 0) return r;
     if (depth >= 8) return -1;
-    for (i = hbnf_cx.bucket[HBNF_NCTX][(unsigned)sc & 255]; i >= 0; i = hbnf_cx.e[i].prev)
-        if (hbnf_cx.e[i].neg == 4 && hbnf_cx.e[i].scope == sc && hbnf_cx.e[i].ref != sc
-            && (r = hbnf_scope_has(c, hbnf_cx.e[i].ref, h, s, n, depth + 1)) >= 0) return r;
+    for (i = x->cx.bucket[HBNF_NCTX][(unsigned)sc & 255]; i >= 0; i = x->cx.e[i].prev)
+        if (x->cx.e[i].neg == 4 && x->cx.e[i].scope == sc && x->cx.e[i].ref != sc
+            && (r = hbnf_scope_has(x, c, x->cx.e[i].ref, h, s, n, depth + 1)) >= 0) return r;
     return -1;
 }
 /* Is the name known from the current scope: in it, in what it imports, then in its parent, and so on outward. */
-static int hbnf_ctx_has(unsigned c, const char *s, size_t n) {
+static int hbnf_ctx_has(hbnf_ctx *x, unsigned c, const char *s, size_t n) {
     unsigned h = hbnf_chash(s, n);
     int sc, r;
-    for (sc = hbnf_sc.cur; sc >= 0; sc = hbnf_sc.e[sc].parent)
-        if ((r = hbnf_scope_has(c, sc, h, s, n, 0)) >= 0) return r;
+    for (sc = x->sc.cur; sc >= 0; sc = x->sc.e[sc].parent)
+        if ((r = hbnf_scope_has(x, c, sc, h, s, n, 0)) >= 0) return r;
     return 0;
 }
 /* `x in types within A`: the name in the scope sc (and what it imports) alone; sc is -1 when no such scope is open. */
-static __attribute__((unused)) int hbnf_ctx_has_in(unsigned c, int sc, const char *s, size_t n) {
-    return sc >= 0 && hbnf_scope_has(c, sc, hbnf_chash(s, n), s, n, 0) == 1;
+static __attribute__((unused)) int hbnf_ctx_has_in(hbnf_ctx *x, unsigned c, int sc, const char *s, size_t n) {
+    return sc >= 0 && hbnf_scope_has(x, c, sc, hbnf_chash(s, n), s, n, 0) == 1;
 }
 /* `%import N`: the scope named N, looked for from the current scope outward, is visible from the current scope.  0 when there is none. */
-static __attribute__((unused)) int hbnf_scope_import(const char *s, size_t n) {
-    int sc = hbnf_scope_look(s, n);
+static __attribute__((unused)) int hbnf_scope_import(hbnf_ctx *x, const char *s, size_t n) {
+    int sc = hbnf_scope_look(x, s, n);
     if (sc < 0) return 0;
-    hbnf_ctx_put2(HBNF_NCTX, "", 0, 4, (unsigned)hbnf_sc.cur);
-    hbnf_cx.e[hbnf_cx.n - 1].ref = sc;
+    hbnf_ctx_put2(x, HBNF_NCTX, "", 0, 4, (unsigned)x->sc.cur);
+    x->cx.e[x->cx.n - 1].ref = sc;
     return 1;
 }
 {{/scopes}}
 {{^scopes}}
-static int hbnf_ctx_has(unsigned c, const char *s, size_t n) {
+static int hbnf_ctx_has(hbnf_ctx *x, unsigned c, const char *s, size_t n) {
     unsigned h = hbnf_chash(s, n);
     int i;
-    for (i = hbnf_cx.bucket[c][h & 255]; i >= 0; i = hbnf_cx.e[i].prev)
-        if (hbnf_cx.e[i].hash == h && hbnf_cx.e[i].n == n
-            && memcmp(hbnf_cx.e[i].s, s, n) == 0) {
-            if (hbnf_cx.e[i].neg == 3) continue;
-            return hbnf_cx.e[i].neg != 1;
+    for (i = x->cx.bucket[c][h & 255]; i >= 0; i = x->cx.e[i].prev)
+        if (x->cx.e[i].hash == h && x->cx.e[i].n == n
+            && memcmp(x->cx.e[i].s, s, n) == 0) {
+            if (x->cx.e[i].neg == 3) continue;
+            return x->cx.e[i].neg != 1;
         }
     return 0;
 }
 {{/scopes}}
-static inline __attribute__((unused)) void hbnf_ctx_add(unsigned c, const char *s, size_t n) {
+static inline __attribute__((unused)) void hbnf_ctx_add(hbnf_ctx *x, unsigned c, const char *s, size_t n) {
 #ifdef HBNF_FACTS
-    int was = hbnf_ctx_has(c, s, n);
-    hbnf_ctx_put(c, s, n, 0);
-    hbnf_cx.e[hbnf_cx.n - 1].shadow = (unsigned char)(was ? 1 : 0);
+    int was = hbnf_ctx_has(x, c, s, n);
+    hbnf_ctx_put(x, c, s, n, 0);
+    x->cx.e[x->cx.n - 1].shadow = (unsigned char)(was ? 1 : 0);
     if (was) {
         unsigned fc;
         for (fc = 0; fc < HBNF_NCTX; fc++) {
             const char *ov; size_t ovn; long long cur;
             if (fc == c) continue;
-            if (hbnf_fact_get(fc, s, n, &ov, &ovn)) hbnf_ctx_put(fc, s, n, 1);
-            cur = hbnf_fact_count(fc, s, n);
-            if (cur != 0) hbnf_fact_inc(fc, s, n, -cur);
+            if (hbnf_fact_get(x, fc, s, n, &ov, &ovn)) hbnf_ctx_put(x, fc, s, n, 1);
+            cur = hbnf_fact_count(x, fc, s, n);
+            if (cur != 0) hbnf_fact_inc(x, fc, s, n, -cur);
         }
     }
 #else
-    hbnf_ctx_put(c, s, n, 0);
+    hbnf_ctx_put(x, c, s, n, 0);
 #endif
 }
-static inline __attribute__((unused)) hbnf_mark_t hbnf_mark(void) {
+static inline __attribute__((unused)) hbnf_mark_t hbnf_mark(hbnf_ctx *x) {
     hbnf_mark_t m;
-    m.n = hbnf_cx.n;
+    m.n = x->cx.n;
 {{#scopes}}
-    m.sc = hbnf_sc.cur;
+    m.sc = x->sc.cur;
 {{/scopes}}
     return m;
 }
-static void hbnf_reset_slow(unsigned to) {
-    while (hbnf_cx.n > to) {
-        hbnf_cx.n--;
+static void hbnf_reset_slow(hbnf_ctx *x, unsigned to) {
+    while (x->cx.n > to) {
+        x->cx.n--;
 {{#scopes}}
-        if (hbnf_cx.e[hbnf_cx.n].neg == 5) {         /* a scope made by what is put back: the newest node, and gone */
-            int r = hbnf_cx.e[hbnf_cx.n].ref;
-            hbnf_sc.bucket[hbnf_sc.e[r].hash & 255] = hbnf_sc.e[r].next;
-            hbnf_sc.n--;
+        if (x->cx.e[x->cx.n].neg == 5) {         /* a scope made by what is put back: the newest node, and gone */
+            int r = x->cx.e[x->cx.n].ref;
+            x->sc.bucket[x->sc.e[r].hash & 255] = x->sc.e[r].next;
+            x->sc.n--;
         }
 {{/scopes}}
-        hbnf_cx.bucket[hbnf_cx.e[hbnf_cx.n].c][hbnf_cx.e[hbnf_cx.n].hash & 255]
-            = hbnf_cx.e[hbnf_cx.n].prev;
+        x->cx.bucket[x->cx.e[x->cx.n].c][x->cx.e[x->cx.n].hash & 255]
+            = x->cx.e[x->cx.n].prev;
     }
 }
-static inline __attribute__((unused)) void hbnf_reset(const hbnf_mark_t *m) {
+static inline __attribute__((unused)) void hbnf_reset(hbnf_ctx *x, const hbnf_mark_t *m) {
 {{#scopes}}
-    hbnf_sc.cur = m->sc;
+    x->sc.cur = m->sc;
 {{/scopes}}
-    if (hbnf_cx.n > m->n) hbnf_reset_slow(m->n);
+    if (x->cx.n > m->n) hbnf_reset_slow(x, m->n);
 }
 #ifdef HBNF_FACTS
-static int hbnf_ctx_has_any(const char *s, size_t n) {
+static int hbnf_ctx_has_any(hbnf_ctx *x, const char *s, size_t n) {
     unsigned fc;
     for (fc = 0; fc < HBNF_NCTX; fc++)
 {{#rewritten}}
         if (fc != CTX_hbnf_rewritten)                /* its names are spans of the text, not names of the program */
 {{/rewritten}}
-        if (hbnf_ctx_has(fc, s, n)) return 1;
+        if (hbnf_ctx_has(x, fc, s, n)) return 1;
     return 0;
 }
 /* Committed %scope close: unwind local bindings added since m while keeping facts/counts on outer names. */
-static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) {
+static inline __attribute__((unused)) void hbnf_scope_end(hbnf_ctx *x, const hbnf_mark_t *m) {
     unsigned cnt, k, j;
     hbnf_ce_t stk[64], *tmp;
 {{#scopes}}
-    hbnf_sc.cur = m->sc;
+    x->sc.cur = m->sc;
 {{/scopes}}
-    if (hbnf_cx.n <= m->n) return;
-    cnt = hbnf_cx.n - m->n;
+    if (x->cx.n <= m->n) return;
+    cnt = x->cx.n - m->n;
     tmp = cnt <= 64 ? stk : (hbnf_ce_t *)hbnf_new(cnt, sizeof *tmp);
-    memcpy(tmp, hbnf_cx.e + m->n, cnt * sizeof *tmp);
-    hbnf_reset_slow(m->n);
+    memcpy(tmp, x->cx.e + m->n, cnt * sizeof *tmp);
+    hbnf_reset_slow(x, m->n);
     for (k = 0; k < cnt; k++) {
         int local = 0;
         if (tmp[k].neg != 2 && tmp[k].neg != 3) continue;
@@ -314,31 +284,31 @@ static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) 
 {{/rewritten}}
             if (tmp[j].neg == 0 && tmp[j].hash == tmp[k].hash && tmp[j].n == tmp[k].n
                 && memcmp(tmp[j].s, tmp[k].s, tmp[k].n) == 0
-                && (tmp[j].shadow || !hbnf_ctx_has_any(tmp[k].s, tmp[k].n))) {
+                && (tmp[j].shadow || !hbnf_ctx_has_any(x, tmp[k].s, tmp[k].n))) {
                 local = 1;
                 break;
             }
         }
         if (!local) {
-            if (tmp[k].neg == 2) hbnf_fact_put(tmp[k].c, tmp[k].s, tmp[k].n, tmp[k].vs, tmp[k].vn);
-            else hbnf_fact_inc(tmp[k].c, tmp[k].s, tmp[k].n, tmp[k].delta);
+            if (tmp[k].neg == 2) hbnf_fact_put(x, tmp[k].c, tmp[k].s, tmp[k].n, tmp[k].vs, tmp[k].vn);
+            else hbnf_fact_inc(x, tmp[k].c, tmp[k].s, tmp[k].n, tmp[k].delta);
         }
     }
     if (tmp != stk) free(tmp);
 }
 typedef struct { const char *s; size_t n; } hbnf_name_t;
-static size_t hbnf_scope_names(unsigned c, const hbnf_mark_t *m, hbnf_name_t **out) {
+static size_t hbnf_scope_names(hbnf_ctx *x, unsigned c, const hbnf_mark_t *m, hbnf_name_t **out) {
     size_t n = 0, cap = 0;
     hbnf_name_t *res = 0;
     unsigned i, j;
-    for (i = m->n; i < hbnf_cx.n; i++) {
+    for (i = m->n; i < x->cx.n; i++) {
         int dup = 0;
-        if (hbnf_cx.e[i].c != c || hbnf_cx.e[i].neg != 0) continue;
-        if (!hbnf_ctx_has(c, hbnf_cx.e[i].s, hbnf_cx.e[i].n)) continue;
+        if (x->cx.e[i].c != c || x->cx.e[i].neg != 0) continue;
+        if (!hbnf_ctx_has(x, c, x->cx.e[i].s, x->cx.e[i].n)) continue;
         for (j = m->n; j < i; j++) {
-            if (hbnf_cx.e[j].c == c && hbnf_cx.e[j].neg == 0
-                && hbnf_cx.e[j].hash == hbnf_cx.e[i].hash && hbnf_cx.e[j].n == hbnf_cx.e[i].n
-                && memcmp(hbnf_cx.e[j].s, hbnf_cx.e[i].s, hbnf_cx.e[i].n) == 0) {
+            if (x->cx.e[j].c == c && x->cx.e[j].neg == 0
+                && x->cx.e[j].hash == x->cx.e[i].hash && x->cx.e[j].n == x->cx.e[i].n
+                && memcmp(x->cx.e[j].s, x->cx.e[i].s, x->cx.e[i].n) == 0) {
                 dup = 1;
                 break;
             }
@@ -347,18 +317,18 @@ static size_t hbnf_scope_names(unsigned c, const hbnf_mark_t *m, hbnf_name_t **o
         if (n == cap) {
             res = (hbnf_name_t *)hbnf_grow(res, &cap, n + 1, sizeof *res);
         }
-        res[n].s = hbnf_cx.e[i].s;
-        res[n].n = hbnf_cx.e[i].n;
+        res[n].s = x->cx.e[i].s;
+        res[n].n = x->cx.e[i].n;
         n++;
     }
     *out = res;
     return n;
 }
-#define HBNF_COUNT(c, s, n) hbnf_fact_count(CTX_##c, (s), (n))
-#define HBNF_INC(c, s, n, d) hbnf_fact_inc(CTX_##c, (s), (n), (d))
+#define HBNF_COUNT(c, s, n) hbnf_fact_count(hbnf_x, CTX_##c, (s), (n))
+#define HBNF_INC(c, s, n, d) hbnf_fact_inc(hbnf_x, CTX_##c, (s), (n), (d))
 #else
-static inline __attribute__((unused)) void hbnf_scope_end(const hbnf_mark_t *m) { hbnf_reset(m); }
+static inline __attribute__((unused)) void hbnf_scope_end(hbnf_ctx *x, const hbnf_mark_t *m) { hbnf_reset(x, m); }
 #endif
 /* For %where { } and %bind { }: HBNF_IN (types, text, len) asks, HBNF_ADD adds. */
-#define HBNF_IN(c, s, n) hbnf_ctx_has(CTX_##c, (s), (n))
-#define HBNF_ADD(c, s, n) hbnf_ctx_add(CTX_##c, (s), (n))
+#define HBNF_IN(c, s, n) hbnf_ctx_has(hbnf_x, CTX_##c, (s), (n))
+#define HBNF_ADD(c, s, n) hbnf_ctx_add(hbnf_x, CTX_##c, (s), (n))
