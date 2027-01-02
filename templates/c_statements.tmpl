@@ -11,18 +11,14 @@
 /* the next one, as parse.y's error rule does.                         */
 /* ------------------------------------------------------------------ */
 
-/* Each error as it is found (parse_config points it at conf_error), and
-   the file being read: NULL for the top file, else the included one. */
-static void (*hbnf_report)(size_t line, const char *msg);
-static const char *hbnf_file;
-
 /* Macro hooks: macros.c, or stubs for a grammar without `macros`. */
-static char *hbnf_expand(const char *s, size_t len, char *msg, size_t msglen);
-static void hbnf_trail(char *msg, size_t msglen, size_t line, size_t col);
-static void hbnf_define(const char *s, size_t len, size_t line);
-static void hbnf_macros_done(void);
+static char *hbnf_expand(hbnf_ctx *x, const char *s, size_t len, char *msg, size_t msglen);
+static void hbnf_trail(const hbnf_ctx *x, char *msg, size_t msglen, size_t line, size_t col);
+static void hbnf_define(hbnf_ctx *x, const char *s, size_t len, size_t line);
+static void hbnf_macros_done(hbnf_ctx *x);
 
 typedef struct {
+    hbnf_ctx *x;                /* the parser's context */
     {{&root_type}} *out;          /* the caller's list; NULL: keep nothing */
     char *err;                 /* the first error, for the caller */
     size_t errlen;
@@ -37,12 +33,12 @@ typedef struct {
 static void hbnf_error(hbnf_run_t *r, size_t line, size_t col,
                        const char *msg, int reported) {
     r->errors++;
-    if (!reported && hbnf_report)
-        hbnf_report(line, msg);
+    if (!reported && r->x->stmt_report)
+        r->x->stmt_report(line, msg);
     if (r->errors > 1)
         return;
-    if (hbnf_file) {
-        snprintf(r->err, r->errlen, "%s:%zu: %s", hbnf_file, line, msg);
+    if (r->x->stmt_file) {
+        snprintf(r->err, r->errlen, "%s:%zu: %s", r->x->stmt_file, line, msg);
         *r->err_line = r->top_line;
         *r->err_col = 0;
     } else {
@@ -237,7 +233,7 @@ static void hbnf_run(hbnf_run_t *r, hbnf_src_t *src, int depth);
 static void hbnf_include(hbnf_run_t *r, const char *path, size_t line,
                          int depth) {
     char msg[512];
-    const char *outer = hbnf_file;
+    const char *outer = r->x->stmt_file;
     hbnf_src_t src;
     FILE *f;
 
@@ -252,9 +248,9 @@ static void hbnf_include(hbnf_run_t *r, const char *path, size_t line,
         return;
     }
     hbnf_src_file(&src, f);
-    hbnf_file = path;
+    r->x->stmt_file = path;
     hbnf_run(r, &src, depth + 1);
-    hbnf_file = outer;
+    r->x->stmt_file = outer;
     hbnf_src_done(&src);
     fclose(f);
 }
@@ -268,23 +264,23 @@ static void hbnf_stmt(hbnf_run_t *r, const char *s, size_t len, size_t line,
     size_t el = 0, ec = 0;
     bool ok;
 
-    buf = hbnf_expand(s, len, msg, sizeof msg);
+    buf = hbnf_expand(r->x, s, len, msg, sizeof msg);
     if (!buf) {
         hbnf_error(r, line, 0, msg, 0);
         return;
     }
-    hbnf_def.line_base = line;
+    r->x->line_base = line;
     hbnf_part_init(&part);
     ok = {{&pfx}}hbnf_parse(buf, &part, msg, sizeof msg, &el, &ec);
-    hbnf_def.line_base = 1;
+    r->x->line_base = 1;
     if (ok) {
-        inc = hbnf_include_name(buf, strlen(buf));
-        hbnf_define(buf, strlen(buf), line);
+        inc = hbnf_include_name(r->x, buf, strlen(buf));
+        hbnf_define(r->x, buf, strlen(buf), line);
     } else {
         if (el < line)
             el = line;
-        hbnf_trail(msg, sizeof msg, el - line, ec);
-        hbnf_error(r, el, ec, msg, hbnf_bind_reported());
+        hbnf_trail(r->x, msg, sizeof msg, el - line, ec);
+        hbnf_error(r, el, ec, msg, hbnf_bind_reported(r->x));
     }
     if (!r->out)
         hbnf_part_free(&part);       /* the nodes and the string arena */
@@ -325,12 +321,13 @@ static void hbnf_run(hbnf_run_t *r, hbnf_src_t *src, int depth) {
 /* Read a config: each statement is appended to *out, or with out NULL
    dropped once bound.  err, *err_line and *err_col hold the first error;
    false if there was any. */
-static bool hbnf_stmts(hbnf_src_t *src, {{&root_type}} *out,
+static bool hbnf_stmts(hbnf_ctx *x, hbnf_src_t *src, {{&root_type}} *out,
                        char *err, size_t errlen,
                        size_t *err_line, size_t *err_col) {
     hbnf_run_t r;
 
     memset(&r, 0, sizeof r);
+    r.x = x;
     r.out = out;
     r.err = err;
     r.errlen = errlen;
@@ -339,8 +336,8 @@ static bool hbnf_stmts(hbnf_src_t *src, {{&root_type}} *out,
     if (errlen)
         err[0] = '\0';
     *err_line = *err_col = 0;
-    hbnf_file = NULL;
+    x->stmt_file = NULL;
     hbnf_run(&r, src, 0);
-    hbnf_macros_done();
+    hbnf_macros_done(x);
     return r.errors == 0;
 }

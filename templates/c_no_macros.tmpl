@@ -1,7 +1,8 @@
 /* No `macros` directive: a statement is lexed as it is written. */
-static char *hbnf_expand(const char *s, size_t len, char *msg, size_t msglen) {
+static char *hbnf_expand(hbnf_ctx *x, const char *s, size_t len, char *msg, size_t msglen) {
     char *o = (char *)hbnf_new(len + 1, 1);
 
+    (void)x;
     (void)msg;
     (void)msglen;
     memcpy(o, s, len);
@@ -9,18 +10,21 @@ static char *hbnf_expand(const char *s, size_t len, char *msg, size_t msglen) {
     return o;
 }
 
-static void hbnf_trail(char *msg, size_t msglen, size_t line, size_t col) {
+static void hbnf_trail(const hbnf_ctx *x, char *msg, size_t msglen, size_t line, size_t col) {
+    (void)x;
     (void)msg;
     (void)msglen;
     (void)line;
     (void)col;
 }
 
-static void hbnf_define(const char *s, size_t len, size_t line) {
+static void hbnf_define(hbnf_ctx *x, const char *s, size_t len, size_t line) {
+    (void)x;
     (void)s;
     (void)len;
     (void)line;
 }
 
-static void hbnf_macros_done(void) {
+static void hbnf_macros_done(hbnf_ctx *x) {
+    (void)x;
 }

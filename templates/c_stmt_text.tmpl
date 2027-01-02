@@ -16,7 +16,7 @@ bool {{&pfx}}parse_text(const char *text, {{&root_type}} *out,
 
     hbnf_part_init(out);
     hbnf_src_text(&src, text);
-    ok = hbnf_stmts(&src, out, err, errlen, err_line, err_col);
+    ok = hbnf_stmts(&hbnf_def, &src, out, err, errlen, err_line, err_col);
     hbnf_src_done(&src);
     return ok;
 }
@@ -36,7 +36,7 @@ bool {{&pfx}}parse_file(const char *path, {{&root_type}} *out,
         return false;
     }
     hbnf_src_file(&src, f);
-    ok = hbnf_stmts(&src, out, err, errlen, err_line, err_col);
+    ok = hbnf_stmts(&hbnf_def, &src, out, err, errlen, err_line, err_col);
     hbnf_src_done(&src);
     fclose(f);
     return ok;

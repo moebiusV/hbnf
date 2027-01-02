@@ -16,26 +16,6 @@ static char *hbnf_strndup(const char *s, size_t n) {
 /* cannot redefine; the others are dropped when the parse ends.         */
 /* ------------------------------------------------------------------ */
 
-typedef struct hbnf_sym {
-    struct hbnf_sym *next;
-    char *nam, *val;
-    char *file;         /* where it was defined: NULL for the top file */
-    size_t line;        /* 0: the command line */
-    int persist;
-} hbnf_sym;
-
-static hbnf_sym *hbnf_syms;
-
-/* Where each expansion in the current statement landed (its line within
-   the statement, its columns), for the trail on an error inside one. */
-typedef struct {
-    size_t line, col0, col1;
-    const hbnf_sym *sym;
-} hbnf_seg;
-
-static hbnf_seg hbnf_segs[16];
-static size_t hbnf_nsegs;
-
 static void hbnf_sym_free(hbnf_sym *y) {
     free(y->nam);
     free(y->val);
@@ -43,24 +23,24 @@ static void hbnf_sym_free(hbnf_sym *y) {
     free(y);
 }
 
-static hbnf_sym *hbnf_symget(const char *nam, size_t len) {
+static hbnf_sym *hbnf_symget(const hbnf_ctx *x, const char *nam, size_t len) {
     hbnf_sym *y;
 
-    for (y = hbnf_syms; y; y = y->next)
+    for (y = x->syms; y; y = y->next)
         if (strlen(y->nam) == len && memcmp(y->nam, nam, len) == 0)
             return y;
     return NULL;
 }
 
 /* parse.y's symset: a command-line macro is not redefined. */
-static int hbnf_symset(const char *nam, size_t len, const char *val,
+static int hbnf_symset(hbnf_ctx *x, const char *nam, size_t len, const char *val,
                        int persist, size_t line) {
-    hbnf_sym *y = hbnf_symget(nam, len), **pp;
+    hbnf_sym *y = hbnf_symget(x, nam, len), **pp;
 
     if (y) {
         if (y->persist)
             return 0;
-        for (pp = &hbnf_syms; *pp != y; pp = &(*pp)->next)
+        for (pp = &x->syms; *pp != y; pp = &(*pp)->next)
             ;
         *pp = y->next;
         hbnf_sym_free(y);
@@ -68,21 +48,22 @@ static int hbnf_symset(const char *nam, size_t len, const char *val,
     y = (hbnf_sym *)memset(hbnf_new(1, sizeof *y), 0, sizeof *y);
     y->nam = hbnf_strndup(nam, len);
     y->val = hbnf_strndup(val, strlen(val));
-    y->file = hbnf_file ? hbnf_strndup(hbnf_file, strlen(hbnf_file)) : NULL;
+    y->file = x->stmt_file ? hbnf_strndup(x->stmt_file, strlen(x->stmt_file)) : NULL;
     y->line = line;
     y->persist = persist;
-    y->next = hbnf_syms;
-    hbnf_syms = y;
+    y->next = x->syms;
+    x->syms = y;
     return 0;
 }
 
-/* -D name=value: the name ends at the last `=`, as in parse.y. */
+/* -D name=value: the name ends at the last `=`, as in parse.y.  It goes into the context parse_text reads with,
+   which each thread has its own of: define it in the thread that parses. */
 int {{&pfx}}cmdline_symset(char *s) {
     const char *val = strrchr(s, '=');
 
     if (!val)
         return -1;
-    return hbnf_symset(s, (size_t)(val - s), val + 1, 1, 0);
+    return hbnf_symset(&hbnf_def, s, (size_t)(val - s), val + 1, 1, 0);
 }
 
 /* s[0..n) as a macro value: quoted strings lose their quotes and escapes,
@@ -123,12 +104,12 @@ static char *hbnf_join_value(const char *s, size_t n) {
 /* A statement the macros rule matched: remember name = value.  The name is
    the statement's first string (quoted or bare), the value the text after
    `=`; both are read from the text, so a value keeps its source spelling. */
-static void hbnf_define(const char *s, size_t len, size_t line) {
+static void hbnf_define(hbnf_ctx *x, const char *s, size_t len, size_t line) {
     size_t i = 0, ni;
     char *name, *val;
     size_t name_len;
 
-    if (!hbnf_is_macro(s, len))
+    if (!hbnf_is_macro(x, s, len))
         return;
     while (i < len && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r'
                        || s[i] == '\n'))
@@ -164,7 +145,7 @@ static void hbnf_define(const char *s, size_t len, size_t line) {
                        || s[i] == '\n'))
         i++;
     val = hbnf_join_value(s + i, len - i);
-    hbnf_symset(name, name_len, val, 0, line);
+    hbnf_symset(x, name, name_len, val, 0, line);
     free(name);
     free(val);
 }
@@ -188,11 +169,11 @@ static void hbnf_put(char **o, size_t *used, size_t *cap, const char *s,
 
 /* The statement s[0..len) with its macros expanded, NUL-terminated;
    NULL, with msg, if one is not defined. */
-static char *hbnf_expand(const char *s, size_t len, char *msg, size_t msglen) {
+static char *hbnf_expand(hbnf_ctx *x, const char *s, size_t len, char *msg, size_t msglen) {
     size_t cap = len + 1, used = 0, i = 0, line = 0, col = 1;
     char *o = (char *)hbnf_new(cap, 1);
 
-    hbnf_nsegs = 0;
+    x->nsegs = 0;
     if (!memchr(s, '$', len)) {                 /* most statements */
         memcpy(o, s, len);
         o[len] = '\0';
@@ -223,7 +204,7 @@ static char *hbnf_expand(const char *s, size_t len, char *msg, size_t msglen) {
             size_t vl;
             while (j < len && (isalnum((unsigned char)s[j]) || s[j] == '_'))
                 j++;
-            y = hbnf_symget(s + i + 1, j - i - 1);
+            y = hbnf_symget(x, s + i + 1, j - i - 1);
             if (!y) {
                 snprintf(msg, msglen, "macro '%.*s' not defined",
                          (int)(j - i - 1), s + i + 1);
@@ -231,12 +212,12 @@ static char *hbnf_expand(const char *s, size_t len, char *msg, size_t msglen) {
                 return NULL;
             }
             vl = strlen(y->val);
-            if (hbnf_nsegs < sizeof hbnf_segs / sizeof hbnf_segs[0]) {
-                hbnf_segs[hbnf_nsegs].line = line;
-                hbnf_segs[hbnf_nsegs].col0 = col;
-                hbnf_segs[hbnf_nsegs].col1 = col + vl;
-                hbnf_segs[hbnf_nsegs].sym = y;
-                hbnf_nsegs++;
+            if (x->nsegs < HBNF_NSEGS) {
+                x->segs[x->nsegs].line = line;
+                x->segs[x->nsegs].col0 = col;
+                x->segs[x->nsegs].col1 = col + vl;
+                x->segs[x->nsegs].sym = y;
+                x->nsegs++;
             }
             hbnf_put(&o, &used, &cap, y->val, vl);
             col += vl;
@@ -260,14 +241,14 @@ static char *hbnf_expand(const char *s, size_t len, char *msg, size_t msglen) {
 /* On an error in or after an expanded value on the error's line, say
    where the value came from: the one the error is in, else the last one
    before it. */
-static void hbnf_trail(char *msg, size_t msglen, size_t line, size_t col) {
+static void hbnf_trail(const hbnf_ctx *x, char *msg, size_t msglen, size_t line, size_t col) {
     size_t k, used = strlen(msg);
     const hbnf_seg *g = NULL;
 
-    for (k = 0; k < hbnf_nsegs; k++) {
-        if (hbnf_segs[k].line != line || col < hbnf_segs[k].col0)
+    for (k = 0; k < x->nsegs; k++) {
+        if (x->segs[k].line != line || col < x->segs[k].col0)
             continue;
-        g = &hbnf_segs[k];
+        g = &x->segs[k];
         if (col < g->col1)
             break;
     }
@@ -288,8 +269,8 @@ static void hbnf_trail(char *msg, size_t msglen, size_t line, size_t col) {
 }
 
 /* The end of a parse: the config's own macros go, -D ones stay. */
-static void hbnf_macros_done(void) {
-    hbnf_sym **pp = &hbnf_syms, *y;
+static void hbnf_macros_done(hbnf_ctx *x) {
+    hbnf_sym **pp = &x->syms, *y;
 
     while ((y = *pp) != NULL) {
         if (y->persist) {

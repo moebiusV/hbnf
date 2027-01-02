@@ -1,0 +1,15 @@
+typedef struct hbnf_sym {
+    struct hbnf_sym *next;
+    char *nam, *val;
+    char *file;         /* where it was defined: NULL for the top file */
+    size_t line;        /* 0: the command line */
+    int persist;
+} hbnf_sym;
+
+/* Where each expansion in the current statement landed (its line within
+   the statement, its columns), for the trail on an error inside one. */
+typedef struct {
+    size_t line, col0, col1;
+    const hbnf_sym *sym;
+} hbnf_seg;
+enum { HBNF_NSEGS = 16 };

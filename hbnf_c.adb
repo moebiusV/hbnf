@@ -4720,6 +4720,10 @@ package body HBNF_C is
          Append (Res, "typedef struct { size_t pos; unsigned gen, key; } hbnf_memo_t;   /* a rule that failed, and where */" & LF);
       end if;
       Append (Res, Context_Types);
+      if HBNF_Grammar.Statements and then HBNF_Grammar.Macros_Rule /= "" then
+         Append (Res, HBNF_Template.Get ("c_macros_types"));
+         Append (Res, LF);
+      end if;
       Append (Res, "/* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use" & LF
         & "   hbnf_def, which each thread has its own of. */" & LF
         & "struct hbnf_ctx {" & LF
@@ -4749,6 +4753,14 @@ package body HBNF_C is
         & (if Forks_On then "    size_t fork_start, fork_used;   /* the alternative to try, and the one that matched */" & LF else "")
         & (if Ctx_On then "    hbnf_cx_t cx;        /* the context sets */" & LF else "")
         & (if Ctx_On and then HBNF_Grammar.Uses_Scopes then "    hbnf_sc_t sc;        /* the named scopes */" & LF else "")
+        & (if HBNF_Grammar.Statements
+           then "    const char *stmt_file;   /* the included file a statement is from, NULL: the top one */" & LF
+                & "    void (*stmt_report)(size_t line, const char *msg);   /* each error as it is found */" & LF
+           else "")
+        & (if HBNF_Grammar.Statements and then HBNF_Grammar.Macros_Rule /= ""
+           then "    hbnf_sym *syms;      /* the macros, -D ones included */" & LF
+                & "    hbnf_seg segs[HBNF_NSEGS];  size_t nsegs;   /* where the statement's expansions landed */" & LF
+           else "")
         & "};" & LF
         & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };" & LF
         & "#ifdef HBNF_TAPE_H" & LF
@@ -10923,8 +10935,8 @@ package body HBNF_C is
             K    : constant Natural := Find (T);
             Decl : constant String := Out_Type (J);
          begin
-            Line ("static " & Ret & Fn & "(const char *s, size_t len) {");
-            Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };");
+            Line ("static " & Ret & Fn & "(hbnf_ctx *x, const char *s, size_t len) {");
+            Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1, .x = x };");
             if Memo_On then Line ("    hbnf_memo_start(p.x);"); end if;
             Line ("    " & Decl (Decl'First .. Decl'Last - 4) & "v;");
             Line ("    bool whole;");
@@ -10956,9 +10968,9 @@ package body HBNF_C is
                declare
                   Fld : constant String := C_Field (To_String (Info.Members (1).Name));
                begin
-                  Line ("static char *hbnf_include_name(const char *s,"
+                  Line ("static char *hbnf_include_name(hbnf_ctx *x, const char *s,"
                         & " size_t len) {");
-                  Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1, .x = &hbnf_def };");
+                  Line ("    parser_t p = { .text = s, .len = len, .err_pos = (size_t)-1, .x = x };");
                   if Memo_On then Line ("    hbnf_memo_start(p.x);"); end if;
                   Line ("    " & Decl (Decl'First .. Decl'Last - 4) & "v;");
                   Line ("    char *r = NULL;");
@@ -10976,9 +10988,9 @@ package body HBNF_C is
                   Line ("");
                end;
             else
-               Line ("static char *hbnf_include_name(const char *s,"
+               Line ("static char *hbnf_include_name(hbnf_ctx *x, const char *s,"
                      & " size_t len) {");
-               Line ("    (void)s; (void)len; return NULL;");
+               Line ("    (void)x; (void)s; (void)len; return NULL;");
                Line ("}");
                Line ("");
             end if;
@@ -11020,10 +11032,10 @@ package body HBNF_C is
          Line ("");
          Line ("/* A bind failure an action jet has already reported. */");
          if Has_Action then
-            Line ("static int hbnf_bind_reported(void) {"
-                  & " return hbnf_def.bind_errors && hbnf_def.bind_report; }");
+            Line ("static int hbnf_bind_reported(const hbnf_ctx *x) {"
+                  & " return x->bind_errors && x->bind_report; }");
          else
-            Line ("static int hbnf_bind_reported(void) { return 0; }");
+            Line ("static int hbnf_bind_reported(const hbnf_ctx *x) { (void)x; return 0; }");
          end if;
          Line ("");
          if HBNF_Grammar.Macros_Rule /= "" then
@@ -11036,9 +11048,9 @@ package body HBNF_C is
                   & "`: this statement includes the file its string names. */");
             Include_Name;
          else
-            Line ("static char *hbnf_include_name(const char *s,"
+            Line ("static char *hbnf_include_name(hbnf_ctx *x, const char *s,"
                   & " size_t len) {");
-            Line ("    (void)s; (void)len; return NULL;");
+            Line ("    (void)x; (void)s; (void)len; return NULL;");
             Line ("}");
             Line ("");
          end if;

@@ -47,8 +47,8 @@ extern const char *conf_file;
 static void hbnf_conf_report(size_t line, const char *msg) {
     const char *top = conf_file;
 
-    if (hbnf_file)
-        conf_file = hbnf_file;
+    if (hbnf_def.stmt_file)
+        conf_file = hbnf_def.stmt_file;
     conf_error(line, msg);
     conf_file = top;
 }
@@ -70,11 +70,11 @@ static int hbnf_conf_run(const char *filename) {
         return -1;
     }
     hbnf_def.bind_report = hbnf_conf_report;
-    hbnf_report = hbnf_conf_report;
+    hbnf_def.stmt_report = hbnf_conf_report;
     hbnf_src_file(&src, f);
-    ok = hbnf_stmts(&src, NULL, err, sizeof err, &line, &col);
+    ok = hbnf_stmts(&hbnf_def, &src, NULL, err, sizeof err, &line, &col);
     hbnf_src_done(&src);
-    hbnf_report = NULL;
+    hbnf_def.stmt_report = NULL;
     hbnf_def.bind_report = NULL;
     fclose(f);
     return ok ? 0 : -1;
