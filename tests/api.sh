@@ -35,6 +35,26 @@ i=0
 while IFS="$(printf '\t')" read -r want input; do i=$((i + 1)); printf '%b' "$input" > "$W/m$i.txt"; done < tests/consequence/macros-cases.txt
 drive rewrite tests/consequence/macros.hbnf "$W"/m*.txt
 
+# out of memory: a text large enough that the arena and the buffers grow more than once
+oom() {
+	n=$1; g=$2; f=$3
+	"$CLI" "$g" --backend=c > "$W/o-$n.c" 2> "$W/err" || { echo "api: FAIL (oom $n: generate)"; fail=1; return; }
+	root=$(sed -n 's/^{*static __attribute__((unused)) bool parse_ctx_text(hbnf_ctx \*x, const char \*text, size_t len, \(.*\) \*out);$/\1/p' "$W/o-$n.c")
+	cat "$W/o-$n.c" tests/api/oom.c > "$W/o-$n-m.c"
+	$CC $ASAN -g -std=gnu11 -D_GNU_SOURCE -Wall -Werror -Wno-unused-function -Iruntime -I"$(dirname "$g")" "-DOUT_T=$root" "$W/o-$n-m.c" \
+		runtime/hbnf_skalibs.c -Wl,--wrap=malloc,--wrap=realloc,--wrap=mmap -o "$W/o-$n" 2> "$W/cc" || { echo "api: FAIL (oom $n: compile)"; grep -m5 error "$W/cc"; fail=1; return; }
+	ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=1 "$W/o-$n" "$f" > "$W/out" 2>&1 || { echo "api: FAIL (oom $n)"; head -20 "$W/out"; fail=1; }
+	[ -z "${OOM_COUNTS:-}" ] || echo "api: oom $n: $(tail -1 "$W/out")"
+}
+awk 'BEGIN { printf "["; for (i = 0; i < 4000; i++) printf "%s{\"k%d\": [\"a\\n\", %d, true]}", i ? "," : "", i, i; printf "]" }' > "$W/big.json"
+oom json corpus/json/json.hbnf "$W/big.json"
+oom tape corpus/json/json-tape.hbnf "$W/big.json"
+awk 'BEGIN { printf "["; for (i = 0; i < 600000; i++) printf "%s1", i ? "," : ""; printf "]" }' > "$W/dense.json"   # the tape outgrows its room
+oom dense corpus/json/json-tape.hbnf "$W/dense.json"
+printf 'typedef int A; int B; (A) * 0; (B) * 0; (C) * 0;' > "$W/ctx.txt"   # context sets
+oom ctx tests/context/ctx.hbnf "$W/ctx.txt"
+oom js corpus/js/js.hbnf corpus/js/tests/good/arrow-functions.js          # the failures remembered
+oom yaml corpus/yaml/yaml.hbnf corpus/yaml/tests/good/anchors.yaml        # frames (parameters worked out while parsing)
 # --header: a program apart from the parser's file
 "$CLI" corpus/json/json.hbnf --backend=c --header="$W/json.h" > "$W/hp.c" 2> "$W/err" &&
 $CC -std=gnu11 -Wall -Wextra -Werror -Wno-unused-function -Wno-unused-parameter -I"$W" -Iruntime "$W/hp.c" tests/api/header.c runtime/hbnf_skalibs.c \

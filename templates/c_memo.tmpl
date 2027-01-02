@@ -9,8 +9,11 @@ static inline hbnf_memo_t *hbnf_memo_at(hbnf_ctx *x, size_t pos, unsigned key) {
 /* A pass over a text begins: what was kept is of another. */
 static inline void hbnf_memo_start(hbnf_ctx *x) {
     if (x->memo && ++x->memo_gen != 0) return;
-    if (!x->memo) x->memo = (hbnf_memo_t *)hbnf_new((size_t)1 << HBNF_MEMO_BITS, sizeof *x->memo);
-    else memset(x->memo, 0, ((size_t)1 << HBNF_MEMO_BITS) * sizeof *x->memo);
+    if (!x->memo) {
+        x->memo = (hbnf_memo_t *)malloc(((size_t)1 << HBNF_MEMO_BITS) * sizeof *x->memo);
+        if (!x->memo) hbnf_nomem(x);
+        memset(x->memo, 0, ((size_t)1 << HBNF_MEMO_BITS) * sizeof *x->memo);
+    } else memset(x->memo, 0, ((size_t)1 << HBNF_MEMO_BITS) * sizeof *x->memo);
     x->memo_gen = 1;
 }
 static inline int hbnf_memo_failed(hbnf_ctx *x, size_t pos, unsigned key) {

@@ -15,6 +15,7 @@
    tape_of (x)->w[0 .. tape_of (x)->n - 1].  The tape grows from parse to parse until tape_clear. */
 #ifndef HBNF_TAPE_H
 #define HBNF_TAPE_H
+#include <setjmp.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +30,7 @@ typedef struct {
     uint64_t *w;
     size_t n, cap, hard;
     const char *ibase;   /* the text of the template being read, or 0 (HBNF_TAPE_INLINE) */
+    jmp_buf *oom;        /* where a tape that cannot grow goes: the parse's entry; 0: abort */
 } hbnf_tape;
 static inline hbnf_tape *tape_of (hbnf_ctx *x) { return (hbnf_tape *) x; }
 static inline size_t tape_len (hbnf_ctx *x) { return tape_of (x)->n; }
@@ -58,9 +60,11 @@ static __attribute__((noinline, unused)) void tape_grow (hbnf_ctx *x)
     }
 #endif
     cap = tp->cap ? tp->cap * 2 : 1 << 16;
-    if (cap > (size_t) -1 / sizeof *t) abort ();
-    t = (uint64_t *) realloc (tp->w, cap * sizeof *t);
-    if (!t) abort ();
+    t = cap > (size_t) -1 / sizeof *t ? NULL : (uint64_t *) realloc (tp->w, cap * sizeof *t);
+    if (!t) {
+        if (tp->oom) longjmp (*tp->oom, 1);   /* the tape stands as it was */
+        abort ();
+    }
     tp->w = t;
     tp->cap = tp->hard = cap;
 }

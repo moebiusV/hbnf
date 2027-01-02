@@ -75,6 +75,10 @@ What a parse makes is the context's: it stays until the next parse with that con
 `free_<root>`.  Two threads with their own contexts do not meet.  With `macros`, `parse_ctx_define (x, "name=value")` is `-D`.
 A context's rewritten text is not to be read again by the same context: copy it first.
 
+When memory runs out while parsing, the parse returns false with the message `out of memory` and the context can be used again.
+A grammar with rewrites or `statements`, and the grammar's own code that calls `hbnf_oom ()` or `hbnf_new`, still stop the
+program (`ROADMAP.md` §3.6).
+
 These are the parser's own (`static`) unless the grammar has a `prefix` or hbnf was given `--header=FILE`, which writes the
 types of the tree and the prototypes of the entry points for a program to include; the C still goes to standard output.  A
 local header the grammar includes must be on that program's include path.  `tests/api.sh`

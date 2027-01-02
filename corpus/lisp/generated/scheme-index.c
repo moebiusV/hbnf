@@ -69,14 +69,12 @@ static void ix_libname(const char *s, size_t n);
    hbnf_sp(v) is the text and hbnf_sn(v) its length; a string of 65535 bytes or more is
    copied, NUL-terminated, and has the length 0xFFFF in the word. */
 typedef uint64_t hbnf_str;   /* the address in the low 48 bits, the length in the high 16 */
-/* Out of memory in a small allocation (an arena chunk, the string
-   scratch, a node): stop, as parse.y's lexer does with err(1, ...).  The
-   token array, the one large allocation, fails the parse instead. */
+/* Out of memory while parsing (an arena chunk, the string
+   scratch, a node): the parse returns false and says so (hbnf_nomem).  The
+   rewrite and statement engines still stop, as parse.y's lexer does. */
 #include <stdio.h>
-static void hbnf_oom(void) {
-    fputs("hbnf: out of memory\n", stderr);
-    exit(1);
-}
+#include <setjmp.h>
+static void hbnf_nomem(hbnf_ctx *x);   /* does not return */
 /* Arena: a bump allocator over a chain of chunks, so a pointer into it
    stays valid for the arena's whole lifetime (chunks are never realloc'd).
    The tree's string leaves live here; free_arena walks the chain once, and
@@ -122,9 +120,29 @@ struct hbnf_ctx {
     size_t scratch_len, scratch_cap;
     hbnf_cx_t cx;        /* the context sets */
     const char *cs_said;       /* the code page last reported */
+    jmp_buf *oom;        /* where an allocation that fails goes; NULL: stop */
     char errbuf[1024];   size_t err_line, err_col;   /* of the last parse_ctx_text */
 };
 static hbnf_ctx hbnf_def = { .line_base = 1 };
+static void hbnf_nomem(hbnf_ctx *x) {
+    if (x && x->oom)
+        longjmp(*x->oom, 1);   /* to the parse's entry, which says so */
+    fputs("hbnf: out of memory\n", stderr);
+    exit(1);
+}
+/* For the grammar's own code, which has no way back: stop. */
+static __attribute__((unused)) void hbnf_oom(void) { hbnf_nomem(NULL); }
+/* Growth of a buffer the context holds: on a failure the old one is still there, for parse_ctx_free. */
+static __attribute__((unused)) void *hbnf_cgrow(hbnf_ctx *x, void *p, size_t *cap, size_t need, size_t size) {
+    size_t c = *cap ? *cap : 8;
+    void *q;
+    if (p && need <= *cap) return p;
+    while (c < need) c = c > (size_t)-1 / 2 ? need : c * 2;
+    q = c > (size_t)-1 / size ? NULL : realloc(p, c * size);
+    if (!q) hbnf_nomem(x);
+    *cap = c;
+    return q;
+}
 /* The context parse_text reads with: what a parse left is read from it.  One thread at a time. */
 static __attribute__((unused)) hbnf_ctx *parse_ctx(void) { return &hbnf_def; }
 /* A chunk past the first is 1 MiB and doubles up to 8 MiB.  On Linux those are mapped, not
@@ -192,7 +210,7 @@ static void *hbnf_alloc_slow(hbnf_ctx *x, size_t n) {
     if (!c) {
         c = cap == (size_t)HBNF_ARENA_CHUNK && x->spare
             ? x->spare : cap > (size_t)-1 - sizeof *c ? NULL : (hbnf_chunk *)malloc(sizeof *c + cap);
-        if (!c) hbnf_oom();
+        if (!c) hbnf_nomem(x);
         if (c == x->spare) x->spare = NULL;
         memset(c->data, 0, cap);   /* a chunk is cleared once, as it is taken: no clearing per allocation */
         c->map = NULL; c->map_len = 0; c->hard = cap;
@@ -248,9 +266,10 @@ static const char *hbnf_str_append(hbnf_ctx *x, const char *s, size_t n) {
    holds a pointer into it, so its realloc never dangles the tree. */
 static void hbnf_str_put(hbnf_ctx *x, char c) {
     if (x->scratch_len + 1 > x->scratch_cap) {
-        x->scratch_cap = x->scratch_cap ? x->scratch_cap * 2 : 64;
-        char *ns = (char *)realloc(x->scratch, x->scratch_cap);
-        if (!ns) hbnf_oom();
+        size_t nc = x->scratch_cap ? x->scratch_cap * 2 : 64;
+        char *ns = (char *)realloc(x->scratch, nc);
+        if (!ns) hbnf_nomem(x);
+        x->scratch_cap = nc;
         x->scratch = ns;
     }
     x->scratch[x->scratch_len++] = c;
@@ -9014,7 +9033,7 @@ static void hbnf_ctx_clear(hbnf_ctx *x) {
 static void hbnf_ctx_put(hbnf_ctx *x, unsigned c, const char *s, size_t n, unsigned char neg) {
     unsigned h = hbnf_chash(s, n);   /* not remembered from the last ask: the bytes at s may have changed */
     if (x->cx.n == x->cx.cap) {
-        x->cx.e = (hbnf_ce_t *)hbnf_grow(x->cx.e, &x->cx.cap, (size_t)x->cx.n + 1, sizeof *x->cx.e);
+        x->cx.e = (hbnf_ce_t *)hbnf_cgrow(x, x->cx.e, &x->cx.cap, (size_t)x->cx.n + 1, sizeof *x->cx.e);
     }
     x->cx.e[x->cx.n].s = s;
     x->cx.e[x->cx.n].n = n;
@@ -9363,7 +9382,7 @@ static inline bool parse_body_lisp(parser_t *p, struct lisp_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         lisp_t *nn = (lisp_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         if (parse_rule_top(p, &nn->top)) goto have;
@@ -10461,7 +10480,7 @@ static inline bool parse_body_bg(parser_t *p, struct bg_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         bg_t *nn = (bg_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         if (parse_rule_gap(p, &nn->gap)) goto have;
         p->pos = save; break;
@@ -10493,7 +10512,7 @@ static inline bool parse_body_bg1(parser_t *p, struct bg1_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         bg1_t *nn = (bg1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         if (parse_rule_gap(p, &nn->gap)) goto have;
         p->pos = save; break;
@@ -11245,7 +11264,7 @@ static inline bool parse_body_body(parser_t *p, struct body_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         body_t *nn = (body_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm72_;  hm72_ = hbnf_mark (p->x);
@@ -15378,7 +15397,7 @@ static inline bool parse_body_dcomment_1(parser_t *p, struct dcomment_1_list *ou
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dcomment_1_t *nn = (dcomment_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         if (p->quiet && p->pos < p->len) {
             switch ((unsigned char)p->text[p->pos]) {
@@ -15697,7 +15716,7 @@ static bool parse_body_dcomment_2(parser_t *p, struct dcomment_2_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dcomment_2_t *nn = (dcomment_2_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         if (!parse_rule_sdata(p, &nn->sdata)) { goto alt_fail_1; }
         goto have;
@@ -15731,7 +15750,7 @@ static inline bool parse_body_spre_1(parser_t *p, struct spre_1_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         spre_1_t *nn = (spre_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         if (!parse_rule_sdata(p, &nn->sdata)) { goto alt_fail_1; }
         goto have;
@@ -15788,7 +15807,7 @@ static inline bool parse_body_slist_2(parser_t *p, struct slist_2_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         slist_2_t *nn = (slist_2_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         { parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;  size_t h_;
           if (!p->quiet) sv_ = *p; else sv_.pos = 0;
@@ -15874,7 +15893,7 @@ static inline bool parse_body_sblist_1(parser_t *p, struct sblist_1_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         sblist_1_t *nn = (sblist_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         { parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;  size_t h_;
           if (!p->quiet) sv_ = *p; else sv_.pos = 0;
@@ -16019,7 +16038,7 @@ static inline bool parse_body_fitem_2(parser_t *p, struct fitem_2_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         fitem_2_t *nn = (fitem_2_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm219_;  hm219_ = hbnf_mark (p->x);
@@ -16092,7 +16111,7 @@ static inline bool parse_body_sig_1(parser_t *p, struct sig_1_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         sig_1_t *nn = (sig_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm221_;  hm221_ = hbnf_mark (p->x);
@@ -16129,7 +16148,7 @@ static inline bool parse_body_sigb_1(parser_t *p, struct sigb_1_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         sigb_1_t *nn = (sigb_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm223_;  hm223_ = hbnf_mark (p->x);
@@ -16395,7 +16414,7 @@ static inline bool parse_body_dfun_1(parser_t *p, struct dfun_1_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dfun_1_t *nn = (dfun_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm225_;  hm225_ = hbnf_mark (p->x);
@@ -16434,7 +16453,7 @@ static inline bool parse_body_dmacro_1(parser_t *p, struct dmacro_1_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dmacro_1_t *nn = (dmacro_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm227_;  hm227_ = hbnf_mark (p->x);
@@ -16472,7 +16491,7 @@ static inline bool parse_body_dmacrol_1(parser_t *p, struct dmacrol_1_list *out)
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dmacrol_1_t *nn = (dmacrol_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm229_;  hm229_ = hbnf_mark (p->x);
@@ -16510,7 +16529,7 @@ static inline bool parse_body_dmethod_1(parser_t *p, struct dmethod_1_list *out)
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dmethod_1_t *nn = (dmethod_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm231_;  hm231_ = hbnf_mark (p->x);
@@ -16549,7 +16568,7 @@ static inline bool parse_body_ddefl_1(parser_t *p, struct ddefl_1_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         ddefl_1_t *nn = (ddefl_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm233_;  hm233_ = hbnf_mark (p->x);
@@ -16588,7 +16607,7 @@ static inline bool parse_body_ddefv_1(parser_t *p, struct ddefv_1_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         ddefv_1_t *nn = (ddefv_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm235_;  hm235_ = hbnf_mark (p->x);
@@ -16627,7 +16646,7 @@ static inline bool parse_body_dalias_1(parser_t *p, struct dalias_1_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dalias_1_t *nn = (dalias_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm237_;  hm237_ = hbnf_mark (p->x);
@@ -16666,7 +16685,7 @@ static inline bool parse_body_dconst_1(parser_t *p, struct dconst_1_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dconst_1_t *nn = (dconst_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm239_;  hm239_ = hbnf_mark (p->x);
@@ -16706,7 +16725,7 @@ static inline bool parse_body_dconst_1_1(parser_t *p, struct dconst_1_1_list *ou
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dconst_1_1_t *nn = (dconst_1_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos; hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark(p->x);
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm241_;  hm241_ = hbnf_mark (p->x);
@@ -16745,7 +16764,7 @@ static inline bool parse_body_dvar_1(parser_t *p, struct dvar_1_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dvar_1_t *nn = (dvar_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm243_;  hm243_ = hbnf_mark (p->x);
@@ -16785,7 +16804,7 @@ static inline bool parse_body_dvar_1_1(parser_t *p, struct dvar_1_1_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dvar_1_1_t *nn = (dvar_1_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos; hbnf_amark_t am_ __attribute__((unused)) = hbnf_amark(p->x);
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm245_;  hm245_ = hbnf_mark (p->x);
@@ -16823,7 +16842,7 @@ static inline bool parse_body_libname_1(parser_t *p, struct libname_1_list *out)
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         libname_1_t *nn = (libname_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm247_;  hm247_ = hbnf_mark (p->x);
@@ -16904,7 +16923,7 @@ static inline bool parse_body_ispec1_2(parser_t *p, struct ispec1_2_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         ispec1_2_t *nn = (ispec1_2_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm249_;  hm249_ = hbnf_mark (p->x);
@@ -16949,7 +16968,7 @@ static inline bool parse_body_importform_1(parser_t *p, struct importform_1_list
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         importform_1_t *nn = (importform_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm251_;  hm251_ = hbnf_mark (p->x);
@@ -17028,7 +17047,7 @@ static inline bool parse_body_exportform_2(parser_t *p, struct exportform_2_list
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         exportform_2_t *nn = (exportform_2_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm253_;  hm253_ = hbnf_mark (p->x);
@@ -17085,7 +17104,7 @@ static inline bool parse_body_exportform_4(parser_t *p, struct exportform_4_list
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         exportform_4_t *nn = (exportform_4_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm255_;  hm255_ = hbnf_mark (p->x);
@@ -17182,7 +17201,7 @@ static inline bool parse_body_featform_2(parser_t *p, struct featform_2_list *ou
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         featform_2_t *nn = (featform_2_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm259_;  hm259_ = hbnf_mark (p->x);
@@ -17246,7 +17265,7 @@ static inline bool parse_body_bsimple_1(parser_t *p, struct bsimple_1_list *out)
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         bsimple_1_t *nn = (bsimple_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm261_;  hm261_ = hbnf_mark (p->x);
@@ -17291,7 +17310,7 @@ static inline bool parse_body_inits_1(parser_t *p, struct inits_1_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         inits_1_t *nn = (inits_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm263_;  hm263_ = hbnf_mark (p->x);
@@ -17364,7 +17383,7 @@ static inline bool parse_body_inits_1_1_1(parser_t *p, struct inits_1_1_1_list *
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         inits_1_1_1_t *nn = (inits_1_1_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm268_;  hm268_ = hbnf_mark (p->x);
@@ -17409,7 +17428,7 @@ static inline bool parse_body_names_1(parser_t *p, struct names_1_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         names_1_t *nn = (names_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm270_;  hm270_ = hbnf_mark (p->x);
@@ -17480,7 +17499,7 @@ static inline bool parse_body_names_1_1_1(parser_t *p, struct names_1_1_1_list *
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         names_1_1_1_t *nn = (names_1_1_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         { parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;  size_t h_;
           if (!p->quiet) sv_ = *p; else sv_.pos = 0;
@@ -17523,7 +17542,7 @@ static inline bool parse_body_sbinit_1(parser_t *p, struct sbinit_1_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         sbinit_1_t *nn = (sbinit_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm276_;  hm276_ = hbnf_mark (p->x);
@@ -17566,7 +17585,7 @@ static inline bool parse_body_sbname_1(parser_t *p, struct sbname_1_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         sbname_1_t *nn = (sbname_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         { parser_t sv_;  size_t sp_ = p->pos;  int hit_ = 0;  size_t h_;
           if (!p->quiet) sv_ = *p; else sv_.pos = 0;
@@ -17609,7 +17628,7 @@ static inline bool parse_body_letstarform_1(parser_t *p, struct letstarform_1_li
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         letstarform_1_t *nn = (letstarform_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm279_;  hm279_ = hbnf_mark (p->x);
@@ -17666,7 +17685,7 @@ static inline bool parse_body_letrecform_2(parser_t *p, struct letrecform_2_list
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         letrecform_2_t *nn = (letrecform_2_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm281_;  hm281_ = hbnf_mark (p->x);
@@ -17703,7 +17722,7 @@ static inline bool parse_body_caseform_1(parser_t *p, struct caseform_1_list *ou
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         caseform_1_t *nn = (caseform_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm283_;  hm283_ = hbnf_mark (p->x);
@@ -17848,7 +17867,7 @@ static inline bool parse_body_dolistform_2(parser_t *p, struct dolistform_2_list
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         dolistform_2_t *nn = (dolistform_2_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm291_;  hm291_ = hbnf_mark (p->x);
@@ -17893,7 +17912,7 @@ static inline bool parse_body_mvbform_1(parser_t *p, struct mvbform_1_list *out)
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         mvbform_1_t *nn = (mvbform_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm293_;  hm293_ = hbnf_mark (p->x);
@@ -17955,7 +17974,7 @@ static inline bool parse_body_qpre_1(parser_t *p, struct qpre_1_list *out) {
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         qpre_1_t *nn = (qpre_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm295_;  hm295_ = hbnf_mark (p->x);
@@ -18012,7 +18031,7 @@ static inline bool parse_body_qlist_2(parser_t *p, struct qlist_2_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         qlist_2_t *nn = (qlist_2_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm297_;  hm297_ = hbnf_mark (p->x);
@@ -18106,7 +18125,7 @@ static inline bool parse_body_qblist_1(parser_t *p, struct qblist_1_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         qblist_1_t *nn = (qblist_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm302_;  hm302_ = hbnf_mark (p->x);
@@ -18201,7 +18220,7 @@ static inline bool parse_body_prefixed_1(parser_t *p, struct prefixed_1_list *ou
     while (p->pos < p->len && count < 1) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         prefixed_1_t *nn = (prefixed_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm307_;  hm307_ = hbnf_mark (p->x);
@@ -18262,7 +18281,7 @@ static inline bool parse_body_plist_2(parser_t *p, struct plist_2_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         plist_2_t *nn = (plist_2_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm309_;  hm309_ = hbnf_mark (p->x);
@@ -18356,7 +18375,7 @@ static inline bool parse_body_blist_1(parser_t *p, struct blist_1_list *out) {
     while (p->pos < p->len) {
         ac_ = p->x->arena; au_ = ac_ ? ac_->used : 0; open_ = 1;
         blist_1_t *nn = (blist_1_t *)hbnf_alloc(p->x, sizeof(*nn));
-        if (!nn) hbnf_oom();
+        if (!nn) hbnf_nomem(p->x);
         size_t save = p->pos;
         hbnf_mark_t lm_;  lm_ = hbnf_mark (p->x);
         hbnf_mark_t __attribute__((unused)) hm314_;  hm314_ = hbnf_mark (p->x);
@@ -19289,8 +19308,31 @@ static bool hbnf_parse_in(hbnf_ctx *x, const char *text, size_t len, struct lisp
     if (!hbnf_cs_enter(x, NULL, text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;
     return parse_text_n_u(x, t2, l2, out, err, errlen, err_line, err_col);
 }
+static bool hbnf_guarded(hbnf_ctx *x, const char *text, size_t len, struct lisp_list *out, char *err, size_t errlen, size_t *err_line, size_t *err_col) {
+    jmp_buf jb, *was = x->oom;
+    bool ok;
+    if (setjmp(jb)) {
+        x->oom = was;
+#ifdef HBNF_TAPE_H
+        x->tape.oom = was;
+#endif
+        snprintf(err, errlen, "out of memory");
+        *err_line = *err_col = 0;
+        return false;
+    }
+    x->oom = &jb;
+#ifdef HBNF_TAPE_H
+    x->tape.oom = &jb;
+#endif
+    ok = hbnf_parse_in(x, text, len, out, err, errlen, err_line, err_col);
+    x->oom = was;
+#ifdef HBNF_TAPE_H
+    x->tape.oom = was;
+#endif
+    return ok;
+}
 bool parse_text_n(const char *text, size_t len, struct lisp_list *out, char *err, size_t errlen, size_t *err_line, size_t *err_col) {
-    return hbnf_parse_in(&hbnf_def, text, len, out, err, errlen, err_line, err_col);
+    return hbnf_guarded(&hbnf_def, text, len, out, err, errlen, err_line, err_col);
 }
 static bool parse_text_n_u(hbnf_ctx *x, const char *text, size_t len, struct lisp_list *out,
                   char *err, size_t errlen, size_t *err_line, size_t *err_col) {
@@ -20183,7 +20225,7 @@ static __attribute__((unused)) bool parse_ctx_text(hbnf_ctx *x, const char *text
     hbnf_ctx_again(x);
     x->errbuf[0] = 0;
     x->err_line = x->err_col = 0;
-    return hbnf_parse_in(x, text, len, out, x->errbuf, sizeof x->errbuf, &x->err_line, &x->err_col);
+    return hbnf_guarded(x, text, len, out, x->errbuf, sizeof x->errbuf, &x->err_line, &x->err_col);
 }
 
 static __attribute__((unused)) const char *parse_ctx_error(const hbnf_ctx *x, size_t *line, size_t *col) {

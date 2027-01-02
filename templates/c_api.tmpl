@@ -42,7 +42,7 @@
     return ok;
 {{/statements}}
 {{^statements}}
-    return hbnf_parse_in(x, text, len, out, x->errbuf, sizeof x->errbuf, &x->err_line, &x->err_col);
+    return hbnf_guarded(x, text, len, out, x->errbuf, sizeof x->errbuf, &x->err_line, &x->err_col);
 {{/statements}}
 }
 

@@ -28,8 +28,7 @@ static void hbnf_scope_clear(hbnf_ctx *x) {
     int b;
     x->sc.n = 1;                   /* node 0 is the global scope */
     if (!x->sc.cap) {
-        x->sc.cap = 64;
-        x->sc.e = (hbnf_sn_t *)hbnf_new(x->sc.cap, sizeof *x->sc.e);
+        x->sc.e = (hbnf_sn_t *)hbnf_cgrow(x, NULL, &x->sc.cap, 64, sizeof *x->sc.e);
     }
     x->sc.e[0].parent = -1;  x->sc.e[0].s = "";  x->sc.e[0].n = 0;  x->sc.e[0].hash = 0;  x->sc.e[0].next = -1;
     for (b = 0; b < 256; b++) x->sc.bucket[b] = -1;
@@ -58,7 +57,7 @@ static __attribute__((unused)) unsigned hbnf_scope_enter(hbnf_ctx *x, const char
     if (r < 0) {
         unsigned h = hbnf_chash(s, n) ^ ((unsigned)(x->sc.cur + 1) * 0x9E3779B1u);
         if (x->sc.n == x->sc.cap) {
-            x->sc.e = (hbnf_sn_t *)hbnf_grow(x->sc.e, &x->sc.cap, (size_t)x->sc.n + 1, sizeof *x->sc.e);
+            x->sc.e = (hbnf_sn_t *)hbnf_cgrow(x, x->sc.e, &x->sc.cap, (size_t)x->sc.n + 1, sizeof *x->sc.e);
         }
         r = (int)x->sc.n++;
         x->sc.e[r].parent = x->sc.cur;  x->sc.e[r].s = s;  x->sc.e[r].n = n;  x->sc.e[r].hash = h;
@@ -90,7 +89,7 @@ static void hbnf_ctx_put(hbnf_ctx *x, unsigned c, const char *s, size_t n, unsig
     unsigned h = hbnf_chash(s, n);   /* not remembered from the last ask: the bytes at s may have changed */
 {{/scopes}}
     if (x->cx.n == x->cx.cap) {
-        x->cx.e = (hbnf_ce_t *)hbnf_grow(x->cx.e, &x->cx.cap, (size_t)x->cx.n + 1, sizeof *x->cx.e);
+        x->cx.e = (hbnf_ce_t *)hbnf_cgrow(x, x->cx.e, &x->cx.cap, (size_t)x->cx.n + 1, sizeof *x->cx.e);
     }
     x->cx.e[x->cx.n].s = s;
     x->cx.e[x->cx.n].n = n;

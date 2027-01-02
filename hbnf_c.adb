@@ -815,7 +815,7 @@ package body HBNF_C is
       Append (Res, LF & LF
         & "static void hbnf_push(parser_t *p, int g) {" & LF
         & "    if (p->nev == p->x->cev) {" & LF
-        & "        p->x->ev = (hbnf_ev_t *)hbnf_grow(p->x->ev, &p->x->cev, p->nev + 1, sizeof *p->x->ev);" & LF
+        & "        p->x->ev = (hbnf_ev_t *)hbnf_cgrow(p->x, p->x->ev, &p->x->cev, p->nev + 1, sizeof *p->x->ev);" & LF
         & "    }" & LF
         & "    p->x->ev[p->nev].pos = p->pos; p->x->ev[p->nev].g = g; p->nev++; p->g = g;" & LF
         & "    p->ws_len1 = 0; p->wc_n = 0;" & LF
@@ -4691,22 +4691,15 @@ package body HBNF_C is
          Append (Res, "typedef uint64_t hbnf_str;   /* the address in the low 48 bits, the length in the high 16 */");
          Append (Res, LF);
       end if;
-      Append (Res, "/* Out of memory in a small allocation (an arena chunk, the string");
+      Append (Res, "/* Out of memory while parsing (an arena chunk, the string");
       Append (Res, LF);
-      Append (Res, "   scratch, a node): stop, as parse.y's lexer does with err(1, ...).  The");
+      Append (Res, "   scratch, a node): the parse returns false and says so (hbnf_nomem).  The");
       Append (Res, LF);
-      Append (Res, "   token array, the one large allocation, fails the parse instead. */");
+      Append (Res, "   rewrite and statement engines still stop, as parse.y's lexer does. */");
       Append (Res, LF);
       Append (Res, "#include <stdio.h>");
       Append (Res, LF);
-      Append (Res, "static void hbnf_oom(void) {");
-      Append (Res, LF);
-      Append (Res, "    fputs(""hbnf: out of memory\n"", stderr);");
-      Append (Res, LF);
-      Append (Res, "    exit(1);");
-      Append (Res, LF);
-      Append (Res, "}");
-      Append (Res, LF);
+      Append (Res, "#include <setjmp.h>" & LF & "static void hbnf_nomem(hbnf_ctx *x);   /* does not return */" & LF);
       Append (Res, "/* Arena: a bump allocator over a chain of chunks, so a pointer into it");
       Append (Res, LF);
       Append (Res, "   stays valid for the arena's whole lifetime (chunks are never realloc'd).");
@@ -4796,9 +4789,29 @@ package body HBNF_C is
                 & "    hbnf_wlayout_fn write_layout;  void *write_layout_ctx;" & LF
            else "")
         & (if not HBNF_Grammar.Statements then "    const char *cs_said;       /* the code page last reported */" & LF else "")
+        & "    jmp_buf *oom;        /* where an allocation that fails goes; NULL: stop */" & LF
         & "    char errbuf[1024];   size_t err_line, err_col;   /* of the last parse_ctx_text */" & LF
         & "};" & LF
         & "static hbnf_ctx hbnf_def = { .line_base = 1 };" & LF
+        & "static void hbnf_nomem(hbnf_ctx *x) {" & LF
+        & "    if (x && x->oom)" & LF
+        & "        longjmp(*x->oom, 1);   /* to the parse's entry, which says so */" & LF
+        & "    fputs(""hbnf: out of memory\n"", stderr);" & LF
+        & "    exit(1);" & LF
+        & "}" & LF
+        & "/* For the grammar's own code, which has no way back: stop. */" & LF
+        & "static __attribute__((unused)) void hbnf_oom(void) { hbnf_nomem(NULL); }" & LF
+        & "/* Growth of a buffer the context holds: on a failure the old one is still there, for parse_ctx_free. */" & LF
+        & "static __attribute__((unused)) void *hbnf_cgrow(hbnf_ctx *x, void *p, size_t *cap, size_t need, size_t size) {" & LF
+        & "    size_t c = *cap ? *cap : 8;" & LF
+        & "    void *q;" & LF
+        & "    if (p && need <= *cap) return p;" & LF
+        & "    while (c < need) c = c > (size_t)-1 / 2 ? need : c * 2;" & LF
+        & "    q = c > (size_t)-1 / size ? NULL : realloc(p, c * size);" & LF
+        & "    if (!q) hbnf_nomem(x);" & LF
+        & "    *cap = c;" & LF
+        & "    return q;" & LF
+        & "}" & LF
         & "/* The context parse_text reads with: what a parse left is read from it.  One thread at a time. */" & LF
         & "static __attribute__((unused)) hbnf_ctx *" & Pfx & "parse_ctx(void) { return &hbnf_def; }");
       Append (Res, LF);
@@ -4932,7 +4945,7 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "            ? x->spare : cap > (size_t)-1 - sizeof *c ? NULL : (hbnf_chunk *)malloc(sizeof *c + cap);");
       Append (Res, LF);
-      Append (Res, "        if (!c) hbnf_oom();");
+      Append (Res, "        if (!c) hbnf_nomem(x);");
       Append (Res, LF);
       Append (Res, "        if (c == x->spare) x->spare = NULL;");
       Append (Res, LF);
@@ -5046,11 +5059,13 @@ package body HBNF_C is
       Append (Res, LF);
       Append (Res, "    if (x->scratch_len + 1 > x->scratch_cap) {");
       Append (Res, LF);
-      Append (Res, "        x->scratch_cap = x->scratch_cap ? x->scratch_cap * 2 : 64;");
+      Append (Res, "        size_t nc = x->scratch_cap ? x->scratch_cap * 2 : 64;");
       Append (Res, LF);
-      Append (Res, "        char *ns = (char *)realloc(x->scratch, x->scratch_cap);");
+      Append (Res, "        char *ns = (char *)realloc(x->scratch, nc);");
       Append (Res, LF);
-      Append (Res, "        if (!ns) hbnf_oom();");
+      Append (Res, "        if (!ns) hbnf_nomem(x);");
+      Append (Res, LF);
+      Append (Res, "        x->scratch_cap = nc;");
       Append (Res, LF);
       Append (Res, "        x->scratch = ns;");
       Append (Res, LF);
@@ -10425,7 +10440,7 @@ package body HBNF_C is
                Append (Buf, "        " & C_Type_Name (NM) & " *nn ="
                  & " (" & C_Type_Name (NM) & " *)hbnf_alloc(p->x, sizeof(*nn));");
                Append (Buf, LF);
-               Append (Buf, "        if (!nn) hbnf_oom();");
+               Append (Buf, "        if (!nn) hbnf_nomem(p->x);");
                Append (Buf, LF);
                Append (Buf, "        size_t save = p->pos;");
                if E.Kind /= Name and then May_Alloc (Idx) then
@@ -12815,8 +12830,28 @@ package body HBNF_C is
                  & ", text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;" & LF
                  & "    return parse_text_n_u(x, t2, l2, out, err, errlen, err_line, err_col);" & LF
                  & "}" & LF
+                 --  a rewrite's buffers are not all the context's yet: those parsers stop, as before
+                 & "static bool hbnf_guarded(hbnf_ctx *x, " & Sig & ") {" & LF
+                 & (if HBNF_Grammar.Uses_Reread
+                    then "    return hbnf_parse_in(x, text, len, out, err, errlen, err_line, err_col);" & LF
+                    else "    jmp_buf jb, *was = x->oom;" & LF
+                      & "    bool ok;" & LF
+                      & "    if (setjmp(jb)) {" & LF
+                      & "        x->oom = was;" & LF
+                      & "#ifdef HBNF_TAPE_H" & LF & "        x->tape.oom = was;" & LF & "#endif" & LF
+                      & "        snprintf(err, errlen, ""out of memory"");" & LF
+                      & "        *err_line = *err_col = 0;" & LF
+                      & "        return false;" & LF
+                      & "    }" & LF
+                      & "    x->oom = &jb;" & LF
+                      & "#ifdef HBNF_TAPE_H" & LF & "    x->tape.oom = &jb;" & LF & "#endif" & LF
+                      & "    ok = hbnf_parse_in(x, text, len, out, err, errlen, err_line, err_col);" & LF
+                      & "    x->oom = was;" & LF
+                      & "#ifdef HBNF_TAPE_H" & LF & "    x->tape.oom = was;" & LF & "#endif" & LF
+                      & "    return ok;" & LF)
+                 & "}" & LF
                  & "bool " & Entry_Nm & "(" & Sig & ") {" & LF
-                 & "    return hbnf_parse_in(&hbnf_def, text, len, out, err, errlen, err_line, err_col);" & LF
+                 & "    return hbnf_guarded(&hbnf_def, text, len, out, err, errlen, err_line, err_col);" & LF
                  & "}" & LF);
             end;
          end if;
@@ -14246,7 +14281,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
             Append (Buf, LF);
             Append (Buf, "        " & TN & " *nn = (" & TN & " *)hbnf_alloc(rd->x, sizeof *nn);");
             Append (Buf, LF);
-            Append (Buf, "        if (!nn) hbnf_oom();");
+            Append (Buf, "        if (!nn) hbnf_nomem(rd->x);");
             Append (Buf, LF);
             Append (Buf, "        decode_" & CN & "(rd, nn);");
             Append (Buf, LF);

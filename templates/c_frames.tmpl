@@ -4,7 +4,7 @@
    (hbnf_fpop).  The frames are a stack that grows as deep as the text nests. */
 #define HF(i) (p->x->fs[p->x->fb + (i)])
 static void hbnf_fgrow(hbnf_ctx *x, size_t need) {
-    x->fs = (long *)hbnf_grow(x->fs, &x->fcap, need, sizeof *x->fs);
+    x->fs = (long *)hbnf_cgrow(x, x->fs, &x->fcap, need, sizeof *x->fs);
 }
 /* Inline, so the size is a constant at each call and the clearing is a store or two. */
 static inline __attribute__((always_inline, unused)) size_t hbnf_fpush(hbnf_ctx *x, size_t n) {
