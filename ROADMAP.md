@@ -192,6 +192,18 @@ Numbers like `§26/50` preserve historical section IDs cited in code comments an
 - [x] **The chunk mapper knew only `MAP_ANONYMOUS`, on Linux:** `MAP_ANON` is used where that is what the headers show (BSD, macOS), and `malloc` where neither is.  Fixed 2027-01-01; not run on a BSD or macOS host.
 - [ ] **The recursion guard does arithmetic on `__builtin_frame_address`,** which is undefined behaviour.
 
+### 3.6 Found in use (2027-01-01, seatuya's parsers, ahead of a server)
+
+- [ ] **Loading is not thread-safe.**  The `hbnf` that generated seatuya's parsers (`~/.local/bin/hbnf`, 2026-12-10) writes every piece of parser state as a plain global.  `main` makes the default context and frames per thread or per context, but `runtime/hbnf_tape.h` still has `tape`, `tape_n`, `tape_cap` and `tape_hard` as globals, and seatuya's `seatuya-device` and `tuya-device.yaml` are tape grammars: on `main` they are still not thread-safe.
+- [ ] **The process exits when memory runs out while parsing:** `hbnf_oom` (`hbnf_c.adb`) and `die` (`runtime/hbnf_skalibs.c`) call `exit(1)`; `runtime/hbnf_tape.h` and `runtime/hbnf_scalar.h` call `abort()`.  A server cannot refuse one file and go on.
+- [ ] **Two generated parsers both export `parse_text`** whatever prefix is asked for.  Fixed on `main` (`--prefix` and `prefix "x"` rename the entry points); the 2026-12-10 build ignores both, and seatuya renames with `-Dparse_text=` where it compiles.  Its grammars also say `prefix none`.  Nothing showed that the installed tool was old.
+
+Plan, in order:
+
+1. **Names** (no engine change).  `tests/std.sh`: link two parsers made with `prefix "x"` in the grammar, and one with `prefix none` overridden by `--prefix`.  `hbnf --version` names the revision and the generated file's first line carries it.  `make install` for hbnf (there is none: no `configure`, no `Makefile`), then replace the old copy.  seatuya: give each grammar a prefix, regenerate, drop the `-Dparse_text=` renames.
+2. **Threads** (with A6).  Context sets, then the tape (ahead of macros and rewrites, since a user needs it), then the rest; `hbnf_def` loses `__thread` and `NAME_ctx_new` / `NAME_parse` arrive.  Test: two threads, each with its context, parsing with a tape grammar and a context grammar under ThreadSanitizer; `nm` shows no writable engine symbol.
+3. **Memory** (after the caller-owned context, which gives the failure somewhere to go).  Every allocation failure makes the parse return false with "out of memory": `longjmp` to a `jmp_buf` in the context from `hbnf_oom`, `die` and the two `abort()` sites, with allocations outside the arena listed in the context so they are reclaimed.  Test: an allocator that fails at the Nth call, for every N, under the address and leak sanitizers; the parse after it succeeds.
+
 ---
 
 ## 4. Master Engine Implementation Roadmap (Strict Dependency Order)
