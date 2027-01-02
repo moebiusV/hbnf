@@ -4014,22 +4014,9 @@ package body HBNF_C is
          Append (Buf,
            "typedef size_t (*hbnf_wscan_fn) (const char *, size_t, size_t);" & LF
            & "typedef struct { char *buf; size_t cap, len; int last; "
-           & "const char *bad; int trace;" & LF
+           & "const char *bad; int trace; hbnf_ctx *x;" & LF
            & "    char *ptxt; size_t plen, pcap; hbnf_wscan_fn pscan; } hbnf_w;"
            & LF
-           & "static const char *hbnf_write_error;" & LF
-           & "/* Set to 1 to write the tree's shape too: (rule ...) around each"
-           & " node.  The tests compare it. */" & LF
-           & "static int hbnf_write_trace;" & LF
-           & "/* A pretty-printer's say (corpus/algol60/pp.c): called with ev 0 and "
-           & "the text before each token or literal is written (it returns what "
-           & "goes before it, NULL for the writer's own spacing), then with ev 3 "
-           & "(it returns the text to write instead, NULL: as it is), and with "
-           & "ev 1 and 2 on entering and leaving a node, with its rule's name. */" & LF
-           & "typedef const char *(*hbnf_wlayout_fn) (void *ctx, int ev, "
-           & "const char *s);" & LF
-           & "static hbnf_wlayout_fn hbnf_write_layout;" & LF
-           & "static void *hbnf_write_layout_ctx;" & LF
            & "static void hbnf_wbad (hbnf_w *w, const char *why) "
            & "{ if (!w->bad) w->bad = why; }" & LF
            & "static void hbnf_wput (hbnf_w *w, const char *s, size_t n) {" & LF
@@ -4041,12 +4028,12 @@ package body HBNF_C is
            & "    if (n) w->last = (unsigned char)s[n - 1];" & LF
            & "}" & LF
            & "static void hbnf_wopen (hbnf_w *w, const char *n) {" & LF
-           & "    if (hbnf_write_layout) hbnf_write_layout (hbnf_write_layout_ctx, 1, n);" & LF
+           & "    if (w->x->write_layout) w->x->write_layout (w->x->write_layout_ctx, 1, n);" & LF
            & "    if (w->trace) { hbnf_wput (w, ""("", 1); hbnf_wput (w, n, "
            & "strlen (n)); hbnf_wput (w, "" "", 1); }" & LF
            & "}" & LF
            & "static void hbnf_wclose (hbnf_w *w, const char *n) {" & LF
-           & "    if (hbnf_write_layout) hbnf_write_layout (hbnf_write_layout_ctx, 2, n);" & LF
+           & "    if (w->x->write_layout) w->x->write_layout (w->x->write_layout_ctx, 2, n);" & LF
            & "    if (w->trace) hbnf_wput (w, "")"", 1);" & LF
            & "}" & LF
            & "static int hbnf_wdelim (int c) "
@@ -4089,12 +4076,12 @@ package body HBNF_C is
            & "}" & LF
            & "static void hbnf_wtext (hbnf_w *w, int gap, const char *s, "
            & "size_t n, hbnf_wscan_fn scan) {" & LF
-           & "    const char *sep = n && hbnf_write_layout"
-           & " ? hbnf_write_layout (hbnf_write_layout_ctx, 0, s) : NULL;" & LF
+           & "    const char *sep = n && w->x->write_layout"
+           & " ? w->x->write_layout (w->x->write_layout_ctx, 0, s) : NULL;" & LF
            & "    if (sep) hbnf_wput (w, sep, strlen (sep));" & LF
            & "    else hbnf_wsep (w, gap, s);" & LF
-           & "    if (n && hbnf_write_layout) {" & LF
-           & "        const char *r = hbnf_write_layout (hbnf_write_layout_ctx, 3, s);" & LF
+           & "    if (n && w->x->write_layout) {" & LF
+           & "        const char *r = w->x->write_layout (w->x->write_layout_ctx, 3, s);" & LF
            & "        if (r) { s = r; n = strlen (r); }" & LF
            & "    }" & LF
            & "    hbnf_wput (w, s, n);" & LF
@@ -4179,18 +4166,18 @@ package body HBNF_C is
                Append (Buf,
                  "/* The tree as text: its length, with the text in buf up to"
                  & " cap - 1 bytes and a NUL (as snprintf), or (size_t)-1 and"
-                 & " hbnf_write_error when a node cannot be written. */" & LF
-                 & "static size_t write_" & RN & " (const " & Root
+                 & " the context's write_error when a node cannot be written. */" & LF
+                 & "static size_t write_" & RN & " (hbnf_ctx *x, const " & Root
                  & " *root, char *buf, size_t cap) {" & LF
                  & "    hbnf_w w;" & LF
                  & "    memset (&w, 0, sizeof w);" & LF
-                 & "    w.buf = buf;  w.cap = cap;  w.trace = hbnf_write_trace;"
+                 & "    w.buf = buf;  w.cap = cap;  w.x = x;  w.trace = x->write_trace;"
                  & LF
                  & "    wr_" & WN & " (&w, root);" & LF
                  & "    free (w.ptxt);" & LF
                  & "    if (buf && cap) buf[w.len < cap ? w.len : cap - 1] = 0;"
                  & LF
-                 & "    hbnf_write_error = w.bad;" & LF
+                 & "    x->write_error = w.bad;" & LF
                  & "    return w.bad ? (size_t)-1 : w.len;" & LF
                  & "}" & LF);
             end if;
@@ -4728,6 +4715,12 @@ package body HBNF_C is
          Append (Res, HBNF_Template.Get ("c_macros_types"));
          Append (Res, LF);
       end if;
+      if Writer_On then
+         Append (Res, "/* A pretty-printer's say (corpus/algol60/pp.c): called with ev 0 and the text before each token or literal is" & LF
+           & "   written (it returns what goes before it, NULL for the writer's own spacing), then with ev 3 (it returns the text" & LF
+           & "   to write instead, NULL: as it is), and with ev 1 and 2 on entering and leaving a node, with its rule's name. */" & LF
+           & "typedef const char *(*hbnf_wlayout_fn) (void *ctx, int ev, const char *s);" & LF);
+      end if;
       Append (Res, "/* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use" & LF
         & "   hbnf_def, which each thread has its own of. */" & LF
         & "struct hbnf_ctx {" & LF
@@ -4766,6 +4759,12 @@ package body HBNF_C is
            then "    hbnf_sym *syms;      /* the macros, -D ones included */" & LF
                 & "    hbnf_seg segs[HBNF_NSEGS];  size_t nsegs;   /* where the statement's expansions landed */" & LF
            else "")
+        & (if Writer_On
+           then "    const char *write_error;   /* why the last write_ failed */" & LF
+                & "    int write_trace;           /* 1: write the tree's shape too, (rule ...) around each node */" & LF
+                & "    hbnf_wlayout_fn write_layout;  void *write_layout_ctx;" & LF
+           else "")
+        & (if not HBNF_Grammar.Statements then "    const char *cs_said;       /* the code page last reported */" & LF else "")
         & "};" & LF
         & "static __thread hbnf_ctx hbnf_def = { .line_base = 1 };" & LF
         & "/* The context parse_text reads with, each thread's own: what a parse left is read from it. */" & LF
@@ -5057,7 +5056,9 @@ package body HBNF_C is
            & "    x->scratch_len = 0;" & LF
            & "    return hbnf_mkstr(x, r, m);" & LF
            & "}" & LF);
-      elsif HBNF_Grammar.List_Override ("key") /= "" or else HBNF_Grammar.Layout = "tape" then
+      elsif HBNF_Grammar.List_Override ("key") /= "" or else HBNF_Grammar.Layout = "tape"
+        or else Ada.Strings.Fixed.Index (Preamble ("C"), "hbnf_tape.h") > 0   --  a tape grammar's own %emit asks the length
+      then
          --  A layout reads a string field as pointer and length (rb orders a list by one, the tape
          --  writes the text of a token); without the views a string is a NUL-terminated pointer, and
          --  hbnf_sp and hbnf_sn read both alike.
@@ -12732,7 +12733,7 @@ package body HBNF_C is
                Append (Res, "static bool parse_text_n_u(" & Sig & ");" & LF
                  & "bool " & Entry_Nm & "(" & Sig & ") {" & LF
                  & "    const char *t2;  size_t l2;" & LF
-                 & "    if (!hbnf_cs_enter(" & (if Cs = "" then "NULL" else """" & C_Escape (Cs) & """")
+                 & "    if (!hbnf_cs_enter(&hbnf_def, " & (if Cs = "" then "NULL" else """" & C_Escape (Cs) & """")
                  & ", text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;" & LF
                  & "    return parse_text_n_u(t2, l2, out, err, errlen, err_line, err_col);" & LF
                  & "}" & LF);
@@ -14106,7 +14107,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
             Append (Buf, LF);
             Append (Buf, "    for (uint32_t _i = 0; _i < _n; _i++) {");
             Append (Buf, LF);
-            Append (Buf, "        " & TN & " *nn = (" & TN & " *)hbnf_alloc(&hbnf_def, sizeof *nn);");
+            Append (Buf, "        " & TN & " *nn = (" & TN & " *)hbnf_alloc(rd->x, sizeof *nn);");
             Append (Buf, LF);
             Append (Buf, "        if (!nn) hbnf_oom();");
             Append (Buf, LF);
@@ -14137,7 +14138,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
       Append (Res, "typedef struct { uint32_t type; const char *data;"
         & " uint32_t len; } hbnf_record;");
       Append (Res, LF);
-      Append (Res, "struct hbnf_reader { const hbnf_record *r; size_t n, pos; };");
+      Append (Res, "struct hbnf_reader { const hbnf_record *r; size_t n, pos; hbnf_ctx *x; };");
       Append (Res, LF);
       Append (Res, "static int hbnf_next(struct hbnf_reader *rd, uint32_t *type,");
       Append (Res, LF);
@@ -14161,7 +14162,7 @@ Append (Res, "static size_t scan_" & C_Name (NM)
       Append (Res, LF);
       --  Into the arena, like the parser's strings, so the root's free_
       --  releases them (free_ assumes the arena; strndup'd copies leaked).
-      Append (Res, "    char *s = (char *)hbnf_alloc(&hbnf_def, (size_t)len + 1);");
+      Append (Res, "    char *s = (char *)hbnf_alloc(rd->x, (size_t)len + 1);");
       Append (Res, LF);
       Append (Res, "    if (len) memcpy(s, data, len);");
       Append (Res, LF);
@@ -14202,10 +14203,10 @@ Append (Res, "static size_t scan_" & C_Name (NM)
       declare
          RN : constant String := C_Name (To_String (Rules (1).Name));
       begin
-         Append (Res, "void config_decode(" & Root_Type (Rules) & " *conf,"
+         Append (Res, "void config_decode(hbnf_ctx *x, " & Root_Type (Rules) & " *conf,"
            & " const hbnf_record *r, size_t n) {");
          Append (Res, LF);
-         Append (Res, "    struct hbnf_reader rd = { r, n, 0 };");
+         Append (Res, "    struct hbnf_reader rd = { r, n, 0, x };");
          Append (Res, LF);
          if Infos (1).Kind = List then
             Append (Res, "    decode_" & RN & "_list(&rd, conf);");

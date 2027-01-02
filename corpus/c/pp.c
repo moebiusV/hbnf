@@ -79,17 +79,17 @@ static char *pretty(const char *text, char *err, size_t errlen) {
     memset(&tree, 0, sizeof tree);
     if (!parse_text(full, &tree, err, errlen, &line_, &col)) return NULL;
     for (k = 0; k < prelude_decls && tree.head; k++) tree.head = tree.head->_link;
-    hbnf_write_layout = layout;
-    hbnf_write_layout_ctx = &st;
+    parse_ctx()->write_layout = layout;
+    parse_ctx()->write_layout_ctx = &st;
     memset(&st, 0, sizeof st);                 /* the first pass measures, the second writes */
     st.src = text;
-    n = write_translation_unit(&tree, NULL, 0);
-    if (n == (size_t)-1) { snprintf(err, errlen, "%s", hbnf_write_error); return NULL; }
+    n = write_translation_unit(parse_ctx(), &tree, NULL, 0);
+    if (n == (size_t)-1) { snprintf(err, errlen, "%s", parse_ctx()->write_error); return NULL; }
     out = hbnf_new(n + 1, 1);
     free(st.buf);
     memset(&st, 0, sizeof st);
     st.src = text;
-    write_translation_unit(&tree, out, n + 1);
+    write_translation_unit(parse_ctx(), &tree, out, n + 1);
     out[n] = 0;
 
     /* the comments after the last token, and the end of the last line */

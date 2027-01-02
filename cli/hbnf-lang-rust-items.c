@@ -14,8 +14,8 @@ int hbnf_lang_rust_items(const char *text, size_t len, char **out, char *err, si
     size_t line, col, n;
     memset(&tree, 0, sizeof tree);
     if (!lg_rust_items_parse_text_n(text, len, &tree, err, errlen, &line, &col)) return 1;
-    n = write_item(&tree, 0, 0);
+    n = write_item(parse_ctx(), &tree, 0, 0);
     if (!(*out = (char *)malloc(n + 1))) return 1;
-    write_item(&tree, *out, n + 1);
+    write_item(parse_ctx(), &tree, *out, n + 1);
     return 0;
 }

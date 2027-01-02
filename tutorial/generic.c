@@ -35,7 +35,7 @@ int main(void) {
     printf("the second item starts at line %zu, column %zu\n", line, col);
 
     char out[256];
-    write_list(&list, out, sizeof out);                 /* the tree, as text again */
+    write_list(parse_ctx(), &list, out, sizeof out);    /* the tree, as text again */
     printf("written: %s\n", out);
     return 0;
 }

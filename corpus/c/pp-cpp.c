@@ -94,10 +94,10 @@ static char *pretty(const char *text, char *err, size_t errlen) {
     if (!parse_text(text, &tree, err, errlen, &line_, &col)) return NULL;
     memset(&st, 0, sizeof st);
     st.text = text;
-    hbnf_write_layout = layout;
-    hbnf_write_layout_ctx = &st;
+    parse_ctx()->write_layout = layout;
+    parse_ctx()->write_layout_ctx = &st;
     emit(&st, "", 0);
-    if (write_translation_unit(&tree, NULL, 0) == (size_t)-1) { snprintf(err, errlen, "%s", hbnf_write_error); return NULL; }
+    if (write_translation_unit(parse_ctx(), &tree, NULL, 0) == (size_t)-1) { snprintf(err, errlen, "%s", parse_ctx()->write_error); return NULL; }
     if (st.pp.lost) {
         snprintf(err, errlen, "what is written is not the tokens that were read, after: %.60s", st.len > 60 ? st.out + st.len - 60 : st.out);
         return NULL;

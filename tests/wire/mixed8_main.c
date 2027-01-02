@@ -13,9 +13,9 @@ int main(void) {
             printf("read %d: %s\n", i, err);
             continue;
         }
-        n = write_doc(&out, buf, sizeof buf);
+        n = write_doc(parse_ctx(), &out, buf, sizeof buf);
         printf("write %d: %s %zu bytes, same as read: %s\n", i,
-               n == (size_t)-1 ? hbnf_write_error : "ok", n,
+               n == (size_t)-1 ? parse_ctx()->write_error : "ok", n,
                n == strlen(in[i]) && !memcmp(buf, in[i], n) ? "yes" : "no");
     }
     return 0;

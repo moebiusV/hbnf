@@ -19,9 +19,9 @@ int main(int argc, char **argv) {
             if (nl) *nl = 0;
             printf("%d bad %zu:%zu %s\n", i, line, col, err);
         } else {
-            n = WRITE(&t, NULL, 0);
+            n = WRITE(parse_ctx(), &t, NULL, 0);
             char *w = (char *)malloc(n + 1);
-            WRITE(&t, w, n + 1);
+            WRITE(parse_ctx(), &t, w, n + 1);
             printf("%d ok %s\n", i, w);
             free(w);
         }

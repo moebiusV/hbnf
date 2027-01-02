@@ -136,6 +136,7 @@ struct hbnf_ctx {
     size_t scratch_len, scratch_cap;
     hbnf_rw rw;          /* the rewrites */
     hbnf_cx_t cx;        /* the context sets */
+    const char *cs_said;       /* the code page last reported */
 };
 static __thread hbnf_ctx hbnf_def = { .line_base = 1 };
 /* The context parse_text reads with, each thread's own: what a parse left is read from it. */
@@ -2166,10 +2167,9 @@ static int hbnf_cs_is(const char *a, const char *b) {
     return *a == *b;
 }
 
-static void hbnf_cs_say(const char *name, const char *how) {
-    static __thread const char *said_;
-    if (said_ && hbnf_cs_is(said_, name)) return;
-    said_ = name;
+static void hbnf_cs_say(hbnf_ctx *x, const char *name, const char *how) {
+    if (x->cs_said && hbnf_cs_is(x->cs_said, name)) return;
+    x->cs_said = name;
     fprintf(stderr, "hbnf: the input is %s (%s)\n", name, how);
 }
 
@@ -2194,9 +2194,9 @@ static size_t hbnf_cs_put(char *b, unsigned long c) {
 
 /* in, n: the bytes after any byte order mark.  *bad: the byte that is not a character of the code page, or (size_t)-1 when the code page is
    not known here */
-static int hbnf_decode(const char *name, const char *in, size_t n, char **out, size_t *olen, size_t *bad) {
+static int hbnf_decode(hbnf_ctx *x, const char *name, const char *in, size_t n, char **out, size_t *olen, size_t *bad) {
     const unsigned char *u = (const unsigned char *)in;
-    char *b = (char *)hbnf_alloc(&hbnf_def, n * 4 + 16);
+    char *b = (char *)hbnf_alloc(x, n * 4 + 16);
     size_t i = 0, o = 0;
     *bad = 0;
     if (hbnf_cs_is(name, "UTF-8") || hbnf_cs_is(name, "UTF8")) {
@@ -2235,7 +2235,7 @@ static int hbnf_decode(const char *name, const char *in, size_t n, char **out, s
     return 1;
 }
 
-static bool hbnf_cs_enter(const char *want, const char *text, size_t len, const char **t2, size_t *l2, char *err, size_t errlen,
+static bool hbnf_cs_enter(hbnf_ctx *x, const char *want, const char *text, size_t len, const char **t2, size_t *l2, char *err, size_t errlen,
                           size_t *err_line, size_t *err_col) {
     size_t skip = 0, bad = 0, tl = 0, l = 1, c = 1, i;
     const char *bom = hbnf_cs_bom(text, len, &skip), *name, *how;
@@ -2247,12 +2247,12 @@ static bool hbnf_cs_enter(const char *want, const char *text, size_t len, const 
     if (hbnf_cs_is(name, "UTF-16") || hbnf_cs_is(name, "UTF-32")) { if (bom && strncmp(bom, name, 6) == 0) name = bom; else skip = 0; }
     else if (bom && !hbnf_cs_is(bom, name)) skip = 0;
     if (hbnf_cs_is(name, "UTF-8") || hbnf_cs_is(name, "UTF8")) {
-        if (skip && !want) hbnf_cs_say("UTF-8", "a byte order mark, skipped");
+        if (skip && !want) hbnf_cs_say(x, "UTF-8", "a byte order mark, skipped");
         *t2 = text + skip; *l2 = len - skip;
         return true;
     }
-    hbnf_cs_say(name, how);
-    if (hbnf_decode(name, text + skip, len - skip, &tb, &tl, &bad)) { *t2 = tb; *l2 = tl; return true; }
+    hbnf_cs_say(x, name, how);
+    if (hbnf_decode(x, name, text + skip, len - skip, &tb, &tl, &bad)) { *t2 = tb; *l2 = tl; return true; }
     if (bad == (size_t)-1) {
         snprintf(err, errlen, "the code page %s is not known here", name);
     } else {
@@ -2264,7 +2264,7 @@ static bool hbnf_cs_enter(const char *want, const char *text, size_t len, const 
 }static bool parse_text_n_u(const char *text, size_t len, makefile_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
 bool parse_text_n(const char *text, size_t len, makefile_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col) {
     const char *t2;  size_t l2;
-    if (!hbnf_cs_enter(NULL, text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;
+    if (!hbnf_cs_enter(&hbnf_def, NULL, text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;
     return parse_text_n_u(t2, l2, out, err, errlen, err_line, err_col);
 }
 static bool parse_text_n_u(const char *text, size_t len, makefile_t *out,

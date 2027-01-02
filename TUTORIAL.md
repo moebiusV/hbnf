@@ -308,7 +308,7 @@ More, as flags:
 int depth = 0;
 walk_list(&list, show, &depth);               /* show() prints kind and bytes */
 node_where(text, list.head->_link->_pos, &line, &col);
-write_list(&list, out, sizeof out);           /* the tree, as text */
+write_list(parse_ctx(), &list, out, sizeof out);           /* the tree, as text */
 ```
 
 ```

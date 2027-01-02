@@ -27,28 +27,28 @@ static int roundtrip(const char *path) {
         printf("%s: SKIP (does not parse)\n", path);
         return 0;
     }
-    n1 = WRITE(&t1, NULL, 0);
+    n1 = WRITE(parse_ctx(), &t1, NULL, 0);
     if (n1 == (size_t)-1) {
-        printf("%s: FAIL (cannot write: %s)\n", path, hbnf_write_error);
+        printf("%s: FAIL (cannot write: %s)\n", path, parse_ctx()->write_error);
         return 1;
     }
     a = (char *)malloc(n1 + 1);
-    WRITE(&t1, a, n1 + 1);
+    WRITE(parse_ctx(), &t1, a, n1 + 1);
     if (!parse_text(a, &t2, err, sizeof err, &line, &col)) {
         printf("%s: FAIL (the written text does not parse: %s)\n", path, err);
         printf("--- written ---\n%s\n---\n", a);
         return 1;
     }
-    n2 = WRITE(&t2, NULL, 0);
+    n2 = WRITE(parse_ctx(), &t2, NULL, 0);
     b = (char *)malloc(n2 + 1);
-    WRITE(&t2, b, n2 + 1);
+    WRITE(parse_ctx(), &t2, b, n2 + 1);
     /* the same tree: the written text read back has the shape that was written */
-    hbnf_write_trace = 1;
+    parse_ctx()->write_trace = 1;
     {
-        size_t m1 = WRITE(&t1, NULL, 0), m2 = WRITE(&t2, NULL, 0);
+        size_t m1 = WRITE(parse_ctx(), &t1, NULL, 0), m2 = WRITE(parse_ctx(), &t2, NULL, 0);
         char *c = (char *)malloc(m1 + 1), *d = (char *)malloc(m2 + 1);
-        WRITE(&t1, c, m1 + 1);  WRITE(&t2, d, m2 + 1);
-        hbnf_write_trace = 0;
+        WRITE(parse_ctx(), &t1, c, m1 + 1);  WRITE(parse_ctx(), &t2, d, m2 + 1);
+        parse_ctx()->write_trace = 0;
         if (m1 != m2 || memcmp(c, d, m1)) {
             printf("%s: FAIL (the written text reads as a different tree)\n"
                    "--- before ---\n%s\n--- after ---\n%s\n--- text ---\n%s\n", path, c, d, a);

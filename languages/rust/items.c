@@ -94,6 +94,10 @@ typedef struct {
     hbnf_line_rec *lines;  size_t nlines, caplines;   /* `#line` places */
     const char *walk_src;             /* the contents of the included file the last walk ended in */
 } hbnf_rw;
+/* A pretty-printer's say (corpus/algol60/pp.c): called with ev 0 and the text before each token or literal is
+   written (it returns what goes before it, NULL for the writer's own spacing), then with ev 3 (it returns the text
+   to write instead, NULL: as it is), and with ev 1 and 2 on entering and leaving a node, with its rule's name. */
+typedef const char *(*hbnf_wlayout_fn) (void *ctx, int ev, const char *s);
 /* What a parse keeps between calls.  Every function that needs it is given it; the entry points that take none use
    hbnf_def, which each thread has its own of. */
 struct hbnf_ctx {
@@ -107,6 +111,10 @@ struct hbnf_ctx {
     size_t scratch_len, scratch_cap;
     hbnf_rw rw;          /* the rewrites */
     hbnf_cx_t cx;        /* the context sets */
+    const char *write_error;   /* why the last write_ failed */
+    int write_trace;           /* 1: write the tree's shape too, (rule ...) around each node */
+    hbnf_wlayout_fn write_layout;  void *write_layout_ctx;
+    const char *cs_said;       /* the code page last reported */
 };
 static __thread hbnf_ctx hbnf_def = { .line_base = 1 };
 /* The context parse_text reads with, each thread's own: what a parse left is read from it. */
@@ -635,15 +643,8 @@ static int walk_item (const item_t *root, walk_fn f, void *ctx) { return node_wa
 #include <ctype.h>
 #include <string.h>
 typedef size_t (*hbnf_wscan_fn) (const char *, size_t, size_t);
-typedef struct { char *buf; size_t cap, len; int last; const char *bad; int trace;
+typedef struct { char *buf; size_t cap, len; int last; const char *bad; int trace; hbnf_ctx *x;
     char *ptxt; size_t plen, pcap; hbnf_wscan_fn pscan; } hbnf_w;
-static const char *hbnf_write_error;
-/* Set to 1 to write the tree's shape too: (rule ...) around each node.  The tests compare it. */
-static int hbnf_write_trace;
-/* A pretty-printer's say (corpus/algol60/pp.c): called with ev 0 and the text before each token or literal is written (it returns what goes before it, NULL for the writer's own spacing), then with ev 3 (it returns the text to write instead, NULL: as it is), and with ev 1 and 2 on entering and leaving a node, with its rule's name. */
-typedef const char *(*hbnf_wlayout_fn) (void *ctx, int ev, const char *s);
-static hbnf_wlayout_fn hbnf_write_layout;
-static void *hbnf_write_layout_ctx;
 static void hbnf_wbad (hbnf_w *w, const char *why) { if (!w->bad) w->bad = why; }
 static void hbnf_wput (hbnf_w *w, const char *s, size_t n) {
     size_t i;
@@ -653,11 +654,11 @@ static void hbnf_wput (hbnf_w *w, const char *s, size_t n) {
     if (n) w->last = (unsigned char)s[n - 1];
 }
 static void hbnf_wopen (hbnf_w *w, const char *n) {
-    if (hbnf_write_layout) hbnf_write_layout (hbnf_write_layout_ctx, 1, n);
+    if (w->x->write_layout) w->x->write_layout (w->x->write_layout_ctx, 1, n);
     if (w->trace) { hbnf_wput (w, "(", 1); hbnf_wput (w, n, strlen (n)); hbnf_wput (w, " ", 1); }
 }
 static void hbnf_wclose (hbnf_w *w, const char *n) {
-    if (hbnf_write_layout) hbnf_write_layout (hbnf_write_layout_ctx, 2, n);
+    if (w->x->write_layout) w->x->write_layout (w->x->write_layout_ctx, 2, n);
     if (w->trace) hbnf_wput (w, ")", 1);
 }
 static int hbnf_wdelim (int c) { return c && strchr ("()[],;", c) != NULL; }
@@ -693,11 +694,11 @@ static void hbnf_wsep (hbnf_w *w, int gap, const char *s) {
     hbnf_wput (w, pref, strlen (pref));
 }
 static void hbnf_wtext (hbnf_w *w, int gap, const char *s, size_t n, hbnf_wscan_fn scan) {
-    const char *sep = n && hbnf_write_layout ? hbnf_write_layout (hbnf_write_layout_ctx, 0, s) : NULL;
+    const char *sep = n && w->x->write_layout ? w->x->write_layout (w->x->write_layout_ctx, 0, s) : NULL;
     if (sep) hbnf_wput (w, sep, strlen (sep));
     else hbnf_wsep (w, gap, s);
-    if (n && hbnf_write_layout) {
-        const char *r = hbnf_write_layout (hbnf_write_layout_ctx, 3, s);
+    if (n && w->x->write_layout) {
+        const char *r = w->x->write_layout (w->x->write_layout_ctx, 3, s);
         if (r) { s = r; n = strlen (r); }
     }
     hbnf_wput (w, s, n);
@@ -813,15 +814,15 @@ static void wr_item_4 (hbnf_w *w, const struct item_4_list *head) {
     }
     hbnf_wclose (w, "item_4");
 }
-/* The tree as text: its length, with the text in buf up to cap - 1 bytes and a NUL (as snprintf), or (size_t)-1 and hbnf_write_error when a node cannot be written. */
-static size_t write_item (const item_t *root, char *buf, size_t cap) {
+/* The tree as text: its length, with the text in buf up to cap - 1 bytes and a NUL (as snprintf), or (size_t)-1 and the context's write_error when a node cannot be written. */
+static size_t write_item (hbnf_ctx *x, const item_t *root, char *buf, size_t cap) {
     hbnf_w w;
     memset (&w, 0, sizeof w);
-    w.buf = buf;  w.cap = cap;  w.trace = hbnf_write_trace;
+    w.buf = buf;  w.cap = cap;  w.x = x;  w.trace = x->write_trace;
     wr_item (&w, root);
     free (w.ptxt);
     if (buf && cap) buf[w.len < cap ? w.len : cap - 1] = 0;
-    hbnf_write_error = w.bad;
+    x->write_error = w.bad;
     return w.bad ? (size_t)-1 : w.len;
 }
 
@@ -2600,10 +2601,9 @@ static int hbnf_cs_is(const char *a, const char *b) {
     return *a == *b;
 }
 
-static void hbnf_cs_say(const char *name, const char *how) {
-    static __thread const char *said_;
-    if (said_ && hbnf_cs_is(said_, name)) return;
-    said_ = name;
+static void hbnf_cs_say(hbnf_ctx *x, const char *name, const char *how) {
+    if (x->cs_said && hbnf_cs_is(x->cs_said, name)) return;
+    x->cs_said = name;
     fprintf(stderr, "hbnf: the input is %s (%s)\n", name, how);
 }
 
@@ -2628,9 +2628,9 @@ static size_t hbnf_cs_put(char *b, unsigned long c) {
 
 /* in, n: the bytes after any byte order mark.  *bad: the byte that is not a character of the code page, or (size_t)-1 when the code page is
    not known here */
-static int hbnf_decode(const char *name, const char *in, size_t n, char **out, size_t *olen, size_t *bad) {
+static int hbnf_decode(hbnf_ctx *x, const char *name, const char *in, size_t n, char **out, size_t *olen, size_t *bad) {
     const unsigned char *u = (const unsigned char *)in;
-    char *b = (char *)hbnf_alloc(&hbnf_def, n * 4 + 16);
+    char *b = (char *)hbnf_alloc(x, n * 4 + 16);
     size_t i = 0, o = 0;
     *bad = 0;
     if (hbnf_cs_is(name, "UTF-8") || hbnf_cs_is(name, "UTF8")) {
@@ -2669,7 +2669,7 @@ static int hbnf_decode(const char *name, const char *in, size_t n, char **out, s
     return 1;
 }
 
-static bool hbnf_cs_enter(const char *want, const char *text, size_t len, const char **t2, size_t *l2, char *err, size_t errlen,
+static bool hbnf_cs_enter(hbnf_ctx *x, const char *want, const char *text, size_t len, const char **t2, size_t *l2, char *err, size_t errlen,
                           size_t *err_line, size_t *err_col) {
     size_t skip = 0, bad = 0, tl = 0, l = 1, c = 1, i;
     const char *bom = hbnf_cs_bom(text, len, &skip), *name, *how;
@@ -2681,12 +2681,12 @@ static bool hbnf_cs_enter(const char *want, const char *text, size_t len, const 
     if (hbnf_cs_is(name, "UTF-16") || hbnf_cs_is(name, "UTF-32")) { if (bom && strncmp(bom, name, 6) == 0) name = bom; else skip = 0; }
     else if (bom && !hbnf_cs_is(bom, name)) skip = 0;
     if (hbnf_cs_is(name, "UTF-8") || hbnf_cs_is(name, "UTF8")) {
-        if (skip && !want) hbnf_cs_say("UTF-8", "a byte order mark, skipped");
+        if (skip && !want) hbnf_cs_say(x, "UTF-8", "a byte order mark, skipped");
         *t2 = text + skip; *l2 = len - skip;
         return true;
     }
-    hbnf_cs_say(name, how);
-    if (hbnf_decode(name, text + skip, len - skip, &tb, &tl, &bad)) { *t2 = tb; *l2 = tl; return true; }
+    hbnf_cs_say(x, name, how);
+    if (hbnf_decode(x, name, text + skip, len - skip, &tb, &tl, &bad)) { *t2 = tb; *l2 = tl; return true; }
     if (bad == (size_t)-1) {
         snprintf(err, errlen, "the code page %s is not known here", name);
     } else {
@@ -2698,7 +2698,7 @@ static bool hbnf_cs_enter(const char *want, const char *text, size_t len, const 
 }static bool parse_text_n_u(const char *text, size_t len, item_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col);
 bool parse_text_n(const char *text, size_t len, item_t *out, char *err, size_t errlen, size_t *err_line, size_t *err_col) {
     const char *t2;  size_t l2;
-    if (!hbnf_cs_enter(NULL, text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;
+    if (!hbnf_cs_enter(&hbnf_def, NULL, text, len, &t2, &l2, err, errlen, err_line, err_col)) return false;
     return parse_text_n_u(t2, l2, out, err, errlen, err_line, err_col);
 }
 static bool parse_text_n_u(const char *text, size_t len, item_t *out,

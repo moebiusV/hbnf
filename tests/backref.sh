@@ -37,8 +37,8 @@ int main(void) {
     for (i = 0; docs[i]; i++) {
         $root out; char err[256]; size_t l, c, n; char *s;
         if (!parse_text(docs[i], &out, err, sizeof err, &l, &c)) { printf("no parse %s\n", docs[i]); bad++; continue; }
-        n = write_$wroot (&out, NULL, 0);
-        s = malloc (n + 1); write_$wroot (&out, s, n + 1);
+        n = write_$wroot (parse_ctx(), &out, NULL, 0);
+        s = malloc (n + 1); write_$wroot (parse_ctx(), &out, s, n + 1);
         if (strcmp (s, docs[i])) { printf("written %s as %s\n", docs[i], s); bad++; }
     }
     return bad != 0;

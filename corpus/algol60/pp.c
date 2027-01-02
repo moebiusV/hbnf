@@ -372,17 +372,17 @@ static char *pretty(const char *text, int functional, int clang, char *err, size
 
     if (!parse_text(text, &tree, err, errlen, &line, &col)) return NULL;
     if (functional) fn_block(&tree.block);
-    hbnf_write_layout = layout;
-    hbnf_write_layout_ctx = &st;
+    parse_ctx()->write_layout = layout;
+    parse_ctx()->write_layout_ctx = &st;
     memset(&st, 0, sizeof st);                 /* the first pass measures, the second writes */
     st.clang = clang;
-    n = write_program(&tree, NULL, 0);
-    if (n == (size_t)-1) { snprintf(err, errlen, "%s", hbnf_write_error); return NULL; }
+    n = write_program(parse_ctx(), &tree, NULL, 0);
+    if (n == (size_t)-1) { snprintf(err, errlen, "%s", parse_ctx()->write_error); return NULL; }
     out = malloc(n + 2);
     if (!out) exit(2);
     memset(&st, 0, sizeof st);
     st.clang = clang;
-    write_program(&tree, out, n + 1);
+    write_program(parse_ctx(), &tree, out, n + 1);
     out[n] = '\n';
     out[n + 1] = 0;
     return out;
